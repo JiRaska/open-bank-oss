@@ -87,6 +87,25 @@ class CachingOpenBaoTokenSourceTest {
         assertThat(logins.get()).isEqualTo(2)
     }
 
+    @Test fun `callers waiting for a login that fails share the failure`() {
+        val gate = CountDownLatch(1)
+        val s = CachingOpenBaoTokenSource({
+            logins.incrementAndGet()
+            gate.await(5, TimeUnit.SECONDS)
+            throw FieldProtectionException("login failed: timeout")
+        }, clock)
+        val pool = Executors.newFixedThreadPool(16)
+        val results = (1..16).map { pool.submit<Boolean> { runCatching { s.token() }.isFailure } }
+        Thread.sleep(500)
+        gate.countDown()
+        assertThat(results.map { it.get(5, TimeUnit.SECONDS) }).containsOnly(true)
+        assertThat(logins.get()).isEqualTo(1)
+        pool.shutdownNow()
+
+        assertThatThrownBy { s.token() }.hasMessage("login failed: timeout")
+        assertThat(logins.get()).describedAs("a later caller tries again").isEqualTo(2)
+    }
+
     @Test fun `end to end - protector plus kubernetes login logs in once, and once more on a 403`(@TempDir dir: Path) {
         val jwt = dir.resolve("token").also { Files.writeString(it, "sa-jwt") }
         val loginCalls = AtomicInteger()

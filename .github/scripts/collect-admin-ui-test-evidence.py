@@ -658,6 +658,17 @@ def aggregate_report(archive: bytes, *, named_seed: bool = False) -> tuple[dict,
     return report, provenance
 
 
+# build-push-admin-ui.sh bakes this exact unavailable marker when collection fails.
+# It contains no observations. Never import its totals or timestamp as evidence.
+UNAVAILABLE_REPORT = {
+    "schemaVersion": 1, "collectedAt": "1970-01-01T00:00:00.000Z", "warnings": ["collector failed"],
+    "components": [], "contracts": [], "mutations": [], "performance": [], "syntheticJourneys": [],
+    "clientExperiences": [], "history": [], "runHistory": [], "testCases": [],
+    "totals": {"components": 0, "componentsWithExecutionEvidence": 0, "moneyPathComponents": 0,
+               "failingEvidence": 0, "missingEvidence": 0, "staleEvidence": 0},
+}
+
+
 def named_aggregate(repo_slug: str, token: str) -> tuple[bool, dict | None]:
     """One complete exact-name inventory; absent or expired aliases permit legacy lookup."""
     artifacts = []
@@ -702,6 +713,7 @@ def named_aggregate(repo_slug: str, token: str) -> tuple[bool, dict | None]:
     # inventory authorizes that legacy lookup. Unknown expiration is never absence.
     if all(artifact["expired"] for artifact in ordered):
         return False, None
+    unavailable = False
     for artifact in ordered:
         if artifact["expired"]:
             continue
@@ -727,9 +739,16 @@ def named_aggregate(repo_slug: str, token: str) -> tuple[bool, dict | None]:
             raise CollectionError("named aggregate attempt/source provenance mismatch")
         started, collected, created, updated = (_timestamp(run.get("run_started_at")),
             _timestamp(report.get("collectedAt")), _timestamp(artifact.get("created_at")), _timestamp(run.get("updated_at")))
+        if started and created and updated and started <= created <= updated and report == UNAVAILABLE_REPORT:
+            unavailable = True
+            continue
         if not all((started, collected, created, updated)) or not started <= collected <= created <= updated:
             raise CollectionError("named aggregate attempt timestamps are invalid or inconsistent")
         return True, report
+    if unavailable:
+        # Keep legacy discovery disabled. The caller recollects core evidence and
+        # explicitly warns that ancillary results are unknown.
+        return True, None
     raise CollectionError("named aggregate exists but no successful trusted unexpired producer is available")
 
 
