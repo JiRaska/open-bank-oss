@@ -146,6 +146,57 @@ class SctInstPaymentServiceTest {
     }
 
     @Test
+    fun `replay after the verdict commit retries only limit settlement on the stored payment`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+        val subject = buildService(true, limits)
+        val cases = mapOf(
+            SctInstStatus.PROCESSING to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.SETTLED to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.RECALLED to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.REJECTED to PaymentLimitSettlement.RELEASE,
+        )
+        cases.forEach { (state, expected) ->
+            val request = command(idempotencyKey = "replay-$state")
+            val saved = payment(status = state).copy(
+                idempotencyKey = request.idempotencyKey,
+                schemeCleared = true,
+                schemeDispatchedAt = OffsetDateTime.now(clock),
+            )
+            every { repo.findByIdempotencyKey(request.idempotencyKey) } returns Uni.createFrom().item(saved)
+
+            assertThat(subject.submit(request).await().indefinitely()).isSameAs(saved)
+            verify(exactly = 1) { limits.settle(saved, expected) }
+        }
+        verify(exactly = 0) { limits.reserve(any()) }
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { settlementPort.settle(any()) }
+    }
+
+    @Test
+    fun `an unresolved marker or an unrelated refusal is never a release on replay`() {
+        val limits = mockk<PaymentLimitPort>()
+        val subject = buildService(true, limits)
+        val claimed = payment(status = SctInstStatus.PENDING).copy(
+            schemeCleared = true,
+            schemeDispatchedAt = OffsetDateTime.now(clock),
+        )
+        listOf(
+            claimed,
+            claimed.copy(status = SctInstStatus.TIMEOUT),
+            claimed.copy(status = SctInstStatus.REJECTED, rejectReason = "PAYMENT_LIMIT"),
+            claimed.copy(status = SctInstStatus.REJECTED, schemeCleared = false),
+            claimed.copy(status = SctInstStatus.REJECTED, schemeDispatchedAt = null),
+        ).forEach { saved ->
+            every { repo.findByIdempotencyKey(any()) } returns Uni.createFrom().item(saved)
+            assertThat(subject.submit(command()).await().indefinitely()).isSameAs(saved)
+        }
+        verify(exactly = 0) { limits.settle(any(), any()) }
+        verify(exactly = 0) { limits.reserve(any()) }
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
     fun `submit returns existing payment for same idempotency key`() {
         val existing = payment(status = SctInstStatus.PROCESSING)
         val command = command()

@@ -6,6 +6,7 @@ package com.openbank.sepainstant.application.usecase
 
 import com.openbank.sepainstant.application.port.out.PaymentLimitAnswer
 import com.openbank.sepainstant.application.port.out.PaymentLimitPort
+import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome
@@ -133,4 +134,18 @@ internal fun SctInstPayment.mayRetryScheme(clock: Clock, timeoutSeconds: Long): 
     if (status != SctInstStatus.PENDING || !schemeCleared || schemeDispatchedAt != null) return false
     val deadline = createdAt.plusSeconds(timeoutSeconds)
     return !OffsetDateTime.now(clock).isAfter(deadline)
+}
+
+/**
+ * Only rows owned by the scheme path have both markers. PENDING can be a live
+ * submission, a lost response or a pending verdict. None allows a release.
+ * A recall follows acceptance, so it cannot undo the original limit use.
+ */
+internal fun SctInstPayment.recordedLimitSettlement(): PaymentLimitSettlement? {
+    if (!schemeCleared || schemeDispatchedAt == null) return null
+    return when (status) {
+        SctInstStatus.PROCESSING, SctInstStatus.SETTLED, SctInstStatus.RECALLED -> PaymentLimitSettlement.CONFIRM
+        SctInstStatus.REJECTED -> if (rejectReason == "PAYMENT_LIMIT") null else PaymentLimitSettlement.RELEASE
+        SctInstStatus.PENDING, SctInstStatus.TIMEOUT -> null
+    }
 }

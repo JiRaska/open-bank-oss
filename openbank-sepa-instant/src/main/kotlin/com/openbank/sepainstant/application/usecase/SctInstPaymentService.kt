@@ -136,6 +136,10 @@ class SctInstPaymentService(
      */
     private fun resumeReleased(existing: SctInstPayment): Uni<SctInstPayment> {
         if (!schemeSubmissionEnabled) return Uni.createFrom().item(existing)
+        // The worker can stop between the status commit and the account call. Replay
+        // only that idempotent call, never the scheme or booking, for a known verdict.
+        val settlement = existing.recordedLimitSettlement()
+        if (settlement != null) return paymentLimits.settle(existing, settlement).replaceWith(existing)
         val retry = schemeDispatch.retryIfReleased(existing) ?: return Uni.createFrom().item(existing)
         return retry.flatMap { result -> applyDispatch(result) }
     }
