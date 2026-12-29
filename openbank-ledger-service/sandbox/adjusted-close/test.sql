@@ -56,11 +56,13 @@ CROSS JOIN LATERAL (
     ) hashes
 ) watermark;
 
-CREATE FUNCTION pg_temp.try_close(d date) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.try_close(
+    d date, declared_jobs jsonb DEFAULT '{"interest":["daily","monthly"]}'
+) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
     UPDATE ledger_accounting_day SET status='ADJUSTED',last_transition_by='operator',version=version+1
     WHERE business_date=d AND status='CUTOFF';
-    IF NOT FOUND OR NOT sandbox_close.accept_day(d,'{"interest":"worker"}','{"interest":["daily","monthly"]}') THEN
+    IF NOT FOUND OR NOT sandbox_close.accept_day(d,'{"interest":"worker"}',declared_jobs) THEN
         RAISE EXCEPTION 'blocked' USING ERRCODE='P0002';
     END IF;
     RETURN true;
@@ -89,10 +91,6 @@ UPDATE ledger_close_participation SET participant='billing',outcome='SKIPPED',
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'disabled worker');
 UPDATE ledger_close_participation SET reason='no billing cycle is scheduled on this day';
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NOT NULL,'calendar receipt');
-ROLLBACK;
-BEGIN;
-UPDATE ledger_close_participation SET exercised_jobs=ARRAY['unknown'];
-SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day'::date),'undeclared job');
 ROLLBACK;
 BEGIN;
 UPDATE journal_entries SET synthetic=false WHERE id=(SELECT fix FROM examples WHERE n=1);
@@ -142,6 +140,8 @@ SELECT format($cmd$
     SELECT sandbox_close.review(%1$L,'risk',sandbox_close.proof(%1$L));
     RESET SESSION AUTHORIZATION;
     COMMIT;
+    -- Both reviewers approved the daily receipt. Only the declared job set changes.
+    SELECT pg_temp.verify(NOT pg_temp.try_close(%1$L,'{"interest":["monthly"]}'),'undeclared daily job');
     BEGIN;
     UPDATE ledger_close_participation SET late=true WHERE business_date=%1$L;
     SELECT pg_temp.verify(NOT pg_temp.try_close(%1$L),'changed report');
