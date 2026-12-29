@@ -168,4 +168,11 @@ CREATE TRIGGER assignment_reserve BEFORE INSERT ON assignment_signature_steps
     FOR EACH ROW EXECUTE FUNCTION assignment_reserve_step();
 CREATE TRIGGER assignment_step_frozen BEFORE UPDATE OR DELETE ON assignment_signature_steps
     FOR EACH ROW EXECUTE FUNCTION assignment_preserve_evidence();
+-- TRUNCATE bypasses row triggers, so it needs its own statement-level guard.
+CREATE TRIGGER assignment_no_mandate_truncate BEFORE TRUNCATE ON assignment_mandates
+    FOR EACH STATEMENT EXECUTE FUNCTION assignment_preserve_evidence();
+CREATE TRIGGER assignment_no_step_truncate BEFORE TRUNCATE ON assignment_signature_steps
+    FOR EACH STATEMENT EXECUTE FUNCTION assignment_preserve_evidence();
+CREATE TRIGGER assignment_no_receipt_truncate BEFORE TRUNCATE ON assignment_signature_receipts
+    FOR EACH STATEMENT EXECUTE FUNCTION assignment_preserve_evidence();
 REVOKE ALL ON assignment_mandates, assignment_signature_steps, assignment_signature_receipts FROM PUBLIC;

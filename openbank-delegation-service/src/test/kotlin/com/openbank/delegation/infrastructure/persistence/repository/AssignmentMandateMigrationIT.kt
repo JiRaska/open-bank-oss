@@ -142,6 +142,32 @@ class AssignmentMandateMigrationIT {
         }
     }
 
+    @Test
+    fun `assignment evidence tables refuse TRUNCATE`() {
+        withRegister { db ->
+            retain(db)
+            val one = reserve(db, 1, first, "a")
+            receipt(db, 1, one, "1")
+            db.createStatement().use { statement ->
+                for (table in listOf(
+                    "assignment_signature_receipts",
+                    "assignment_signature_steps",
+                    "assignment_mandates",
+                )) {
+                    val refused = assertThrows(SQLException::class.java) {
+                        statement.execute("TRUNCATE $table CASCADE")
+                    }
+                    assertEquals("23514", refused.sqlState)
+                    check(refused.message?.contains("Immutable assignment evidence") == true)
+                }
+                statement.executeQuery("SELECT count(*) FROM assignment_signature_receipts").use { rows ->
+                    check(rows.next())
+                    assertEquals(1, rows.getInt(1))
+                }
+            }
+        }
+    }
+
     /** Reuse the JDBC fixtures but let Hibernate Reactive bind every production parameter itself. */
     internal fun checkRetainedProof(db: Connection, find: (AssignmentEvidenceKey) -> UUID?) {
         retain(db)
