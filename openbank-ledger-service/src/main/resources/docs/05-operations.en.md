@@ -283,3 +283,5 @@ before a journal exists, the two actions differ:
   re-billed under a new approved key (runbook 0033). Never repeat the original key to force it through.
 
 An intent with a journal never changes its date.
+
+For new CZK factoring entries Ledger checks the chart independently. Receivables use 1200, customer deposits 2100 and funding fees 4003. Only a liability on 2210 can carry the reserve. Funding credits it. Credit notes, recourse and reserve release debit it.

@@ -268,3 +268,5 @@ než žurnál vznikne, obě operace se liší:
   nikdy neopakujte ve snaze zápis vynutit.
 
 Úmysl, ke kterému existuje žurnál, své datum nikdy nemění.
+
+U nových zápisů faktoringu v CZK ověřuje hlavní kniha účtový rozvrh. Pohledávky používají 1200, klientské vklady 2100 a poplatky 4003. Rezervu lze zaúčtovat jen jako závazek na 2210. Financování jej zvyšuje, dobropis, regres a uvolnění rezervy jej snižují.

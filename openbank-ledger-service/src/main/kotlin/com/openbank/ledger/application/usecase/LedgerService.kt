@@ -28,6 +28,8 @@ import com.openbank.ledger.domain.event.JournalReversedEvent
 import com.openbank.ledger.domain.model.AccountCurrencyBalance
 import com.openbank.ledger.domain.model.ControlAccountTieOut
 import com.openbank.ledger.domain.model.GlAccount
+import com.openbank.ledger.domain.model.GlAccountType
+import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
 import com.openbank.ledger.domain.model.JournalOriginKind
@@ -173,6 +175,26 @@ class LedgerService(
         return PostJournalOutcome(saved, replayed = false)
     }
 
+    // Bind each leg to the bank chart independently of the posting client's UUID configuration.
+    private fun validateFactoringLeg(key: String, account: GlAccount, side: JournalSide) {
+        val operation = key.split(':').getOrNull(1)
+        val valid = when (account.code) {
+            "2100" -> account.type == GlAccountType.LIABILITY
+            "1200" -> account.type == GlAccountType.ASSET
+            "4003" -> account.type == GlAccountType.INCOME && operation == "funding" && side == JournalSide.CREDIT
+            "2210" ->
+                account.type == GlAccountType.LIABILITY &&
+                    when (side) {
+                        JournalSide.CREDIT -> operation == "funding"
+                        JournalSide.DEBIT -> operation in setOf("credit_note", "recourse", "reserve_release")
+                    }
+            else -> false
+        }
+        if (!valid || account.currency.code != "CZK") {
+            throw GlAccountValidationException("Invalid factoring chart mapping for GL account ${account.code}")
+        }
+    }
+
     private suspend fun prepareJournal(command: PostJournalCommand, allocateNumber: Boolean): JournalEntry {
         val glAccounts = loadAndValidateGlAccounts(command.lines)
         // The old generic client also submits reserved keys. Check both paths before allocating
@@ -183,11 +205,13 @@ class LedgerService(
             command.origin?.authenticatedSubmitter == FactoringPostingIntent.PRINCIPAL
         ) {
             command.lines.forEach { line ->
-                if (glAccounts.getValue(line.glAccountId).isDepositControl && line.subAccountId == null) {
+                val account = glAccounts.getValue(line.glAccountId)
+                if (account.isDepositControl && line.subAccountId == null) {
                     throw GlAccountValidationException(
                         "A factoring deposit-control leg requires a customer sub-account",
                     )
                 }
+                validateFactoringLeg(command.idempotencyKey, account, line.side)
             }
         }
 

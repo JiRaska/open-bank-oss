@@ -1345,3 +1345,9 @@ replay rules. Other posting producers need separate compatibility review before 
 mandatory dimension can be introduced. Historical breaks need independent reconciliation
 and approval of any compensating entries. Never edit posted journals or reopen locked days
 to make the tie-out pass.
+
+A distinct but misconfigured UUID could redirect reserve to another account. Ledger
+checks each new factoring leg against the CZK bank chart before reserving its intent.
+Only funding can credit liability 2210. Only recourse, credit notes and release can
+debit it. Fee income 4003 is restricted to funding credits. This check binds the
+account classification and direction, while the originating service owns pricing.

@@ -381,6 +381,8 @@ class LedgerServiceTest {
         @Test
         fun `factoring cannot park reserve on a dimensionless deposit leg before intent reservation`() {
             mockGlAccounts()
+            coEvery { glAccountRepository.findById(debitAccountId) } returns
+                glAccount(debitAccountId, "1200", GlAccountType.ASSET, "CZK")
             val key = "factoring:funding:${UUID.randomUUID()}"
             val base = postCommand().copy(
                 idempotencyKey = key,
@@ -409,6 +411,31 @@ class LedgerServiceTest {
                     }.isInstanceOf(GlAccountValidationException::class.java)
                         .hasMessageContaining("customer sub-account")
                 }
+            coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
+            coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }
+        }
+
+        @Test
+        fun `factoring rejects a misclassified or substituted reserve before writing`() {
+            mockGlAccounts()
+            coEvery { glAccountRepository.findById(debitAccountId) } returns
+                glAccount(debitAccountId, "1200", GlAccountType.ASSET, "CZK")
+            val key = "factoring:funding:${UUID.randomUUID()}"
+            val base = postCommand()
+            val reserveId = UUID.randomUUID()
+            val command = base.copy(
+                idempotencyKey = key,
+                lines = listOf(base.lines.first(), base.lines.last().copy(glAccountId = reserveId)),
+            )
+            listOf(
+                glAccount(reserveId, "2210", GlAccountType.ASSET, "CZK"),
+                glAccount(reserveId, "2200", GlAccountType.LIABILITY, "CZK"),
+            ).forEach { invalid ->
+                coEvery { glAccountRepository.findById(reserveId) } returns invalid
+                assertThatThrownBy {
+                    runBlocking { service.postJournal(command) }
+                }.isInstanceOf(GlAccountValidationException::class.java).hasMessageContaining("factoring chart")
+            }
             coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
             coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }
         }
