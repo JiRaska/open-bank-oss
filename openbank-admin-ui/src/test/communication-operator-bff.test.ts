@@ -71,3 +71,12 @@ it('leaves the independently approved publish route outside draft recovery', asy
   expect((await post([...submits.slice(0, -1), 'publish'], {})).status).toBe(200)
   expect(upstream).toHaveBeenCalledTimes(1)
 })
+
+it.each([
+  { name: 'submit matrix parameter', path: [...submits.slice(0, -1), 'submit;x=1'] },
+  { name: 'save matrix parameter', path: [...saves.slice(0, -1), 'style-versions;x=1'] },
+  { name: 'submit dot segment', path: ['api', 'v2', 'personas', 'x', '..', 'style-versions', '00000000-0000-7000-8000-000000000001', 'submit'] },
+])('rejects $name without the operator binding', async ({ path }) => {
+  expect((await post(path, {})).status).toBe(401)
+  expect(upstream).not.toHaveBeenCalled()
+})

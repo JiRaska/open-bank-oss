@@ -86,6 +86,27 @@ const FORWARD_HEADERS = [
 
 export const dynamic = 'force-dynamic'
 
+/** Strip matrix parameters and dot segments so a gated write cannot be renamed past the check. */
+function canonicalProxyPath(pathSegments: string[]): string {
+  const stack: string[] = []
+  for (const segment of pathSegments) {
+    let decoded = segment
+    try {
+      decoded = decodeURIComponent(segment)
+    } catch {
+      decoded = segment
+    }
+    const bare = decoded.split(';', 1)[0]
+    if (!bare || bare === '.') continue
+    if (bare === '..') {
+      stack.pop()
+      continue
+    }
+    stack.push(bare)
+  }
+  return '/' + stack.join('/')
+}
+
 async function proxy(
   req: NextRequest,
   service: string,
@@ -106,6 +127,7 @@ async function proxy(
   }
 
   const upstreamPath = '/' + pathSegments.join('/')
+  const gatedPath = canonicalProxyPath(pathSegments)
   const search = req.nextUrl.search
   const upstreamUrl = `${resolved.url}${upstreamPath}${search}`
 
@@ -125,8 +147,8 @@ async function proxy(
   // The tab can still show A after another tab has switched the cookie to B. Bind the
   // two editor mutations to the rendered operator, before any relay. Never forward the hint.
   if (service === 'communication-service' && req.method === 'POST' && (
-    /^\/api\/v2\/personas\/[^/]+\/style-versions$/.test(upstreamPath) ||
-    /^\/api\/v2\/personas\/style-versions\/[^/]+\/submit$/.test(upstreamPath)
+    /^\/api\/v2\/personas\/[^/]+\/style-versions$/.test(gatedPath) ||
+    /^\/api\/v2\/personas\/style-versions\/[^/]+\/submit$/.test(gatedPath)
   )) {
     const expected = req.headers.get(STYLE_OPERATOR_HEADER)
     const actual = !session?.user?.error && styleOperator(session?.user?.accessToken)
