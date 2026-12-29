@@ -345,7 +345,7 @@ class AccountEventPactProviderVerificationTest {
         }
     }
 
-    /** Seeded directly: a reservation belongs to the identity that made it, here the test's `pact-verifier`. */
+    /** Both settlement interactions start with the reservation held by the domestic rail. */
     @State("a domestic payment holds an open limit reservation")
     fun domesticPaymentHoldsAnOpenLimitReservation() {
         accountOwnedByKnownParty()
@@ -354,10 +354,12 @@ class AccountEventPactProviderVerificationTest {
                 "insert into account_payment_limit_reservations " +
                     "(payment_id, account_id, amount, currency, reserved_by, state, reserved_at) " +
                     "values ('a1a1a1a1-0000-4000-8000-000000000002', ?, 100, 'CZK', " +
-                    "'pact-verifier', 'RESERVED', now()) " +
-                    "on conflict (payment_id) do update set state = 'RESERVED', settled_at = null",
+                    "?, 'RESERVED', now()) " +
+                    "on conflict (payment_id) do update set reserved_by = excluded.reserved_by, " +
+                    "state = 'RESERVED', settled_at = null",
             ).use {
                 it.setObject(1, ACCOUNT_ID)
+                it.setString(2, PaymentLimitReplay.DOMESTIC_OWNER)
                 it.executeUpdate()
             }
         }
