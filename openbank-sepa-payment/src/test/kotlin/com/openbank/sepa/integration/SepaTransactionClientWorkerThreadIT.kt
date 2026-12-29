@@ -6,6 +6,7 @@ package com.openbank.sepa.integration
 
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementUnavailableException
@@ -20,13 +21,8 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import io.vertx.core.Vertx
 import jakarta.inject.Inject
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * Vert.x context. They used to mint the bearer by hand because the OIDC client filter was believed to
  * lose it there. This drives the REAL generated client, the REAL named `m2m` oidc-client (against a stub
  * token endpoint) and the REAL adapters from a plain non-Vert.x thread, through the same wrapper every
- * activity uses (`VertxContextSupport.subscribeAndAwait`, `SepaPaymentActivitiesImpl.runOnVertxContext`),
+ * activity uses (`SepaPaymentActivitiesImpl.runOnVertxContext` = `runOnSafeVertxContext`),
  * and asserts what reaches the wire: the m2m bearer, minted by the filter. It also drives real HTTP
  * 409 / 202 / non-final answers through the real Quarkus client (#13217, #13225).
  */
@@ -161,11 +157,7 @@ class SepaTransactionClientWorkerThreadIT {
         Thread({
             try {
                 check(Vertx.currentContext() == null) { "the worker thread must not carry a Vert.x context" }
-                result.complete(
-                    VertxContextSupport.subscribeAndAwait {
-                        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-                    },
-                )
+                result.complete(runOnSafeVertxContext(block))
             } catch (e: Throwable) {
                 result.completeExceptionally(e)
             }

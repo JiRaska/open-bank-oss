@@ -3,6 +3,8 @@ stateDiagram-v2
     [*] --> PENDING : send() — persisted before network call
     PENDING --> VALIDATED : validate() passes
     VALIDATED --> SENT : submitted to SWIFTNet gateway
+    VALIDATED --> VALIDATED : no debtor standing answer, bounded retry
+    VALIDATED --> REJECTED : debtor account may not be debited, or retries used up
     SENT --> ACKNOWLEDGED : ACK received (ack_received_at set)
     ACKNOWLEDGED --> COMPLETED : settlement booked
     SENT --> REJECTED : NAK / timeout from scheme

@@ -62,6 +62,10 @@ quarkus:
       token:
         # Keycloak signs with its frontend URL, not the in-cluster discovery URL.
         issuer: ${mcp.customer.issuer}
+        # RFC 8707 (#17835): accept only tokens minted FOR this service. All six active MCP
+        # clients in the customers realm carry the mcp-service-audience mapper; the disabled
+        # read-delegation client mints nothing.
+        audience: openbank-mcp-service
         # RFC 9449: customer tokens arrive as `Authorization: DPoP <token>`.
         authorization-scheme: DPoP
         # Same bound and rationale as the default tenant's (#16617 chaos layer).
@@ -74,6 +78,10 @@ quarkus:
       auth-server-url: ${MCP_CUSTOMER_OIDC_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
       token:
         issuer: ${mcp.customer.issuer}
+        # RFC 8707 (#17835): accept only tokens minted FOR this service. All six active MCP
+        # clients in the customers realm carry the mcp-service-audience mapper; the disabled
+        # read-delegation client mints nothing.
+        audience: openbank-mcp-service
         # Same bound and rationale as the default tenant's (#16617 chaos layer).
         forced-jwk-refresh-interval: 30S
         # #17700: pinned like `customers`. This tenant shares their issuer and has no path

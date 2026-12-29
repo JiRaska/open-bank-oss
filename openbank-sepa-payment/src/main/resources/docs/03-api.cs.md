@@ -110,6 +110,8 @@ PATCH /api/v1/sepa-payments/{paymentId}/status
 
 `REJECTED` vyžaduje `rejectReason`.
 
+Platbu, která už mohla odejít do schématu, nelze zrušit a do stavu `REJECTED` ji převede jen zamítnutí schématem (#19423). Oba požadavky vrátí 409 ve stavu `VALIDATED`, jakmile byla platba odeslána, a také u platby, kterou ověřila starší verze. Přechod `PROCESSING` → `REJECTED` vrátí také 409: schéma tuto platbu přijalo, takže skončí ve stavu `COMPLETED`, nebo po pacs.004 ve stavu `RETURNED`.
+
 ## Stavový model
 
 ```
@@ -134,7 +136,7 @@ Sjednoceno přes `openbank-libs` `ApiError` (`correlationId`, `status`, `code`, 
 | 401 | unauthorized | chybějící / neplatný token |
 | 403 | forbidden | chybí role, nebo OPA deny (enforce mód) |
 | 404 | `NOT_FOUND` | id platby neexistuje (`SepaPaymentNotFoundMapper`) |
-| 409 | `CONFLICT` | neplatný stavový přechod (`InvalidSepaPaymentStateTransitionMapper`) |
+| 409 | `CONFLICT` | neplatný stavový přechod (`InvalidSepaPaymentStateTransitionMapper`), souběžná změna, nebo zrušení či zamítnutí platby, která už mohla odejít do schématu (#19423) |
 
 ## Události
 

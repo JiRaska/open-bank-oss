@@ -38,7 +38,7 @@ class MarketingConsentEventConsumerTest {
 
     @Test
     fun `consume applies a ConsentGranted for the marketing granteeId`(): Unit = runBlocking {
-        coEvery { projectionUseCase.applyGranted(any(), any(), any()) } returns Unit
+        coEvery { projectionUseCase.applyGranted(any(), any(), any()) } returns true
 
         consumer.consume(granted())
 
@@ -112,7 +112,7 @@ class MarketingConsentEventConsumerTest {
     // the fallback-to-now() path, not the poison-pill path.
     @Test
     fun `consume still applies the event when occurredAt is missing, falling back to now`(): Unit = runBlocking {
-        coEvery { projectionUseCase.applyGranted(any(), any(), any()) } returns Unit
+        coEvery { projectionUseCase.applyGranted(any(), any(), any()) } returns true
 
         consumer.consume(
             """{"aggregateId":"$consentId","partyId":"$partyId","granteeId":"party-service:marketing-comms",

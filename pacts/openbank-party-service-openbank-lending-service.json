@@ -1,0 +1,75 @@
+{
+  "consumer": {
+    "name": "openbank-party-service"
+  },
+  "interactions": [
+    {
+      "description": "GET open credit with no M2M identity is refused",
+      "providerStates": [
+        {
+          "name": "no valid identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/parties/0190a4c0-0000-7000-8000-0000000c0001/open-credit"
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
+      "description": "GET open credit of a party lending does not know",
+      "providerStates": [
+        {
+          "name": "the loan book holds one active FIXED CZK loan with two remaining installments"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/parties/0190a4c0-0000-7000-8000-0000000c00ff/open-credit"
+      },
+      "response": {
+        "body": {
+          "open": false
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET open credit of a party with an active loan",
+      "providerStates": [
+        {
+          "name": "the loan book holds one active FIXED CZK loan with two remaining installments"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/parties/0190a4c0-0000-7000-8000-0000000c0001/open-credit"
+      },
+      "response": {
+        "body": {
+          "open": true
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-lending-service"
+  }
+}

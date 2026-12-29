@@ -62,6 +62,7 @@ class BusinessApprovalStubs : QuarkusTestResourceLifecycleManager {
             "openbank.edge.swift-service-url" to base,
             "openbank.edge.standing-order-service-url" to base,
             "openbank.edge.sdd-service-url" to base,
+            "openbank.edge.vop-service-url" to base,
             "openbank.edge.business-approvals.enforce" to "true",
             "openbank.edge.features.standingorders-replace" to "true",
         )

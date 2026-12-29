@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.1...customer-edge-v1.25.0) (2026-12-27)
+
+
+### Features
+
+* **customer-edge:** a customer reads only their own SCA challenge ([#20634](https://github.com/JiRaska/open-bank-oss/issues/20634)) ([3a5a906](https://github.com/JiRaska/open-bank-oss/commit/3a5a9062b80a6801f165e99e2655f89a68ccc629)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
+## [1.24.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.0...customer-edge-v1.24.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **customer-edge:** keep a known merge when party-service does not answer ([#20593](https://github.com/JiRaska/open-bank-oss/issues/20593)) ([44ed654](https://github.com/JiRaska/open-bank-oss/commit/44ed6546a789daaf31a1e80af38041b481c8158a)), refs [#20396](https://github.com/JiRaska/open-bank-oss/issues/20396) [#20600](https://github.com/JiRaska/open-bank-oss/issues/20600)
+
+## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.23.0...customer-edge-v1.24.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** publish the supported app versions before sign-in ([#20402](https://github.com/JiRaska/open-bank-oss/issues/20402)) ([e624698](https://github.com/JiRaska/open-bank-oss/commit/e624698e53f177482a09df2815a8b6cef79b56c9))
+
+## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.1...customer-edge-v1.23.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** bind the payee check into SEPA payment authentication ([#20347](https://github.com/JiRaska/open-bank-oss/issues/20347)) ([7a9ad11](https://github.com/JiRaska/open-bank-oss/commit/7a9ad117994120e3c9c38f6cf4cf98b06487d979))
+
+
+### Bug Fixes
+
+* **customer-edge:** honour the closed party status on every route ([#20378](https://github.com/JiRaska/open-bank-oss/issues/20378)) ([5e36bc4](https://github.com/JiRaska/open-bank-oss/commit/5e36bc41f3a4155c21b136e075e11b0d60abbfc3))
+* **customer-edge:** read every client amount through one bounded parser ([#20392](https://github.com/JiRaska/open-bank-oss/issues/20392)) ([b046fbb](https://github.com/JiRaska/open-bank-oss/commit/b046fbb95523303e538e96c44d10d2d7e9fbfe22))
+
 ## [1.22.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.0...customer-edge-v1.22.1) (2026-12-23)
 
 

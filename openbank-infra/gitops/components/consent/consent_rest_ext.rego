@@ -92,6 +92,25 @@ allowed_reasons contains "service-consent-m2m" if {
 	input.action in {"consent.read", "consent.validate", "consent.activate", "consent.reject"}
 }
 
+# #15016: psd2-service runs the third-party consent ceremony with its OWN client, not the shared one.
+# Policy cannot see the grantee type of a stored consent, so consent-service confines this identity to
+# TPP consents and PSD2 scopes, and activation to the challenge signed for that consent
+# (ThirdPartyConsentScope, ConsentService.activateConsent). No consent.list: it opens a party's
+# consents of every kind.
+allowed_reasons contains "service-consent-psd2" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-psd2")
+	input.action in {
+		"consent.read",
+		"consent.validate",
+		"consent.grant",
+		"consent.revoke",
+		"consent.activate",
+		"consent.reject",
+	}
+}
+
 # ADR-0206: narrow, resource-scoped exception to the "M2M never grants/revokes" stance above.
 # party-service forwards the mobile app's marketing-consent toggle here (ADR-0198/ADR-0205) —
 # it authenticates via the SAME shared M2M client as every other backend service, so this rule

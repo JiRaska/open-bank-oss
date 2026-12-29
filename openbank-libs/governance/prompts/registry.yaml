@@ -170,8 +170,9 @@ charters:
 
   - id: vuln-intel-watcher
     status: registered
-    prompts: [system.v1]
-    source: openbank-vuln-intel-watcher LlmTriageNoteWriter (systemPrompt, packaged by build.gradle.kts)
+    # v2 names the CVE Program as a second record source. v1 has shipped, so it stays unchanged.
+    prompts: [system.v1, system.v2]
+    source: openbank-vuln-intel-watcher LlmTriageNoteWriter (loads system.v2, packaged by build.gradle.kts)
     placeholders: []
 
   - id: treasury-dealing-assistant

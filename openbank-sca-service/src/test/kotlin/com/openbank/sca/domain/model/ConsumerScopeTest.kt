@@ -68,6 +68,23 @@ class ConsumerScopeTest {
         assertThat(statutory.permits(wrongPurpose)).isFalse()
     }
 
+    @Test
+    fun `only psd2 spends a psd2 challenge, and psd2 spends nothing else`() {
+        val psd2 = ConsumerScope.Reserved(ReservedNamespace.PSD2)
+        val id = UUID.randomUUID()
+        val payment = approval("psd2-payment:$id")
+        val consent = approval("psd2-consent:$id").copy(purpose = ScaPurpose.CONSENT_GRANT)
+        listOf(payment, consent).forEach { challenge ->
+            assertThat(psd2.permits(challenge)).isTrue()
+            assertThat(general.permits(challenge)).isFalse()
+            assertThat(pension.permits(challenge)).isFalse()
+        }
+        listOf("psd2-payment:", "psd2-refund:$id", "psd2-payment:$id:x", "pension-exit:abc", "$id", null)
+            .forEach { assertThat(psd2.permits(approval(it))).`as`(it.toString()).isFalse() }
+        assertThat(psd2.permits(payment.copy(purpose = ScaPurpose.PAYMENT_INITIATION))).isFalse()
+        assertThat(psd2.permits(approval(null).copy(purpose = ScaPurpose.CONSENT_GRANT))).isFalse()
+    }
+
     // --- ADR-0385 D3: MCP_CLIENT_CONNECT ---
     private val mcp = ConsumerScope.Reserved(ReservedNamespace.MCP_CONNECT)
 

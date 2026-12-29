@@ -37,6 +37,8 @@ import com.openbank.lending.domain.model.LoanRateIndex
 import com.openbank.lending.domain.model.LoanRateTerms
 import com.openbank.lending.domain.model.LoanRateType
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.lending.domain.model.RescheduleRequest
 import com.openbank.lending.domain.model.WriteOffRequest
 import com.openbank.lending.infrastructure.adapter.NoOpOriginationWorkflowPort
@@ -117,6 +119,12 @@ class LendingServiceTest {
             }
         }
         service.repayments = InMemoryLoanRepayments()
+        service.forbearance = object : com.openbank.lending.application.port.out.ForbearanceMeasureRepository {
+            override fun record(measure: com.openbank.lending.domain.model.ForbearanceMeasure): Uni<Unit> {
+                measures += measure
+                return Uni.createFrom().item(Unit)
+            }
+        }
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
             override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
             override fun findUnfinished(loanId: LoanId) =
@@ -1438,6 +1446,57 @@ class LendingServiceTest {
         assertThat(rowsSlot.captured).hasSize(24)
         verify(exactly = 0) { ledger.post(match { it.kind == PostingKind.RESCHEDULE_FORGIVENESS }) }
         verify(exactly = 1) { events.emit(match<LendingOutboxMessage> { it.eventType == "loan.rescheduled" }) }
+    }
+
+    private val measures = mutableListOf<com.openbank.lending.domain.model.ForbearanceMeasure>()
+
+    private fun recordedAt(loanId: LoanId, stage: Ifrs9Stage) = LoanProvisioningRecord(
+        loanId = loanId,
+        period = "2026-03-31",
+        asOf = LocalDate.of(2026, 3, 31),
+        outstandingBalance = eur("20000.00"),
+        daysPastDue = 0,
+        bucket = com.openbank.libs.lending.DelinquencyBucket.CURRENT,
+        stage = stage,
+        expectedCreditLoss = eur("0.00"),
+        createdAt = OffsetDateTime.now(clock),
+        modelVersion = "test-v1",
+    )
+
+    @Test
+    fun `reschedule records the granted measure with the assessment that stood at grant`() {
+        val expected = mapOf(Ifrs9Stage.STAGE_3 to true, Ifrs9Stage.STAGE_2 to false, null to null)
+        for ((stage, wasNonPerforming) in expected) {
+            measures.clear()
+            val loanId = LoanId.random()
+            val loan = activeLoan(loanId)
+            mockRescheduleHappyPath(loanId, loan, twoInstallmentSchedule(loanId))
+            every { provisioning.findLatestByLoan(loanId) } returns
+                Uni.createFrom().item(stage?.let { recordedAt(loanId, it) })
+
+            service.reschedule(loanId, rescheduleRequest(), "carol").await().indefinitely()
+
+            val measure = measures.single()
+            assertThat(measure.loanId).isEqualTo(loanId)
+            assertThat(measure.loanVersion).isEqualTo(loan.version + 1)
+            assertThat(measure.wasNonPerforming).isEqualTo(wasNonPerforming)
+            assertThat(measure.grantedBy).isEqualTo("carol")
+            assertThat(measure.grantedOn)
+                .isEqualTo(com.openbank.libs.domain.calendar.AccountingClock.bank(clock).today())
+        }
+    }
+
+    @Test
+    fun `a refused reschedule records no forbearance measure`() {
+        val loanId = LoanId.random()
+        every { loans.findById(loanId) } returns
+            Uni.createFrom().item(activeLoan(loanId).copy(status = LoanStatus.CLOSED))
+
+        assertThatThrownBy {
+            service.reschedule(loanId, rescheduleRequest(), "carol").await().indefinitely()
+        }.isInstanceOf(IllegalStateException::class.java)
+
+        assertThat(measures).isEmpty()
     }
 
     @Test
@@ -2808,6 +2867,33 @@ class LendingServiceTest {
         assertThat(json["spread"].asText()).isEqualTo("0.025")
         assertThat(json["resetFrequencyMonths"].asInt()).isEqualTo(3)
         assertThat(json["nextResetDate"].asText()).isEqualTo(firstDue.plusMonths(3).toString())
+    }
+
+    @Test
+    fun `disbursement carries the product IR pin of the application's revision onto the loan`() {
+        val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
+        listOf(ProductIrPin.signed(identity), ProductIrPin.NO_IR, ProductIrPin.INCOMPLETE, null).forEach { pin ->
+            val app = proposedApplication().copy(
+                status = OriginationState.READY_TO_DISBURSE,
+                decidedBy = "bob",
+                catalogSnapshot = CatalogLoanSnapshot(
+                    UUID.randomUUID(),
+                    identity.revisionId,
+                    "c".repeat(64),
+                    2,
+                    productIr = pin,
+                ),
+            )
+            every { applications.findById(app.id) } returns Uni.createFrom().item(app)
+            every { loans.save(any()) } answers { Uni.createFrom().item(firstArg<Loan>()) }
+            every { installments.saveAll(any()) } answers { Uni.createFrom().item(firstArg<List<LoanInstallment>>()) }
+            stubClaim()
+            every { ledger.post(any()) } returns Uni.createFrom().item(Unit)
+            every { events.emit(any<LendingOutboxMessage>()) } returns Uni.createFrom().item(Unit)
+            stubBorrowerCreditSucceeds()
+
+            assertThat(service.disburse(app.id, "dave").await().indefinitely().productIr).isEqualTo(pin)
+        }
     }
 
     @Test

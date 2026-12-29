@@ -72,6 +72,26 @@ object ProductStateTransition {
         }
     }
 
+    /**
+     * [applyPosting] for a posting accepted with [instructions], after [apply] of those. When they allocated
+     * it as a loan repayment they already moved the due amounts by it, so it is no deposit and leaves
+     * [ProductState.balance]; any other posting moves the balance.
+     */
+    fun applyAccepted(
+        state: ProductState,
+        posting: Posting,
+        instructions: List<Instruction>,
+        on: LocalDate,
+    ): ProductState {
+        val receivables = RepaymentComponent.entries.map { it.accountingClass }
+        val allocated = instructions.any { i ->
+            i is Instruction.Post &&
+                i.lines.any { it.accountingClass in receivables }
+        }
+        if (!allocated) return applyPosting(state, posting, on)
+        return state.copy(events = state.events + AccountEvent(posting.kind, on, posting.amount))
+    }
+
     /** Applies a customer posting (the thing a `prePosting` hook was asked about) once it is accepted. */
     fun applyPosting(state: ProductState, posting: Posting, on: LocalDate): ProductState {
         val signed = if (posting.direction == PostingDirection.CREDIT) posting.amount else posting.amount.negate()

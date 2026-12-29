@@ -13,6 +13,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -64,8 +65,8 @@ class TieOutFreshnessWatchdog(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun checkFreshness() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val latest = runRepository.findLatest()
                 if (latest == null) {
                     log.error(
@@ -98,10 +99,15 @@ class TieOutFreshnessWatchdog(
                         )
                     }
                 }
-                liveness?.recordSuccess()
-            } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-                log.errorf(ex, "Tie-out freshness check failed: %s", ex.message)
             }
+            if (ran != null) {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
+            log.errorf(ex, "Tie-out freshness check failed: %s", ex.message)
         }
     }
 

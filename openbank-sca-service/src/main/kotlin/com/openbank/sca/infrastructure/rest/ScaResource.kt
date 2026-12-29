@@ -145,6 +145,10 @@ data class ScaChallengeResponse(
     val onBehalfOfPartyId: UUID? = null,
     /** Whose enrolled device decided this challenge (#10281 item 3); null while undecided. */
     val decidedByPartyId: UUID? = null,
+    /** The business object the signature covers, so a reader can tell WHICH one was approved (#15016). */
+    val approvalRequestId: String? = null,
+    /** What the device signed about a payment or a request; null when the challenge links nothing. */
+    val linking: SignedLinkingResponse? = null,
 ) {
     companion object {
         fun from(c: ScaChallenge) = ScaChallengeResponse(
@@ -160,9 +164,22 @@ data class ScaChallengeResponse(
             maxAttempts = c.maxAttempts,
             onBehalfOfPartyId = c.onBehalfOfPartyId,
             decidedByPartyId = c.decidedByPartyId,
+            approvalRequestId = c.dynamicLinkingData?.approvalRequestId,
+            linking = c.dynamicLinkingData?.let {
+                SignedLinkingResponse(it.amount, it.currency, it.creditorIban, it.approvalRequestId, it.payloadSha256)
+            },
         )
     }
 }
+
+/** A service that relies on a consumed challenge compares these with its own instruction. */
+data class SignedLinkingResponse(
+    val amount: String?,
+    val currency: String?,
+    val creditorIban: String?,
+    val approvalRequestId: String?,
+    val payloadSha256: String?,
+)
 
 /**
  * A pending SCA challenge projected for the app's approval list (#8): the dynamic-linking data

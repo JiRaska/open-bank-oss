@@ -348,6 +348,12 @@ ENV BUILD_VERSION=$BUILD_VERSION \
     BUILD_GIT_SHA=$BUILD_GIT_SHA \
     BUILD_DATE=$BUILD_DATE
 
+# The pinned Node base ships busybox 1.38.0-r9, which carries CVE-2026-38753, CVE-2026-38755,
+# CVE-2026-124747 and CVE-2025-60876. Upgrade the runtime packages and fail the build unless the
+# fixed revision is installed, so a stale cached layer cannot ship the old one.
+RUN apk upgrade --no-cache \
+ && apk info -e 'busybox>=1.38.0-r13'
+
 # The standalone Next.js server only needs Node. The base image's unused package
 # manager embeds tar and other installation-time libraries. Keep the build stages
 # intact and remove those tools from the final image rather than shipping them.

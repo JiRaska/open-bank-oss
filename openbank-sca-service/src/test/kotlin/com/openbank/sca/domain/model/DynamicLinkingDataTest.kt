@@ -39,6 +39,14 @@ class DynamicLinkingDataTest {
         }
 
         @Test
+        fun `an amount outside the accepted bounds authorises nothing, not even itself`() {
+            listOf("1E9999", "1E-9999", "1".repeat(31)).forEach {
+                val dl = DynamicLinkingData(it, "CZK", null, null, null)
+                assertThat(dl.authorises(it, "CZK", null)).`as`(it).isFalse()
+            }
+        }
+
+        @Test
         fun `currency comparison is case-insensitive`() {
             val dl = DynamicLinkingData("100.00", "czk", null, null, null)
             assertThat(dl.authorises("100.00", "CZK", null)).isTrue()
@@ -65,10 +73,10 @@ class DynamicLinkingDataTest {
         }
 
         @Test
-        fun `null creditorIban on the signed data matches any caller-supplied creditor`() {
-            // When the signing data carries no IBAN the field is not bound — e.g. login challenge.
+        fun `a challenge that signed no creditor authorises only an operation that names none`() {
             val dl = DynamicLinkingData("100.00", "CZK", null, null, null)
-            assertThat(dl.authorises("100.00", "CZK", "CZ6508000000192000145399")).isTrue()
+            assertThat(dl.authorises("100.00", "CZK", "CZ6508000000192000145399")).isFalse()
+            assertThat(dl.authorises("100.00", "CZK", null)).isTrue()
         }
 
         @Test

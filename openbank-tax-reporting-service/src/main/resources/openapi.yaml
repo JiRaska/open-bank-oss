@@ -11,7 +11,7 @@ info:
   # /{id}/artefact (the attested canonical content, SHA-256 == contentHash).
   # 1.8.0: correction (#19214) — totalTaxAmount of a filing and of an observed remittance is a JSON
   # number. It was declared a string, but the service has only ever written a number.
-  version: 1.8.0
+  version: 1.9.0
   description: >
     §38d Vyúčtování daně vybírané srážkou podle zvláštní sazby daně — the platform's system of
     record for the monthly withholding-tax return (ADR-0180). Consumes
@@ -261,6 +261,25 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '503':
           description: Reporting start or fund roster is unconfigured; deadline status is unavailable
+
+  /api/v1/statutory-returns/deadline-status:
+    get:
+      tags: [StatutoryReturn]
+      summary: Missed deadlines as far as the declared configuration reaches, and the returns it could not judge
+      description: >-
+        Unlike /breaches, one undeclared input does not withhold the whole answer. `breaches` is the
+        complete list only when `complete` is true; every periodic return whose never-started periods
+        could not be judged is named in `unchecked` with the reason. A working-day feed with no start of
+        its own is not live and appears in neither list.
+      operationId: getStatutoryReturnDeadlineStatus
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeadlineStatusResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/v1/statutory-returns/capability:
     get:
@@ -743,6 +762,24 @@ components:
         dataSourceAvailable: { type: boolean }
         wireFormatAvailable: { type: boolean }
         note: { type: string }
+    DeadlineStatusResponse:
+      type: object
+      required: [complete, breaches, unchecked]
+      properties:
+        complete: { type: boolean, description: False while any return is listed in unchecked }
+        breaches:
+          type: array
+          items: { $ref: '#/components/schemas/ReturnBreachResponse' }
+        unchecked:
+          type: array
+          items: { $ref: '#/components/schemas/UncheckedReturnResponse' }
+    UncheckedReturnResponse:
+      type: object
+      required: [catalogueId, returnCode, reason]
+      properties:
+        catalogueId: { type: string }
+        returnCode: { type: string }
+        reason: { type: string, enum: [REPORTING_START_NOT_DECLARED, FUND_ROSTER_NOT_DECLARED] }
     ReturnBreachResponse:
       type: object
       required: [catalogueId, returnCode, entityId, period, dueDate, kind]

@@ -68,15 +68,54 @@ export type ReturnBreach = z.infer<typeof breachSchema>
 export type ReturnCatalogue = z.infer<typeof catalogueSchema>
 export type ReturnDefinition = z.infer<typeof returnDefinitionSchema>
 
-/** Deadline monitoring: a list, or UNKNOWN with the backend's own reason (e.g. 503 fund roster not configured). */
-export type BreachState = { known: true; items: ReturnBreach[] } | { known: false; reason: string | null; denied?: boolean }
+export const deadlineStatusSchema = z.object({
+  complete: z.boolean(),
+  breaches: z.array(breachSchema),
+  unchecked: z.array(z.object({ catalogueId: z.string(), returnCode: z.string(), reason: z.string() })),
+})
+
+export type UncheckedReturn = z.infer<typeof deadlineStatusSchema>['unchecked'][number]
+
+/**
+ * Deadline monitoring: what the service established plus the returns it could not judge, or UNKNOWN.
+ * `items` is the whole list only while `unchecked` is empty.
+ */
+export type BreachState =
+  | { known: true; items: ReturnBreach[]; unchecked: UncheckedReturn[] }
+  | { known: false; reason: string | null; denied?: boolean }
 
 export const statutoryReturnsUrl = (path = '') => svcUrl(service, `${base}${path}`)
+
+const historySchema = z.object({
+  data: z.array(returnSchema),
+  pagination: z.object({ hasNextPage: z.boolean(), nextCursor: z.string().nullish() }),
+})
+type HistoryRead = Awaited<ReturnType<typeof getJson<z.infer<typeof historySchema>>>>
+const HISTORY_PAGE = 200
+const HISTORY_PAGES = 10
+
+/** Every revision, read page by page; past the limit the result says it is cut instead of looking whole. */
+async function loadRevisions() {
+  const returns: StatutoryReturn[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < HISTORY_PAGES; page++) {
+    const query: URLSearchParams = new URLSearchParams({ limit: String(HISTORY_PAGE), ...(cursor ? { cursor } : {}) })
+    const result: HistoryRead = await getJson(statutoryReturnsUrl(`/history?${query}`), historySchema)
+    if (!result.ok) return result
+    returns.push(...result.data.data)
+    cursor = result.data.pagination.nextCursor ?? null
+    if (!cursor) break
+  }
+  // History arrives by assembly time; the workbench lists the newest period first.
+  returns.sort((a, b) => b.period.localeCompare(a.period) || a.returnCode.localeCompare(b.returnCode)
+    || a.entityId.localeCompare(b.entityId) || b.revision - a.revision)
+  return { ok: true as const, data: returns, truncated: cursor !== null }
+}
 
 export async function loadStatutoryReturns() {
   const [capability, returns, catalogues, breaches] = await Promise.all([
     getJson(statutoryReturnsUrl('/capability'), capabilitySchema),
-    getJson(statutoryReturnsUrl(), z.array(returnSchema)),
+    loadRevisions(),
     getJson(statutoryReturnsUrl('/catalogues'), z.array(catalogueSchema)),
     loadBreaches(),
   ])
@@ -87,6 +126,7 @@ export async function loadStatutoryReturns() {
     data: {
       capability: capability.data,
       returns: returns.data,
+      truncated: returns.truncated,
       // A catalogue failure must not hide built revisions; null renders as "catalogue unavailable".
       catalogues: catalogues.ok ? catalogues.data : null,
       breaches,
@@ -95,16 +135,16 @@ export async function loadStatutoryReturns() {
 }
 
 /**
- * Deadline monitoring fails closed on its own (503 until a reporting start and fund roster are
- * configured, ADR-0336). That must not hide the returns themselves, and it must not read as "no
- * missed deadline" either: `known: false` means UNKNOWN, an empty list means none.
+ * The deadline check answers as far as its configuration reaches and names what it could not judge
+ * (ADR-0336). A failed read must not hide the returns themselves, and neither it nor an unjudged
+ * return may read as "no missed deadline": only an empty list with nothing unchecked means none.
  */
 export async function loadBreaches(): Promise<BreachState> {
   try {
-    const res = await fetch(statutoryReturnsUrl('/breaches'), { cache: 'no-store' })
+    const res = await fetch(statutoryReturnsUrl('/deadline-status'), { cache: 'no-store' })
     if (!res.ok) return { known: false, reason: await errorText(res), denied: res.status === 403 }
-    const parsed = z.array(breachSchema).safeParse(await res.json())
-    return parsed.success ? { known: true, items: parsed.data } : { known: false, reason: null }
+    const parsed = deadlineStatusSchema.safeParse(await res.json())
+    return parsed.success ? { known: true, items: parsed.data.breaches, unchecked: parsed.data.unchecked } : { known: false, reason: null }
   } catch {
     return { known: false, reason: null }
   }

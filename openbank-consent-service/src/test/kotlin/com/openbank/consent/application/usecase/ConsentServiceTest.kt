@@ -496,7 +496,7 @@ class ConsentServiceTest {
         assertThrows<ConsentScaChallengeMismatchException> {
             runBlocking { service.activateConsent(consentId, scaSessionId) }
         }
-        coVerify(exactly = 0) { consentRepository.saveSuperseding(any(), any(), any()) }
+        coVerify(exactly = 0) { consentRepository.saveDecision(any(), any(), any()) }
     }
 
     @Test
@@ -519,14 +519,14 @@ class ConsentServiceTest {
         coEvery { scaChallengeClient.getChallenge(scaSessionId) } returns
             ScaChallengeSnapshot(scaSessionId, partyId, "CONSENT_GRANT", "COMPLETED")
         coEvery { consentRepository.findActiveByGranteeAndParty(granteeId, partyId) } returns emptyList()
-        coEvery { consentRepository.saveSuperseding(capture(saved), any(), any()) } answers { firstArg() }
+        coEvery { consentRepository.saveDecision(capture(saved), any(), any()) } answers { firstArg() }
 
         val result = service.activateConsent(consentId, scaSessionId)
 
         assertThat(result.status).isEqualTo(ConsentStatus.ACTIVE)
         assertThat(saved.captured.scaSessionId).isEqualTo(scaSessionId)
         coVerify(exactly = 1) {
-            consentRepository.saveSuperseding(
+            consentRepository.saveDecision(
                 match<Consent> { it.status == ConsentStatus.ACTIVE },
                 match<ConsentGranted> { it.aggregateId == consentId && it.partyId == partyId },
                 match<List<Pair<Consent, ConsentSuperseded>>> { it.isEmpty() },
@@ -546,15 +546,16 @@ class ConsentServiceTest {
     @Test
     fun `rejectConsent persists the status change and ConsentRejected to the outbox atomically`(): Unit = runBlocking {
         coEvery { consentRepository.findById(consentId) } returns consent(status = ConsentStatus.PENDING_SCA)
-        coEvery { consentRepository.save(any(), any()) } answers { firstArg() }
+        coEvery { consentRepository.saveDecision(any(), any(), any()) } answers { firstArg() }
 
         val result = service.rejectConsent(consentId, "declined")
 
         assertThat(result.status).isEqualTo(ConsentStatus.REJECTED)
         coVerify(exactly = 1) {
-            consentRepository.save(
+            consentRepository.saveDecision(
                 match<Consent> { it.status == ConsentStatus.REJECTED },
                 match<ConsentRejected> { it.aggregateId == consentId && it.reason == "declined" },
+                emptyList(),
             )
         }
     }

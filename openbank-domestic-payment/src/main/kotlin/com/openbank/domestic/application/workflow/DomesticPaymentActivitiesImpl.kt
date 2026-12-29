@@ -9,6 +9,7 @@ import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AmlCasePort
 import com.openbank.domestic.application.port.out.CustomerNotificationPort
+import com.openbank.domestic.application.port.out.DebtorStanding
 import com.openbank.domestic.application.port.out.DomesticBookingWrites
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
@@ -16,6 +17,7 @@ import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
@@ -25,6 +27,7 @@ import com.openbank.domestic.application.port.out.SettlementPort
 import com.openbank.domestic.application.port.out.SettlementRefusedException
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.port.out.customerSafeReason
+import com.openbank.domestic.application.port.out.mayTellOwner
 import com.openbank.domestic.application.usecase.CzechDomesticIban
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -40,6 +43,8 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -51,6 +56,9 @@ private const val PAYMENT_STATUS_CHANGED_EVENT = "domestic.payment.status-change
 private const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
 private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
 private const val ALERT_FRAUD_REVIEW = "FRAUD_REVIEW"
+private const val DEBTOR_MAY_NOT_BE_DEBITED = "debtor account may not be debited"
+private const val NOT_FINISHED = "rejected before transmission: processing did not finish in time"
+private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required check did not complete in time"
 
 /** As long as one settlement attempt, which asks the same question. */
 private const val PAYEE_LOOKUP_TIMEOUT_MS = 8_000L
@@ -80,11 +88,16 @@ open class DomesticPaymentActivitiesImpl(
     // default; turning it on is a risk-team decision after shadow calibration (ADR-0084 §4.2).
     @ConfigProperty(name = "openbank.domestic.fraud.enforcement-enabled", defaultValue = "false")
     private val fraudEnforcementEnabled: Boolean,
+    private val debtorStanding: DebtorStandingCheck,
+    private val noticeRetry: PaymentFailedNoticeRetryPort,
 ) : DomesticPaymentActivities {
 
     private val log = Logger.getLogger(DomesticPaymentActivitiesImpl::class.java)
 
     protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
+
+    /** Read on the activity's own thread, before [vtx] leaves it. */
+    protected open fun currentAttempt(): ActivityAttempt = ActivityAttempt.current()
 
     override fun screenPayment(paymentId: UUID): ScreeningDecision = vtx {
         val payment = paymentRepository.findById(paymentId)
@@ -204,11 +217,14 @@ open class DomesticPaymentActivitiesImpl(
      * and always records [DomesticRejectReason.SANCTIONS_HIT]; telling the customer their payment
      * was stopped by a financial-crime control is tipping-off. Whether they should instead receive
      * a neutral "we could not complete this, please contact us" is a compliance decision, not a
-     * mapping — see #8432. [customerSafeReason] would render those three reasons harmlessly
-     * anyway, but the guard that matters is this call site, not the string.
+     * mapping — see #8432. [mayTellOwner] holds the same line for a scheme code that maps to one of
+     * those reasons.
      *
      * The recipient is the account OWNER, not [DomesticPayment.actorId]: for a delegated payment
      * the actor is the dispositor, and it is the owner whose money did not move.
+     *
+     * If the owner cannot be resolved now, which is the rule while account-service is down, or the notice cannot
+     * be handed over, a run of its own repeats it ([PaymentFailedNoticeRetryPort]).
      *
      * Failure is swallowed. A notification that cannot be published must never fail the activity —
      * Temporal would retry it, and the retry would re-run bookkeeping for a verdict already
@@ -216,22 +232,28 @@ open class DomesticPaymentActivitiesImpl(
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun notifyPaymentFailed(payment: DomesticPayment, reason: DomesticRejectReason?) {
+        if (!mayTellOwner(reason)) {
+            log.warnf("Payment %s was rejected without a customer notice; what to tell is a staff decision", payment.id)
+            return
+        }
         try {
             val ownerPartyId = accountLookupPort.findPartyByAccountId(payment.debtorAccountId)
-            if (ownerPartyId == null) {
-                log.warnf(
-                    "Payment %s was rejected but its account owner could not be resolved — " +
-                        "the customer will not be told (#8432)",
-                    payment.id,
+            if (ownerPartyId != null) {
+                customerNotificationPort.notifyPaymentFailed(
+                    paymentId = payment.id,
+                    partyId = ownerPartyId,
+                    amount = payment.amount.amount,
+                    currency = payment.currency,
+                    reason = customerSafeReason(reason),
                 )
                 return
             }
-            customerNotificationPort.notifyPaymentFailed(
-                partyId = ownerPartyId,
-                amount = payment.amount.amount,
-                currency = payment.currency,
-                reason = customerSafeReason(reason),
-            )
+            log.warnf("Payment %s was rejected but its account owner could not be resolved", payment.id)
+        } catch (e: Exception) {
+            log.warnf(e, "Payment %s was rejected but the customer notice could not be handed over", payment.id)
+        }
+        try {
+            withContext(Dispatchers.IO) { noticeRetry.schedule(payment.id) }
         } catch (e: Exception) {
             log.warnf(e, "Payment %s rejection recorded but the customer notification failed (#8432)", payment.id)
         }
@@ -339,21 +361,21 @@ open class DomesticPaymentActivitiesImpl(
         Unit
     }
 
-    override fun submitScheme(paymentId: UUID): DomesticPaymentStatus = vtx {
-        if (!schemeSubmissionEnabled) return@vtx DomesticPaymentStatus.VALIDATED
+    override fun submitScheme(paymentId: UUID): DomesticPaymentStatus {
+        val attempt = currentAttempt()
+        return vtx { submitOnce(paymentId, attempt) }
+    }
+
+    private suspend fun submitOnce(paymentId: UUID, attempt: ActivityAttempt): DomesticPaymentStatus {
+        if (!schemeSubmissionEnabled) return DomesticPaymentStatus.VALIDATED
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during submitScheme activity")
-        if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx payment.status
+        if (payment.status != DomesticPaymentStatus.VALIDATED) return payment.status
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
         if (payment.schemeDispatchedAt == null) {
-            when (accountLookupPort.inHousePayeeRefusal(payment)) {
-                InHousePayeeRefusal.MISSING ->
-                    return@vtx rejectBeforeSubmission(payment, "AC01", "its payee does not exist")
-                InHousePayeeRefusal.NOT_CREDITABLE ->
-                    return@vtx rejectBeforeSubmission(payment, "AC04", "its payee cannot be credited")
-                InHousePayeeRefusal.NONE -> Unit
-            }
+            refusedByStanding(payment, attempt)?.let { return it }
+            refusedByPayee(payment)?.let { return it }
         }
 
         // #4218. VALIDATED alone does not mean "not yet submitted": until this guard existed, a
@@ -376,7 +398,7 @@ open class DomesticPaymentActivitiesImpl(
         // either way is worse than stopping. Recovering it is an operator action against the
         // scheme's own record — see the index the migration adds.
         if (!paymentRepository.claimSchemeDispatch(paymentId, Instant.now(clock))) {
-            return@vtx statusAfterRefusedClaim(paymentId)
+            return statusAfterRefusedClaim(paymentId)
         }
 
         // The catch covers the GATEWAY CALL ONLY (#4218). It used to wrap the status write below as
@@ -394,20 +416,51 @@ open class DomesticPaymentActivitiesImpl(
                 paymentRepository.clearSchemeDispatch(paymentId)
                 log.warnf(ex, "Scheme gateway unreachable for payment %s; holding in VALIDATED", paymentId)
             }
-            return@vtx DomesticPaymentStatus.VALIDATED
+            return DomesticPaymentStatus.VALIDATED
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
             // SchemeGatewayPort's contract is fail-closed, so reaching here means the adapter itself
             // broke its contract. That tells us nothing about whether the pacs.008 was delivered, so
             // it is the ambiguous case: hold, keep the marker, never re-submit.
             log.ambiguousDispatch(paymentId, ex)
-            return@vtx DomesticPaymentStatus.VALIDATED
+            return DomesticPaymentStatus.VALIDATED
         }
 
         // What follows is local bookkeeping of a verdict we already hold. It is deliberately
         // NOT inside a catch: swallowing a failure here is exactly what merged "never submitted"
         // with "submitted, bookkeeping failed". Let it propagate — Temporal retries the activity,
         // and the marker above makes that retry safe.
-        recordSchemeVerdict(payment, outcome)
+        return recordSchemeVerdict(payment, outcome)
+    }
+
+    /**
+     * ADR-0374 D4: the debtor account must be one that may be debited now. Null means go on.
+     *
+     * No answer never sends the payment. The attempt fails and is repeated after [DebtorStandingRetry]'s own
+     * delay; the last one rejects the payment as a technical failure, because nothing re-drives a payment
+     * left VALIDATED and a delegated spend would stay reserved with it.
+     */
+    private suspend fun refusedByStanding(payment: DomesticPayment, attempt: ActivityAttempt): DomesticPaymentStatus? =
+        when (debtorStanding.check(payment.id, payment.debtorAccountId)) {
+            DebtorStanding.MAY_DEBIT -> null
+            DebtorStanding.MAY_NOT_DEBIT ->
+                rejectUnsent(payment, DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
+            DebtorStanding.UNAVAILABLE -> {
+                DebtorStandingRetry.nextDelay(attempt)
+                    ?.let { delay -> throw DebtorStandingRetry.failure(payment.id, attempt, delay) }
+                rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, DEBTOR_NOT_CHECKED)
+                    .also { debtorStanding.recordGivenUp() }
+            }
+        }
+
+    /** #19345, #19363: an in-house payee that does not exist or cannot be credited. Null means go on. */
+    private suspend fun refusedByPayee(payment: DomesticPayment): DomesticPaymentStatus? {
+        val reasonCode = when (accountLookupPort.inHousePayeeRefusal(payment)) {
+            InHousePayeeRefusal.MISSING -> "AC01"
+            InHousePayeeRefusal.NOT_CREDITABLE -> "AC04"
+            InHousePayeeRefusal.NONE -> return null
+        }
+        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = reasonCode, transmitted = false)
+        return rejectUnsent(payment, rejectReasonFor(reasonCode), rejectDetailFor(verdict))
     }
 
     /** Writes the scheme's verdict and opens the booking obligation if it accepted. A failure here propagates. */
@@ -461,18 +514,18 @@ open class DomesticPaymentActivitiesImpl(
     }
 
     /**
-     * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told as for AC01.
+     * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told what
+     * [customerSafeReason] allows for [reason], which names no control.
      * If another attempt claims the dispatch first, the write throws and the retry reads the row again.
+     * With [tellOwner] false nobody is told, whatever the reason.
      */
-    private suspend fun rejectBeforeSubmission(
+    private suspend fun rejectUnsent(
         payment: DomesticPayment,
-        reasonCode: String,
-        why: String,
+        reason: DomesticRejectReason,
+        detail: String?,
+        tellOwner: Boolean = true,
     ): DomesticPaymentStatus {
-        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = reasonCode, transmitted = false)
-        val reason = rejectReasonFor(verdict.reasonCode)
-        val updated =
-            payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, rejectDetailFor(verdict), clock = clock)
+        val updated = payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, detail, clock = clock)
         paymentRepository.rejectUndispatched(
             updated,
             OutboxMessage(
@@ -481,9 +534,33 @@ open class DomesticPaymentActivitiesImpl(
                 payload = eventPublisher.statusChangedPayload(payment, updated),
             ),
         )
-        log.infof("In-house payment %s REJECTED before submission: %s", payment.id, why)
-        notifyPaymentFailed(updated, reason)
+        log.infof("Payment %s REJECTED before submission (%s): %s", payment.id, reason, detail)
+        if (tellOwner) notifyPaymentFailed(updated, reason)
         return updated.status
+    }
+
+    /**
+     * Not an activity: for a payment whose run failed at [step]. Rejects it if it is VALIDATED and carries no
+     * dispatch claim, and answers whether it did. Throws if the payment is claimed or changed in the meantime.
+     *
+     * A rejection a control had already decided keeps its reason and, as in the run, tells the customer nothing.
+     * If it is unclear whether one objected, the customer is told nothing either: that is for staff to decide.
+     */
+    open suspend fun rejectNeverSent(paymentId: UUID, step: FailedStep): Boolean {
+        val payment = paymentRepository.findById(paymentId)
+        if (payment?.status != DomesticPaymentStatus.VALIDATED || payment.schemeDispatchedAt != null) return false
+        when (step) {
+            FailedStep.NoObjection -> rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED)
+            is FailedStep.FraudRejection -> {
+                rejectUnsent(payment, DomesticRejectReason.FRAUD_SUSPECTED, detail = null, tellOwner = false)
+                fraudEnforcementMetrics.recordRejection(step.cause)
+            }
+            FailedStep.SanctionsRejection ->
+                rejectUnsent(payment, DomesticRejectReason.SANCTIONS_HIT, detail = null, tellOwner = false)
+            is FailedStep.Unclear ->
+                rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED, tellOwner = false)
+        }
+        return true
     }
 
     /**
@@ -654,6 +731,8 @@ private fun rejectReasonFor(reasonCode: String?): DomesticRejectReason = when (r
     "AC04", "AC06" -> DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED
     "RC01" -> DomesticRejectReason.INVALID_BANK_CODE
     "AM05" -> DomesticRejectReason.INSUFFICIENT_FUNDS
+    // Regulatory reason, as on the SEPA rail: no notice, and the customer channel shows DECLINED without detail.
+    "RR04" -> DomesticRejectReason.AML_HOLD
     else -> DomesticRejectReason.TECHNICAL_ERROR
 }
 

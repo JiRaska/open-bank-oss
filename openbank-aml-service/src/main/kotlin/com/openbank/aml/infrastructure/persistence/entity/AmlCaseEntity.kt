@@ -84,6 +84,13 @@ class AmlCaseEntity : PanacheEntity() {
     @Column(name = "movement_service", length = 64)
     var movementService: String? = null
 
+    /** V21: who created the held payment, written once by the hold intake. */
+    @Column(name = "payment_initiated_by", updatable = false)
+    var paymentInitiatedBy: String? = null
+
+    @Column(name = "payment_initiator_person_id", updatable = false)
+    var paymentInitiatorPersonId: String? = null
+
     /** When the resolution sweep last tried and failed to find this case's party; orders the sweep. */
     @Column(name = "party_resolution_attempted_at")
     var partyResolutionAttemptedAt: Instant? = null

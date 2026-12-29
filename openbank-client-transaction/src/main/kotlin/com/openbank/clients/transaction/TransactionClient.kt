@@ -9,10 +9,12 @@ import com.openbank.clients.transaction.model.InitiateTransactionRequest
 import com.openbank.clients.transaction.model.ReverseTransactionRequest
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.clients.transaction.model.TransactionResponse
+import com.openbank.clients.transaction.model.TransactionSearchResult
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import java.io.InputStream
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
@@ -59,6 +61,33 @@ class TransactionClient(private val api: TransactionsApi) {
 
     fun list(accountId: UUID, limit: Int, cursor: String?): Uni<TransactionCallOutcome<TransactionPage>> =
         classify(api.listTransactions(accountId, limit, cursor), TransactionPage::class.java)
+
+    /** `GET /api/v1/transactions/search` for one account, by booking date; a read, like [list]. */
+    fun search(
+        accountId: UUID,
+        dateFrom: LocalDate?,
+        dateTo: LocalDate?,
+        limit: Int,
+        offset: Int,
+    ): Uni<TransactionCallOutcome<TransactionSearchResult>> = classify(
+        api.searchTransactions(
+            accountId = accountId,
+            iban = null,
+            bban = null,
+            referenceNumber = null,
+            endToEndId = null,
+            counterparty = null,
+            status = null,
+            type = null,
+            dateFrom = dateFrom,
+            dateTo = dateTo,
+            amountMin = null,
+            amountMax = null,
+            limit = limit,
+            offset = offset,
+        ),
+        TransactionSearchResult::class.java,
+    )
 
     internal companion object {
         private fun requireCompleted(

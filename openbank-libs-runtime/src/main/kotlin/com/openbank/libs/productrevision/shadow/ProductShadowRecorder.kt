@@ -5,7 +5,10 @@
 package com.openbank.libs.productrevision.shadow
 
 import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Why a legacy decision could not be compared with the product IR (ADR-0352 §6). Each is its own
@@ -45,6 +48,24 @@ enum class ShadowNotComparable {
      * every such input, so in shadow this is the pre-switch signal that the switch is not yet safe.
      */
     IR_FACT_UNSUPPORTED,
+
+    /**
+     * The contract predates the IR pin, so which IR it was sold under is not known, and is not guessed.
+     * Expected for every old contract; it is not [NO_IR], which is a recorded fact about the revision.
+     */
+    PIN_UNKNOWN,
+
+    /** The legacy operation answers a question the IR has no rule for, so there is nothing to compare. */
+    OUT_OF_SCOPE,
+
+    /**
+     * The revision carried an IR when the contract was originated, but without a complete signed identity, so
+     * the contract can never be verified. A defect in the published revision, unlike [NO_IR] and [PIN_UNKNOWN].
+     */
+    PIN_INCOMPLETE,
+
+    /** The comparator itself failed on the input (database, lost claims) until its attempts ran out. */
+    PROCESSING_FAILED,
     ;
 
     val tag: String get() = name.lowercase()
@@ -58,8 +79,11 @@ enum class ShadowNotComparable {
  * - `openbank_product_shadow_compared_total{consumer,product,rule_id}` — decisions compared;
  * - `openbank_product_shadow_diverged_total{consumer,product,rule_id}` — of those, the ones where the
  *   IR decided differently (a subset of compared, never a separate population);
+ * - `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` — last divergence time;
  * - `openbank_product_shadow_not_comparable_total{consumer,reason}` — decisions that could not be
- *   compared, by [ShadowNotComparable].
+ *   compared, by [ShadowNotComparable];
+ * - `openbank_product_shadow_retried_total{consumer,reason}` — attempts that ended in a retry, for a consumer
+ *   that counts `not_comparable` only at an input's final outcome (lending). Never a decision of its own.
  *
  * Cardinality is bounded by construction: `product` is a product code and `rule_id` an IR rule id
  * declared in a revision (at most a few dozen per product); no account, contract or amount is ever
@@ -69,6 +93,8 @@ enum class ShadowNotComparable {
  * A `null` registry disables metrics and changes nothing else.
  */
 class ProductShadowRecorder(private val registry: MeterRegistry?, private val consumer: String) {
+
+    private val lastDivergence = ConcurrentHashMap<Pair<String, String>, AtomicLong>()
 
     init {
         require(CONSUMER.matches(consumer)) { "consumer must be a lower-case service short name" }
@@ -91,11 +117,29 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
             Counter.builder(DIVERGED).tag(TAG_CONSUMER, consumer).tag(TAG_PRODUCT, productCode).tag(TAG_RULE, ruleId)
                 .description("Compared decisions where the product IR decided differently (ADR-0352)")
                 .register(reg).increment()
+            val now = reg.config().clock().wallTime()
+            // Prometheus can first scrape the counter after it has already incremented.
+            lastDivergence.computeIfAbsent(productCode to ruleId) {
+                val timestamp = AtomicLong(now)
+                Gauge.builder(LAST_DIVERGED_TIMESTAMP_SECONDS, timestamp) { it.get() / MILLIS_PER_SECOND }
+                    .tag(TAG_CONSUMER, consumer).tag(TAG_PRODUCT, productCode).tag(TAG_RULE, ruleId)
+                    .description("Unix time of the latest Product IR divergence (ADR-0352)")
+                    .register(reg)
+                timestamp
+            }.accumulateAndGet(now, ::maxOf)
         }
     }
 
     fun notComparable(reason: ShadowNotComparable) {
         notComparableCounter(reason)?.increment()
+    }
+
+    /** One attempt that will be made again; [reason] is a fixed label, never free text. */
+    fun retried(reason: String) {
+        val reg = registry ?: return
+        Counter.builder(RETRIED).tag(TAG_CONSUMER, consumer).tag("reason", reason.lowercase())
+            .description("Shadow comparison attempts that ended in a retry, by reason (ADR-0352)")
+            .register(reg).increment()
     }
 
     /**
@@ -117,7 +161,10 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
         const val INPUTS = "openbank_product_shadow_inputs_total"
         const val COMPARED = "openbank_product_shadow_compared_total"
         const val DIVERGED = "openbank_product_shadow_diverged_total"
+        private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
         const val NOT_COMPARABLE = "openbank_product_shadow_not_comparable_total"
+        const val RETRIED = "openbank_product_shadow_retried_total"
+        private const val MILLIS_PER_SECOND = 1000.0
         private const val TAG_CONSUMER = "consumer"
         private const val TAG_PRODUCT = "product"
         private const val TAG_RULE = "rule_id"

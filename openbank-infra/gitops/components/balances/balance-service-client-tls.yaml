@@ -1,0 +1,26 @@
+# ADR-0406 slice 2: balance-service's client certificate for legal-process-service's private-CA mTLS
+# listener (8443, client auth REQUIRED), used only to verify an admin elevation there
+# (%prod TLS bucket legal-process-authority). Same shape as account-service-client-tls.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: balance-service-client-tls
+  namespace: balances
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: balance-service-client-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  commonName: balance-service.balances.svc
+  usages:
+    - client auth
+    - digital signature
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

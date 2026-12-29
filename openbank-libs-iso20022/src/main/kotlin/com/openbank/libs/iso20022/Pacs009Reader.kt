@@ -39,7 +39,7 @@ class Pacs009Reader {
         doc.documentElement.normalize()
         val root = doc.documentElement
         val sttlmInf = root.requireChild("SttlmInf")
-        val tx = root.requireChild("CdtTrfTxInf")
+        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
         val amountEl = tx.requireChild("IntrBkSttlmAmt")
         val clrSys = sttlmInf.firstByLocal("ClrSys")
         return ReceivedInstitutionCreditTransfer(
@@ -47,8 +47,7 @@ class Pacs009Reader {
             endToEndId = tx.requireText("EndToEndId"),
             transactionId = tx.firstByLocal("TxId")?.textContent?.trim(),
             uetr = tx.firstByLocal("UETR")?.textContent?.trim(),
-            amount = amountEl.textContent.trim().toBigDecimalOrNull()
-                ?: fail("IntrBkSttlmAmt is not a valid amount"),
+            amount = positiveAmount(amountEl.textContent.trim(), "IntrBkSttlmAmt", ::fail),
             currency = amountEl.getAttribute("Ccy").ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
             instructingAgentBic = tx.requireChild("InstgAgt").requireText("BICFI"),
             instructedAgentBic = tx.requireChild("InstdAgt").requireText("BICFI"),

@@ -30,6 +30,8 @@ class PaymentHeldEventEvidenceTest {
             debtorAccountId = UUID.fromString("00000000-0000-0000-0000-000000000402"),
             debtorPartyId = debtorPartyId,
             customerReference = "DOM-401",
+            initiatedBy = "payment-operator",
+            initiatorPersonId = "person-401",
             reasons = listOf("SANCTIONS_POTENTIAL_MATCH"),
             steps = listOf(step),
             heldAt = heldAt,
@@ -42,6 +44,8 @@ class PaymentHeldEventEvidenceTest {
         assertThat(event.caseKey).isEqualTo("payment-hold:401:2")
         assertThat(event.debtorPartyId).isEqualTo(debtorPartyId)
         assertThat(event.customerReference).isEqualTo("DOM-401")
+        assertThat(event.initiatedBy).isEqualTo("payment-operator")
+        assertThat(event.initiatorPersonId).isEqualTo("person-401")
         assertThat(event.reasons).containsExactly("SANCTIONS_POTENTIAL_MATCH")
         assertThat(event.steps).containsExactly(step)
         assertThat(event.review).isEqualTo(2)

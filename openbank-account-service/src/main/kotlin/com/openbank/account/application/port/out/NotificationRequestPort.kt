@@ -33,9 +33,8 @@ interface NotificationRequestPort {
     /**
      * The account is frozen and no money can move.
      *
-     * [reason] is the operator's, rendered to the customer by the template. This is the
-     * notification a customer would want most and the one that has never been sent: an account
-     * freeze is invisible until they try to pay and fail.
+     * The customer learns that the account is frozen and whom to contact. The recorded reason stays
+     * with the account event for staff and audit, so this port does not accept one.
      */
-    suspend fun notifyAccountFrozen(partyId: UUID, accountNumber: String, reason: String)
+    suspend fun notifyAccountFrozen(partyId: UUID, accountNumber: String)
 }

@@ -567,6 +567,28 @@ What that changes, and what it does not:
 | **D**oS / availability | A campaign sweep drives call volume into lending | Reduced, not solved: the check sits at DELIVERY rather than enrolment, so the volume is what is actually being sent today rather than everyone in a segment. Unit cost (one DB read + one analytics call per party) is unchanged and is recorded in #8918. |
 | **T**ampering | A lending outage is read by the caller as permission to market | campaign-service raises rather than answering "not allowed": an outage is retriable infrastructure state, never a customer-policy suppression, so nothing is sent AND nothing is recorded as a distress refusal. |
 
+## 9e-1. Party-service's open-credit read (#15755) — STRIDE supplement
+
+`GET /api/v1/lending/parties/{partyId}/open-credit` is a NEW inbound REST surface. Party-service asks it before a
+GDPR Art. 17 erasure. It is read-only and answers one boolean: whether a loan or an application is unfinished.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another backend service uses the route, or party-service reaches other lending actions through it | OPA rule `service-party-open-credit-read` names ONE action and ONE client, party-service's own, not the shared one. A veto refuses every other principal, staff included, because broader staff rules would admit them. Tests assert it for each staff role, the edge, the shared client and the risk engine. While `AUTHZ_ENFORCE` is off for a caller, the role check on the resource is what holds. |
+| **I**nformation disclosure | A caller enumerates party ids and learns who has credit | The answer carries no loan id, amount or status. The route is not on the customer edge. |
+| **T**ampering / misleading | An outage or an unknown state is read as "no open credit", and the data of a borrower is erased | The route answers or fails; party-service refuses the erasure on any failure. A written-off loan still counts as open, because the claim still exists. So does a declined application whose review is pending. Reviews, applications and loans are read in the order in which credit moves, so credit that moves during the check is not missed. The answer covers one id: party-service asks for merged ids separately. |
+| **R**epudiation | Nobody can show why an erasure was refused | Party-service returns every blocker to the caller and records the erasure requests it accepts. |
+| **D**oS | The read loads lending | One query per erasure request, which is a rare staff action. |
+
+**Network edge.** The generated ingress policy now admits the `party` namespace on the service ports, because
+party-service's manifest declares `LENDING_SERVICE_URL`. Party-service uses the private-CA mTLS listener (8443),
+which requires a client certificate, and presents its own workload certificate.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another pod in the `party` namespace opens a connection to lending | The policy admits a namespace and not a single workload, so it only decides who can connect. Every business route still needs a valid bearer token, and the policy rule above grants this read to party-service's client alone. |
+| **D**oS / availability | The rule is missing in the cluster while party-service already asks | The call is dropped and the erasure is refused; nothing is erased. The rollout order therefore puts this policy before party-service. |
+
 ## 9f. The risk engine's loan-book read (ADR-0314 D4) — STRIDE supplement
 
 `GET /api/v1/lending/loan-book?asOf=` is a NEW inbound REST surface on a money-path service,
@@ -644,8 +666,23 @@ disbursement controls (§7) are passed.
 | **T**ampering | An unreachable lending read is treated as a cure | Engagement clears `ARREARS` only when the read succeeds and `overdue` is false. A missing `overdue` field, a failed call, or a timeout keeps the exclusion and retries the event. |
 | **S**poofing | A plaintext or undeclared caller reaches the route | The deployed URL is HTTPS on 8443. The generated lending ingress admits the `engagement` namespace on 8126 and 8443; an undeclared namespace is still dropped. |
 
+## 9i. Exposure-quality read for FINREP F 18.00 and F 19.00 (#9888) — STRIDE supplement
+
+`GET /api/v1/lending/reporting/exposure-quality?asOf=` is a new inbound REST surface. Finrep-service calls it on lending's private-CA mTLS listener (8443, client auth required). It returns sums by currency, stage, days past due and forbearance. A reschedule now also writes one row to `loan_forbearance_measure`; it moves no money.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another backend uses the route, or finrep reaches other lending actions through it | OPA rule `service-finrep-exposure-quality-read` names one action and one client, finrep's own. A veto refuses every other service account whatever its roles. Tests deny the shared client (also with staff roles), party-service, another `ROLE_API` client and the edge, and deny finrep every other lending action tried. |
+| **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
+| **T**ampering / misleading | A partial assessment is read as the whole book | The answer carries the day's provisioning-cycle status and the number of loans on the book without an assessment. Finrep turns both into data gaps and compares the sums with the ledger. |
+| **T**ampering / misleading | A measure is recorded but its reschedule does not finish | The measure is written before the schedule, keyed by loan and loan version. A retry replaces its facts with its own. A reschedule that is never retried leaves the loan reported as forborne, which overstates forbearance and never hides it. |
+| **R**epudiation | Nobody can show who granted a measure or when | The row holds the authenticated principal, the accounting day and the assessment that stood then. Measures from before this change are recovered from the service's own events and marked as such. |
+| **D**oS | The read loads lending's database | One caller, one day of provisioning rows read through an index on the date (V42), a small aggregated answer. |
+| **T**ampering / misleading | An instance older than V42 serves a reschedule during a rollout and records no measure | The report counts loans with a `loan.rescheduled` event and no measure, and finrep turns the count into a data gap. |
+
 ## 10. Change log
 
+- **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.
 - **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
 - **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit
   ingress rule now places lending-service's existing evidence-bundle caller on audit-service 8443
@@ -1305,9 +1342,9 @@ attempts left the older amounts booked.
 - **Information disclosure.** An unfinished exit answers a fixed text; the downstream failure is only logged.
 
 Residual: an exit the ledger keeps refusing stays open until the cause is fixed, and there is no manual
-override. While older pods run, one from before V39 debits the borrower before it is refused, and an old
+override. While older pods run, one from before V43 debits the borrower before it is refused, and an old
 write-off or reschedule may post before it is refused, so settle and withdraw only once they are gone. Failed
-attempts of the previous version left no record; V41 lists the ledger references to check. If one is retried
+attempts of the previous version left no record; V45 lists the ledger references to check. If one is retried
 unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
 the reference and counts it, but does not stop. Write-off and
 reschedule still compute their amounts inside the transaction that posts them. A withdrawal counts an
@@ -1315,3 +1352,39 @@ accrual that has begun on the loan as recognized and is recorded at once, so the
 depend on the ledger. The accrual is finished, always with real origin, before the withdrawal can complete.
 An accrual that recognizes more interest than the days drawn earned is booked in full and not reversed,
 whether it was finished before the withdrawal or by it.
+
+## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
+
+Lending keeps deciding every repayment. A background job decides it again with the signed product IR of the
+loan's catalog revision and records whether the two agree. New outbound edges, both from the job only:
+`GET /api/v2/revisions/{id}` on product-catalog with the existing client identity, and OpenBao Transit
+`verify` over TLS. No new endpoint, topic or caller. The service gets its own Kubernetes ServiceAccount.
+
+- **Tampering with the decision.** No repayment reads the shadow's tables or its result, and there is no
+  setting that lets the IR decide.
+- **Forged or swapped IR.** An IR is evaluated only after its publish signature verified and only when it is
+  exactly the identity recorded on the loan at origination (product, revision, number, IR version, hash).
+  The local copy is written after that check, and a trigger refuses to change it. An accepted key that is
+  neither dual-required nor declared classical-only refuses the boot.
+- **False evidence.** What cannot be compared is counted by reason and never as agreement: an unknown pin, a
+  revision without IR, an incomplete signed identity, failed or disabled verification, a rule reading a fact lending does not supply, and
+  an installment repayment, which the IR's rule does not describe. Loans older than the pin stay unknown.
+  Only the run that holds an input's claim can write its outcome, and an outcome is counted only once written,
+  so a stalled run can neither overwrite a finished comparison nor count it twice. A failure of lending's own
+  database, the catalog or the OpenBao login is retried for about 5 days and never recorded as a verdict.
+- **Denial of service.** The input is one more insert in the transaction that commits the intent, before any
+  money moves; if it fails, that repayment fails with nothing debited. The catalog, OpenBao and the
+  comparator are never called from a repayment. A refused amount is recorded in a separate transaction after
+  the rollback, which adds one insert, or at most 2 seconds, to the latency of that refusal and cannot change it.
+- **Information disclosure.** The queue holds loan amounts but no party id. They are erased when the
+  comparison agrees or can never be made, and otherwise after 30 days; the finished row itself is deleted after 180 days. Metrics and logs carry product codes,
+  rule ids and component names, never amounts or loan ids beyond a failed capture's warning.
+- **Elevation of privilege.** The OpenBao role `lending-ir-verify` is bound to the ServiceAccount
+  `lending-service` in namespace `lending` and may only verify under the two publish keys. A consumer that
+  could sign could forge the revision it checks.
+
+Residual: a caller that repeats refused amounts under new keys adds one small row per request; the endpoint
+needs a credit role, and the rows' amounts expire. A shadow that is switched off processes nothing, which
+`ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
+reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
+the previous version, which ignores V44.

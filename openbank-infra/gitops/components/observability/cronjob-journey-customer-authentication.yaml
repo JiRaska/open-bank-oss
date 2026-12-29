@@ -188,7 +188,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: k6
-              image: docker.io/grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/grafana/k6@sha256:9ca905fb63de860bf906cc7fe7fb71d8645acdb49c133938e85664f83280bd9a
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

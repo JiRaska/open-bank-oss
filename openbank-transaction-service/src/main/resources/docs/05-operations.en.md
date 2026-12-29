@@ -91,6 +91,7 @@ The same callback sets a transaction-local 5 s lock timeout for V29 and preserve
 - `transactions` is RANGE-partitioned by `booking_date` per year. V25 pre-creates 2027/2028; `TransactionPartitionMaintainer` (`suspend` `@Scheduled`, `every: 24h`, cluster-locked) keeps current year + `openbank.transaction.partition.future-years` (default 2) created. Retention is audited only, never executed.
 - Every action is recorded in append-only `partition_lifecycle_audit`. A `DEFAULT_NONEMPTY` row means bookings landed in `transactions_default`: the matching year partition can then no longer be created until those rows are moved out in a maintenance window. V25 fails the migration with an explicit message in that state instead of moving data.
 - Partition DDL runs under `SET LOCAL lock_timeout` (`openbank.transaction.partition.lock-timeout`, default `5s`, must be > 0). `CREATE TABLE ... PARTITION OF` needs ACCESS EXCLUSIVE on `transactions`; a long transaction holding a lock on it makes the DDL fail with SQLState 55P03 after the timeout rather than queueing every booking behind it. The pass records no success (`transaction-partition-maintenance` liveness alert) and the next tick retries.
+- A failed pass is rolled back as a whole, including partitions created and audit rows written earlier in the same pass. Success is recorded only after the commit, and the next tick plans the missing partitions again.
 - A dead maintainer shows as `WorkflowLivenessStale` on `openbank_workflow_*{workflow="transaction-partition-maintenance"}`.
 
 ### FX rate unavailable
@@ -114,6 +115,19 @@ Before configuring a synthetic transfer journey, verify that every payment worke
 column and that ledger serves the synthetic posting route for the trusted transaction workload.
 During rollback, stop synthetic initiation and drain pending synthetic workflows with a compatible
 worker before running a version that does not understand the origin column.
+
+### Refund of an unauthorised payment (#15759)
+- `dispute-refund-requests-in` stores each request from `openbank.dispute.events` in `dispute_refunds`; a schedule books it and reports on `openbank.transactions.dispute-refund.outcome`.
+- `DISPUTE_REFUND_BOOKING_ENABLED` (default `false`) controls only the booking. While it is off, staff get the refund as `MANUAL_DUE`.
+- One payment has at most one live refund, partial and manual ones included, and a refunded payment cannot be reversed.
+- A posting the ledger refuses for good, and a transfer between two accounts of one customer, also go to staff as `MANUAL_DUE`.
+- Each attempt to post a refund is one ledger call of at most 2 s. For an account in branch mode it is up to four such calls, about 10 s together. Temporal repeats it under the same idempotency key, with pauses growing from 2 s to 30 s.
+- A refused request is decided again only under a higher `refundAttempt`, after dispute-service corrected the claim.
+- A higher `refundAttempt` in any other state is answered but never booked: `MANUAL_DUE` again while a person owes the payment, otherwise `REFUSED`.
+- Before the switch goes on, a retained Temporal worker built from an image with the refund code must be Current. An older worker retries a posting the ledger refuses for good without end, so the refund stays `BOOKING`. `temporal worker deployment describe --name payment-execution` must show the new image digest as the current build ID.
+- Outcomes, `MANUAL_DUE` included, leave through the outbox. While `OPENBANK_OUTBOX_DISPATCH_ENABLED` is `false`, the dispute stays `REQUESTED`.
+- Changing the switch also changes the worker manifest, which restarts each retained worker pod once.
+- States, the full check and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 

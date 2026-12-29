@@ -420,6 +420,23 @@ def runtime_digest(directory: Path) -> str:
     return digest.hexdigest()
 
 
+def legal_process_tls_options(directory: Path) -> list[str]:
+    """PEM files for balance-service's %prod client bucket to legal-process (ADR-0406).
+
+    The service cannot boot without them. This proof never calls legal-process, so a throwaway
+    self-signed pair is enough.
+    """
+    cert, key = directory / "legal-process-tls.crt", directory / "legal-process-tls.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+         "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )
+    prefix = "-Dquarkus.tls.legal-process-authority."
+    return [f"{prefix}key-store.pem.client.cert={cert}", f"{prefix}key-store.pem.client.key={key}",
+            f"{prefix}trust-store.pem.certs={cert}"]
+
+
 def main() -> None:
     global response_loss_proxy
     parser = argparse.ArgumentParser(description=__doc__)
@@ -601,7 +618,8 @@ def main() -> None:
                 "QUARKUS_OTEL_SDK_DISABLED": "true",
             }
         )
-        properties = ["-Dmp.messaging.incoming.ledger-events-in.auto.offset.reset=earliest"] if name == "balance" else []
+        properties = (["-Dmp.messaging.incoming.ledger-events-in.auto.offset.reset=earliest", *legal_process_tls_options(OUT)]
+                      if name == "balance" else [])
         if name == "audit":
             properties.append("-Dmp.messaging.incoming.audit-events-in.auto.offset.reset=earliest")
         command = [java, "-Xmx384m", *properties, "-jar", str(service_jars[name])]

@@ -22,7 +22,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: developer-portal
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-developer-portal:sandbox-sec2@sha256:9c7fb73550e4bf6d49384637149cfc78afed797d023e16fa897d573edb088c0e
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-developer-portal@sha256:4eef00cd6e64deaf53f4f031d7a22c854ef4500691cc7ece8a44d9e80279026e
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}

@@ -22,6 +22,8 @@ heists). Message authenticity is paramount.
                                                                          +--> [(swift_outbox)] --> [Kafka swift events]
                                                                          |
                                                                          +--> [clearing-simulator] (pacs.008 out / pacs.002 in; OIDC CC; ADR-0104 D4; flag-gated; MT103→ISO20022)
+                                                                         |
+                                                                         +--> [account-service] (GET account standing before an MT103 release; mTLS 8443; own M2M identity; read-only)
 
 [treasury-service] --(Kafka openbank.treasury.payments, treasury.payment.released.v1; treasury-only Write ACL)--> [swift-service]
     --> [(swift_institution_transfers + swift_outbox, one transaction per transition)]
@@ -362,6 +364,8 @@ the same rule sepa-payment, domestic-payment and fx-service use.
 - **sanctions-service unreachable** (after retry, timeout and circuit breaker): fails closed. The
   message stays `VALIDATED` and a MEDIUM `SCREENING_UNAVAILABLE` case is opened. An unknown or
   missing status parses as ESCALATED, which blocks.
+- **Screening flagged as incomplete** (`truncated`, #15724): the message stays `VALIDATED` with a HIGH
+  case for a person. A BLOCK stays a BLOCK.
 
 **STRIDE**
 - **Tampering / elevation:** a sanctioned beneficiary can no longer be paid by sending MT103 to this
@@ -422,3 +426,48 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-24 — Debtor standing before an MT103 release (#15724, ADR-0374)
+
+New outbound edge: swift-service reads one account at account-service over mTLS as
+`service-account-openbank-swift`. No new inbound edge, secret, role or Kafka topic.
+
+- **Tampering:** an MT103 is claimed for the scheme only after an explicit answer that the ordering customer's account is ACTIVE and may be debited. Any other answer, including an error, an unknown account and a contradictory response, sends nothing. An MT103 must name the account it debits.
+- **Repudiation:** a rejection and its status event commit in one transaction. The rejection is one conditional update that applies only while the message is `VALIDATED` and unclaimed, so a message that may have been sent is never recorded as refused. An operator's acknowledgement or rejection is conditional in the same way: under a row lock it applies only while the status is the one the operator saw and no scheme claim is open.
+- **Spoofing:** a 404 is read as an unknown account only with the code `ACCOUNT_NOT_FOUND`. A 404 from a wrong route or a proxy is no answer: the message waits and is checked again.
+- **Information disclosure:** every refusal has one fixed reason, so it does not reveal a restriction or an unknown account. Exhausted retries have a separate technical reason, which says nothing about the account. Logs and metric labels carry no account id and no restriction detail.
+- **Denial of service:** without account-service no MT103 is released. Messages wait `VALIDATED`, are checked at most three more times within about 7 minutes and are then rejected unsent. A message older than 15 minutes is rejected without another check, so a stopped sweep leaves none open once it runs again. A message is stored together with its first retry time, so a crash cannot leave it outside the schedule. `SwiftDebtorStandingUnavailable` and `SwiftDebtorStandingExhausted` report it.
+- **Elevation of privilege:** account-service's policy grants this identity `account.read` and no other account action. Policy tests cover the grant and the denials.
+- **Unsent submission:** the claim is cleared only when the failure proves that nothing was sent, in one write with the next retry time. The message is then submitted again within the same bounded retry or rejected. Any other failure keeps the claim.
+- **Held message:** an MT103 that may have been sent has no automatic end. `SwiftMessageDispatchHeld` reports it after 15 minutes. It is resolved by two people with evidence from the scheme (next entry).
+- **Residual risk:** the account can change between the answer and the submission. The check is the last step before the claim, so the window is one database write and the start of the scheme call. Settlement booking does not repeat the check, because a sent message must be booked.
+- **Evidence:** `SwiftDebtorStandingRetryIT`, `AccountStandingAdapterTest`, `AccountStandingPactConsumerTest`.
+
+Bank-own transfers (pacs.009) debit no customer account and do not use this check.
+
+## 2026-12-24 — Customer notice after a rejection (#15724)
+
+New producer edge: swift-service writes notification requests to `openbank.notification.requests`. No new
+inbound edge, secret or role.
+
+- **Spoofing:** `X-Customer-Party-Id` is used only when the verified token belongs to customer-edge's own service account. From any other caller it is ignored, so nobody else can choose who is notified.
+- **Tampering:** the party id is written once with the message and never updated.
+- **Repudiation:** the rejection, its event and the notice request commit in one transaction. A rejection that did not apply writes none of them.
+- **Information disclosure:** the notice carries the amount, the currency and one neutral text. The party id is not in API answers, status events, logs or metric labels.
+- **Rollout:** a notice row is written only with `openbank.swift.customer-notice.enabled`, which is off by default. It is turned on after the rollout is complete, and turned off and drained before a rollback (05-operations).
+- **Denial of service:** the rejection does not wait for Kafka. A notice that cannot be published is retried and then reported by `SwiftOutboxDeadLettered`.
+- **Residual risk:** screening rejections and an operator's own rejection send no notice, as on the domestic rail. A scheme refusal recorded by two people does.
+- **Evidence:** `CustomerRejectionNoticeTest`, `SwiftCustomerNoticeIT`, `SwiftCustomerNoticeOffIT`.
+
+## 2026-12-24 — Resolving held MT103 messages (#15724)
+
+New inbound: three operator endpoints under `/api/v1/swift/{id}/dispatch-resolutions` and the topic `openbank.aml.events`. New outbound call: `transaction.search` at transaction-service, over the existing mTLS edge and identity. New tables `swift_screening_cases` and `swift_dispatch_resolutions`. No new secret or role.
+
+- **Elevation of privilege:** one person cannot book, resubmit or reject a held message. The service refuses the proposer as the decider and a table constraint does the same. It also refuses the person who created the message. Both rules compare the account and the person id (token claim `person_id`), so two accounts of one person do not count as two people. A missing person id of the proposer, the decider or the creator is refused, and the decider needs a second factor. The policy grants both actions to `ROLE_OPERATOR` and `ROLE_ADMIN` and to no machine; the service refuses a machine as well, so this holds while the policy is advisory. Policy tests cover the grants and the denials.
+- **Tampering, second debit:** SENT and NOT_SENT, which both end in a booking, are refused while the ordering account has a debit since the creation of the message with the same amount or a reference of the payment, and while the list of debits is not known to be complete, and once the booking is proven, waived or handled by hand. The booking runs under the usual key of the message. The decider can name a found debit as another payment, with a reason that is stored; a debit that carries the message id cannot be named. A decision applies only while the message carries the submission the answer is about, under a row lock.
+- **Tampering, screening:** a decision counts only with the key of a stored hold and the origin of the held-payment intake, so no case opened through the REST endpoint can release a message. Two analysts decide, and neither may be the creator of the message (ADR-0374 point 12). The case lists every list entry returned for both names with its list, id, name and score; a list that is too long to be shown, or not confirmed as complete, is never cleared and is alerted, and deciding CLEARED on it only has the names screened again. Only the latest hold counts, and its clearance is valid for one message and for exactly the findings on it. The message then goes through screening again, so a new finding stops it and a stronger one rejects it. One operator cannot take a message out of its hold by acknowledging it, because only a SENT message can be acknowledged; a rejection by one operator never sends it.
+- **Repudiation:** a decided resolution cannot be changed and none can be deleted (triggers). It holds the evidence reference, both people and the times. Each step also publishes an audit event, a refused approval included. The event follows the stored decision; repeating the request publishes it again, so the row is the authoritative record.
+- **Information disclosure:** findings are stored as hashes. The text for the compliance case, and the stored request of a hold, are erased once the case is open. A rejection keeps its fixed reason.
+- **Denial of service:** a hold and the request for its case commit in one transaction. The case of a rejection is opened again until it succeeds. The request for the case of a hold is stored and sent again until aml-service reports a case with the key of the hold and the origin of the intake. A missing case of either kind is alerted after 10 minutes. A failure of the format check itself never rejects a message; it is retried and alerted. A record that cannot be processed goes to its own dead letter topic and does not stop the channel.
+- **Residual risk:** the grant `transaction.search` is not limited to one account: a compromised swift-service identity could search any. The code asks only for the ordering account of a held message. A message can be stored without a creator, and some tokens carry no person id; such a message cannot be resolved or cleared here, only rejected or handled by the runbook. The person id is only as good as the identity provider that assigns it. The service cannot see a booking made by hand directly in the ledger, and does not recognise a debit in another currency that names nothing of the payment. The second person must confirm that check. A debit can still be made by hand between the check and the booking. Two people who act together can record a false answer; the evidence reference makes that visible afterwards.
+- **Evidence:** `SwiftDispatchResolutionServiceTest`, `SwiftDispatchResolutionIT`, `AccountDebitAdapterTest`, `SwiftScreeningCasesTest`, `SwiftScreeningHoldIT`, `swift_rest_ext_test.rego`, `transaction_rest_ext_test.rego`.

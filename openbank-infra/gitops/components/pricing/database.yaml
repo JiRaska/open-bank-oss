@@ -14,7 +14,7 @@ spec:
   enablePDB: true
   enableSuperuserAccess: false
   failoverDelay: 0
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-202612140810-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   instances: 2
   logLevel: info
   maxSyncReplicas: 0

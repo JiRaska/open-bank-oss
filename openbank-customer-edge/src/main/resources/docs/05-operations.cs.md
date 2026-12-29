@@ -95,6 +95,19 @@ Symptom: každé proxované volání vrací `{"error":"upstream unavailable"}`.
 
 Toto je IDOR ochrana fungující dle návrhu: `accountId` se neresolvoval na party z JWT. Ověř, že účet patří volající party v account-service; vrací se 403 (ne 404) záměrně, aby se předešlo existenčnímu oraclu.
 
+### CustomerEdgeClosedPartyLookupFailing
+
+Edge se ptá party-service na stav party volajícího a uzavřenou odmítá. Tato čtení už deset minut selhávají. Požadavky
+jdou dál bez kontroly, takže zákazníci nejsou zablokovaní, ale uzavřená party může být obsloužena, dokud čtení
+nezačnou zase fungovat.
+
+1. Zkontroluj party-service: readiness, restarty a latenci `GET /api/v1/parties/{id}`. Edge čeká nejvýše jednu
+   sekundu, takže stačí i pomalá party-service.
+2. Je-li v pořádku, zkontroluj cestu z edge: network policy, servisní token edge a řádek logu edge
+   `party status could not be read`.
+3. Potom není co opravovat. Neúspěšné čtení se zopakuje po 30 sekundách a alert skončí, když pět minut žádné
+   neselže.
+
 ## Tracing
 
 Edge používá `quarkus-opentelemetry`, takže každý příchozí požadavek otevře serverový span a Redis klient i odchozí REST volání se připojí do stejného trace. OTLP endpoint a argument sampleru dodává nasazený manifest. `CustomerEdgeTraceContractIT` fixuje trace kontrakt: požadavek na WebAuthn challenge a jeho Redis `SET` sdílejí jeden trace a nemají chybový span.
@@ -112,6 +125,10 @@ Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýř
 - Per-service path-scoped CI buildí jen při změně `openbank-customer-edge/src/main/**`; verzi spravuje release-please (`version.txt` = `0.9.0`; ručně needitovat).
 - Build image → push do registry; ArgoCD vyzvedne nový tag.
 - Zákaznický ingress aplikuje rate limit per IP (`limit-rps`) jako první linii obrany proti zneužití (ADR-0065 / ADR-0069); hlubší bot/spam hardening na `/onboarding/start` je follow-up Fáze 2 ADR-0069.
+
+## Ověření kontraktů s ostatními službami
+
+Edge vrací odpovědi o reklamacích beze změny. `CustomerDisputeViewTest` čte kontrakt, který publikuje dispute-service, a ověřuje, že jeho zákaznický pohled neuvádí jména pracovníků ani interní důvody.
 
 ## Tech stack
 
@@ -200,3 +217,19 @@ Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvád
 ## Identita auditní události
 
 `EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.
+
+## Zvýšení minimální verze aplikace
+
+Hodnoty pro `GET /customer/v1/app/version-policy` jsou proměnné prostředí kontejneru `customer-edge` v `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. Všechny jsou volitelné. Pro druhou platformu je místo `IOS` v názvu `ANDROID`.
+
+| Proměnná | Hodnota |
+|---|---|
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION` | nejnižší podporovaná verze `x.y.z`; bez hodnoty žádné minimum neplatí |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | verze v obchodě `x.y.z`; jen informace |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https adresa stránky v obchodě |
+
+Hodnoty v YAML pište v uvozovkách. Minimum zvyšte až ve chvíli, kdy je daná verze v obchodě pro všechny: zákazníci pod ním aplikaci nepoužijí, dokud ji neaktualizují. Minimum vyžaduje i poslední verzi téže platformy, aby se odhalil překlep, který by minimum posunul nad ni. Prázdná hodnota znamená totéž co žádná: žádné minimum neplatí.
+
+Chybný tvar verze, minimum bez poslední verze nebo vyšší než ona, nebo adresa bez https zastaví nový pod při startu. Rollout pak nepokračuje a běžící pody drží staré hodnoty. Překlep v názvu proměnné se nepozná; po rolloutu si přečtěte veřejnou cestu.
+
+Změna platí po merge, synchronizaci Argo CD a canary rolloutu, který na pět minut čeká s jedním novým podem vedle starého. Do jeho konce závisí odpověď na podu. Klienti pak mohou ještě pět minut držet odpověď v cache. Snížení nebo zrušení minima jde stejnou cestou. Nainstalovaných verzí aplikace bez této kontroly se nic z toho netýká.

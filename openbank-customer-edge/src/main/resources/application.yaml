@@ -186,6 +186,13 @@ openbank:
     # that API is deployed would stop every business payment. Flip per environment in GitOps.
     business-approvals:
       enforce: ${BUSINESS_APPROVALS_ENFORCE:false}
+    # Verification of Payee inside the SEPA and SEPA Instant flows (ADR-0171, #15759). Off until the
+    # customer app shows the result, sends payeeConfirmation and raises the APPROVAL challenge the edge
+    # answers with, and delegation-service accepts that challenge as an initiator signature. On, an app
+    # without that support cannot send a SEPA payment. Flip per environment in GitOps.
+    payee-verification:
+      enforce: ${PAYEE_VERIFICATION_ENFORCE:false}
+      timeout-ms: ${PAYEE_VERIFICATION_TIMEOUT_MS:4000}
     # Draft storage stays inaccessible to customers until the signed batch release path is reviewed.
     business-payment-batches:
       enabled: ${BUSINESS_PAYMENT_BATCHES_ENABLED:false}

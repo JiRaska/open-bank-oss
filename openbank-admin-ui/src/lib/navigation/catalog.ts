@@ -187,6 +187,7 @@ export const marketsNav: NavItem[] = [
 ]
 
 export const complianceNav: NavItem[] = [
+  { nameCs: 'Provozní odolnost', nameEn: 'Operational resilience', href: '/operational-resilience', icon: ShieldCheck, permission: 'operational-resilience:view', owner: 'operational-resilience' },
   { nameCs: 'AML',                nameEn: 'AML',              href: '/aml',               icon: AlertOctagon,          permission: 'compliance:view', owner: 'aml' },
   { nameCs: 'Fraud',              nameEn: 'Fraud',            href: '/fraud',             icon: ShieldAlert,           permission: 'compliance:view', owner: 'fraud' },
   { nameCs: 'Sankce',             nameEn: 'Sanctions',        href: '/sanctions',         icon: Shield,                permission: 'sanctions:view', owner: 'sanctions' },

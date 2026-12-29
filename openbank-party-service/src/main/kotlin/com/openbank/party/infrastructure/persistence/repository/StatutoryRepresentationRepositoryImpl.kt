@@ -41,7 +41,7 @@ class StatutoryRepresentationRepositoryImpl(private val mapper: ObjectMapper) :
     StatutoryRepresentationRepository {
 
     override suspend fun insertOrRead(rule: StatutoryRepresentationRule): StatutoryRepresentationRule =
-        Panache.withTransaction {
+        storeForParty(rule.principalPartyId) {
             Panache.getSession().flatMap { session ->
                 session.createNativeQuery<Any>(INSERT_SQL)
                     .setParameter("attestationId", rule.evidence.attestationId)

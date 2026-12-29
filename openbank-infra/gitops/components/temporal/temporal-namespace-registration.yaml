@@ -74,7 +74,7 @@ spec:
           # longer ships `tctl`. Independent Trivy of 1.29.7 found Critical
           # CVE-2026-118264 (echo), CVE-2026-33186 (grpc) and CVE-2026-111497
           # (brotli). 1.31.7 scanned Critical 0. Pin the manifest-list digest.
-          image: docker.io/temporalio/admin-tools:1.31.7@sha256:83afd6bfb3169aac3ede212906262b4c992ed551aa69f662966b37900853e70e
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/temporalio/admin-tools@sha256:16ed780f0641da750335b662840d3a906dfd832e1c7468945fe8b7fe466523f3
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

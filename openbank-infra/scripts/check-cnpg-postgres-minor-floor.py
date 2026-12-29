@@ -21,7 +21,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GITOPS = "openbank-infra/gitops/"
 FLOORS = {16: 15, 18: 6}
-IMAGE = re.compile(r"(?:^|/)cloudnative-pg/postgresql:(\d+)\.(\d+)(?:(?:@sha256:[0-9a-f]{64})?|-[0-9]{12}-system-(?:bookworm|trixie)@sha256:[0-9a-f]{64})$")
+IMAGE = re.compile(r"(?:^|/)cloudnative-pg/postgresql:(\d+)\.(\d+)(?:(?:@sha256:[0-9a-f]{64})?|-(?:[0-9]{12}-system-(?:bookworm|trixie)|dpkg-[0-9]{8})@sha256:[0-9a-f]{64})$")
 
 
 def changed_files(base: str) -> list[str]:
@@ -65,7 +65,7 @@ def findings(path: str, source: str) -> list[str]:
                 continue
             match = IMAGE.search(image)
             if not match:
-                errors.append(f"{path}: CNPG PostgreSQL image must use a major.minor tag or a digest-pinned dated system image")
+                errors.append(f"{path}: CNPG PostgreSQL image must use a major.minor tag or a digest-pinned dated system or rebuilt image")
                 continue
             major, minor = map(int, match.groups())
             floor = FLOORS.get(major)
@@ -108,6 +108,9 @@ def self_test() -> int:
         ("dated-system-image", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202612140810-system-bookworm@sha256:" + "a" * 64 + "\n", False),
         ("mutable-dated-system-image", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202612140810-system-bookworm\n", True),
         ("old-dated-system-image", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.5-202612140810-system-bookworm@sha256:" + "a" * 64 + "\n", True),
+        ("rebuilt-image", "spec:\n  imageName: mirror/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@sha256:" + "a" * 64 + "\n", False),
+        ("mutable-rebuilt-image", "spec:\n  imageName: mirror/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223\n", True),
+        ("old-rebuilt-image", "spec:\n  imageName: mirror/ghcr/cloudnative-pg/postgresql:18.5-dpkg-20261223@sha256:" + "a" * 64 + "\n", True),
         ("invalid-tag", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.6.1\n", True),
     ]
     failures = [name for name, source, should_fail in cases

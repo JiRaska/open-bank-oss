@@ -16,6 +16,7 @@ import jakarta.inject.Inject
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -70,6 +71,10 @@ interface PidServiceRestClient {
 class ResilientPartyEligibilityClient @Inject constructor(@RestClient private val client: PidServiceRestClient) :
     PartyEligibilityClient {
 
+    /**
+     * An unknown party is a definite "no", so it is answered as inactive and refused by the caller's
+     * eligibility rule. Every other failure still throws: it must not read as a decision (#19337).
+     */
     @ResilienceProfile(ResilienceProfiles.READ)
     @Timeout(ResilienceProfiles.Read.TIMEOUT_MS)
     @Retry(
@@ -85,7 +90,12 @@ class ResilientPartyEligibilityClient @Inject constructor(@RestClient private va
         successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
     )
     override suspend fun eligibilityOf(partyId: UUID): PartyEligibility {
-        val party = client.getParty(partyId)
+        val party = try {
+            client.getParty(partyId)
+        } catch (e: WebApplicationException) {
+            if (e.isDownstreamNotFound()) return PartyEligibility(partyId, active = false, kycLevel = "NONE")
+            throw e
+        }
         return PartyEligibility(
             partyId = party.id,
             active = party.status == "ACTIVE",

@@ -256,7 +256,7 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
-    fun `dotted-path resource expression with unknown field fails closed to no resource, not a crash`() {
+    fun `dotted-path resource expression with unknown field refuses the call`() {
         every { identity.roles } returns emptySet()
         val capturedQuery = mutableListOf<AuthzQuery>()
         val pdp = object : PolicyDecisionPoint {
@@ -270,9 +270,35 @@ class AuthorizeInterceptorTest {
             annotatedMethodWithUnknownField,
             DummyRequest(granteeId = "party-service:marketing-comms", scopes = listOf("x")),
         )
-        interceptor.authorize(ctx)
-        assertThat(capturedQuery).hasSize(1)
-        assertThat(capturedQuery[0].resource).isNull()
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        assertThat(capturedQuery).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+        assertThat(
+            counter(
+                "openbank.authz.decisions",
+                "action",
+                "consent.grant",
+                "outcome",
+                "misconfigured",
+                "enforced",
+                "true",
+            ),
+        ).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `dotted-path resource expression whose property cannot be read refuses the call`() {
+        every { identity.roles } returns emptySet()
+        val asked = mutableListOf<AuthzQuery>()
+        wirePdp(recordingPdp(asked))
+        val ctx = makeCtx(annotatedMethodWithDottedResource, UnreadableRequest())
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        assertThat(asked).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    class UnreadableRequest {
+        val granteeId: String get() = error("not readable")
     }
 
     @Test
@@ -940,6 +966,24 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
+    fun `four-eyes records the maker's verified person, and none when the token has none`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store)
+        for (person in listOf("EMP-1", null)) {
+            every { identity.principal } returns mockk<JsonWebToken>(relaxed = true) {
+                every { name } returns "user-42"
+                every { getClaim<Any?>(any<String>()) } returns null
+                every { getClaim<Any?>("person_id") } returns person
+            }
+            catchThrowableOfType(WebApplicationException::class.java) {
+                interceptor.authorize(makeCtx(annotatedMethod))
+            }
+        }
+        assertThat(store.created.map { it.makerPersonId }).containsExactly("EMP-1", null)
+    }
+
+    @Test
     fun `four-eyes records an authenticated customer as customer party`() {
         every { identity.roles } returns setOf("ROLE_CUSTOMER")
         every { sc.userPrincipal } returns JavaPrincipal { "customer-42" }
@@ -1302,18 +1346,17 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
-    fun `four-eyes enforced, the pending approval carries a bounded summary with credentials redacted`() {
+    fun `four-eyes enforced, the pending approval carries a summary with credentials redacted`() {
         every { identity.roles } returns setOf("ROLE_OPERATOR")
         val store = InMemoryApprovalStore()
         wirePdpAndStore(store)
 
         catchThrowableOfType(WebApplicationException::class.java) {
-            interceptor.authorize(makeCtx(annotatedSecretMethod, SecretRequest("ACC-1", "hunter2", "a".repeat(5000))))
+            interceptor.authorize(makeCtx(annotatedSecretMethod, SecretRequest("ACC-1", "hunter2", "a\nb")))
         }
 
         val summary = store.created.single().summary!!
         assertThat(summary).contains("interest.create").contains("ACC-1").doesNotContain("hunter2")
-        assertThat(summary.length).isLessThanOrEqualTo(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
         assertThat(summary).doesNotContain("\n")
     }
 
@@ -1362,7 +1405,7 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
-    fun `four-eyes enforced, a service summary renderer replaces the generic summary and is bounded`() {
+    fun `four-eyes enforced, a service summary renderer replaces the generic summary`() {
         every { identity.roles } returns setOf("ROLE_OPERATOR")
         val store = InMemoryApprovalStore()
         wirePdpAndStore(store)
@@ -1371,7 +1414,7 @@ class AuthorizeInterceptorTest {
             object : ApprovalSummaryRenderer {
                 override suspend fun render(action: String, resourceId: String?, arguments: Map<String, Any?>): String {
                     seen = arguments
-                    return "account ${(arguments["request"] as SecretRequest).accountId}\n" + "x".repeat(5000)
+                    return "account ${(arguments["request"] as SecretRequest).accountId}\n" + "x".repeat(50)
                 }
             },
         )
@@ -1383,7 +1426,73 @@ class AuthorizeInterceptorTest {
         val created = store.created.single()
         assertThat(seen.values.single()).isEqualTo(SecretRequest("ACC-1", "hunter2", "note"))
         assertThat(created.summary).startsWith("account ACC-1 ").doesNotContain("endpoint=").doesNotContain("\n")
-        assertThat(created.summary!!.length).isEqualTo(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
+    }
+
+    @Test
+    fun `four-eyes enforced, a request too long to show the checker in full gets no approval`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store)
+        val ctx = makeCtx(annotatedSecretMethod, SecretRequest("ACC-1", "hunter2", "a".repeat(20_000)))
+
+        assertThatThrownBy { interceptor.authorize(ctx) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("interest.create")
+        assertThat(store.created).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    @Test
+    fun `four-eyes enforced, the limit is the one of the store in use`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val backing = InMemoryApprovalStore()
+        val small = object : ApprovalStore by backing {
+            override val maxSummaryLength = ApprovalStore.DEFAULT_MAX_SUMMARY_LENGTH
+        }
+        val request = SecretRequest("ACC-1", "hunter2", "a".repeat(2000))
+
+        wirePdpAndStore(small)
+        assertThatThrownBy { interceptor.authorize(makeCtx(annotatedSecretMethod, request)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("limit 1024")
+        assertThat(backing.created).isEmpty()
+
+        wirePdpAndStore(backing)
+        catchThrowableOfType(WebApplicationException::class.java) {
+            interceptor.authorize(makeCtx(annotatedSecretMethod, request))
+        }
+        assertThat(backing.created).hasSize(1)
+    }
+
+    @Test
+    fun `four-eyes enforced, an approval issued with a cut summary is not consumed`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val backing = mutableMapOf<String, PendingApproval>()
+        val store = InMemoryApprovalStore(backing = backing)
+        wirePdpAndStore(store)
+        val pending = issueApproved(store, annotatedMethod)
+        backing.replaceAll { _, stored -> stored.copy(summary = "x".repeat(1023) + "…") }
+
+        val ctx = makeCtx(annotatedMethod)
+        val thrown = catchThrowableOfType(WebApplicationException::class.java) { interceptor.authorize(ctx) }
+
+        assertThat(thrown.response.status).isEqualTo(202)
+        assertThat(runBlocking { store.find(pending.id) }?.status).isEqualTo(ApprovalStatus.APPROVED)
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    @Test
+    fun `four-eyes enforced, a multi-kilobyte request is shown to the checker in full`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store)
+        val note = "a".repeat(4000) + "END"
+
+        catchThrowableOfType(WebApplicationException::class.java) {
+            interceptor.authorize(makeCtx(annotatedSecretMethod, SecretRequest("ACC-1", "hunter2", note)))
+        }
+
+        assertThat(store.created.single().summary).contains(note)
     }
 
     @Test
@@ -1436,13 +1545,107 @@ class AuthorizeInterceptorTest {
     private val annotatedMethodWithIdempotencyKey: Method =
         AuthorizeInterceptorTest::class.java.getDeclaredMethod("dummyMethodWithIdempotencyKey")
 
+    @Authorize(action = "party.read")
+    open class ClassLevelAuthorized {
+        open fun unannotated() = Unit
+    }
+
+    class InheritsClassLevel : ClassLevelAuthorized()
+
+    /**
+     * CDI invokes the interceptor only where the binding is declared, so reaching it without a method
+     * annotation means the binding sits on the class, whose action the interceptor does not read.
+     */
     @Test
-    fun `a method without the Authorize annotation proceeds untouched`() {
-        // The @AroundInvoke fires for every intercepted bean method, annotated or not — the
-        // no-annotation fast path must hand straight to proceed() without touching the PDP.
-        val ctx = makeCtx(plainReflectedMethod)
+    fun `a binding declared only on the class fails closed instead of proceeding`() {
+        listOf(
+            ClassLevelAuthorized::class.java.getMethod("unannotated"),
+            InheritsClassLevel::class.java.getMethod("unannotated"),
+            plainReflectedMethod,
+        ).forEach { method ->
+            val ctx = makeCtx(method)
+            assertThatThrownBy { interceptor.authorize(ctx) }
+                .isInstanceOf(PolicyDecisionException::class.java)
+                .hasMessageContaining("@Authorize")
+            io.mockk.verify(exactly = 0) { ctx.proceed() }
+        }
+    }
+
+    @Test
+    fun `a binding declared only on the class proceeds in advisory mode, and is counted`() {
+        interceptor.enforce = false
+        val ctx = makeCtx(ClassLevelAuthorized::class.java.getMethod("unannotated"))
         assertThat(interceptor.authorize(ctx)).isEqualTo("ok")
-        io.mockk.verify(exactly = 1) { ctx.proceed() }
+        assertThat(
+            counter("openbank.authz.decisions", "action", "unknown", "outcome", "misconfigured", "enforced", "false"),
+        ).isEqualTo(1.0)
+    }
+
+    @Suppress("UnusedParameter")
+    @Authorize(action = "party.read", resource = "#partyIdd")
+    fun misspelledResource(partyId: String) = Unit
+
+    @Suppress("UnusedParameter")
+    @Authorize(action = "party.read", resource = "#name@#versionn")
+    fun misspelledVersion(name: String, version: Int) = Unit
+
+    @Suppress("UnusedParameter")
+    @Authorize(action = "party.read", resource = "partyId")
+    fun resourceWithoutHash(partyId: String) = Unit
+
+    @Suppress("UnusedParameter")
+    @Authorize(action = "party.read", resource = "#partyId")
+    fun wellFormedResource(partyId: String?) = Unit
+
+    private val misconfiguredCalls: List<Pair<String, Array<Any?>>> = listOf(
+        "misspelledResource" to arrayOf("p-1"),
+        "misspelledVersion" to arrayOf("offer", 2),
+        "resourceWithoutHash" to arrayOf("p-1"),
+    )
+
+    private fun ctxOf(name: String, args: Array<Any?>) =
+        makeCtx(AuthorizeInterceptorTest::class.java.methods.single { it.name == name }, *args)
+
+    @Test
+    fun `a resource expression naming no parameter fails closed before the PDP is asked`() {
+        every { identity.roles } returns emptySet()
+        val asked = mutableListOf<AuthzQuery>()
+        wirePdp(recordingPdp(asked))
+        misconfiguredCalls.forEach { (name, args) ->
+            val ctx = ctxOf(name, args)
+            assertThatThrownBy { interceptor.authorize(ctx) }
+                .describedAs(name)
+                .isInstanceOf(PolicyDecisionException::class.java)
+                .hasMessageContaining("resource")
+            io.mockk.verify(exactly = 0) { ctx.proceed() }
+        }
+        assertThat(asked).isEmpty()
+    }
+
+    @Test
+    fun `a resource expression naming no parameter is only reported in advisory mode`() {
+        every { identity.roles } returns emptySet()
+        interceptor.enforce = false
+        val asked = mutableListOf<AuthzQuery>()
+        wirePdp(recordingPdp(asked))
+        assertThat(interceptor.authorize(ctxOf("misspelledResource", arrayOf("p-1")))).isEqualTo("ok")
+        assertThat(asked.single().resource).isNull()
+    }
+
+    @Test
+    fun `a null argument for a resource parameter still reaches the PDP without a resource`() {
+        every { identity.roles } returns emptySet()
+        val asked = mutableListOf<AuthzQuery>()
+        wirePdp(recordingPdp(asked))
+        assertThat(interceptor.authorize(ctxOf("wellFormedResource", arrayOf(null)))).isEqualTo("ok")
+        assertThat(asked.single().resource).isNull()
+    }
+
+    private fun recordingPdp(asked: MutableList<AuthzQuery>) = object : PolicyDecisionPoint {
+        override suspend fun allow(query: AuthzQuery): AuthzDecision {
+            asked += query
+            return AuthzDecision(allow = true, reason = "ok", policyVersion = "test")
+        }
     }
 
     @Test

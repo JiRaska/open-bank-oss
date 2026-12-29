@@ -112,6 +112,19 @@ odmítnutí se nic neuloží). Výsledky počítá `openbank_account_product_rev
 - `openbank_account_product_revision_unpinned` je dluh backfillu (účty z doby před V33); nesmí růst.
   Růst znamená, že nějaká cesta otevření pin vynechala. Viz 04-data, plán backfillu.
 
+### Jaké standing vracejí čtení účtu?
+
+`openbank_account_standing_answers_total{account_status, may_debit, may_credit}` počítá každé zodpovězené
+čtení jednoho účtu (`GET /api/v1/accounts/{accountId}` a `GET /api/v1/accounts/iban/{iban}`) podle vráceného
+standing. `may_debit` a `may_credit` mají hodnotu `true`, `false` nebo `unavailable`; `unavailable` znamená, že
+standing nešlo zjistit, a nikdy se nepočítá jako `false`. Seznamy, odmítnutá čtení a neznámé účty se
+nepočítají. Štítky neobsahují žádný identifikátor. Když počítání selže, čtení se přesto zodpoví.
+
+- Než na standing začne záviset další služba, `increase(...{account_status="active", may_debit="true",
+  may_credit="true"}[1h])` nad nulou ukazuje, že běžná čtení vracejí některému volajícímu použitelnou
+  odpověď. Neukazuje, že účty smí číst i vlastní identita nové služby; to ověřte zvlášť.
+- Roste `unavailable`: nejdřív zkontrolujte `openbank_account_restriction_source_failure_active`.
+
 ### Product-IR onOpen shadow (ADR-0352 §9)
 
 Rozhoduje původní cesta otevření; shadow pouze porovnává. `ProductShadowScheduler` (každých 5 min,

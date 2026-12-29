@@ -56,6 +56,7 @@ class OutboxDeadLetterAlertNamingTest {
         // money that moved with nobody told. Same file as card-issuance — both are payments.
         "card-processing" to File("../openbank-infra/gitops/components/payments/prometheus-rules.yaml"),
         "sepa-instant" to File("../openbank-infra/gitops/components/payments/prometheus-rules.yaml"),
+        "swift" to File("../openbank-infra/gitops/components/payments/prometheus-rules.yaml"),
         "referral" to File("../openbank-infra/gitops/components/referral/prometheus-rules-referral.yaml"),
     )
 

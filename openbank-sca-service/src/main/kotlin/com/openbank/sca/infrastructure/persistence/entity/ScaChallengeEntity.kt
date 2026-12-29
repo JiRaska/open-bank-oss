@@ -120,24 +120,7 @@ class ScaChallengeEntity : PanacheEntityBase() {
         failureReason = failureReason,
         attemptCount = attemptCount,
         maxAttempts = maxAttempts,
-        dynamicLinkingData = if (hasDynamicLinkingData()) {
-            DynamicLinkingData(
-                dynamicAmount,
-                dynamicCurrency,
-                dynamicCreditorIban,
-                dynamicCreditorName,
-                dynamicReference,
-                dynamicDocumentSha256,
-                dynamicCeremonyId,
-                dynamicCardId,
-                dynamicCardAction,
-                dynamicApprovalRequestId,
-                dynamicPayloadSha256,
-                dynamicDeviceId,
-            )
-        } else {
-            null
-        },
+        dynamicLinkingData = linkingData().takeIf { it != DynamicLinkingData.NONE },
         redirectUrl = redirectUrl,
         consumedAt = consumedAt,
         createdAt = createdAt,
@@ -147,15 +130,20 @@ class ScaChallengeEntity : PanacheEntityBase() {
         version = version,
     )
 
-    private fun hasDynamicLinkingData(): Boolean = dynamicAmount != null ||
-        dynamicCreditorIban != null ||
-        dynamicDocumentSha256 != null ||
-        dynamicCeremonyId != null ||
-        dynamicCardId != null ||
-        dynamicCardAction != null ||
-        dynamicApprovalRequestId != null ||
-        dynamicPayloadSha256 != null ||
-        dynamicDeviceId != null
+    private fun linkingData() = DynamicLinkingData(
+        dynamicAmount,
+        dynamicCurrency,
+        dynamicCreditorIban,
+        dynamicCreditorName,
+        dynamicReference,
+        dynamicDocumentSha256,
+        dynamicCeremonyId,
+        dynamicCardId,
+        dynamicCardAction,
+        dynamicApprovalRequestId,
+        dynamicPayloadSha256,
+        dynamicDeviceId,
+    )
 
     companion object {
         fun fromDomain(c: ScaChallenge): ScaChallengeEntity = ScaChallengeEntity().apply {

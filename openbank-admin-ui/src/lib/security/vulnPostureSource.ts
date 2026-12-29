@@ -91,8 +91,8 @@ export async function impactIndex(): Promise<ImpactIndex | null> {
 }
 
 /** Measured reachability of each workload; null = zones unknown, the badge falls back to totals. */
-export async function zoneIndex(): Promise<ZoneIndex | null> {
-  try { return parseZoneIndex(await fs.readFile(process.env.OPENBANK_VULN_ZONES ?? '/config/infra-vulns/vuln-zones.json', 'utf8')) } catch { return null }
+export async function zoneIndex(now = Date.now()): Promise<ZoneIndex | null> {
+  try { return parseZoneIndex(await fs.readFile(process.env.OPENBANK_VULN_ZONES ?? '/config/infra-vulns/vuln-zones.json', 'utf8'), now) } catch { return null }
 }
 
 export type AssessedFinding = Finding & { impact: Impact | null; zones: ZoneKey[] }
@@ -145,7 +145,7 @@ async function loadPosture(now: number): Promise<PostureRead> {
     runningContainers, liveContainers, podOwners, retiredReplicaSets, cronJobJobs, vex, kev, findingsAt: file?.generatedAt ?? null, now,
   })
   const counted = summary.state === 'ok' || summary.state === 'partial'
-  const zix = counted ? await zoneIndex() : null
+  const zix = counted ? await zoneIndex(now) : null
   const ratedFindings = counted && vulnerabilityRows ? foldFindings(vulnerabilityRows, vex, kev).findings : []
   // The zone map already counts these. The detail list has to name the same CVEs, or a selected zone opens empty.
   const findings = counted ? [...ratedFindings, ...openUnrated(unratedRows, ratedFindings, vex, kev)] : []

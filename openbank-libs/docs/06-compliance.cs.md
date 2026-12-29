@@ -104,3 +104,17 @@ Bez libs by stejná otázka znamenala review samostatných implementací napří
 ## Compliance matrix v centrálních docs
 
 Update `docs/strategy/07-compliance-matrix.md` row "openbank-libs" odkazuje na tento dokument jako evidence pillar. Při auditech CNB / EBA bude inspector dostávat odkaz na `/services/libs/docs/06-compliance.md` (admin UI rendering této sekce).
+
+## Hlášení o výmazu (GDPR čl. 17)
+
+`ErasureReport` (libs-domain), `PartyErasureHandler` a `PartyErasureSteps` (libs-runtime) jsou sdílený způsob, jak
+reagovat na `PARTY_ERASED`. Služba popíše své tabulky jako kroky: smazat, anonymizovat, ponechat s odkazem na
+rozhodnutí, nebo čeká na rozhodnutí. Kroky se potvrdí společně, opakování je bezpečné a hlášení jde do
+`openbank.party.erasure-outcomes`, kde party-service pozná chybějící odpověď. O době uchování knihovna nerozhoduje.
+
+Služba implementuje port `PartyDataErasure` (libs-domain) pro svá data. Pokud by opožděná událost nebo opakovaná úloha
+mohla data osoby znovu uložit, spustí služba své kroky přes `PartyErasureSteps.eraseAndRemember` a před takovým zápisem se
+zeptá `ErasedParties` (libs-runtime): `unlessErased` zápis vynechá, `refuseErased` vyhodí `PartyErasedException`. Tabulku
+`erased_parties` vytvoří služba ve vlastní migraci; obsahuje jen id osoby a čas. Výmaz i zápis si ve své transakci berou
+zámek na osobu, takže se nemohou minout. `PartyErasureProbe` (libs-testing) je v testu na skutečné databázi překryje a
+každá služba, která značku používá, to musí takto ověřit.

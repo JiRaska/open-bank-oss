@@ -140,4 +140,17 @@ class SepaPaymentEntity : PanacheEntity() {
     // Constructor default applies only to new inserts; migration deliberately has no DEFAULT.
     @Column(name = "booking_clock_covered")
     var bookingClockCovered: Boolean? = true
+
+    // #19423: the hand-over to the scheme. Null tracked means a release without the marker validated it.
+    @Column(name = "scheme_dispatched_at")
+    var schemeDispatchedAt: Instant? = null
+
+    @Column(name = "scheme_verdict", length = 16)
+    var schemeVerdict: String? = null
+
+    @Column(name = "scheme_reason_code", length = 35)
+    var schemeReasonCode: String? = null
+
+    @Column(name = "scheme_dispatch_tracked")
+    var schemeDispatchTracked: Boolean? = null
 }

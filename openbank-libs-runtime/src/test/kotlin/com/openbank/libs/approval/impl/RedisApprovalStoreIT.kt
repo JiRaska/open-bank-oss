@@ -4,6 +4,7 @@
 
 package com.openbank.libs.approval.impl
 
+import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.ApprovalStoreContractTest
@@ -170,6 +171,26 @@ class RedisApprovalStoreIT : ApprovalStoreContractTest() {
 
             assertThat(store.markExecuted(id)?.status).isEqualTo(ApprovalStatus.EXECUTED)
         }
+
+    @Test
+    fun `a record written before the person field stays decidable by a checker who has one`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.create("interest.create", null, "maker-1")
+        cmd("HDEL", "approval-v2:svc-a:${pending.id}", "makerPerson")
+
+        assertThat(store.find(pending.id)?.makerPersonId).isNull()
+        val decided = store.decideByPerson(pending.id, "checker-1", "EMP-2", approve = true)
+        assertThat(decided?.status).isEqualTo(ApprovalStatus.APPROVED)
+    }
+
+    @Test
+    fun `a summary at the store's limit round-trips unchanged`(): Unit = runBlocking {
+        val store = newStore()
+        val summary = "s".repeat(store.maxSummaryLength)
+        val binding = ApprovalRequestBinding("f".repeat(64), summary)
+        val pending = store.create("interest.create", null, "maker-1", binding = binding)
+        assertThat(store.find(pending.id)?.summary).isEqualTo(summary)
+    }
 
     @Test
     fun `an id that is not an approval id is never looked up`(): Unit = runBlocking {

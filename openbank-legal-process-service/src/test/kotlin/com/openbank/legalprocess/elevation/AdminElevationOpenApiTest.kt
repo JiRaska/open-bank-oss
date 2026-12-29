@@ -21,6 +21,10 @@ class AdminElevationOpenApiTest {
             "/api/v1/admin-elevations/current" to ("get" to "readCurrentAdminElevation"),
             "/api/v1/admin-elevations/current/end" to ("post" to "endAdminElevation"),
             "/api/v1/admin-elevations/{elevationId}/approve" to ("post" to "approveAdminElevation"),
+            "/api/v1/admin-elevations/{elevationId}/reject" to ("post" to "rejectAdminElevation"),
+            "/api/v1/admin-elevations/pending" to ("get" to "listPendingAdminElevations"),
+            "/api/v1/internal/admin-elevations/live" to ("get" to "verifyLiveAdminElevation"),
+            "/api/v1/internal/admin-elevations/{elevationId}/uses" to ("post" to "recordAdminElevationUse"),
         ).forEach { (path, op) ->
             assertEquals(op.second, spec.path("paths").path(path).path(op.first).path("operationId").asText(), path)
         }

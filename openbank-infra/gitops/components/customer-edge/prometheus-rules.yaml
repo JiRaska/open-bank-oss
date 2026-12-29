@@ -118,3 +118,21 @@ spec:
           annotations:
             summary: "Screen-feedback events are not reaching Kafka"
             description: "customer-edge failed to publish {{ $value }} feedback events in the last 15 minutes. Check the openbank.feedback.events topic and the customer-edge KafkaUser Write ACL."
+    - name: openbank.customer.edge.closed.party
+      rules:
+        - alert: CustomerEdgeClosedPartyLookupFailing
+          # The edge lets a request through when the party status cannot be read, so while this fires a
+          # closed party may be served. Silent on a cold pod: the counter starts at 0 and only a failed
+          # lookup moves it. A single failure is retried after 30 seconds and does not reach 10 minutes.
+          expr: sum(increase(openbank_edge_closed_party_lookup_failed_total[5m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+            service: customer-edge
+          annotations:
+            # Subject: incremented on the request path (ClosedPartyGuard), not by any scheduler.
+            subject_period: continuous
+            absence: "not-applicable:a replica registers the counter with the first request it checks, so an idle one has none; a lost edge workload is watched by the service inventory alerts"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-customer-edge/src/main/resources/docs/05-operations.en.md#customeredgeclosedpartylookupfailing"
+            summary: "customer-edge cannot read the party status"
+            description: "Party status lookups have been failing for 10 minutes. Requests go on without the closed-party check. Check party-service and the connection from customer-edge to it."

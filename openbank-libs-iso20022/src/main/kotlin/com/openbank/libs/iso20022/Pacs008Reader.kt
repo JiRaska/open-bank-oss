@@ -101,7 +101,7 @@ class Pacs008Reader {
         doc.documentElement.normalize()
 
         val root = doc.documentElement
-        val tx = root.firstByLocal("CdtTrfTxInf") ?: missing("CdtTrfTxInf")
+        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
         val amountEl = tx.firstByLocal("IntrBkSttlmAmt") ?: missing("IntrBkSttlmAmt")
         // Scoped to this transaction's own PmtTpInf by direct-child steps, never a descendant
         // search: a SvcLvl/LclInstrm/Cd anywhere else in the document must not be read as the type.
@@ -111,7 +111,7 @@ class Pacs008Reader {
             messageId = root.requireText("MsgId"),
             endToEndId = tx.requireText("EndToEndId"),
             transactionId = tx.firstByLocal("TxId")?.trimmedText(),
-            amount = parseAmount(amountEl.trimmedText()),
+            amount = positiveAmount(amountEl.trimmedText(), "IntrBkSttlmAmt", ::fail),
             currency = amountEl.getAttribute("Ccy").ifBlank {
                 throw Pacs008ParseException("pacs.008 IntrBkSttlmAmt missing Ccy attribute")
             },
@@ -138,13 +138,7 @@ class Pacs008Reader {
         throw Pacs008ParseException("pacs.008 could not be read: ${e.message}", e)
     }
 
-    // A non-numeric IntrBkSttlmAmt must also be a typed parse error, not a raw
-    // NumberFormatException (same fuzzing finding class as the SAX wrap above).
-    private fun parseAmount(raw: String): BigDecimal = try {
-        BigDecimal(raw)
-    } catch (e: NumberFormatException) {
-        throw Pacs008ParseException("pacs.008 IntrBkSttlmAmt is not a valid amount: '$raw'", e)
-    }
+    private fun fail(detail: String): Nothing = throw Pacs008ParseException("pacs.008 $detail")
 
     private fun missing(local: String): Nothing =
         throw Pacs008ParseException("pacs.008 missing required element: $local")

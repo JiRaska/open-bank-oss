@@ -6,11 +6,13 @@ package com.openbank.tax.infrastructure.returns.ceu
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.tax.application.port.out.CeuRegisterRepository
-import com.openbank.tax.application.port.out.StatutoryReturnRepository
+import com.openbank.tax.application.port.out.StatutoryReturnHistoryRepository
 import com.openbank.tax.domain.ceu.CeuRole
 import com.openbank.tax.domain.ceu.RegisterFact
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReportingPeriod
+import com.openbank.tax.domain.returns.ReturnHistoryCursor
+import com.openbank.tax.domain.returns.ReturnHistoryFilter
 import com.openbank.tax.domain.returns.ReturnValidationException
 import com.openbank.tax.domain.returns.StatutoryReturn
 import com.openbank.tax.infrastructure.returns.CatalogueParser
@@ -41,23 +43,20 @@ class CeuReturnDataAdapterTest {
         override suspend fun factsUpTo(validOn: LocalDate, knownAt: Instant) = facts.toList()
     }
 
-    private class Returns : StatutoryReturnRepository {
+    private class Returns : StatutoryReturnHistoryRepository {
         val stored = mutableListOf<StatutoryReturn>()
 
-        override suspend fun insert(statutoryReturn: StatutoryReturn) = statutoryReturn.also { stored += it }
+        override suspend fun history(filter: ReturnHistoryFilter, after: ReturnHistoryCursor?, limit: Int) =
+            stored.toList()
 
-        override suspend fun findReturn(id: UUID) = stored.firstOrNull { it.id == id }
+        override suspend fun allHeaders() = stored.toList()
 
-        override suspend fun latestRevision(
+        override suspend fun revisions(
             catalogueId: String,
             returnCode: String,
             entityId: String,
             period: ReportingPeriod,
-        ) = stored.filter { it.period == period }.maxByOrNull { it.revision }
-
-        override suspend fun listReturns() = stored.toList()
-
-        override suspend fun save(statutoryReturn: StatutoryReturn, expectedVersion: Long) = statutoryReturn
+        ) = stored.filter { it.period == period }
     }
 
     private val catalogue = CatalogueParser.parse(ObjectMapper(), "statutory-returns/cz/ceu.v1.json")
@@ -100,7 +99,7 @@ class CeuReturnDataAdapterTest {
             catalogue, definition, "company", period, revision, data.values, data.lines, "system:ceu", at,
         ).approve("alice", at).submit("SDAT", "alice", at)
         val r = acknowledged?.let { submitted.acknowledge(it, if (it) "ACK" else "rejected", "bob", at) } ?: submitted
-        returns.insert(r)
+        returns.stored.add(r)
         return r
     }
 

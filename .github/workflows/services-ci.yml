@@ -89,18 +89,38 @@ jobs:
   changes:
     name: Detect changed services
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A main push waits up to 80 s for the rest of its merge batch and may select twice.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read # does the commit this one defers to have a run?
     outputs:
       admission: ${{ steps.admit.outputs.proceed }}
       library-quality-applicable: ${{ steps.library-scope.outputs.applicable }}
-      services: ${{ steps.detect.outputs.services }}
-      any: ${{ steps.detect.outputs.any }}
+      # Only a main push runs the batch step; everywhere else the detected scope stands.
+      services: ${{ steps.batch.outputs.services || steps.detect.outputs.services }}
+      any: ${{ steps.batch.outputs.any || steps.detect.outputs.any }}
+      deferred: ${{ steps.batch.outputs.deferred }}
       renderer-changed: ${{ steps.detect.outputs.renderer-changed }}
       verification-modules: ${{ steps.detect.outputs.verification-modules }}
       verification-modules-json: ${{ steps.detect.outputs.verification-modules-json }}
       verification-shards-json: ${{ steps.detect.outputs.verification-shards-json }}
       admin-ui-pact-changed: ${{ steps.detect.outputs.admin-ui-pact-changed }}
     steps:
+      # Operational switch, off by default: with the repository variable SERVICE_CI_DRAFT_BUILDS=off
+      # a draft PR gets no service builds. Failing HERE is deliberate: every build needs this job and
+      # `all-green` refuses a run whose detection did not succeed, so a held draft is never green.
+      # `ready_for_review` starts a full run. Merge-train carriers are drafts too and must always
+      # build, or the train stops.
+      - name: Hold service builds while this PR is a draft
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.draft
+          && vars.SERVICE_CI_DRAFT_BUILDS == 'off'
+          && !(startsWith(github.head_ref, 'train/') && github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          echo "::error title=Draft PR::Service builds are switched off for drafts (SERVICE_CI_DRAFT_BUILDS=off). Nothing was built. Mark the PR ready for review to run them."
+          exit 1
       # GITHUB_TOKEN quota meter (GET /rate_limit is free); never fails the job.
       - name: quota-meter start
         continue-on-error: true
@@ -203,6 +223,16 @@ jobs:
             echo "services=$JSON" >> "$GITHUB_OUTPUT"
             echo "any=true" >> "$GITHUB_OUTPUT"
           fi
+      # A merge batch lands as several commits seconds apart. All but the last leave their service
+      # builds to the last one, which builds the whole batch's scope. Everything else in this run
+      # stays per commit. The rule and its limits: service-ci-main-batch.py.
+      - id: batch
+        name: Build a merge batch once, on its last commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.admit.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN_SERVICES: ${{ steps.detect.outputs.services }}
+        run: python3 .github/scripts/service-ci-main-batch.py scope
       - id: library-scope
         name: Classify exact PR library proof scope
         if: github.event_name == 'pull_request' && steps.admit.outputs.proceed == 'true'
@@ -3865,7 +3895,9 @@ jobs:
   # renamed in place (see the same warning on issue-hygiene.yml); it takes a two-step ruleset
   # change. #3955 tracks that decision.
   all-green:
-    name: all-green
+    # A deferred commit has no service verdict, so it must not report the required context: readers
+    # of main's own state then fall through to the commit before it instead of reading a green.
+    name: ${{ needs.changes.outputs.deferred == 'true' && 'service builds deferred to a later commit' || 'all-green' }}
     # BEGIN GENERATED SERVICE CI NEEDS
     needs:
       - changes

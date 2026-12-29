@@ -66,6 +66,16 @@ class SwiftErrorBodySpecConformanceIT {
     }
 
     @Test
+    @TestSecurity(user = ACTOR, roles = ["ROLE_PAYMENTS"])
+    fun `400 for an MT103 without the account it debits is a ProblemDetail, as the spec says`() {
+        val field = '"' + "orderingCustomerAccountId" + '"'
+        val body = sendBody().lines().filterNot { it.trim().startsWith(field) }.joinToString("\n")
+        val answer = post("/api/v1/swift", body, 400)
+        assertConforms(answer, "ProblemDetail")
+        assertThat(answer["code"]).isEqualTo("VALIDATION_ERROR")
+    }
+
+    @Test
     @TestSecurity(user = ACTOR, roles = ["ROLE_VIEWER"])
     fun `404 for an unknown message is a ProblemDetail`() {
         val body: Map<String, Any?> = When {
@@ -182,7 +192,7 @@ class SwiftErrorBodySpecConformanceIT {
           "currency": "EUR",
           "amountMinorUnits": $amount,
           "orderingCustomerAccount": "DE89370400440532013000",
-          "orderingCustomerAccountId": null,
+          "orderingCustomerAccountId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
           "orderingCustomerName": "Alice",
           "beneficiaryAccount": "GB33BUKB20201555555555",
           "beneficiaryName": "Bob",

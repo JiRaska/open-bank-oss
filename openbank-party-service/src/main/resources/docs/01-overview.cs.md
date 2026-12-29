@@ -12,7 +12,7 @@
 
 - ❌ Neprovádí KYC revize — `kyc-service` vlastní engine případů; party-service jen zaznamenává koncový výsledek (přes REST nebo stream `openbank.kyc.events`).
 - ❌ Neprovádí AML / sanctions screening — to dělá `aml-service` / `sanctions-service`; party-service zaznamenává výsledek z `openbank.aml.events`.
-- ❌ Neukládá šifrované rodné číslo — to žije v `pid-service`. Rodné číslo zde není nikdy vyhledatelné (GDPR minimalizace dat).
+- ⚠️ Ukládá zadané daňové ID, což je u české osoby rodné číslo; jeho ochranu popisuje `06-compliance.md`. Hledá se jen přesnou shodou, nikdy podle části.
 - ❌ Nezakládá ani nedrží účty — to dělá `account-service`, klíčované přes `ownerPartyId`.
 - ❌ Nepřesouvá peníze — party-service není money-path služba.
 

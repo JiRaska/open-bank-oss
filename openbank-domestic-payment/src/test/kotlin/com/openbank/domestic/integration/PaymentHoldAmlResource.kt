@@ -47,7 +47,8 @@ class PaymentHoldAmlResource : QuarkusTestResourceLifecycleManager {
                 config,
                 keys,
                 tls,
-                emptyList(),
+                // Balance's %prod client bucket for legal-process (ADR-0406) needs its PEM files to boot.
+                listOf("legal-process-authority"),
                 listOf("balance-alerts-in", "ledger-events-in", "balance-init-in"),
             )
             val account = startService(

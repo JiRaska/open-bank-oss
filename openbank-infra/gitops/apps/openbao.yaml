@@ -41,13 +41,13 @@ spec:
         injector:
           enabled: false
         server:
-          # Pin the OpenBao binary. NB: quay publishes `2.7.3` (no `v`); the chart
+          # Pin the OpenBao binary. NB: quay publishes `2.7.4` (no `v`); the chart
           # default tag is the appVersion `v2.7.x`, which does NOT exist on quay ->
           # would ImagePullBackOff. Pin the real tag explicitly.
           image:
             registry: quay.io
             repository: openbao/openbao
-            tag: "2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
+            tag: "2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
           # OWN the `vault` ServiceAccount so it survives the Vault app being pruned
           # (runbook 0005 step 7). The (vault/vault) EKS Pod Identity association keys
           # on namespace+SA NAME, so keeping the name `vault` preserves OpenBao's KMS
@@ -141,14 +141,14 @@ spec:
           # signal needs no capability and the pod stays PSS `restricted`. Same image as the server
           # (digest-pinned) because it already ships busybox sha256sum/pkill. `pkill -o` signals only the
           # OLDEST `bao` (the server, started first), never a short-lived `bao status` from the readiness
-          # probe or a `kubectl exec`; verified against this digest's busybox 1.37 pkill. Bump this image
+          # probe or a `kubectl exec`; verified against the busybox 1.37 pkill in 2.7.3. Bump this image
           # together with server.image above. The served cert's
           # expiry is watched independently (observability/probes-openbao-tls.yaml), so a reloader
           # that silently stops working still pages before the cert lapses.
           shareProcessNamespace: true
           extraContainers:
             - name: tls-reloader
-              image: quay.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+              image: quay.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
               command: ["/bin/sh", "-c"]
               args:
                 - |

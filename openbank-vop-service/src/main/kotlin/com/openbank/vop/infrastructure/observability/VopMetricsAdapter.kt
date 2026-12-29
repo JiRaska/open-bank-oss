@@ -29,7 +29,8 @@ import java.time.Duration
  *  - `openbank_vop_verification_duration_seconds{route}` — the latency the payer waits, on the
  *    payment-initiation path (IPR Art. 5c).
  *  - `openbank_vop_rate_limit_decisions_total{outcome}` — the enumeration control's own outcomes.
- *    `throttled` is enumeration pressure; `store_unavailable` is the fail-closed Valkey path, which
+ *    `throttled` is enumeration pressure; `edge_total_throttled` is the limit shared by all
+ *    calls of the customer edge; `store_unavailable` is the fail-closed Valkey path, which
  *    rejects every requester and previously produced nothing but an ERROR log line.
  *
  * The NO_DATA reason is a **second series**, not a tag on `verifications_total`: it is populated for

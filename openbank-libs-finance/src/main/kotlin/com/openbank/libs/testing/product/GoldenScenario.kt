@@ -82,7 +82,7 @@ data class GoldenScenario(
 
         private fun dec(v: Any?): BigDecimal = when (v) {
             is BigDecimal -> v
-            is String -> BigDecimal(v)
+            is String -> IrJson.boundedDecimal(v)
             null -> BigDecimal.ZERO
             else -> error("not a decimal: $v")
         }
@@ -187,7 +187,7 @@ class GoldenScenarioRunner(private val interpreter: ProductInterpreter = Product
             state = ProductStateTransition.apply(state, out, today)
             val posting = step.event.posting
             if (posting != null && step.event.hook == Hook.PRE_POSTING && !rejected) {
-                state = ProductStateTransition.applyPosting(state, posting, today)
+                state = ProductStateTransition.applyAccepted(state, posting, out, today)
             }
             GoldenStepResult(i, step.event, out, stripHash(out), step.expectedCanonical)
         }

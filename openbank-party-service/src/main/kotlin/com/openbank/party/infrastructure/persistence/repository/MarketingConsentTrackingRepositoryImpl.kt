@@ -26,7 +26,7 @@ class MarketingConsentTrackingRepositoryImpl :
     // id makes this Hibernate-managed dirty-checking (safe for update), not the persist()-is-
     // INSERT-only pitfall an application-assigned @Id would hit.
     override suspend fun upsert(tracking: MarketingConsentTracking) {
-        Panache.withTransaction {
+        storeForParty(tracking.partyId) {
             find("partyId", tracking.partyId).firstResult().chain { existing ->
                 if (existing != null) {
                     existing.consentId = tracking.consentId

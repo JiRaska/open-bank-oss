@@ -299,12 +299,23 @@ class UpstreamClient {
     fun getWithHeaders(url: String, partyId: String, extraHeaders: Map<String, String>): Response = try {
         sendGet(url, partyId, requestTimeoutMs, extraHeaders)
     } catch (e: Exception) {
-        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        // A path may contain an opaque invoice id, and transport exceptions can echo the URI.
+        Log.error("upstream GET with headers failed: ${e::class.qualifiedName}")
         Response.status(502).entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON).build()
     }
 
     /** GET with a fixed service authority and raw query values encoded independently of that authority. */
-    fun getToService(baseUrl: String, path: String, query: Map<String, String>, partyId: String?): Response = try {
+    fun getToService(baseUrl: String, path: String, query: Map<String, String>, partyId: String?): Response =
+        getToServiceWithHeaders(baseUrl, path, query, partyId, emptyMap())
+
+    /** GET with a fixed service authority and independently supplied audit headers. */
+    fun getToServiceWithHeaders(
+        baseUrl: String,
+        path: String,
+        query: Map<String, String>,
+        partyId: String?,
+        extraHeaders: Map<String, String>,
+    ): Response = try {
         val builder = UriBuilder.fromUri(structuredUri(baseUrl, path))
         val values = linkedMapOf<String, Any>()
         query.entries.forEachIndexed { index, (name, value) ->
@@ -312,7 +323,7 @@ class UpstreamClient {
             builder.queryParam(name, "{$parameter}")
             values[parameter] = value
         }
-        sendGet(builder.buildFromMap(values).toASCIIString(), partyId, requestTimeoutMs)
+        sendGetToDestination(builder.buildFromMap(values), partyId, requestTimeoutMs, extraHeaders)
     } catch (e: Exception) {
         // Some request exceptions include their complete URI, which may carry opaque query values.
         Log.error("structured upstream GET failed: ${e::class.qualifiedName}")
@@ -336,15 +347,21 @@ class UpstreamClient {
         partyId: String?,
         timeoutMs: Long,
         extraHeaders: Map<String, String> = emptyMap(),
+    ): Response = sendGetToDestination(validatedUri(url), partyId, timeoutMs, extraHeaders)
+
+    private fun sendGetToDestination(
+        destination: URI,
+        partyId: String?,
+        timeoutMs: Long,
+        extraHeaders: Map<String, String>,
     ): Response {
-        val destination = URI.create(url)
         val host = requireNotNull(destination.host) { "upstream host is required" }
         require(host == "localhost" || host == "127.0.0.1" || host.endsWith(".svc")) {
             "refusing upstream call to disallowed host"
         }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceIn(1, requestTimeoutMs))
         val request = upstreamRequest()
-            .uri(validatedUri(url))
+            .uri(destination)
             .header("Authorization", "Bearer ${serviceToken(deadline)}")
             .apply {
                 if (partyId != null) header(PARTY_HEADER, partyId)
@@ -585,15 +602,29 @@ class UpstreamClient {
         body: String,
         idempotencyKey: String?,
         keepRetryAfter: Boolean = false,
+        timeoutMs: Long = requestTimeoutMs,
     ): Response {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceIn(1, requestTimeoutMs))
+        // Only a shortened call makes the token fetch share its budget; every other call keeps its own.
+        val token = if (timeoutMs < requestTimeoutMs) serviceToken(deadline) else serviceToken()
         val request = upstreamRequest()
             .uri(uri)
-            .header("Authorization", "Bearer ${serviceToken()}")
+            .header("Authorization", "Bearer $token")
             .header(PARTY_HEADER, partyId)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("Idempotency-Key", idempotencyKey?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString())
-            .timeout(Duration.ofMillis(requestTimeoutMs))
+            .timeout(
+                Duration.ofMillis(
+                    if (timeoutMs <
+                        requestTimeoutMs
+                    ) {
+                        remainingMillis(deadline)
+                    } else {
+                        requestTimeoutMs
+                    },
+                ),
+            )
             .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         val r = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (!keepRetryAfter) return jsonResponse(r)
@@ -603,6 +634,15 @@ class UpstreamClient {
 
     fun post(url: String, partyId: String, body: String, idempotencyKey: String? = null): Response = try {
         post(validatedUri(url), partyId, body, idempotencyKey)
+    } catch (e: Exception) {
+        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        Response.status(502).entity("""{"error":"upstream unavailable"}""")
+            .type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** [post] with its own total budget, for a check the customer waits on before they can pay. */
+    fun postWithin(url: String, partyId: String, body: String, timeoutMs: Long): Response = try {
+        post(validatedUri(url), partyId, body, null, timeoutMs = timeoutMs)
     } catch (e: Exception) {
         Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
         Response.status(502).entity("""{"error":"upstream unavailable"}""")

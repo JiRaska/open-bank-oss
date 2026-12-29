@@ -10,7 +10,11 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -325,6 +329,7 @@ class AbstractOutboxDispatcherTest {
         val rows = initial.associateBy { it.eventId }.toMutableMap()
         var claims = 0
         val sentBatches = mutableListOf<List<UUID>>()
+        val failed = mutableListOf<Pair<UUID, String>>()
         override suspend fun listProcessable(limit: Int): List<OutboxEntry> = claimProcessable(limit)
         override suspend fun claimProcessable(limit: Int, staleAfter: Duration): List<OutboxEntry> {
             claims++
@@ -339,8 +344,10 @@ class AbstractOutboxDispatcherTest {
             sentBatches += eventIds.toList()
             eventIds.forEach { rows[it] = rows.getValue(it).copy(status = OutboxStatus.SENT) }
         }
-        override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus =
-            OutboxStatus.FAILED
+        override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus {
+            failed += eventId to error
+            return OutboxStatus.FAILED
+        }
         override suspend fun oldestProcessableAge(now: Instant): Duration? = null
         override suspend fun purgeSent(olderThan: Duration, batch: Int, now: Instant): Int = 0
         override suspend fun purgeDead(olderThan: Duration, batch: Int, now: Instant): Int = 0
@@ -390,6 +397,51 @@ class AbstractOutboxDispatcherTest {
             "exactly one claim per tick on the v1 path",
         ).containsExactly(AbstractOutboxDispatcher.DEFAULT_BATCH_SIZE)
         assertThat(repo.sent).hasSize(AbstractOutboxDispatcher.DEFAULT_BATCH_SIZE)
+    }
+
+    /** Starts a tick whose publish waits for the broker, lets [whileWaiting] look, then delivers [answer]. */
+    private fun dispatchWithBrokerAnswer(
+        repo: OutboxRepository,
+        answer: Result<Unit>,
+        whileWaiting: () -> Unit,
+    ): Unit = runBlocking {
+        val broker = CompletableDeferred<Unit>()
+        val publisher = object : OutboxEventPublisher {
+            override suspend fun publish(entry: OutboxEntry) = broker.await()
+        }
+        val tick = async(start = CoroutineStart.UNDISPATCHED) { TestOutboxDispatcher(repo, publisher).runBatch() }
+        yield()
+        assertThat(tick.isCompleted).isFalse()
+        whileWaiting()
+        answer.fold({ broker.complete(Unit) }, { broker.completeExceptionally(it) })
+        tick.await()
+    }
+
+    @Test
+    fun `a row is acknowledged only after the broker has answered`() {
+        val row = entry("payment.sent")
+        val v1 = FakeRepo(listOf(row))
+        dispatchWithBrokerAnswer(v1, Result.success(Unit)) { assertThat(v1.sent).isEmpty() }
+        assertThat(v1.sent).containsExactly(row.eventId)
+
+        val v2 = FakeRepoV2(listOf(row))
+        dispatchWithBrokerAnswer(v2, Result.success(Unit)) { assertThat(v2.sentBatches).isEmpty() }
+        assertThat(v2.sentBatches).containsExactly(listOf(row.eventId))
+    }
+
+    @Test
+    fun `a broker that refuses after a wait leaves the row failed, never sent`() {
+        val row = entry("payment.sent")
+        val refused = Result.failure<Unit>(IllegalStateException("broker refused"))
+        val v1 = FakeRepo(listOf(row))
+        dispatchWithBrokerAnswer(v1, refused) { assertThat(v1.failed).isEmpty() }
+        assertThat(v1.sent).isEmpty()
+        assertThat(v1.failed).containsExactly(row.eventId to "broker refused")
+
+        val v2 = FakeRepoV2(listOf(row))
+        dispatchWithBrokerAnswer(v2, refused) { assertThat(v2.failed).isEmpty() }
+        assertThat(v2.sentBatches).isEmpty()
+        assertThat(v2.failed).containsExactly(row.eventId to "broker refused")
     }
 
     @Test

@@ -23,7 +23,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
 
-/** V39: a repayment's committed intent and later its receipt; the database refuses to rewrite it. */
+/** V43: a repayment's committed intent and later its receipt; the database refuses to rewrite it. */
 @Entity
 @Table(name = "loan_repayment")
 class LoanRepaymentEntity : PanacheEntityBase() {
@@ -130,7 +130,7 @@ class LoanRepaymentAllocationEntity : PanacheEntityBase() {
     var postingReference: String = ""
 }
 
-/** V39: the loan's backfilled ledger legs are being offset, or were. Written once, never removed. */
+/** V43: the loan's backfilled ledger legs are being offset, or were. Written once, never removed. */
 @Entity
 @Table(name = "loan_ledger_void")
 class LoanLedgerVoidEntity : PanacheEntityBase() {
@@ -145,7 +145,7 @@ class LoanLedgerVoidEntity : PanacheEntityBase() {
     lateinit var startedAt: OffsetDateTime
 }
 
-/** V41: the committed intent of a settlement or withdrawal; the database refuses to rewrite it. */
+/** V45: the committed intent of a settlement or withdrawal; the database refuses to rewrite it. */
 @Entity
 @Table(name = "loan_exit")
 class LoanExitEntity : PanacheEntityBase() {

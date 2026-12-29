@@ -62,8 +62,8 @@ EXEMPT_RULES_FILE = "components/observability/prometheus-rules-db.yaml"
 # exemption annotation, that Deployment must exist in the same namespace and set the env var to
 # the literal string "false". Turning the agent on therefore needs the backup first (dropping the
 # annotation means declaring a barmanObjectStore, which the first rule then requires).
-# vuln-intel-watcher (ADR-0408 S4): its DEFERRED / NOT_FILED / examination rows are audit evidence
-# of the agent's non-actions that exists nowhere else, so it may not run on an unbacked database.
+# vuln-intel-watcher (ADR-0408 S4): its triage notes and the denied / examined rows are audit evidence
+# (of non-actions too) that exists nowhere else, so it may not run on an unbacked database.
 KILL_SWITCH_GATED_EXEMPTIONS = {
     ("vuln-intel-watcher", "vulnintel-db"): ("vuln-intel-watcher", "OPENBANK_VULN_INTEL_WATCHER_ENABLED"),
 }

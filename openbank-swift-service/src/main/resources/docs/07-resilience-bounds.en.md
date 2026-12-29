@@ -15,6 +15,7 @@ services away from its cause.
 | Client | connect-timeout | read-timeout |
 |---|---|---|
 | `clearing-simulator` | 2000 | 5000 |
+| `account-service` | 1000 | 2000 |
 
 ## Reactive datasource pool self-heal
 

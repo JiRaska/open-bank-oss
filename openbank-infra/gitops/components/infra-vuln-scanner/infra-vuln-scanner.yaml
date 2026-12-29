@@ -284,7 +284,7 @@ spec:
             # image), so the version moves with the fix. Reproduced locally:
             # v0.94.0 scans 0 images, v0.118.0 scans postgres + valkey.
             - name: fetch-grype
-              image: docker.io/anchore/grype:v0.118.0-debug
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/anchore/grype@sha256:d28df1ecf441d8fc67c61acf2282dc974d86cdae42bdd5f1c87bb90c8ac4f49c
               command: ["/busybox/cp", "/grype", "/tools/grype"]
               securityContext:
                 allowPrivilegeEscalation: false
@@ -295,7 +295,7 @@ spec:
                 - name: tools
                   mountPath: /tools
             - name: scan
-              image: docker.io/alpine/k8s:1.34.13
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false
@@ -432,7 +432,7 @@ spec:
 
           containers:
             - name: publish
-              image: docker.io/alpine/k8s:1.34.13
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false

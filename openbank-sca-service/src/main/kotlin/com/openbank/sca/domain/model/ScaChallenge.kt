@@ -141,6 +141,14 @@ data class ScaChallenge(
         failureReason = if (attemptCount + 1 >= maxAttempts) reason else null,
     )
 
+    /** The customer refused. Final at once: [maxAttempts] is for mistyped codes, not for asking again. */
+    fun deny(now: OffsetDateTime): ScaChallenge = copy(
+        status = ScaStatus.FAILED,
+        attemptCount = attemptCount + 1,
+        failedAt = now,
+        failureReason = "Denied on device",
+    )
+
     /**
      * Why this challenge does not authorise [partyId] to revoke [deviceId] at [now], or null when it
      * does. The one rule for that question: the use case asks it to choose the answer, and the
@@ -227,7 +235,7 @@ data class DynamicLinkingData(
     ): Boolean {
         if (!amountEq(this.amount, amount)) return false
         if (!normEq(this.currency, currency)) return false
-        if (this.creditorIban != null && !normEq(this.creditorIban, creditor)) return false
+        if (!normEq(this.creditorIban, creditor)) return false
         if (!referenceMatches(reference, purpose)) return false
         if (!normEq(this.documentSha256, documentSha256)) return false
         if (this.ceremonyId != ceremonyId) return false
@@ -255,6 +263,9 @@ data class DynamicLinkingData(
     }
 
     companion object {
+        /** A challenge that signed nothing. */
+        val NONE = DynamicLinkingData(null, null, null, null, null)
+
         val REFERENCE_BOUND_PURPOSES: Set<ScaPurpose> = setOf(
             ScaPurpose.DELEGATION_GRANT,
             ScaPurpose.DELEGATION_APPROVAL_GROUP,
@@ -267,7 +278,7 @@ data class DynamicLinkingData(
 private fun amountEq(a: String?, b: String?): Boolean = when {
     a == null && b == null -> true
     a == null || b == null -> false
-    else -> runCatching { java.math.BigDecimal(a).compareTo(java.math.BigDecimal(b)) == 0 }.getOrDefault(false)
+    else -> runCatching { boundedAmount(a).compareTo(boundedAmount(b)) == 0 }.getOrDefault(false)
 }
 
 /** Equality ignoring spacing and case — how IBANs, currencies and hex ids are compared. */

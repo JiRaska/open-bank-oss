@@ -22,8 +22,11 @@ import com.openbank.account.application.port.`in`.ResolvePocketQuery
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
 import com.openbank.account.application.port.`in`.UnfreezeAccountCommand
 import com.openbank.account.application.port.`in`.UpdateSavingsGoalCommand
+import com.openbank.account.application.port.out.AccountStandingAnswerMetrics
+import com.openbank.account.application.port.out.StandingAnswer
 import com.openbank.account.application.usecase.AccountRestrictionStandingService
 import com.openbank.account.application.usecase.PROTECTED_ACCOUNT_KEY_PREFIX
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.infrastructure.rest.dto.AccountBalanceResponse
 import com.openbank.account.infrastructure.rest.dto.AccountResponse
 import com.openbank.account.infrastructure.rest.dto.AccountRestrictionReason
@@ -114,6 +117,9 @@ class AccountResource(
 
     @Inject
     lateinit var customerContext: CustomerContextResolver
+
+    @Inject
+    lateinit var standingAnswers: AccountStandingAnswerMetrics
 
     /**
      * Customer-mediated ownership guard — defense-in-depth for the edge IDOR fix (security finding A1).
@@ -517,7 +523,24 @@ class AccountResource(
     private suspend fun com.openbank.account.domain.model.Account.toRestrictionAwareResponse(): AccountResponse {
         val restriction = restrictionStandingService.standing(id, partyId, restrictionFreshness).standing
         val response = toResponse()
-        return response.copy(standing = response.standing.withRestriction(restriction))
+        val answered = response.copy(standing = response.standing.withRestriction(restriction))
+        val answer = if (restriction == null) {
+            StandingAnswer.Unavailable
+        } else {
+            StandingAnswer.Known(answered.standing.mayDebit, answered.standing.mayCredit)
+        }
+        countStandingAnswer(status, answer)
+        return answered
+    }
+
+    /** Counting is a side effect of the read: a metric that fails is logged and the read is answered. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun countStandingAnswer(status: AccountStatus, answer: StandingAnswer) {
+        try {
+            standingAnswers.record(status, answer)
+        } catch (failure: Exception) {
+            Log.warnf("standing answer was not counted: %s", failure.toString())
+        }
     }
 
     private suspend fun CursorPage<com.openbank.account.domain.model.Account>.toRestrictionAwareResponse():

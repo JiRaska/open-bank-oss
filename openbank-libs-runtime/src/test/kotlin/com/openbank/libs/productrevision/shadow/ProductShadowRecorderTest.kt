@@ -4,14 +4,20 @@
 
 package com.openbank.libs.productrevision.shadow
 
+import io.micrometer.core.instrument.MockClock
+import io.micrometer.core.instrument.simple.SimpleConfig
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Duration
+
+private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
 
 class ProductShadowRecorderTest {
 
-    private val registry = SimpleMeterRegistry()
+    private val clock = MockClock()
+    private val registry = SimpleMeterRegistry(SimpleConfig.DEFAULT, clock)
     private val recorder = ProductShadowRecorder(registry, "billing")
 
     private fun count(name: String, vararg tags: String): Double =
@@ -27,6 +33,28 @@ class ProductShadowRecorderTest {
     }
 
     @Test
+    fun `first divergence sets timestamp and a matching decision leaves it intact`() {
+        val tags = arrayOf("consumer", "billing", "product", "CURRENT-ACCOUNT", "rule_id", "fee.maintenance")
+
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = false)
+        assertThat(registry.find(LAST_DIVERGED_TIMESTAMP_SECONDS).gauge()).isNull()
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = true)
+        val search = registry.find(LAST_DIVERGED_TIMESTAMP_SECONDS).tags(*tags)
+        val gauge = checkNotNull(search.gauge())
+        val first = clock.wallTime() / 1000.0
+        assertThat(gauge.value()).isEqualTo(first)
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = false)
+        assertThat(gauge.value()).isEqualTo(first)
+
+        recorder.compared("CURRENT-ACCOUNT", "fee.maintenance", diverged = true)
+        assertThat(gauge.value()).isEqualTo(clock.wallTime() / 1000.0)
+    }
+
+    @Test
     fun `each not-comparable reason is its own series and never counts as compared`() {
         recorder.inputQueued()
         recorder.notComparable(ShadowNotComparable.NO_IR)
@@ -38,11 +66,20 @@ class ProductShadowRecorderTest {
     }
 
     @Test
+    fun `a retry is its own series and not a decision that could not be compared`() {
+        recorder.retried("VERIFIER_UNAVAILABLE")
+        val tags = arrayOf("consumer", "billing", "reason", "verifier_unavailable")
+        assertThat(count(ProductShadowRecorder.RETRIED, *tags)).isEqualTo(1.0)
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters()).isEmpty()
+    }
+
+    @Test
     fun `no registry is a no-op and a malformed consumer name is refused`() {
         val silent = ProductShadowRecorder(null, "interest")
         silent.inputQueued()
         silent.compared("P", "r", diverged = true)
         silent.notComparable(ShadowNotComparable.NO_IR)
+        silent.retried("TRANSIENT_FAILURE")
         assertThatThrownBy { ProductShadowRecorder(registry, "Billing Service") }
             .isInstanceOf(IllegalArgumentException::class.java)
     }

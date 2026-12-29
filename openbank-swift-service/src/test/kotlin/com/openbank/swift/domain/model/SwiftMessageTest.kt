@@ -41,6 +41,16 @@ class SwiftMessageTest {
     }
 
     @Test
+    fun `an MT103 without the ordering customer's account id is invalid`() {
+        val error = "orderingCustomerAccountId is required for MT103"
+        assertThat(message().copy(orderingCustomerAccountId = null).validate()).containsExactly(error)
+        // Other message types debit no customer account.
+        SwiftMessageType.entries.filter { it != SwiftMessageType.MT103 }.forEach { type ->
+            assertThat(message().copy(messageType = type, orderingCustomerAccountId = null).validate()).isEmpty()
+        }
+    }
+
+    @Test
     fun `valid message returns empty error list`() {
         val message = message()
 
@@ -81,7 +91,7 @@ class SwiftMessageTest {
         valueDate = valueDate,
         amount = SwiftMessage.moneyOfMinorUnits(amountMinorUnits, "EUR"),
         orderingCustomerAccount = "DE89370400440532013000",
-        orderingCustomerAccountId = null,
+        orderingCustomerAccountId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
         orderingCustomerName = "Alice",
         beneficiaryAccount = "GB33BUKB20201555555555",
         beneficiaryName = "Bob",

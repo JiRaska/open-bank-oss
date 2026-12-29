@@ -315,3 +315,51 @@ Pak vzroste `openbank_lending_exit_earlier_journal_total{amount="different"}`, s
 `LendingExitAmountDiffers` a log lendingu uvede referenci a úvěr: rozdíl opravte v hlavní knize. Upozornění
 po šesti hodinách samo skončí. `same` a `unknown` se počítají jen při prvním pokusu. Obvykle jsou
 neškodné, protože `same` způsobí i ztracená odpověď nebo druhý pod, a proto na ně není upozornění.
+
+## Stínové porovnání s produktovou IR (ADR-0352 fáze 3)
+
+O rozdělení každé úhrady rozhoduje lending sám. Každé rozhodnutí se navíc zapíše do
+`lending_product_shadow_input`, a to ve stejné transakci, která potvrzuje úhradu. `ProductShadowScheduler`
+o něm později rozhodne znovu podle produktové IR s ověřeným podpisem z té revize katalogu, na kterou je úvěr
+připnutý, a počítá shody a rozdíly. Nic neúčtuje a neexistuje režim, ve kterém by rozhodovala IR.
+
+Úhrada nikdy nečeká na katalog, OpenBao ani na porovnání. Jediný nový důvod, proč může selhat, je samotný
+zápis řádku, a to ještě před pohybem peněz. Vstup, který nelze sestavit, se zahodí a započte jako
+`input_unknown`. Úhrada odmítnutá s `REPAYMENT_EXCEEDS_DUE` se zaznamená až po vrácení své transakce,
+v samostatné transakci; když tento zápis selže, volající dostane stejné odmítnutí.
+
+| Vlastnost pod `openbank.lending.product-shadow` | Výchozí | Význam |
+|---|---|---|
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Zapíná porovnávání. Záznam rozhodnutí, mazání částek a mazání starých řádků běží i při vypnutí |
+| `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval úlohy |
+| `batch-size`, `max-batches-per-run` | `200`, `10` | Vstupů v dávce a dávek v jednom běhu |
+| `fact-retention` | `P30D` | Stáří, po kterém se zaznamenané částky smažou bez ohledu na výsledek |
+| `evidence-retention` | `P180D` | Jak dlouho po výsledku zůstává dokončený řádek. Pod `P90D` služba odmítne start: řádky jsou důkazem pro pozdější přepnutí |
+| `verification.mode` | `disabled` | `openbao` ověřuje přes Transit rolí `lending-ir-verify`, která smí jen ověřovat (runbook 0027). `hmac` je pro vývoj a testy a v produkci odmítne start |
+
+Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
+
+| Výsledek | Význam a postup |
+|---|---|
+| `AGREED` | Stejné rozdělení podle složek, nebo částku odmítly obě strany. Částky se hned smažou |
+| `DIVERGED` | IR rozhodla jinak. `diverged_components` jmenuje složky; `DECISION` znamená, že jedna strana odmítla, `OTHER_POSTING`, že IR pohnula penězi, kterými lending nehýbe. Spustí `ProductShadowDiverged`. Částky zůstanou do konce retence |
+| `PIN_UNKNOWN` | Úvěr vznikl dřív, než se identita IR začala připínat. U starých úvěrů je to očekávané; nikdy ji nedoplňujte |
+| `NO_IR` | Revize byla vydaná bez IR |
+| `PIN_INCOMPLETE` | Revize při sjednání měla IR, ale bez úplné podepsané identity (chybí podpis nebo je některé pole vadné). Úvěr nepůjde porovnat nikdy. Revizi najdete v logu služby; opravte její vydání, aby se nové úvěry připnuly. Když log žádnou revizi neuvádí, zkontrolujte řádek úvěru a fronty: stav `SIGNED` s tímto kódem znamená poškozenou identitu uloženou v lendingu, ne chybu katalogu |
+| `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká. Když jsou týden jen takové úhrady, `ProductShadowOnlyOutOfScope` (info) hlásí, že důkazy nepřibývají |
+| `VERIFICATION_DISABLED` | `verification.mode` je `disabled`: neporovnává se nic |
+| `VERIFICATION_FAILED` | Podpis není platný, nebo revize z katalogu není ta, na kterou je úvěr připnutý. Prověřte jako první |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | Katalog nebo OpenBao neodpověděly, nebo se lending do OpenBao nepřihlásil. Opakuje se, potom `…_EXHAUSTED` |
+| `TRANSIENT_FAILURE_EXHAUSTED`, `CLAIM_EXHAUSTED` | Na vstupu opakovaně selhalo samo porovnání (důvod `processing_failed`); třídu výjimky uvádí log služby |
+| `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | IR nemá pravidlo pro úhradu, čte údaj, který lending nedodává, nebo ji nešlo vyhodnotit |
+| `INPUT_UNKNOWN`, `FACTS_EXPIRED` | Uložený vstup je nepoužitelný, nebo byl smazán dřív, než se porovnal |
+
+Každý vstup se zkouší nejvýš 16krát. Odstup se zdvojnásobuje od 10 minut nejvýš na 12 hodin, takže poslední
+pokus přijde asi 5 dnů po prvním. Pokus spotřebuje i běh, který spadne nebo ztratí zábor (15 minut).
+`compared` a `not_comparable` započtou vstup jednou, až když je jeho řádek hotový; každý dřívější pokus počítá
+`openbank_product_shadow_retried_total{reason}`. `openbank_product_shadow_persist_failed_total`,
+`…_lost_lease_total` a `…_touch_failed_total` počítají výsledky, které se nezapsaly, zábory, které převzal jiný
+běh, a neúspěšná prodloužení záboru.
+
+Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
+alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.

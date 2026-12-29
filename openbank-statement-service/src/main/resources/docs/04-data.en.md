@@ -32,7 +32,7 @@ Since #3986 the record carries the **frozen render inputs** (`model_snapshot`) a
 Indexes: `ux_statement_period_window` (UNIQUE `account_id, pocket_currency, period_from, period_to` — the idempotency key), `ux_statement_period_legal_seq` (UNIQUE `account_id, pocket_currency, legal_sequence_number` — monotonic legal sequence), `ix_statement_period_account` (`account_id, period_to DESC`).
 
 ### `statement_outbox` (V1) — transactional outbox (ADR-0050)
-`id` PK, `event_id` (UNIQUE), `aggregate_id`, `event_type`, `payload` (TEXT), `status` (`PENDING`/`SENT`/`FAILED`/`DEAD`), `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Index `ix_statement_outbox_status` (`status, created_at`).
+`id` PK, `event_id` (UNIQUE), `aggregate_id`, `event_type`, `payload` (TEXT), `status` (`PENDING`/`SENT`/`FAILED`/`DEAD`), `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. `created_at` is the time the producer gave the event, not the insert time; the claim order and the oldest-age reading use it. Index `ix_statement_outbox_status` (`status, created_at`).
 
 ### `account_registry` (V2) — read-only enumeration projection
 `account_id` PK, `party_id`, `currency` (VARCHAR(3)), `registered_at`. Built by consuming the account-service `AccountCreated` stream (no "all accounts" endpoint exists; cross-service DB reads are forbidden). Used by the scheduled close to enumerate accounts; eventually consistent, fine for a monthly batch.

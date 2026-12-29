@@ -1,0 +1,488 @@
+# SPDX-License-Identifier: Apache-2.0
+# CI runner pods: one alert per runner scale set, not one per CI job. Other pods keep their name.
+rule_files:
+  - prometheus-rules-capacity.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "two stuck runner pods are one alert; an ordinary pod keeps its own name"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-aaaaa"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-bbbbb",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-bbbbb"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-bbbbb",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="other-6d5f-ccccc",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="other-6d5f-ccccc"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="other-6d5f-ccccc",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: PodPendingUnschedulable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              detector: capacity
+              team: platform
+              namespace: arc-runners
+              pod: "build-runner-*"
+            exp_annotations:
+              summary: "Pod arc-runners/build-runner-* Pending and unschedulable for ~30m"
+              description: "Unschedulable for ~30 minutes (a 15m staleness clause plus a 15m `for:`). Check KarpenterNodePoolAtLimit first (cap bind), then taints/tolerations, then image pull. kubectl describe pod for the scheduler event."
+          - exp_labels:
+              severity: critical
+              detector: capacity
+              team: platform
+              namespace: arc-runners
+              pod: "other-6d5f-ccccc"
+            exp_annotations:
+              summary: "Pod arc-runners/other-6d5f-ccccc Pending and unschedulable for ~30m"
+              description: "Unschedulable for ~30 minutes (a 15m staleness clause plus a 15m `for:`). Check KarpenterNodePoolAtLimit first (cap bind), then taints/tolerations, then image pull. kubectl describe pod for the scheduler event."
+      - eval_time: 3h
+        alertname: KubePodNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: arc-runners
+              pod: "build-runner-*"
+            exp_annotations:
+              summary: "Pod arc-runners/build-runner-* has been not ready for more than 15 minutes"
+              description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
+              absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
+          - exp_labels:
+              severity: warning
+              namespace: arc-runners
+              pod: "other-6d5f-ccccc"
+            exp_annotations:
+              summary: "Pod arc-runners/other-6d5f-ccccc has been not ready for more than 15 minutes"
+              description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
+              absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
+  - interval: 1m
+    name: "a ready Running pod raises nothing"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",phase="Running"}'
+        values: '1x200'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",condition="true"}'
+        values: '1x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-aaaaa"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: PodPendingUnschedulable
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: KubePodNotReady
+        exp_alerts: []
+  - interval: 1m
+    name: "turnover of healthy runners, each not ready for 5 minutes, raises nothing"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00000",phase="Pending"}'
+        values: '1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00000"}'
+        values: '0 0 0 0 0 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00000",owner_kind="EphemeralRunner"}'
+        values: '1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00001",phase="Pending"}'
+        values: '_x3 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00001"}'
+        values: '_x3 240 240 240 240 240 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00001",owner_kind="EphemeralRunner"}'
+        values: '_x3 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00002",phase="Pending"}'
+        values: '_x7 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00002"}'
+        values: '_x7 480 480 480 480 480 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00002",owner_kind="EphemeralRunner"}'
+        values: '_x7 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00003",phase="Pending"}'
+        values: '_x11 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00003"}'
+        values: '_x11 720 720 720 720 720 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00003",owner_kind="EphemeralRunner"}'
+        values: '_x11 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00004",phase="Pending"}'
+        values: '_x15 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00004"}'
+        values: '_x15 960 960 960 960 960 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00004",owner_kind="EphemeralRunner"}'
+        values: '_x15 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00005",phase="Pending"}'
+        values: '_x19 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00005"}'
+        values: '_x19 1200 1200 1200 1200 1200 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00005",owner_kind="EphemeralRunner"}'
+        values: '_x19 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00006",phase="Pending"}'
+        values: '_x23 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00006"}'
+        values: '_x23 1440 1440 1440 1440 1440 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00006",owner_kind="EphemeralRunner"}'
+        values: '_x23 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00007",phase="Pending"}'
+        values: '_x27 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00007"}'
+        values: '_x27 1680 1680 1680 1680 1680 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00007",owner_kind="EphemeralRunner"}'
+        values: '_x27 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00008",phase="Pending"}'
+        values: '_x31 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00008"}'
+        values: '_x31 1920 1920 1920 1920 1920 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00008",owner_kind="EphemeralRunner"}'
+        values: '_x31 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00009",phase="Pending"}'
+        values: '_x35 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00009"}'
+        values: '_x35 2160 2160 2160 2160 2160 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00009",owner_kind="EphemeralRunner"}'
+        values: '_x35 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00010",phase="Pending"}'
+        values: '_x39 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00010"}'
+        values: '_x39 2400 2400 2400 2400 2400 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00010",owner_kind="EphemeralRunner"}'
+        values: '_x39 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00011",phase="Pending"}'
+        values: '_x43 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00011"}'
+        values: '_x43 2640 2640 2640 2640 2640 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00011",owner_kind="EphemeralRunner"}'
+        values: '_x43 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00012",phase="Pending"}'
+        values: '_x47 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00012"}'
+        values: '_x47 2880 2880 2880 2880 2880 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00012",owner_kind="EphemeralRunner"}'
+        values: '_x47 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00013",phase="Pending"}'
+        values: '_x51 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00013"}'
+        values: '_x51 3120 3120 3120 3120 3120 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00013",owner_kind="EphemeralRunner"}'
+        values: '_x51 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00014",phase="Pending"}'
+        values: '_x55 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00014"}'
+        values: '_x55 3360 3360 3360 3360 3360 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00014",owner_kind="EphemeralRunner"}'
+        values: '_x55 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00015",phase="Pending"}'
+        values: '_x59 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00015"}'
+        values: '_x59 3600 3600 3600 3600 3600 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00015",owner_kind="EphemeralRunner"}'
+        values: '_x59 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00016",phase="Pending"}'
+        values: '_x63 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00016"}'
+        values: '_x63 3840 3840 3840 3840 3840 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00016",owner_kind="EphemeralRunner"}'
+        values: '_x63 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00017",phase="Pending"}'
+        values: '_x67 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00017"}'
+        values: '_x67 4080 4080 4080 4080 4080 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00017",owner_kind="EphemeralRunner"}'
+        values: '_x67 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00018",phase="Pending"}'
+        values: '_x71 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00018"}'
+        values: '_x71 4320 4320 4320 4320 4320 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00018",owner_kind="EphemeralRunner"}'
+        values: '_x71 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00019",phase="Pending"}'
+        values: '_x75 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00019"}'
+        values: '_x75 4560 4560 4560 4560 4560 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00019",owner_kind="EphemeralRunner"}'
+        values: '_x75 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00020",phase="Pending"}'
+        values: '_x79 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00020"}'
+        values: '_x79 4800 4800 4800 4800 4800 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00020",owner_kind="EphemeralRunner"}'
+        values: '_x79 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00021",phase="Pending"}'
+        values: '_x83 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00021"}'
+        values: '_x83 5040 5040 5040 5040 5040 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00021",owner_kind="EphemeralRunner"}'
+        values: '_x83 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00022",phase="Pending"}'
+        values: '_x87 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00022"}'
+        values: '_x87 5280 5280 5280 5280 5280 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00022",owner_kind="EphemeralRunner"}'
+        values: '_x87 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00023",phase="Pending"}'
+        values: '_x91 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00023"}'
+        values: '_x91 5520 5520 5520 5520 5520 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00023",owner_kind="EphemeralRunner"}'
+        values: '_x91 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00024",phase="Pending"}'
+        values: '_x95 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00024"}'
+        values: '_x95 5760 5760 5760 5760 5760 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00024",owner_kind="EphemeralRunner"}'
+        values: '_x95 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00025",phase="Pending"}'
+        values: '_x99 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00025"}'
+        values: '_x99 6000 6000 6000 6000 6000 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00025",owner_kind="EphemeralRunner"}'
+        values: '_x99 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00026",phase="Pending"}'
+        values: '_x103 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00026"}'
+        values: '_x103 6240 6240 6240 6240 6240 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00026",owner_kind="EphemeralRunner"}'
+        values: '_x103 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00027",phase="Pending"}'
+        values: '_x107 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00027"}'
+        values: '_x107 6480 6480 6480 6480 6480 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00027",owner_kind="EphemeralRunner"}'
+        values: '_x107 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00028",phase="Pending"}'
+        values: '_x111 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00028"}'
+        values: '_x111 6720 6720 6720 6720 6720 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00028",owner_kind="EphemeralRunner"}'
+        values: '_x111 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00029",phase="Pending"}'
+        values: '_x115 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00029"}'
+        values: '_x115 6960 6960 6960 6960 6960 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00029",owner_kind="EphemeralRunner"}'
+        values: '_x115 1 1 1 1 1 stale'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KubePodNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: KubePodNotReady
+        exp_alerts: []
+  - interval: 1m
+    name: "one stuck runner amid the turnover alerts"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00000",phase="Pending"}'
+        values: '1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00000"}'
+        values: '0 0 0 0 0 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00000",owner_kind="EphemeralRunner"}'
+        values: '1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00001",phase="Pending"}'
+        values: '_x3 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00001"}'
+        values: '_x3 240 240 240 240 240 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00001",owner_kind="EphemeralRunner"}'
+        values: '_x3 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00002",phase="Pending"}'
+        values: '_x7 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00002"}'
+        values: '_x7 480 480 480 480 480 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00002",owner_kind="EphemeralRunner"}'
+        values: '_x7 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00003",phase="Pending"}'
+        values: '_x11 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00003"}'
+        values: '_x11 720 720 720 720 720 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00003",owner_kind="EphemeralRunner"}'
+        values: '_x11 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00004",phase="Pending"}'
+        values: '_x15 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00004"}'
+        values: '_x15 960 960 960 960 960 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00004",owner_kind="EphemeralRunner"}'
+        values: '_x15 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00005",phase="Pending"}'
+        values: '_x19 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00005"}'
+        values: '_x19 1200 1200 1200 1200 1200 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00005",owner_kind="EphemeralRunner"}'
+        values: '_x19 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00006",phase="Pending"}'
+        values: '_x23 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00006"}'
+        values: '_x23 1440 1440 1440 1440 1440 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00006",owner_kind="EphemeralRunner"}'
+        values: '_x23 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00007",phase="Pending"}'
+        values: '_x27 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00007"}'
+        values: '_x27 1680 1680 1680 1680 1680 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00007",owner_kind="EphemeralRunner"}'
+        values: '_x27 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00008",phase="Pending"}'
+        values: '_x31 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00008"}'
+        values: '_x31 1920 1920 1920 1920 1920 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00008",owner_kind="EphemeralRunner"}'
+        values: '_x31 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00009",phase="Pending"}'
+        values: '_x35 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00009"}'
+        values: '_x35 2160 2160 2160 2160 2160 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00009",owner_kind="EphemeralRunner"}'
+        values: '_x35 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00010",phase="Pending"}'
+        values: '_x39 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00010"}'
+        values: '_x39 2400 2400 2400 2400 2400 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00010",owner_kind="EphemeralRunner"}'
+        values: '_x39 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00011",phase="Pending"}'
+        values: '_x43 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00011"}'
+        values: '_x43 2640 2640 2640 2640 2640 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00011",owner_kind="EphemeralRunner"}'
+        values: '_x43 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00012",phase="Pending"}'
+        values: '_x47 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00012"}'
+        values: '_x47 2880 2880 2880 2880 2880 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00012",owner_kind="EphemeralRunner"}'
+        values: '_x47 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00013",phase="Pending"}'
+        values: '_x51 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00013"}'
+        values: '_x51 3120 3120 3120 3120 3120 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00013",owner_kind="EphemeralRunner"}'
+        values: '_x51 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00014",phase="Pending"}'
+        values: '_x55 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00014"}'
+        values: '_x55 3360 3360 3360 3360 3360 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00014",owner_kind="EphemeralRunner"}'
+        values: '_x55 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00015",phase="Pending"}'
+        values: '_x59 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00015"}'
+        values: '_x59 3600 3600 3600 3600 3600 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00015",owner_kind="EphemeralRunner"}'
+        values: '_x59 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00016",phase="Pending"}'
+        values: '_x63 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00016"}'
+        values: '_x63 3840 3840 3840 3840 3840 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00016",owner_kind="EphemeralRunner"}'
+        values: '_x63 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00017",phase="Pending"}'
+        values: '_x67 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00017"}'
+        values: '_x67 4080 4080 4080 4080 4080 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00017",owner_kind="EphemeralRunner"}'
+        values: '_x67 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00018",phase="Pending"}'
+        values: '_x71 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00018"}'
+        values: '_x71 4320 4320 4320 4320 4320 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00018",owner_kind="EphemeralRunner"}'
+        values: '_x71 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00019",phase="Pending"}'
+        values: '_x75 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00019"}'
+        values: '_x75 4560 4560 4560 4560 4560 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00019",owner_kind="EphemeralRunner"}'
+        values: '_x75 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00020",phase="Pending"}'
+        values: '_x79 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00020"}'
+        values: '_x79 4800 4800 4800 4800 4800 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00020",owner_kind="EphemeralRunner"}'
+        values: '_x79 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00021",phase="Pending"}'
+        values: '_x83 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00021"}'
+        values: '_x83 5040 5040 5040 5040 5040 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00021",owner_kind="EphemeralRunner"}'
+        values: '_x83 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00022",phase="Pending"}'
+        values: '_x87 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00022"}'
+        values: '_x87 5280 5280 5280 5280 5280 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00022",owner_kind="EphemeralRunner"}'
+        values: '_x87 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00023",phase="Pending"}'
+        values: '_x91 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00023"}'
+        values: '_x91 5520 5520 5520 5520 5520 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00023",owner_kind="EphemeralRunner"}'
+        values: '_x91 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00024",phase="Pending"}'
+        values: '_x95 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00024"}'
+        values: '_x95 5760 5760 5760 5760 5760 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00024",owner_kind="EphemeralRunner"}'
+        values: '_x95 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00025",phase="Pending"}'
+        values: '_x99 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00025"}'
+        values: '_x99 6000 6000 6000 6000 6000 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00025",owner_kind="EphemeralRunner"}'
+        values: '_x99 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00026",phase="Pending"}'
+        values: '_x103 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00026"}'
+        values: '_x103 6240 6240 6240 6240 6240 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00026",owner_kind="EphemeralRunner"}'
+        values: '_x103 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00027",phase="Pending"}'
+        values: '_x107 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00027"}'
+        values: '_x107 6480 6480 6480 6480 6480 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00027",owner_kind="EphemeralRunner"}'
+        values: '_x107 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00028",phase="Pending"}'
+        values: '_x111 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00028"}'
+        values: '_x111 6720 6720 6720 6720 6720 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00028",owner_kind="EphemeralRunner"}'
+        values: '_x111 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00029",phase="Pending"}'
+        values: '_x115 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-00029"}'
+        values: '_x115 6960 6960 6960 6960 6960 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-00029",owner_kind="EphemeralRunner"}'
+        values: '_x115 1 1 1 1 1 stale'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-stuck",phase="Pending"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 stale'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-stuck"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 stale'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-stuck",owner_kind="EphemeralRunner"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 stale'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KubePodNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: KubePodNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: arc-runners
+              pod: "build-runner-*"
+            exp_annotations:
+              summary: "Pod arc-runners/build-runner-* has been not ready for more than 15 minutes"
+              description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
+              absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"

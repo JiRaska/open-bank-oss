@@ -20,11 +20,11 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({
 const filing = (extra: Record<string, unknown> = {}) => ({
   id: 'w', period: '2026-08', status: 'OPEN', dueDate: '2026-09-30', totalTaxAmount: 10.5, currency: 'CZK', ...extra,
 })
-type Answers = { history?: unknown[]; filings?: unknown[]; breaches?: unknown[]; status?: Partial<Record<'history' | 'filings' | 'breaches', number>>; endless?: boolean }
-const backend = ({ history = [], filings = [], breaches = [], status = {}, endless = false }: Answers) => vi.fn(async (input: string) => {
+type Answers = { history?: unknown[]; filings?: unknown[]; breaches?: unknown[]; unchecked?: unknown[]; status?: Partial<Record<'history' | 'filings' | 'breaches', number>>; endless?: boolean }
+const backend = ({ history = [], filings = [], breaches = [], unchecked = [], status = {}, endless = false }: Answers) => vi.fn(async (input: string) => {
   const path = new URL(input, 'http://x').pathname
   if (path.endsWith('/history')) return json({ data: history, pagination: { hasNextPage: endless, nextCursor: endless ? 'next' : null } }, status.history)
-  if (path.endsWith('/breaches')) return json(status.breaches ? { message: 'not configured' } : breaches, status.breaches)
+  if (path.endsWith('/deadline-status')) return json(status.breaches ? { message: 'not configured' } : { complete: unchecked.length === 0, breaches, unchecked }, status.breaches)
   if (path.endsWith('/tax/filings')) return json(filings, status.filings)
   return json({}, 404)
 })
@@ -98,6 +98,23 @@ describe('overdue panel', () => {
     vi.stubGlobal('fetch', backend({}))
     show(<OverduePanel />)
     expect(await screen.findByText('Žádný sledovaný výkaz není po termínu.')).toBeInTheDocument()
+  })
+
+  it('lists a missed company deadline and names the returns it could not judge', async () => {
+    vi.stubGlobal('fetch', backend({
+      breaches: [{ catalogueId: 'cz-tax-information-exchange', returnCode: 'CRS', entityId: 'company', period: '2025', dueDate: '2026-06-30', kind: 'NOT_ASSEMBLED' }],
+      unchecked: [{ catalogueId: 'cz-pension-cnb', returnCode: 'PSP30-12', reason: 'FUND_ROSTER_NOT_DECLARED' }],
+    }))
+    show(<OverduePanel />)
+    expect((await screen.findByText('CRS · 2025')).closest('li')).toHaveTextContent('zatím nesestaveno')
+    expect(screen.getByText(/není nastaven seznam fondů.*PSP30-12/)).toBeInTheDocument()
+  })
+
+  it('does not call an empty list clean while a return is unchecked', async () => {
+    vi.stubGlobal('fetch', backend({ unchecked: [{ catalogueId: 'c', returnCode: 'PSP30-12', reason: 'SOMETHING_NEW' }] }))
+    show(<OverduePanel />)
+    expect(await screen.findByText(/SOMETHING_NEW.*PSP30-12/)).toBeInTheDocument()
+    expect(screen.queryByText('Žádný sledovaný výkaz není po termínu.')).not.toBeInTheDocument()
   })
 
   it.each([

@@ -116,6 +116,9 @@ class LendingLoanBookPactProviderVerificationTest {
     @State(DeclineReviewPactState.NAME)
     fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)
 
+    @State(ExposureQualityPactState.NAME)
+    fun assessedForborneLoan() = ExposureQualityPactState.seed()
+
     @State(LoanBookPactState.NO_IDENTITY)
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity (see verifyPacts).

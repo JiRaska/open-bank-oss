@@ -7,7 +7,7 @@
 - **Agregát Consent** — kdo souhlas udělil (`partyId`), komu (`granteeId` + `granteeType`), množinu `scopes`, volitelný seznam `accountIbans` (pokryté jsou jen uvedené účty; bez seznamu nepokrývá žádný), okno platnosti (`validFrom`/`validTo`) a stav životního cyklu `status`.
 - **Scopy souhlasu** — PSD2 AISP (`ACCOUNTS_READ`, `BALANCES_READ`, `TRANSACTIONS_READ`, `STATEMENTS_READ` plus ČOBS-specifické `PAYMENT_ACCOUNTS_READ`, `STANDING_ORDERS_READ`, `DIRECT_DEBITS_READ`), PISP (`PAYMENTS_INITIATE`, `PAYMENTS_STATUS_READ`, `DOMESTIC_PAYMENT_INITIATE`, `SIPO_PAYMENT_INITIATE`), CBPII (`FUNDS_CONFIRMATION`) a rozšiřující scopy pro AI agenty (`AGENT_QUERY`, `AGENT_INITIATE`, `AGENT_NOTIFY`, `AGENT_ANALYZE`).
 - **Typy příjemce** — `TPP` (eIDAS-certifikovaný poskytovatel třetí strany), `BANK_AGENT`, `CUSTOMER_AGENT`, `INTERNAL_SERVICE`.
-- **Stavový automat životního cyklu** — `PENDING_SCA → ACTIVE → (EXPIRED | REVOKED)`, plus `REJECTED` a `SUPERSEDED`.
+- **Stavový automat životního cyklu** — `PENDING_SCA → ACTIVE → (EXPIRED | REVOKED)`, plus `REJECTED` a `SUPERSEDED`. Nově aktivovaný souhlas nahradí aktivní souhlas téhož příjemce se stejnými rozsahy; souhlas `FUNDS_CONFIRMATION` jen tehdy, je-li i pro stejné účty.
 
 Hlavní runtime úlohou je **validační endpoint**: pro dané id souhlasu, příjemce, požadovaný scope a cílový účet vrátí, zda je přístup povolen. To volají downstream PSD2/agentní rozhraní před poskytnutím dat.
 
