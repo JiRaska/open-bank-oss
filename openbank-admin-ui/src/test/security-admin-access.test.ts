@@ -54,6 +54,8 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/prometheus/api/v1/query', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/pyrra/summary', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/pyrra/summary', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/tempo/api/search', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/tempo/api/search', [ROLES.OPERATOR])).toBe(true)
     expect(pathAllowedByRoles('/observability', [ROLES.OPERATOR])).toBe(true)
   })
 

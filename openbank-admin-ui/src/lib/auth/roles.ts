@@ -567,7 +567,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra',
+    '/system', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra', '/api/tempo',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -607,6 +607,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     pathname === '/observability' || pathname.startsWith('/observability/')
     || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
     || pathname === '/api/pyrra' || pathname.startsWith('/api/pyrra/')
+    || pathname === '/api/tempo' || pathname.startsWith('/api/tempo/')
   )) {
     return false
   }
