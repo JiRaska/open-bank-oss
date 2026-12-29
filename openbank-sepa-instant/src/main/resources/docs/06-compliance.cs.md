@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sepa-instant` je **money-path služba** (`rules.yaml: money_path_services`) na cestě zúčtování SEPA Instant. Změny vyžadují **2 schválení + threat model** (`docs/threat-models/openbank-sepa-instant.md`, ADR-0030). Její definující kontrolou je **synchronní sankční brána** ([ADR 0032](../../../../docs/adr/0032-synchronous-sanctions-aml-screening-gate-in-payment-execution.md)).
+`openbank-sepa-instant` je **money-path služba** (`rules.yaml: money_path_services`) na cestě zúčtování SEPA Instant. Změny vyžadují **[souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model** (`docs/threat-models/openbank-sepa-instant.md`, ADR-0030). Její definující kontrolou je **synchronní sankční brána** ([ADR 0032](../../../../docs/adr/0032-synchronous-sanctions-aml-screening-gate-in-payment-execution.md)).
 
 ## Regulatorní rámec
 

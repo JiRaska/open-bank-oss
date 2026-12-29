@@ -22,8 +22,9 @@ code is not deployed acceptance.
    [`openbank-libs/governance/rules.yaml`](../openbank-libs/governance/rules.yaml).
    Preserve the existing primary checkout and use separate worktrees. Sign
    commits and stage explicit files. Keep independent review on every change.
-   Money-path work needs two approvals. Do not mark a draft ready, arm, merge or
-   bypass review or merge rules.
+   Money-path PRs require one authorized human approval or, for the owner's own PR
+   where permitted, an explicit owner decision on the exact head SHA.
+   Do not mark a draft ready, arm, merge or bypass review or merge rules.
 2. Recheck live `main`, this pull request and the open queue before starting
    work. Drafts wait for the author. Recheck live workflow runs before any
    replacement or rerun. Use `devmem ci <run-id>` before investigating a failed
@@ -47,7 +48,7 @@ code is not deployed acceptance.
      draft for first product-shadow divergence detection. Recheck its live head,
      required checks and independent review before any further step.
    - [#19101](https://github.com/JiRaska/open-bank-oss/pull/19101) is an open
-     money-path Ledger draft. It still needs two independent approvals.
+     money-path Ledger draft. It still needs the applicable money-path PR decision.
    Use approved identities and normal service routes for deployed verification.
    For each acceptance, record the exact revision or digest, observation scope,
    result, negative control and the applicable independent approval.
@@ -93,7 +94,7 @@ code is not deployed acceptance.
 | Priority | Evidence on live main | First action and completion condition |
 | --- | --- | --- |
 | 1. Period close and reconciliation | Statement scheduling, historical owner exports and Ledger test isolation are on `main`. Isolated scheduled-close coverage exists. [#17825](https://github.com/JiRaska/open-bank-oss/issues/17825), [#17802](https://github.com/JiRaska/open-bank-oss/issues/17802) and [#13167](https://github.com/JiRaska/open-bank-oss/issues/13167) remain open. | Observe a genuine scheduled close on the approved deployed build and verify its period and per-pocket results. Complete [#17825](https://github.com/JiRaska/open-bank-oss/issues/17825) using approved source and archive evidence, reconcile the approved historical set and retain repair receipts. Isolated test close is not that observation. |
-| 2. Durable payments and approvals | [#19054](https://github.com/JiRaska/open-bank-oss/pull/19054) is merged. [#19318](https://github.com/JiRaska/open-bank-oss/issues/19318) remains open for scheduled approval reconciliation. | Obtain two independent money-path approvals for any remaining payment change, use an approved publication and rollout path, and verify durable behavior across restart, retry and cutover with one posting and one approval execution. |
+| 2. Durable payments and approvals | [#19054](https://github.com/JiRaska/open-bank-oss/pull/19054) is merged. [#19318](https://github.com/JiRaska/open-bank-oss/issues/19318) remains open for scheduled approval reconciliation. | Obtain one authorized human PR decision for any remaining payment change, use an approved publication and rollout path, and verify durable behavior across restart, retry and cutover with one posting and one approval execution. |
 | 3. Runtime four-eyes and trustworthy CI | Maker/checker and hosted CI transport pull requests cited on 17 December are merged. | Verify actual maker rejection and distinct checker success on the deployed approved build. Exercise the normal external-fork path and demonstrate reliable CI during the image-source failure case. |
 | 4. OIDC audience | Audience mapper and Customer Edge JWT audience tests are on `main`. | Obtain an approved synthetic pair for the same identity and client with audience as the meaningful difference. Run the pair through the normal deployed read route and correlate the policy call. |
 | 5. Sandbox digest and canary rollback | Preflight hardening is on `main`. [#16630](https://github.com/JiRaska/open-bank-oss/issues/16630) remains open: money-path canary pods still lack the traffic needed for analysis to gate. | Resolve [#16630](https://github.com/JiRaska/open-bank-oss/issues/16630) with an approved capacity and traffic plan. Verify the running digest and distinct stable and canary backends, capture real finite analysis samples and prove abort and stable recovery under the normal controller. |

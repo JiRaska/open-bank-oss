@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-swift-service` is a **money-path** service (`rules.yaml: money_path_services`) handling cross-border high-value wire instructions — historically the highest-impact fraud target. Message authenticity is the dominant control. A maintained [threat model](../../../../docs/threat-models/openbank-swift-service.md) and 2 approvals are required on every PR ([ADR 0030](../../../../docs/adr/0030-supply-chain-security-and-ssdlc-hardening.md)).
+`openbank-swift-service` is a **money-path** service (`rules.yaml: money_path_services`) handling cross-border high-value wire instructions — historically the highest-impact fraud target. Message authenticity is the dominant control. A maintained [threat model](../../../../docs/threat-models/openbank-swift-service.md) and [approval from one authorized person](../../../../../GOVERNANCE.md) are required on every PR ([ADR 0030](../../../../docs/adr/0030-supply-chain-security-and-ssdlc-hardening.md)).
 
 ## Regulatory framework
 

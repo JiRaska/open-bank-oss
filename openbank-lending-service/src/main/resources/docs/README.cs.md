@@ -24,7 +24,7 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Outbox:** `lending_outbox` → Kafka topic `openbank.lending.events`
 - **Účetní zápisy:** nikdy nemění zůstatky — posílá vyvážené podvojné zápisy do `ledger-service` (`POST /api/v1/journals`), aktivováno build-time přepínačem `lending.ledger.backend=rest`
 - **Auth:** Keycloak OIDC; role `ROLE_LENDING_OFFICER`, `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN`
-- **Money-path:** ano — vyžaduje 2 schválení + threat model (`docs/threat-models/openbank-lending-service.md`)
+- **Money-path:** ano — vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model (`docs/threat-models/openbank-lending-service.md`)
 
 ## Read-only dossier pro officera
 

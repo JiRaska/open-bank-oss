@@ -210,7 +210,7 @@ Key invariants enforced by CI:
 
 The service catalog (`service-graph.json`, `catalog.json`) is **CI-derived**, never hand-edited.
 
-### 3.4 Money-path services — two approvals + threat model (ADR-0030)
+### 3.4 Money-path services — one human decision and a threat model (ADR-0030)
 
 Services that handle money movement are classified as **money-path**:
 
@@ -219,7 +219,8 @@ Services that handle money movement are classified as **money-path**:
 
 These services require:
 
-1. **Two human approvals** before merge (CODEOWNERS enforced)
+1. **One authorized human approval** before merge. For owner-authored PRs, an explicit owner
+   decision on the exact head may substitute where [governance](../GOVERNANCE.md) permits it.
 2. **A threat model** in `docs/threat-models/<service>.md` (STRIDE/DFD, checked by CI)
 3. **Higher test-coverage floors** (ratchet-only, never reduced)
 

@@ -23,4 +23,4 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Outbox / události:** **žádné** — derive-only, služba neemituje žádné doménové události ani žádné nekonzumuje.
 - **Idempotence:** žádná — registrace expozice je `upsert` klíčovaný `instrumentId` (přirozeně idempotentní); čtení jsou čistá.
 - **Auth:** Keycloak OIDC, role `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_AUDITOR`, `ROLE_COMPLIANCE`, `ROLE_API`.
-- **Money-path:** **Ne** — mimo bránu ADR-0030 (bez požadavku na threat model / 2 schválení).
+- **Money-path:** **Ne** — ADR-0030 zde nevyžaduje threat model pro peněžní cestu. PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).

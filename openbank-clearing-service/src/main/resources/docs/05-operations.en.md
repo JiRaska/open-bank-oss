@@ -110,7 +110,7 @@ Never edit applied migrations. If a live DB blocks startup, set `QUARKUS_FLYWAY_
 - Per-service path-scoped CI builds only the changed service. Image build is **fast-jar**, host-side Gradle (`openbank-infra/scripts/build-push-service.sh openbank-clearing-service`).
 - **Release axis:** release-please owns `version.txt` (currently `0.2.0`); do not hand-bump.
 - **GitOps image-tag conflicts:** take `--ours` for image lines (CLAUDE.md), never blind `--theirs`.
-- **Money-path gate:** PRs need 2 approvals + an up-to-date threat model (`docs/threat-models/openbank-clearing-service.md`).
+- **Money-path gate:** PRs need [approval from one authorized person](../../../../../GOVERNANCE.md) + an up-to-date threat model (`docs/threat-models/openbank-clearing-service.md`).
 
 ## Shared configuration defaults
 

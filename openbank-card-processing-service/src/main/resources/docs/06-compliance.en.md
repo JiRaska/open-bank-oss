@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path classification:** the threat model treats this service as money-path from its first commit (ADR-0030, [`docs/threat-models/openbank-card-processing-service.md`](../../../../docs/threat-models/openbank-card-processing-service.md)). At the time of writing it is **not yet listed** in `rules.yaml: money_path_services`, so the two-approval rule is not mechanically enforced for it.
+> **Money-path classification:** the threat model treats this service as money-path from its first commit (ADR-0030, [`docs/threat-models/openbank-card-processing-service.md`](../../../../docs/threat-models/openbank-card-processing-service.md)). It is listed in `rules.yaml: money_path_services`. Each PR requires [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## Regulatory framework
 

@@ -13,7 +13,11 @@ This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDU
 3. **Signed commits** (GPG or SSH) are required.
 4. **No secrets, ever.** Pre-commit hooks block them; CI re-checks.
 5. **Every new behaviour needs a test.** No exceptions.
-6. **Two reviewers** required for ledger / transaction / payment / auth code.
+6. **One authorized human** must approve ledger, transaction, payment or auth changes.
+   The reviewer must be someone other than the author. For their own PR, the repository
+   owner may instead record an explicit decision for the PR number and exact head SHA
+   where [governance](GOVERNANCE.md) permits it. This decision is separate from GitHub
+   review. The ban on self-merging protected paths still applies.
 
 ## How to Contribute
 
@@ -373,7 +377,8 @@ A pull request is **ready to merge** only when ALL apply:
 - [ ] Event change → schema versioned with backward compatibility.
 - [ ] Docs updated (README, ADR if architectural).
 - [ ] Commits are signed off (DCO) and cryptographically signed.
-- [ ] Two approvals if touching ledger / transaction / payment / auth code.
+- [ ] Ledger, transaction, payment or auth code has one authorized human approval or
+  a permitted owner decision on the exact head SHA.
 
 ## Security Checklist (every PR)
 

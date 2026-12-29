@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path status:** standing-order-service is **NOT** in `rules.yaml: money_path_services`. It records the *intent* to pay recurrently but does not move money, hold balances, or post to the ledger — the actual debit/payment is materialized downstream (`transaction-service` → SEPA/domestic payment services), where the money-path controls (2 approvals, threat model, AML/sanctions gate) apply. This service therefore needs single-approval review and no threat model, but it still handles **confidential** PII (payee IBAN, names).
+> **Money-path status:** standing-order-service is in `rules.yaml: money_path_services`. It records the *intent* to pay recurrently but does not move money, hold balances, or post to the ledger — the actual debit/payment is materialized downstream (`transaction-service` → SEPA/domestic payment services). Changes require [approval from one authorized person](../../../../../GOVERNANCE.md) and a threat model. The downstream payments also pass the AML/sanctions gate. It still handles **confidential** PII (payee IBAN, names).
 
 ## Regulatory framework
 

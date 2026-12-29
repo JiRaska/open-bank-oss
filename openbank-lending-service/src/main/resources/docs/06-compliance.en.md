@@ -1,6 +1,6 @@
 # Compliance
 
-This is a **money-path service** (`rules.yaml: money_path_services`): every change needs 2 approvals + a threat model (`docs/threat-models/openbank-lending-service.md`, ADR-0030).
+This is a **money-path service** (`rules.yaml: money_path_services`): every change needs [approval from one authorized person](../../../../../GOVERNANCE.md) + a threat model (`docs/threat-models/openbank-lending-service.md`, ADR-0030).
 
 ## Regulatory framework
 

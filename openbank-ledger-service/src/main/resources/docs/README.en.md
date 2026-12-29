@@ -18,7 +18,7 @@ This documentation is published directly by the service at the management endpoi
 ## TL;DR
 
 - **Tech stack:** Kotlin 2.3.20 / Quarkus 3.33.2 LTS / JDK 25 / PostgreSQL 16 / Hibernate Reactive (Panache) / SmallRye Reactive Messaging (Kafka)
-- **Classification:** **money-path** service ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`), T0 tier — 2 approvals + threat model required for changes
+- **Classification:** **money-path** service ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`), T0 tier — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required for changes
 - **Port:** 8101 (app), 8085 (management `/q`)
 - **Persistence:** dedicated PostgreSQL database `openbank_ledger`, Flyway migrations V1..V8; `journal_entries` is RANGE-partitioned by `entry_date` (per-year)
 - **Outbox:** `ledger_outbox` → Kafka topic `openbank.ledger.journal.posted` (regulatory-grade dispatch, ADR-0050)

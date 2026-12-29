@@ -12,8 +12,8 @@ Legend: **Met** — paste the justification; **Unmet** — the honest gap and wh
 
 | Criterion | Assessment | Justification to paste |
 |---|---|---|
-| `governance` | **Met** | GOVERNANCE.md documents the decision model: single-maintainer beta with ADRs (docs/adr/, 140+) as the binding decision mechanism, 2-approval rule for money-path code, 24-hour PR hold, and the documented path to distributed governance. |
-| `roles_responsibilities` | **Met** | GOVERNANCE.md + CODEOWNERS define maintainer duties; money-path services require maintainer + external technical reviewer (2 approvals). |
+| `governance` | **Met** | GOVERNANCE.md documents the decision model: single-maintainer beta with ADRs (docs/adr/, 140+) as the binding decision mechanism, one authorized human decision for money-path PRs, 24-hour PR hold, and the documented path to distributed governance. |
+| `roles_responsibilities` | **Met** | GOVERNANCE.md + CODEOWNERS define maintainer duties; money-path PRs require one authorized human decision. An eligible owner decision is bound to the exact PR head. |
 | `access_continuity` | **Met** (2026-07-08) | GOVERNANCE.md § "Continuity if the maintainer is incapacitated": a designated trusted contact holds time-delayed emergency access to the maintainer's credential vault (repo owner account + recovery codes + signing keys); releases are fully automated (release-please), so merge rights alone suffice to release; public Apache-2.0 repo is the fork backstop. |
 | `bus_factor` | **Unmet** (honest) | Same as `access_continuity`; the criterion needs ≥2 significant contributors. |
 | `documentation_roadmap` | **Met** | Governance follow-ups live as labeled GitHub issues (ADR-0052 backlog discipline); the coverage/mutation roadmap is issue #321; rules.yaml `target_enforce_date` fields (ADR-0144) are the enforcement roadmap, machine-readable. |
@@ -33,7 +33,7 @@ Legend: **Met** — paste the justification; **Unmet** — the honest gap and wh
 
 | Criterion | Assessment | Justification to paste |
 |---|---|---|
-| `two_person_review` | **Partially met → answer Unmet** | 2-person review is mandatory for the 14 money-path services (CODEOWNERS + ruleset); the remainder is single-maintainer-reviewed. Full criterion needs fleet-wide 2-person review — blocked on bus factor. |
+| `two_person_review` | **Partially met → answer Unmet** | The single maintainer may explicitly authorize an eligible owner-authored PR at its exact head. That decision provides no independent second reviewer. Full criterion needs fleet-wide 2-person review — blocked on bus factor. |
 | `code_review_standards` | **Met** | CONTRIBUTING.md Definition of Done + PR template checklists (security, compliance, tests) define what review must establish. |
 | `small_tasks` | **Met** | Conventional-commit, per-service scoped PRs; squash-merge; fleet sweeps split one-PR-per-service (ADR-0052). |
 | `require_2FA` / `secure_2FA` | **Met** | GitHub org/account enforces 2FA (confirm in settings; GitHub now mandates 2FA for contributors of this tier). |

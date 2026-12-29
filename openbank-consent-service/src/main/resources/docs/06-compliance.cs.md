@@ -1,6 +1,6 @@
 # Compliance
 
-consent-service je **money-path služba** (`rules.yaml: money_path_services`) a regulatorní brána pro přístup k Open Bankingu: je to místo, kde se zaznamenává souhlas PSD2 a SCA evidence. Každá změna vyžaduje 2 schválení + aktuální threat model (ADR 0030).
+consent-service je **money-path služba** (`rules.yaml: money_path_services`) a regulatorní brána pro přístup k Open Bankingu: je to místo, kde se zaznamenává souhlas PSD2 a SCA evidence. Každá změna vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + aktuální threat model (ADR 0030).
 
 ## Regulatorní rámec
 

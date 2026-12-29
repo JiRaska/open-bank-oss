@@ -1,6 +1,6 @@
 # Compliance
 
-> **Klasifikace money-path:** `openbank-api-gateway` **NENÍ** v `rules.yaml: money_path_services`. Nevlastní žádný peněžní stav a neprovádí transakce — pouze přeposílá requesty na money-path služby (ledger, transaction, balance, sepa, domestic, …), které nesou povinnost 2 schválení + threat-model. Jako **edge komponenta** je ale brána plně v rozsahu *dostupnostní* a *síťově-bezpečnostní* stránky regulačního rámce.
+> **Klasifikace money-path:** `openbank-api-gateway` **NENÍ** v `rules.yaml: money_path_services`. Nevlastní žádný peněžní stav a neprovádí transakce — pouze přeposílá requesty na money-path služby (ledger, transaction, balance, sepa, domestic, …), které vyžadují threat model i [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). Jako **edge komponenta** je ale brána plně v rozsahu *dostupnostní* a *síťově-bezpečnostní* stránky regulačního rámce.
 
 ## Regulační rámec
 

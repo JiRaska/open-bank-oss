@@ -61,7 +61,7 @@ Graceful shutdown: `quarkus.shutdown.timeout: 30s`.
 
 ## Serverless tier (ADR-0057)
 
-`openbank-swift-service` je **money-path** HTTP služba ([ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md)). Vysokohodnotové wire instrukce jsou citlivé na dostupnost, takže vhodný tier je **T0 — Always-on** (`minReplicas ≥ 1`, nikdy neškáluje na nulu); přesun na nižší tier by vyžadoval ADR-0030 threat model + 2 schválení a musel by být odůvodněn měřeným chováním v nečinnosti. Tier je odvozen z měřeného provozu, ne přiřazen ručně.
+`openbank-swift-service` je **money-path** HTTP služba ([ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md)). Vysokohodnotové wire instrukce jsou citlivé na dostupnost, takže vhodný tier je **T0 — Always-on** (`minReplicas ≥ 1`, nikdy neškáluje na nulu); přesun na nižší tier by vyžadoval ADR-0030 threat model + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) a musel by být odůvodněn měřeným chováním v nečinnosti. Tier je odvozen z měřeného provozu, ne přiřazen ručně.
 
 ## SLO (cíle)
 
@@ -186,7 +186,7 @@ Zpráva, jejíž obsah neodpovídá formátu schématu, například bez jména p
 - **Release osa:** release-please vlastní `version.txt` (aktuálně `0.2.0`); nikdy needituj ručně. Changelog řídí Conventional Commits.
 - **API osa:** `openapi.yaml: info.version` (1.0.0) bumpováno nezávisle z OpenAPI diffu.
 - CI je path-scoped (buildí se jen změněné služby). CD přes ArgoCD při bumpu image tagu.
-- **Money-path:** každý PR vyžaduje 2 schválení + udržovaný [threat model](../../../../docs/threat-models/openbank-swift-service.md).
+- **Money-path:** každý PR vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + udržovaný [threat model](../../../../docs/threat-models/openbank-swift-service.md).
 
 ## Sdílené výchozí konfigurace
 

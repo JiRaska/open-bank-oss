@@ -1,6 +1,6 @@
 # Compliance
 
-consent-service is a **money-path service** (`rules.yaml: money_path_services`) and the regulatory gate for Open Banking access: it is where PSD2 consent and SCA evidence are recorded. Every change requires 2 approvals + a current threat model (ADR 0030).
+consent-service is a **money-path service** (`rules.yaml: money_path_services`) and the regulatory gate for Open Banking access: it is where PSD2 consent and SCA evidence are recorded. Every change requires [approval from one authorized person](../../../../../GOVERNANCE.md) + a current threat model (ADR 0030).
 
 ## Regulatory framework
 

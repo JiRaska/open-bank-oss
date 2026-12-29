@@ -105,7 +105,7 @@ V payloadu `/api/v1/info`:
 - **Released komponenta:** má `version.txt` (aktuálně `0.2.0`); release axis vlastní release-please. Neupravujte ručně `version.txt` ani changelog.
 - **Osa API kontraktu:** `openapi.yaml:info.version` (`1.0.0`), nezávislá na release verzi (ADR-0048).
 - **CI:** path-scoped per-service pipeline; fast-jar build, build/push image, ArgoCD vyzvedne tag.
-- **Přísnost review:** ačkoli onboarding-service nedrží peníze ani stav systému záznamu, ADR-0068 ji řadí pod **money-path review rigour** (2 schválení + threat model), protože je KYC-decision-adjacent.
+- **Přísnost review:** ačkoli onboarding-service nedrží peníze ani stav systému záznamu, ADR-0068 ji řadí pod **money-path review rigour** ([souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model), protože je KYC-decision-adjacent.
 
 ## Sdílené výchozí konfigurace
 

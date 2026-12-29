@@ -37,7 +37,7 @@ OpenBank is an **early-stage, community-driven** banking platform reference impl
 |---|---|
 | Deployable modules (Quarkus services, agents, BFFs) | **74**, of which 12 governed AI-agent/auditor services |
 | Independently released components (release-please) | **71** — 400+ releases since 2026-09-01 |
-| Money-path services (threat model required; 2-approval goal not enforced, see [GOVERNANCE.md](GOVERNANCE.md)) | **28** |
+| Money-path services (threat model required; one human approval, see [GOVERNANCE.md](GOVERNANCE.md)) | **28** |
 | Architecture Decision Records | **345** — 123 shipped, 156 partially delivered, 55 planned, 11 n/a ([digest](docs/adr/DIGEST.md)) |
 | CI gates declared in [`gates.yaml`](.github/gates/gates.yaml) | **320** |
 | Services with Flyway schemas (migrations) · committed Pact contracts · threat models | 65 (694) · 132 · 63 |
@@ -147,8 +147,8 @@ Credentials for local dev are read from your `.env` file — see [`openbank-infr
 
 OpenBank follows **hexagonal architecture** per service (ADR-0002) with an event-driven backbone
 (Apache Kafka + transactional outbox, ADR-0003), OPA-enforced authorization at every decision point
-(ADR-0034), and machine-enforced governance as code (ADR-0029). Money-path services require two
-human approvals and a threat model (ADR-0030). The API contract version is independent of the
+(ADR-0034), and machine-enforced governance as code (ADR-0029). Money-path changes require one
+human approval and a threat model (ADR-0030). The API contract version is independent of the
 service release version (ADR-0048).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full C4-style narrative — context

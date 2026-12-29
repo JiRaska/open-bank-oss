@@ -23,7 +23,7 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Outbox:** `fx_outbox` → Kafka topic `openbank.fx.conversion.completed`
 - **Idempotence:** hlavička `Idempotency-Key` (povinná u `POST /convert`) → deduplikace přes unique constraint `fx_conversions.idempotency_key`
 - **Auth:** Keycloak OIDC; role `ROLE_VIEWER` / `ROLE_OPERATOR` / `ROLE_ADMIN` / `ROLE_PAYMENTS` (konverze vyžaduje OPERATOR/ADMIN/PAYMENTS)
-- **Money-path:** ano (`rules.yaml: money_path_services`) — vyžaduje 2 schválení + threat model
+- **Money-path:** ano (`rules.yaml: money_path_services`) — vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model
 
 ## Zapojení při buildu
 

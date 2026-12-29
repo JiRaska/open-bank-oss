@@ -105,7 +105,7 @@ Surfaced in the `/api/v1/info` payload:
 - **Released component:** has `version.txt` (currently `0.2.0`); release-please owns the release axis. Do not hand-edit `version.txt` or the changelog.
 - **API contract axis:** `openapi.yaml:info.version` (`1.0.0`), independent of the release version (ADR-0048).
 - **CI:** path-scoped per-service pipeline; fast-jar build, image build/push, ArgoCD picks up the tag.
-- **Review rigour:** although onboarding-service holds no money and no system-of-record state, ADR-0068 places it under **money-path review rigour** (2 approvals + threat model) because it is KYC-decision-adjacent.
+- **Review rigour:** although onboarding-service holds no money and no system-of-record state, ADR-0068 places it under **money-path review rigour** ([approval from one authorized person](../../../../../GOVERNANCE.md) + threat model) because it is KYC-decision-adjacent.
 
 ## Shared configuration defaults
 

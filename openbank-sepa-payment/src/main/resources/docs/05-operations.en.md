@@ -167,7 +167,7 @@ Resolved from `libs.versions.toml` at build, surfaced in `/api/v1/info`:
 
 ## Deploy / release
 
-Per-service CI pipeline + release-please (per-service component, `version.txt`). As a **money-path** service, a merge needs **2 approvals + an up-to-date threat model**. Image builds are fast-jar, host-side gradle then Docker COPY of `quarkus-app/`. CD via ArgoCD picks up the new image tag from the GitOps manifest.
+Per-service CI pipeline + release-please (per-service component, `version.txt`). As a **money-path** service, a merge needs **[approval from one authorized person](../../../../../GOVERNANCE.md) + an up-to-date threat model**. Image builds are fast-jar, host-side gradle then Docker COPY of `quarkus-app/`. CD via ArgoCD picks up the new image tag from the GitOps manifest.
 
 ## AML service mTLS in production
 

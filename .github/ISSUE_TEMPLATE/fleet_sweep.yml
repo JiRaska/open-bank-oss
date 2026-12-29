@@ -58,7 +58,7 @@ body:
     id: money-path
     attributes:
       label: Does the sweep touch any money-path service?
-      description: If yes, add the `money-path` label — each such PR needs 2 approvals + an up-to-date threat model (rules.yaml).
+      description: If yes, add the `money-path` label — each such PR needs one human approval + an up-to-date threat model (rules.yaml).
       options:
         - "No"
         - "Yes — money-path services included"

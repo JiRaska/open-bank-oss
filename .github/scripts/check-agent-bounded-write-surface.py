@@ -12,7 +12,7 @@
 #
 #     1. The write is confined to `openbank-flaky-test-hunter/src/test/kotlin/` — the agent's own
 #        test sources, in a module that is NOT in rules.yaml: money_path_services. Phase 4 (money
-#        path) explicitly needs 2 approvals + a threat model; phase 3 must not reach it.
+#        path) explicitly needs one human approval + a threat model; phase 3 must not reach it.
 #     2. The agent opens a PR and stops. It never merges, never approves, never requests review
 #        away from a human. That is the "agent proposes, human disposes" invariant.
 #
@@ -195,7 +195,7 @@ def evaluate(source: str, money_path: set[str]) -> list[str]:
         elif module in money_path:
             findings.append(
                 f"OWN_TEST_SOURCE_PREFIX {prefix!r} points at {module!r}, which rules.yaml lists "
-                "in money_path_services — ADR-0031 D9 phase 4 (money path) requires 2 approvals "
+                "in money_path_services — ADR-0031 D9 phase 4 (money path) requires one human approval "
                 "and a threat model, and is not what this writer is chartered for"
             )
 

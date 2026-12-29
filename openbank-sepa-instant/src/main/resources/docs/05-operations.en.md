@@ -19,7 +19,7 @@ Built via the `openbank.quarkus-service` convention plugin (ADR-0049 D1). Kover 
 
 ## Serverless tier (ADR-0057)
 
-**T0 — Always-on.** sepa-instant is in `rules.yaml: money_path_services`, and the submit path is a **synchronous money hop where cold-start latency is unacceptable** (sub-10s settlement). Per [ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md): `minReplicas ≥ 1`, **never scales to zero**, full availability. A T0→lower demotion would need an ADR-0030 threat model + 2 approvals — money path is sacred.
+**T0 — Always-on.** sepa-instant is in `rules.yaml: money_path_services`, and the submit path is a **synchronous money hop where cold-start latency is unacceptable** (sub-10s settlement). Per [ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md): `minReplicas ≥ 1`, **never scales to zero**, full availability. A T0→lower demotion would need an ADR-0030 threat model + [approval from one authorized person](../../../../../GOVERNANCE.md) — money path is sacred.
 
 ## Ports & endpoints
 

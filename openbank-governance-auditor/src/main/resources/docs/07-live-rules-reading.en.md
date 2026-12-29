@@ -22,8 +22,8 @@ against the real `rules.yaml` in this repository.
 An **empty** live `money_path_services` list is treated as "unavailable", not
 as an answer: `RulesYamlSections` returns an empty set for an absent or renamed
 section, and a 200 response that is not `rules.yaml` parses to exactly that.
-Letting it win would silently downgrade every money-path PR to the default
-approval obligation, so the mirror is used instead (and the divergence logged).
+An empty list would skip the threat-model check for an unlabelled money-path PR,
+so the auditor uses the mirror and logs the divergence.
 The fleet always has money-path services; an empty list is never a real state.
 
 ## Schema management

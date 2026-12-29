@@ -133,7 +133,7 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
   the instrument's subject party here (only a PARTY scope is); the checker is the control. Admin UI
   screens for propose/confirm are slice S6. The ledger lane and the topic lane are independent, so
   for a short window one copy can hold a newer revision than the other (ADR-0397 D2 reconciliation).
-  Whether this service should join `money_path_services` (2 approvals, ADR-0030) now that it
+  Whether this service should join `money_path_services` (ADR-0030) now that it
   projects money-path effects is an owner decision, not taken here.
 
 - **Restricted receipts in aggregate counts:** ISDS run history (`/legal-inbox/isds-runs`) and the KPI

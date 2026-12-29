@@ -1,6 +1,6 @@
 # Compliance
 
-> **Peněžní cesta:** Ne. `openbank-notification-service` **není** uveden v `rules.yaml: money_path_services`. Nenese prostředky, zůstatky ani účetní zápisy, takže nevyžaduje gate 2 schválení + threat-model, který mají služby na peněžní cestě. Přesto je to procesor **confidential** dat (zpracovává PII příjemců a obsah událostí zákazníka) a výstupní bod, takže níže uvedené kontroly stále platí.
+> **Peněžní cesta:** Ne. `openbank-notification-service` **není** uveden v `rules.yaml: money_path_services`. Nenese prostředky, zůstatky ani účetní zápisy, takže nevyžaduje threat model pro peněžní cestu. PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). Přesto je to procesor **confidential** dat (zpracovává PII příjemců a obsah událostí zákazníka) a výstupní bod, takže níže uvedené kontroly stále platí.
 
 ## Regulatorní rámec
 

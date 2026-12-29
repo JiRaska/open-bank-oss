@@ -43,7 +43,7 @@ vs. `tool_tiers` drift) proactively covering a related, not-yet-incident-causing
 - `every: proposal` — the agent never merges a PR, edits a `.rego` policy, or writes to
   `agents.yaml`; segregation of duties matches every other control-plane agent.
 - `two_person_review: authz_policy_findings` — stricter than every sibling agent's single-approval
-  HITL gate (conceptually mirrors `rules.yaml: review.money_path_approvals: 2`): a wrong
+  HITL gate. This applies to finding disposition separately from PR review. A wrong
   disposition of an authorization-policy finding is a live security exposure, so this charter asks
   for a second reviewer before a finding is closed out.
 - `tokens_per_run: 50000` — capped so the agent's own running cost stays a rounding error next to

@@ -19,15 +19,14 @@ import java.util.Optional
 /**
  * The money-path set is parsed out of ONE comma-separated config string, and every service name in
  * it is what `DetectViolationsActivityImpl` compares `pr.changedServices` against — so a name left
- * with surrounding whitespace silently never matches, and the money-path obligation (2 approvals +
- * a threat model) is downgraded to the default one with no error anywhere. These pin the parse.
+ * with surrounding whitespace silently never matches and the threat-model check can be missed.
  */
 class GovernanceRulesReadAdapterTest {
 
     private fun adapterFor(
         moneyPathServices: String,
         defaultApprovals: Int = 1,
-        moneyPathApprovals: Int = 2,
+        moneyPathApprovals: Int = 1,
         rulesYamlPath: String = "",
         rulesYamlUrl: String = "",
     ): GovernanceRulesReadAdapter {
@@ -74,12 +73,11 @@ class GovernanceRulesReadAdapterTest {
     }
 
     @Test
-    fun `the approval thresholds are the ones a money-path PR is judged against`(): Unit = runBlocking {
+    fun `explicitly different approval thresholds remain independent`(): Unit = runBlocking {
         val adapter = adapterFor(moneyPathServices = "", defaultApprovals = 1, moneyPathApprovals = 2)
 
         assertThat(adapter.defaultApprovals()).isEqualTo(1)
         assertThat(adapter.moneyPathApprovals()).isEqualTo(2)
-        assertThat(adapter.moneyPathApprovals()).isGreaterThan(adapter.defaultApprovals())
     }
 
     @Test
@@ -122,7 +120,7 @@ class GovernanceRulesReadAdapterTest {
 
         assertThat(adapter.moneyPathServices()).containsExactly("openbank-ledger-service")
         assertThat(adapter.defaultApprovals()).isEqualTo(1)
-        assertThat(adapter.moneyPathApprovals()).isEqualTo(2)
+        assertThat(adapter.moneyPathApprovals()).isEqualTo(1)
     }
 
     @Test

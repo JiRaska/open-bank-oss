@@ -1197,7 +1197,7 @@ change_requirements:
     # that pretended to check it — grepping for balance assertions, say — would pass a test asserting the
     # WRONG balances, or one going red on an unstubbed mock. That is worse than an honest convention: it would read as coverage while providing
     # none, which is the same class of failure it exists to prevent. Enforced by review, under the
-    # money-path two-approval rule.
+    # money-path PR review rule.
     enforced: convention
   release_please_merge:
     # A release-please merge commit that reorders the tail of .release-please-manifest.json can
@@ -1217,7 +1217,7 @@ change_requirements:
 
 # ---------------------------------------------------------------------------------------
 # Money-path services (from CODEOWNERS critical paths) — stricter rules apply.
-# Two approvals, mandatory threat model, mutation testing, higher coverage floor.
+# One human approval, mandatory threat model, mutation testing, higher coverage floor.
 # ---------------------------------------------------------------------------------------
 # ADR-0342 D2 (#13167): the product services the accounting day's close WAITS for. Each name must
 # match openbank-ledger-service application.yaml `openbank.ledger.close.participants` (with the same
@@ -1564,41 +1564,18 @@ alerting:
 
 review:
   default_approvals: 1
-  money_path_approvals: 2
+  money_path_approvals: 1
   self_merge_forbidden_on: [CODEOWNERS_protected]
 
-  # ENFORCEMENT STATUS: aspirational, NOT enforced. Stated here because a governance file
-  # that describes a control it does not have is worse than one that admits the gap — an
-  # auditor, a threat model, or the next contributor reads the number above as a gate.
-  #
-  # The `main-protection` ruleset carries `required_approving_review_count: 0` and
-  # `require_code_owner_review: false`, so nothing blocks a merge on approvals. The comment
-  # that used to sit on the line above claimed "CONTRIBUTING.md + branch protection"; the
-  # branch-protection half has never been true. Measured 2026-08-02: ALL NINE money-path PRs
-  # merged since issue #2183 was filed (2026-07-25) carried zero approvals — a 0% compliance
-  # rate, not occasional drift. #2183 has the full table.
-  #
-  # WHY IT IS NOT SIMPLY TURNED ON: the repository has exactly one account with write access,
-  # and GitHub does not allow approving your own pull request. Setting the count to 2 — or to
-  # 1 — would make `main` unmergeable except via `gh pr merge --admin`, including the ~half of
-  # all merges opened by `openbank-gitops-bot` (deploys, release-please). The result would not
-  # be a stricter control; it would normalise the admin bypass that this repo's own rules
-  # forbid, and remove even the signal that something was overridden. Enforcing an
-  # unsatisfiable requirement is a worse position than an admitted gap.
-  #
-  # COMPENSATING CONTROLS actually in force on a money-path change (each independently
-  # verifiable, unlike the approval count): the five required status checks; the ADR-0030
-  # threat model requirement; the money-path-only gates in .github/gates/gates.yaml
-  # (clock-injection, SLO registry, OPA bundle sync); and the runtime four-eyes gate on
-  # money-path verbs (`four_eyes.verbs` below), which is a *separate* mechanism from GitHub
-  # review — though note #3349: its self-approval guard has no test that ever feeds it a
-  # maker approving themselves.
-  #
-  # REVISIT TRIGGER — this is a capacity gap, not a policy decision, so it expires on a fact,
-  # not on a date: the moment a second account holds write access, set
-  # `required_approving_review_count: 1` with `require_code_owner_review: true` on
-  # `main-protection`, confirm a bot PR can still merge, and only then raise money-path to 2.
-  # Tracked in #2183.
+  # One human decision per PR, including money-path changes. A GitHub approval
+  # must come from someone other than the author. A separate owner decision is
+  # valid only where explicitly supported. It cannot authorize trust-chain changes
+  # or waive the self-merge rule.
+  # Native enforcement remains aspirational (#2183). GitHub disallows self-review,
+  # so requiring even one native approval from the only writer would block their PRs.
+  # With a second writer, revisit one required code-owner review on main and verify
+  # that bot PRs can still land. Keep the money-path threat model, CI, specialist
+  # checks and runtime separation of duties independent of the PR approval count.
   enforcement_status: aspirational_not_enforced
   enforcement_blocker: single_write_access_account
   enforcement_tracking_issue: 2183
@@ -3198,7 +3175,7 @@ issues:
     - security vulnerabilities            # -> private Security Advisories (SECURITY.md)
   money_path_link:
     detect: ["issue touches a money_path service"]
-    require: ["money-path label", "2 approvals + threat model on each resulting PR"]  # rules.yaml: money_path_services
+    require: ["money-path label", "one human approval + threat model on each resulting PR"]  # rules.yaml: money_path_services
   gate: issue-hygiene
   enforced: block                         # ADR-0052; link-in-PR lint landed (CI job `issue-hygiene` in ci.yml)
   bypass_label: skip-hygiene              # escape hatch for PRs with no sensible issue link (bots auto-exempt)
@@ -3269,7 +3246,7 @@ finops_tiers:
   default_for_new_services: lowest_tier_trigger_allows   # T2 for event consumers, T1 for HTTP — always-on is opt-in + justified
 
   # T0 is driven by money_path_services (above): a money-path service is T0 by default,
-  # and DEMOTING one below T0 requires an ADR-0030 threat-model update + 2 approvals.
+  # and DEMOTING one below T0 requires an ADR-0030 threat-model update + one human approval.
   t0_baseline: money_path_services
 
   # Declared tier per service. Only EVIDENCE-BACKED assignments are recorded here; the
@@ -3292,7 +3269,7 @@ finops_tiers:
     # sdd-service and interest-service ALSO carry T1-labeled HTTPScaledObjects (sdd/ and
     # interest/ namespaces) — but both are money_path_services, so they inherit T0 via
     # t0_baseline and a T1 label on the deployment is the drift ADR-0173 D3 describes:
-    # demoting either below T0 requires an ADR-0030 threat-model update + 2 approvals, and
+    # demoting either below T0 requires an ADR-0030 threat-model update + one human approval, and
     # neither has happened. Their scaled objects run min:1 (= T0 behaviour today); the label
     # means nothing until the demotion process runs. NOT declared here on purpose — an
     # explicit T1 entry would silently demote a money-path service, exactly what
@@ -3337,7 +3314,7 @@ finops_tiers:
     # is a single n=10 sample on one day, not the ADR's originally-specified 48h
     # burn-in window — re-validate over a longer window before treating T1 as
     # permanently locked in; a regression would demote per t0_baseline's own
-    # 2-approval bar for money-path (N/A here) or a simple re-declare for non-money-path.
+    # human approval rule for money-path (N/A here) or a simple re-declare for non-money-path.
 
   # Keep-honest classifier: reads measured signals (HTTP rate/idle ratio, Kafka lag +
   # active fraction, CPU/replica utilisation), emits a recommended tier + realised
@@ -3351,7 +3328,7 @@ finops_tiers:
   guardrails:
     - "cold_start_cascade: a chain of synchronous T1 calls sums cold-starts; deep sync call-graphs keep an earlier node warm (min>0) or pre-pull."
     - "native_build_budget: T1 viability assumes Quarkus native images; the cold-start SLO is MEASURED per service, not assumed."
-    - "money_path_sacred: T0 membership is driven by money_path_services; demotion needs the ADR-0030 threat model + 2 approvals."
+    - "money_path_sacred: T0 membership is driven by money_path_services; demotion needs the ADR-0030 threat model + one human approval."
     - "cloud_agnostic: KEDA/Knative run on any conformant Kubernetes; no AWS-only primitive enters the path (ADR-0027)."
 
   # Declared-vs-measured drift gate. Advisory until the classifier (the measured side)
@@ -4803,7 +4780,7 @@ autonomous_agent_prs:
   one_time_wip_exceptions:
     # Owner-directed ADR-completion batch 2026-10-14 (goal issue #12748): admit these seven
     # PRs past the rank gate for their CI to run; admission only — review, CI, merge and
-    # money-path approvals (lending: 2 approvals + threat model) remain required. Expires
+    # money-path approvals (lending: one human approval + threat model) remain required. Expires
     # 2026-10-24; the batch is expected to have drained well before that.
     - pr: 12747
       repository: JiRaska/open-bank-oss

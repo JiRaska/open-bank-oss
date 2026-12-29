@@ -1,6 +1,6 @@
 # Compliance
 
-Toto je **money-path** služba ([`rules.yaml: money_path_services`](../../../../openbank-libs/governance/rules.yaml)). Iniciuje převod hodnoty příjemci — primární cíl podvodů a obcházení sankcí. Změny vyžadují 2 schválení + threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md), STRIDE/DFD dle ADR-0030).
+Toto je **money-path** služba ([`rules.yaml: money_path_services`](../../../../openbank-libs/governance/rules.yaml)). Iniciuje převod hodnoty příjemci — primární cíl podvodů a obcházení sankcí. Změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md), STRIDE/DFD dle ADR-0030).
 
 ## Regulatorní rámec
 

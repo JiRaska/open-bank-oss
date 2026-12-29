@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-ledger-service` je **money-path / T0** služba ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`). Změny vyžadují 2 schválení + udržovaný threat model ([docs/threat-models/openbank-ledger-service.md](../../../../docs/threat-models/openbank-ledger-service.md), ADR-0030). Jako kniha záznamů banky je v rozsahu účetní, AML a operačně-odolnostní regulace.
+`openbank-ledger-service` je **money-path / T0** služba ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`). Změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + udržovaný threat model ([docs/threat-models/openbank-ledger-service.md](../../../../docs/threat-models/openbank-ledger-service.md), ADR-0030). Jako kniha záznamů banky je v rozsahu účetní, AML a operačně-odolnostní regulace.
 
 ## Regulatorní rámec
 

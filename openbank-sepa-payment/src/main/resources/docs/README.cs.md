@@ -4,7 +4,7 @@
 
 Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/docs` (vzor Docs-as-Service — viz [ADR 0019](../../../../docs/adr/0019-docs-as-service.md)). Admin UI ji stahuje při vykreslování stránky Service Docs.
 
-Jde o **money-path službu** (`rules.yaml: money_path_services`) — změny vyžadují 2 schválení a aktuální threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030).
+Jde o **money-path službu** (`rules.yaml: money_path_services`) — změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) a aktuální threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030).
 
 ## Obsah
 

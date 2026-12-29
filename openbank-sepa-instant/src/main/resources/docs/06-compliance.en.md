@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sepa-instant` is a **money-path service** (`rules.yaml: money_path_services`) on the SEPA Instant settlement path. Changes need **2 approvals + a threat model** (`docs/threat-models/openbank-sepa-instant.md`, ADR-0030). Its defining control is the **synchronous sanctions screening gate** ([ADR 0032](../../../../docs/adr/0032-synchronous-sanctions-aml-screening-gate-in-payment-execution.md)).
+`openbank-sepa-instant` is a **money-path service** (`rules.yaml: money_path_services`) on the SEPA Instant settlement path. Changes need **[approval from one authorized person](../../../../../GOVERNANCE.md) + a threat model** (`docs/threat-models/openbank-sepa-instant.md`, ADR-0030). Its defining control is the **synchronous sanctions screening gate** ([ADR 0032](../../../../docs/adr/0032-synchronous-sanctions-aml-screening-gate-in-payment-execution.md)).
 
 ## Regulatory framework
 

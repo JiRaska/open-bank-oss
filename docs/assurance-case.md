@@ -35,9 +35,9 @@ Threat modeling is per-service and CI-enforced, not a one-off document:
   service, each with data-flow diagram, trust-boundary inventory, and mitigations.
 - For every **money-path service** (the list is machine-readable in
   [`rules.yaml: money_path_services`](../openbank-libs/governance/rules.yaml)) a threat
-  model is **required by CI** before changes merge (ADR-0030). A two-approval rule is a stated
-  goal for such PRs, not an enforced control: the project has a single maintainer (see
-  [GOVERNANCE.md](../GOVERNANCE.md)).
+  model is **required by CI** before changes merge (ADR-0030). The [review policy](../GOVERNANCE.md)
+  requires one authorized human decision. For the owner's own PR, the record must identify
+  the PR and exact head SHA when the owner decision path applies.
 - Platform-level threat actors considered: external customers (PSU), third-party
   providers (TPP, PSD2 surface), operators, **AI agents** (first-class, least-privileged
   principal type — ADR-0034), inbound clearing counterparties (untrusted ISO 20022 XML),
@@ -68,8 +68,8 @@ The platform's trust boundaries, each with its enforcement mechanism:
   **zero framework imports** (CI-enforced purity gate), so business invariants —
   double-entry balance, idempotency, four-eyes — are testable in isolation from any
   transport concern.
-- **Defense in depth for money movement (C1).** A money-path change passes: 2 human
-  approvals + threat model (CI gate) → OPA authz at runtime → four-eyes approval flow on
+- **Defense in depth for money movement (C1).** A money-path change passes through one human
+  PR decision and a CI-gated threat model → OPA authz at runtime → four-eyes approval flow on
   money verbs → idempotency keys against replay → double-entry ledger invariants →
   tamper-evident audit record.
 - **Tamper evidence (C2).** The audit trail is a hash-chained, verifiable log
@@ -90,7 +90,7 @@ The platform's trust boundaries, each with its enforcement mechanism:
 | Secret leakage | Gitleaks CI gate + GitHub push protection; secrets live in AWS Secrets Manager / OpenBao, never in the repo |
 | Weak cryptography | No home-grown crypto: OIDC/JWT via Keycloak (RS256), cosign/KMS (ECDSA P-256, SHA-256) for signing, GPG-signed commits; no SHA-1/CBC-mode dependence in project defaults |
 | Regression of fixed bugs | Ratchet-only coverage rule (coverage may never drop, rule #5); Pact contract tests broker-verified in CI; mutation testing lane (pitest) |
-| Unreviewed changes | PR-only merges to `main` (ruleset), Conventional-Commit-driven release notes, independent LLM reviewer + maintainer review; the 2-approval goal on money-path changes is not enforced (single maintainer, `rules.yaml` `aspirational_not_enforced`) |
+| Unreviewed changes | PR-only merges to `main` (ruleset), Conventional-Commit-driven release notes, independent LLM reviewer + maintainer review; verify the human decision separately because native branch protection has no review minimum |
 
 ## 6. Residual risks and roadmap
 

@@ -110,4 +110,4 @@ openbank:
     # Fallback mirrors of rules.yaml review.default_approvals / review.money_path_approvals, used
     # only when no live source is reachable (GovernanceRulesReadAdapter).
     default-approvals: ${GOVERNANCE_DEFAULT_APPROVALS:1}
-    money-path-approvals: ${GOVERNANCE_MONEY_PATH_APPROVALS:2}
+    money-path-approvals: ${GOVERNANCE_MONEY_PATH_APPROVALS:1}

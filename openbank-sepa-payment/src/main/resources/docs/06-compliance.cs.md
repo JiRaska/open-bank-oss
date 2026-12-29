@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sepa-payment` je **money-path** služba (`rules.yaml: money_path_services`). Nese plnou sadu money-path kontrol: review se 2 schváleními, aktuální threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030) a synchronní screening gate (ADR-0032).
+`openbank-sepa-payment` je **money-path** služba (`rules.yaml: money_path_services`). Nese plnou sadu money-path kontrol: [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md), aktuální threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030) a synchronní screening gate (ADR-0032).
 
 ## Regulatorní rámec
 

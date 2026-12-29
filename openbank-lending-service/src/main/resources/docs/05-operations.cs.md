@@ -43,7 +43,7 @@ Zpoždění před prvním plánovaným obnovením compliance balíčků určuje 
 
 ## Serverless tier (ADR-0057)
 
-Lending je **money-path služba** a money-path služby jsou ve výchozím stavu **T0** (`rules.yaml: t0_baseline = money_path_services`) — vždy zapnuté, bez scale-to-zero. Členství v T0 je posvátné: demote by vyžadovalo ADR-0030 threat model + 2 schválení. In-process naplánovaná servicing smyčka (úročení) je další argument proti scale-to-zero.
+Lending je **money-path služba** a money-path služby jsou ve výchozím stavu **T0** (`rules.yaml: t0_baseline = money_path_services`) — vždy zapnuté, bez scale-to-zero. Členství v T0 je posvátné: demote by vyžadovalo ADR-0030 threat model + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). In-process naplánovaná servicing smyčka (úročení) je další argument proti scale-to-zero.
 
 ## SLO (cílové)
 

@@ -102,4 +102,4 @@ sequenceDiagram
 
 ## Threat model
 
-Edge **není** money-path, takže brána 2 schválení + povinný threat model (`rules.yaml`) ho nezavazuje. Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-up OPA.
+Edge **není** money-path, takže se na něj nevztahuje povinný threat model pro peněžní cestu (`rules.yaml`). PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-up OPA.

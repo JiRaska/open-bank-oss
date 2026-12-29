@@ -15,7 +15,7 @@ and the FinOps lifecycle gate (ADR-0054) wants us off the trailing edge before i
 There are **~20 single-instance Clusters** (`postgresql.cnpg.io/v1`), one per service DB, in
 `openbank-infra/gitops/components/<svc>/postgres.yaml`. **10 back money-path services**
 (transaction, sepa-payment, sepa-instant, domestic-payment, clearing, ledger, swift, fx,
-account, balance) → ADR-0030 applies: 2 approvals + a tested rollback before any of them move.
+account, balance) → ADR-0030 applies: one authorized human PR decision + a tested rollback before any of them move.
 
 ## The hard constraint
 
@@ -58,7 +58,7 @@ Per DB, one at a time (e.g. audit, dispute, interest, notifications, consent, �
    spec:
      imageName: ghcr.io/cloudnative-pg/postgresql:18.x   # was :16.14
    ```
-   PR (2 approvals if money-path — but these are non-money) → merge → ArgoCD sync.
+   PR (these databases are outside the money path) → merge → ArgoCD sync.
 4. **Operator runs `pg_upgrade`**; watch `kubectl cnpg status <cluster> -n <ns>` until `Cluster in healthy state` on 18.
 5. **Smoke test**: `SELECT version();`, app readiness, a representative query.
 6. **Scale the consumer back up.** Done.
@@ -96,7 +96,7 @@ Rollback (Path B): repoint back to the still-running 16 Cluster — seconds, no 
 1. Operator ≥1.26 (separate PR).
 2. Path A pilot: `audit-db` (non-money) end-to-end.
 3. Path A: the remaining ~9 non-money DBs, batched.
-4. Path B: the 10 money-path DBs, one per change window, each its own ADR-0030 PR (2 approvals
+4. Path B: the 10 money-path DBs, one per change window, each its own ADR-0030 PR (one authorized human decision
    + this runbook linked as the tested rollback).
 
 ## Follow-ups

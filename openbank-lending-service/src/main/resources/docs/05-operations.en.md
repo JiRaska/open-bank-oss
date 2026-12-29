@@ -43,7 +43,7 @@ Compliance-pack refresh uses `lending.compliance.refresh-initial-delay` (default
 
 ## Serverless tier (ADR-0057)
 
-Lending is a **money-path service**, and money-path services are **T0** by default (`rules.yaml: t0_baseline = money_path_services`) — always-on, no scale-to-zero. T0 membership is sacred: demotion would require an ADR-0030 threat model + 2 approvals. Note the in-process scheduled servicing loop (interest accrual) also argues against scale-to-zero.
+Lending is a **money-path service**, and money-path services are **T0** by default (`rules.yaml: t0_baseline = money_path_services`) — always-on, no scale-to-zero. T0 membership is sacred: demotion would require an ADR-0030 threat model + [approval from one authorized person](../../../../../GOVERNANCE.md). Note the in-process scheduled servicing loop (interest accrual) also argues against scale-to-zero.
 
 ## SLO (target)
 

@@ -4,7 +4,7 @@
 
 This documentation is published directly by the service at the management endpoint `/q/openbank/docs` (Docs-as-Service pattern — see [ADR 0019](../../../../docs/adr/0019-docs-as-service.md)). The admin UI fetches it when rendering the Service Docs page.
 
-This is a **money-path service** (`rules.yaml: money_path_services`): changes need 2 approvals + a threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md)).
+This is a **money-path service** (`rules.yaml: money_path_services`): changes need [approval from one authorized person](../../../../../GOVERNANCE.md) + a threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md)).
 
 ## Contents
 

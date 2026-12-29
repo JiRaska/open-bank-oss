@@ -23,7 +23,7 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox / events:** **consume-only** — the service emits no domain events. It consumes `loan.stage_changed` from `openbank.lending.events` to maintain its IFRS 9 stage projection.
 - **Idempotency:** none — exposure registration is an `upsert` keyed by `instrumentId` (naturally idempotent); reads are pure.
 - **Auth:** Keycloak OIDC, roles `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_AUDITOR`, `ROLE_COMPLIANCE`, `ROLE_API`.
-- **Money-path:** **No** — off the ADR-0030 gate (no threat model / 2-approval requirement).
+- **Money-path:** **No** — ADR-0030 adds no money-path threat-model requirement. PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## Lending stage-event contract
 

@@ -24,7 +24,7 @@ Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/
 - **Idempotence:** klíč odvozený z `tppTransactionId` (fallback `X-Request-ID`) → Redis (TTL 24 h) při vytvoření souhlasu
 - **Auth:** Keycloak OIDC (RS256 JWT); autorizace přes OPA sidecar (ADR 0034, defaultně advisory); `@Authorize` na revoke
 - **SCA:** aktivace vyžaduje `COMPLETED` SCA výzvu z `openbank-sca-service` (ADR 0021)
-- **Money-path služba:** ano — každá změna vyžaduje 2 schválení + threat model
+- **Money-path služba:** ano — každá změna vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model
 
 ## Zapojení při buildu
 

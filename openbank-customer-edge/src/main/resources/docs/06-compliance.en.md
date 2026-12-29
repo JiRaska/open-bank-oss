@@ -102,4 +102,4 @@ sequenceDiagram
 
 ## Threat model
 
-The edge is **not** money-path, so the 2-approval + mandatory threat-model gate (`rules.yaml`) does not bind it. Given its position as the internet-facing trust boundary, a threat model under `docs/threat-models/` is nonetheless recommended; the source already references one for the OPA follow-up.
+The edge is **not** money-path, so the mandatory money-path threat-model gate (`rules.yaml`) does not bind it. PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md). Given its position as the internet-facing trust boundary, a threat model under `docs/threat-models/` is nonetheless recommended; the source already references one for the OPA follow-up.

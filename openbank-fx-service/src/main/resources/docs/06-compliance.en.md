@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-fx-service` is a **money-path** service (`rules.yaml: money_path_services`): rate integrity directly determines monetary outcomes, and every conversion passes a synchronous sanctions gate. A threat model exists at [`docs/threat-models/openbank-fx-service.md`](../../../../docs/threat-models/openbank-fx-service.md) (ADR-0030); changes require 2 approvals + threat-model review.
+`openbank-fx-service` is a **money-path** service (`rules.yaml: money_path_services`): rate integrity directly determines monetary outcomes, and every conversion passes a synchronous sanctions gate. A threat model exists at [`docs/threat-models/openbank-fx-service.md`](../../../../docs/threat-models/openbank-fx-service.md) (ADR-0030); changes require [approval from one authorized person](../../../../../GOVERNANCE.md) + threat-model review.
 
 ## Regulatory framework
 

@@ -22,7 +22,7 @@ class DetectViolationsActivityImplTest {
     private val governanceRules = mockk<GovernanceRulesPort> {
         coEvery { moneyPathServices() } returns setOf("openbank-ledger-service", "openbank-payment-service")
         coEvery { defaultApprovals() } returns 1
-        coEvery { moneyPathApprovals() } returns 2
+        coEvery { moneyPathApprovals() } returns 1
     }
     private val githubRead = mockk<GitHubReadPort> {
         coEvery { threatModelExists(any()) } returns true
@@ -60,7 +60,7 @@ class DetectViolationsActivityImplTest {
     fun `money-path PR missing a threat model produces a CRITICAL THREAT_MODEL_PRESENCE finding`() {
         coEvery { githubRead.threatModelExists("openbank-ledger-service") } returns false
         val pr = compliantPr {
-            copy(changedServices = listOf("openbank-ledger-service"), hasMoneyPathLabel = true, approvalCount = 2)
+            copy(changedServices = listOf("openbank-ledger-service"), hasMoneyPathLabel = true)
         }
 
         val findings = activity.detect(pr)
@@ -68,6 +68,24 @@ class DetectViolationsActivityImplTest {
         assertThat(findings).hasSize(1)
         assertThat(findings.single().checkType).isEqualTo(GovernanceCheckType.THREAT_MODEL_PRESENCE)
         assertThat(findings.single().severity).isEqualTo(FindingSeverity.CRITICAL)
+    }
+
+    @Test
+    fun `one approval satisfies the money-path threshold and zero still fails`() {
+        val pr = compliantPr { copy(changedServices = listOf("openbank-ledger-service")) }
+
+        assertThat(activity.detect(pr)).isEmpty()
+        val missing = activity.detect(pr.copy(approvalCount = 0))
+        assertThat(missing.single().checkType).isEqualTo(GovernanceCheckType.APPROVAL_COUNT)
+    }
+
+    @Test
+    fun `a stricter live money-path threshold is still respected independently of the default`() {
+        coEvery { governanceRules.moneyPathApprovals() } returns 2
+        val pr = compliantPr { copy(changedServices = listOf("openbank-ledger-service")) }
+
+        assertThat(activity.detect(pr).single().checkType).isEqualTo(GovernanceCheckType.APPROVAL_COUNT)
+        assertThat(activity.detect(compliantPr())).isEmpty()
     }
 
     @Test

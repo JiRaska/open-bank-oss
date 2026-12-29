@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-fx-service` je **money-path** služba (`rules.yaml: money_path_services`): integrita kurzu přímo určuje peněžní výsledky a každá konverze prochází synchronní sankční bránou. Threat model existuje v [`docs/threat-models/openbank-fx-service.md`](../../../../docs/threat-models/openbank-fx-service.md) (ADR-0030); změny vyžadují 2 schválení + přezkum threat modelu.
+`openbank-fx-service` je **money-path** služba (`rules.yaml: money_path_services`): integrita kurzu přímo určuje peněžní výsledky a každá konverze prochází synchronní sankční bránou. Threat model existuje v [`docs/threat-models/openbank-fx-service.md`](../../../../docs/threat-models/openbank-fx-service.md) (ADR-0030); změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + přezkum threat modelu.
 
 ## Regulatorní rámec
 

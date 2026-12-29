@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # merge-money-path.sh — review & squash-merge the OPEN PRs that are money-path
-# (i.e. the ones ADR-0030 says need 2 approvals + a threat model).
+# See rules.yaml for the review threshold and ADR-0030 for the threat model.
 #
 # SAFE BY DEFAULT:
 #   - dry-run unless you pass --merge
 #   - NEVER uses --admin / any branch-protection bypass (plain squash merge)
 #   - refuses to merge a PR whose CI is failing OR still pending
-#   - refuses to merge a PR with < 2 approvals UNLESS you also pass
-#     --allow-missing-approvals (so the governance gap is a conscious choice)
+#   - requires current human GitHub reviews. Owner decisions use the owner workflow.
 #
 # Usage:
 #   ./merge-money-path.sh                              # list candidates + status (no writes)
-#   ./merge-money-path.sh --merge                      # squash-merge the green, 2-approved ones
-#   ./merge-money-path.sh --merge --allow-missing-approvals   # also merge < 2 approvals (CI still must be green)
+#   ./merge-money-path.sh --merge                      # squash-merge eligible reviewed PRs
 #   REPO=/path/to/open-bank-oss ./merge-money-path.sh  # override repo dir
 set -euo pipefail
 
@@ -20,11 +18,9 @@ set -euo pipefail
 REPO="${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 RULES="$REPO/openbank-libs/governance/rules.yaml"
 DO_MERGE=0
-ALLOW_MISSING=0
 for a in "$@"; do
   case "$a" in
     --merge) DO_MERGE=1 ;;
-    --allow-missing-approvals) ALLOW_MISSING=1 ;;
     *) echo "unknown arg: $a" >&2; exit 2 ;;
   esac
 done
@@ -32,6 +28,13 @@ done
 cd "$REPO"
 command -v gh >/dev/null || { echo "gh not found" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq not found" >&2; exit 1; }
+
+REQUIRED=$(awk '
+  /^review:/ {inblk=1; next}
+  inblk && /^  money_path_approvals:/ {print $2}
+  inblk && /^[^[:space:]]/ {inblk=0}
+' "$RULES")
+[[ "$REQUIRED" =~ ^[1-9][0-9]*$ ]] || { echo "invalid review.money_path_approvals" >&2; exit 1; }
 
 # Authoritative money-path module list, parsed live from rules.yaml (never hardcode — it drifts).
 # while-read instead of mapfile: macOS ships bash 3.2, which has no mapfile.
@@ -62,11 +65,32 @@ is_money_path() { # $1 = pr json (labels[].name + files[].path)
   return 1
 }
 
-# Count distinct users whose LATEST review is APPROVED.
-approvals() { # $1 = pr number
-  gh pr view "$1" --json reviews \
-    --jq '[.reviews[] | {u:.author.login, s:.state}]
-          | group_by(.u) | map(last) | map(select(.s=="APPROVED")) | length'
+# Apply the same reviewer identity, permission, veto and exact revision checks as
+# the review guard. A maintainer's explicit owner decision has its own workflow.
+approvals() {
+  python3 -B - "$1" "$2" <<'PYTHON'
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('guard', Path('.github/scripts/check-agent-pr-guard.py'))
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+number, head = sys.argv[1:]
+repo = json.loads(subprocess.check_output(['gh', 'repo', 'view', '--json', 'nameWithOwner']))['nameWithOwner']
+if repo.casefold() != guard.REPO.casefold():
+    sys.exit('review repository mismatch')
+pr = guard._gh(['api', f'repos/{repo}/pulls/{number}'])
+if pr['head']['sha'] != head:
+    sys.exit('PR head changed during review')
+cfg = guard.load_rules()
+excluded = {name.lower() for kind in ('agent_accounts', 'automation_accounts') for name in cfg[kind]}
+pages = guard._gh(['api', f'repos/{repo}/pulls/{number}/reviews?per_page=100', '--paginate', '--slurp'])
+candidates = guard.approved_reviewers([r for page in pages for r in page], pr['user']['login'], head, excluded)
+print(sum(guard.has_review_permission(login) for login in candidates))
+PYTHON
 }
 
 # CI verdict: "green" (all done, none failing), "pending", or "failing".
@@ -82,7 +106,7 @@ ci_state() { # $1 = pr number
 
 echo "Scanning open PRs…"
 prs=$(gh pr list --state open --limit 200 \
-  --json number,title,isDraft,labels,files,mergeStateStatus)
+  --json number,title,isDraft,labels,files,mergeStateStatus,headRefOid)
 
 merged=0; skipped=0; candidates=0
 while IFS= read -r pr; do
@@ -93,10 +117,11 @@ while IFS= read -r pr; do
   is_money_path "$pr" || continue
   candidates=$((candidates+1))
 
-  appr=$(approvals "$num")
+  head=$(echo "$pr" | jq -er .headRefOid)
+  appr=$(approvals "$num" "$head")
   ci=$(ci_state "$num")
   printf '\n#%-5s %s\n' "$num" "$title"
-  printf '        draft=%s  approvals=%s/2  ci=%s  mergeState=%s\n' "$draft" "$appr" "$ci" "$mss"
+  printf '        draft=%s  approvals=%s/%s  ci=%s  mergeState=%s\n' "$draft" "$appr" "$REQUIRED" "$ci" "$mss"
 
   if [ "$DO_MERGE" -ne 1 ]; then continue; fi
 
@@ -107,13 +132,13 @@ while IFS= read -r pr; do
     skipped=$((skipped+1)); continue
   fi
   if [ "$ci" != "green" ]; then echo "        SKIP: CI $ci"; skipped=$((skipped+1)); continue; fi
-  if [ "$appr" -lt 2 ] && [ "$ALLOW_MISSING" -ne 1 ]; then
-    echo "        SKIP: only $appr/2 approvals (pass --allow-missing-approvals to override)"
+  if [ "$appr" -lt "$REQUIRED" ]; then
+    echo "        SKIP: approvals=$appr/$REQUIRED"
     skipped=$((skipped+1)); continue
   fi
 
   echo "        MERGING (squash, no --admin)…"
-  if gh pr merge "$num" --squash --delete-branch; then
+  if gh pr merge "$num" --squash --match-head-commit "$head" --delete-branch; then
     merged=$((merged+1))
   else
     echo "        NOT MERGED — see gh message above (conflict, required check/approval, or race)."

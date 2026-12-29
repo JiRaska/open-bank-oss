@@ -23,7 +23,7 @@ Tuto dokumentaci publikuje služba sama na management endpointu `/q/openbank/doc
 - **Idempotence:** žádná, a není potřeba — `POST /vop/verify` je čtení převlečené za POST (IBAN a jméno jsou osobní údaje a nesmí skončit v URL). Nemění nic než evidenční záznam.
 - **Autentizace:** Keycloak OIDC (RS256 JWT) + OPA `vop.verify`. Čtení povoleno pro `ROLE_VIEWER`/`ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_PAYMENTS`; M2M volající se pouštějí přes konvenci `service-account-*`.
 - **Rate limit:** 60/min na volajícího, nad Valkey, **fail-closed**. Je to bezpečnostní kontrola, ne řízení propustnosti — viz §05.
-- **Money-path:** **Ano** — `rules.yaml: money_path_services`. Leží na pre-execution cestě každé eurové úhrady, takže potřebuje 2 schválení a [threat model](../../../../docs/threat-models/openbank-vop-service.md).
+- **Money-path:** **Ano** — `rules.yaml: money_path_services`. Leží na pre-execution cestě každé eurové úhrady, takže potřebuje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) a [threat model](../../../../docs/threat-models/openbank-vop-service.md).
 
 ## Tři věci, které je dobré vědět před čtením kódu
 

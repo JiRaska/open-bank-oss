@@ -61,7 +61,7 @@ interface GovernanceAuditorConfig {
     @WithDefault("1")
     fun defaultApprovals(): Int
 
-    @WithDefault("2")
+    @WithDefault("1")
     fun moneyPathApprovals(): Int
 
     // Fallback mirror of rules.yaml `money_path_services`, `openbank-` prefix included,

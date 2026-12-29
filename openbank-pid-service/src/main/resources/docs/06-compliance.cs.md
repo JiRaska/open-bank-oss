@@ -1,6 +1,6 @@
 # Compliance
 
-> pid-service je **identitní / referenční** služba (`dataClassification: restricted`, `evidenceExported: true`). **Není** v `rules.yaml: money_path_services`, takže nevyžaduje money-path bránu 2 schválení + threat-model — jako správce osobních a KYC/AML dat ale nese těžkou GDPR a AML stopu.
+> pid-service je **identitní / referenční** služba (`dataClassification: restricted`, `evidenceExported: true`). **Není** v `rules.yaml: money_path_services`, takže nevyžaduje threat model pro peněžní cestu. PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). Jako správce osobních a KYC/AML dat ale nese těžkou GDPR a AML stopu.
 
 ## Regulatorní rámec
 

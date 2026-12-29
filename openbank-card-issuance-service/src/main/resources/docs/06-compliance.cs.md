@@ -1,6 +1,6 @@
 # Compliance
 
-> **Klasifikace money-path:** `card-issuance` **NENÍ** v `rules.yaml: money_path_services`. Spravuje metadata karet a stav životního cyklu, ne pohyb peněz, takže money-path gate (2 schválení + threat model) neplatí. Přesto se dotýká **cardholder dat**, proto je dominantním kontrolním mechanismem minimalizace PCI DSS scope.
+> **Klasifikace money-path:** `card-issuance` je v `rules.yaml: money_path_services`. Změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) a threat model. Dotýká se **cardholder dat**, proto je dominantním kontrolním mechanismem minimalizace PCI DSS scope.
 
 ## Regulační rámec
 

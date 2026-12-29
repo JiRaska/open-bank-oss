@@ -311,7 +311,7 @@ agents:
       allow: [git.branch, git.commit.signed, gh.pr.open, draft.adr, run.skill, read.governance]
       deny:  [gh.pr.merge, gh.pr.approve, "money.*"]    # segregation of duties
     requires_human:
-      - merge: always                          # 2 approvals on money_path (rules.yaml: review)
+      - merge: always                          # one human approval on money_path (rules.yaml: review)
       - new_adr: accept                         # agent drafts Status: Proposed; human accepts
       - threat_model_when: money_path_or_trust_boundary_change   # rules.yaml change_requirements
     limits: { tokens_per_run: 300000, runs_per_day: 24 }
@@ -1323,12 +1323,8 @@ agents:
       - any_authz_policy_finding      # HITL mandatory; a human reads the rego/charter diff and the
                                        # code path it gates before anything changes
       - every: proposal                 # segregation of duties: agent proposes, human disposes
-      - two_person_review: authz_policy_findings   # stricter than every sibling agent's single-
-                                       # approval HITL gate (mirrors rules.yaml review.
-                                       # money_path_approvals: 2): a wrong disposition of an
-                                       # authz-policy finding is a live security exposure, not a
-                                       # documentation/cost/release nit, so this charter asks for a
-                                       # second reviewer before a finding is closed out
+      # Closing an authorization finding is a separate decision from reviewing a PR.
+      - two_person_review: authz_policy_findings
     limits:
       tokens_per_run: 50000
       runs_per_day: 8                 # weekly sweep + occasional policy-source-changed reactive runs

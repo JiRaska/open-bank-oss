@@ -1,6 +1,6 @@
 # Compliance
 
-> pid-service is an **identity / reference-data** service (`dataClassification: restricted`, `evidenceExported: true`). It is **not** in `rules.yaml: money_path_services`, so it does not require the 2-approval + threat-model money-path gate — but as the custodian of personal and KYC/AML data it carries a heavy GDPR and AML footprint.
+> pid-service is an **identity / reference-data** service (`dataClassification: restricted`, `evidenceExported: true`). It is **not** in `rules.yaml: money_path_services`, so it does not require a money-path threat model. PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md). As the custodian of personal and KYC/AML data it carries a heavy GDPR and AML footprint.
 
 ## Regulatory framework
 

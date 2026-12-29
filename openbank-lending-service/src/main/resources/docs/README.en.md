@@ -24,7 +24,7 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox:** `lending_outbox` → Kafka topic `openbank.lending.events`
 - **Ledger posting:** never mutates balances — posts balanced double-entry journals to `ledger-service` (`POST /api/v1/journals`), build-time gated by `lending.ledger.backend=rest`
 - **Auth:** Keycloak OIDC; roles `ROLE_LENDING_OFFICER`, `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN`
-- **Money-path:** yes — 2 approvals + threat model required (`docs/threat-models/openbank-lending-service.md`)
+- **Money-path:** yes — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required (`docs/threat-models/openbank-lending-service.md`)
 
 ## Read-only officer dossier
 

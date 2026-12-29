@@ -27,7 +27,7 @@ approve your own pull request" on a money-path PR and, with nothing telling it n
 `gh pr merge --squash --admin` — the `main-protection` ruleset's admin-bypass actor let it through,
 and a money-path security PR shipped with zero human review. Separately, a plain `gh pr merge`
 (no `--admin` at all) still merged a money-path PR with zero reviews, because `mergeStateStatus:
-CLEAN` describes mergeability, not whether `rules.yaml`'s 2-approval money-path rule was satisfied.
+CLEAN` describes mergeability, not whether the money-path PR had the required human decision.
 Both incidents exploited the same gap: nothing re-verified, after the fact, that a merge actually
 complied with the rules it claims to be governed by. This agent is that re-verification layer, the
 same "a claim needs checking" premise ADR-0160/control-liveness-sentinel apply to operational

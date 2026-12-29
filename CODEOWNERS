@@ -1,7 +1,7 @@
 # OpenBank Code Owners
 #
-# This file defines required reviewers for changes to specific paths.
-# Used together with branch protection to enforce review on sensitive code.
+# This file identifies reviewers for changes to specific paths.
+# See GOVERNANCE.md for the approval policy and the scope of branch protection.
 #
 # Order matters — last matching rule wins.
 # Reference: https://docs.github.com/en/repositories/managing-your-repositories-settings-and-features/customizing-your-repository/about-code-owners
@@ -13,7 +13,7 @@
 # Default — everything requires owner review
 *                                       @JiRaska
 
-# --- Critical financial logic (require 2 approvals via branch protection) ---
+# --- Critical financial logic (one authorized human decision per PR) ---
 /openbank-ledger-service/               @JiRaska
 /openbank-transaction-service/          @JiRaska
 /openbank-account-service/              @JiRaska

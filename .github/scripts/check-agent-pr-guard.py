@@ -322,6 +322,11 @@ def approved_reviewers(reviews, author, head, excluded):
             if r["state"] == "APPROVED" and r.get("commit_id") == head]
 
 
+def has_review_permission(login):
+    permission = _gh(["api", f"repos/{REPO}/collaborators/{login}/permission"])
+    return permission.get("permission") in {"admin", "maintain", "write"}
+
+
 def human_review_allows(n, files, cfg):
     if any(f in REVIEW_POLICY_PATHS for f in files):
         return False
@@ -343,13 +348,7 @@ def human_review_allows(n, files, cfg):
                 cfg.get("agent_accounts", []) + cfg.get("automation_accounts", [])}
     candidates = approved_reviewers([r for page in pages for r in page],
                                     pr["user"]["login"], head, excluded)
-    qualified = []
-    for login in candidates:
-        permission = _gh(["api", f"repos/{REPO}/collaborators/{login}/permission"])
-        if permission.get("permission") in {"admin", "maintain", "write"}:
-            qualified.append(login)
-    # Conservative: two independent reviewers for every protected change.
-    if len(qualified) < 2:
+    if not any(has_review_permission(login) for login in candidates):
         return False
     current = _gh(["api", f"repos/{REPO}/pulls/{n}"])
     if current["head"]["sha"] != head or current.get("state") != "open":

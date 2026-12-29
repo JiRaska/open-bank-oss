@@ -44,7 +44,7 @@ OpenTelemetry traces exportují do OTLP `http://localhost:4317` (`service.name =
 
 ## Serverless tier (ADR-0057)
 
-Transaction-service je **money-path** služba, tedy **T0** dle pravidla `t0_baseline: money_path_services` (`rules.yaml`). T0 = vždy teplá, `min > 0` replik. **Není** kandidátem na scale-to-zero: sedí na synchronní platební cestě (cold start by se přičetl k řetězci synchronních volání ledger/balance). Demotion pod T0 vyžaduje aktualizaci threat modelu dle ADR-0030 + 2 schválení.
+Transaction-service je **money-path** služba, tedy **T0** dle pravidla `t0_baseline: money_path_services` (`rules.yaml`). T0 = vždy teplá, `min > 0` replik. **Není** kandidátem na scale-to-zero: sedí na synchronní platební cestě (cold start by se přičetl k řetězci synchronních volání ledger/balance). Demotion pod T0 vyžaduje aktualizaci threat modelu dle ADR-0030 + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).
 
 ## SLO
 

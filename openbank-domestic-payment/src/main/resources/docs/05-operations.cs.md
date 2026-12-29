@@ -164,7 +164,7 @@ Volající zkusil přechod, který stavový automat zakazuje (viz [03 — API](.
 
 - Per-service path-scoped CI (buildují se jen změněné služby).
 - Release přes release-please z Conventional Commits; needitovat ručně `version.txt` (aktuálně `0.3.0`) ani `CHANGELOG.md`.
-- **Money-path:** vyžaduje 2 schválení + threat model (`docs/threat-models/openbank-domestic-payment.md`); nikdy se neauto-merguje.
+- **Money-path:** vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model (`docs/threat-models/openbank-domestic-payment.md`); nikdy se neauto-merguje.
 - CD: ArgoCD vyzvedne bump image tagu v GitOps manifestech.
 
 ## Produkční mTLS volání AML služby

@@ -3,7 +3,7 @@
 **Surface:** `openbank-statement-service` — owns the per-pocket statement lifecycle (period-close,
 fail-closed reconciliation, on-demand camt.053/MT940/PDF render, ad-hoc export) and, as of ADR-0248,
 a synchronous customer-facing styled-document download that calls out to document-service.
-**Posture:** NOT on the `money_path_services` list (`rules.yaml`), so the 2-approval / money-path
+**Posture:** NOT on the `money_path_services` list (`rules.yaml`), so the money-path
 regime does not apply — but ADR-0248 is a **trust-boundary change** regardless: it adds a new
 outbound synchronous call into document-service, statement-service's first (`rules.yaml:
 trust_boundary_diff_change`), which is why this document exists.

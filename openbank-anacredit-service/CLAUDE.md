@@ -3,7 +3,7 @@
 AnaCredit granular credit-exposure reporting (**ADR-0037**), port **8137**. Hexagonal per ADR-0002;
 the `domain` package has **zero** framework imports. **Derive-only**: it renders the regulatory
 credit dataset and **moves no money and emits no events**, so it stays **off the money-path gate**
-(no threat model / 2-approval requirement under ADR-0030) — it now **consumes** one event
+(no threat model / PR approval requirement under ADR-0030) — it now **consumes** one event
 (`lending-service`'s `loan.stage_changed`, issue #638) but that is a one-way read, not a return path.
 
 ## What it does

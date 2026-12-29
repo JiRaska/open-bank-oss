@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-swift-service` je **money-path** služba (`rules.yaml: money_path_services`) zpracovávající přeshraniční vysokohodnotové wire instrukce — historicky cíl podvodů s nejvyšším dopadem. Autenticita zprávy je dominantní kontrola. Na každém PR je vyžadován udržovaný [threat model](../../../../docs/threat-models/openbank-swift-service.md) a 2 schválení ([ADR 0030](../../../../docs/adr/0030-supply-chain-security-and-ssdlc-hardening.md)).
+`openbank-swift-service` je **money-path** služba (`rules.yaml: money_path_services`) zpracovávající přeshraniční vysokohodnotové wire instrukce — historicky cíl podvodů s nejvyšším dopadem. Autenticita zprávy je dominantní kontrola. Na každém PR je vyžadován udržovaný [threat model](../../../../docs/threat-models/openbank-swift-service.md) a [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) ([ADR 0030](../../../../docs/adr/0030-supply-chain-security-and-ssdlc-hardening.md)).
 
 ## Regulační rámec
 
