@@ -235,6 +235,8 @@ BEGIN
         RETURN false;
     END IF;
     -- Keep the selected verdict current through commit. Contention aborts instead of waiting.
+    -- Freeze both inputs to the signed decision until the day and outbox commit.
+    LOCK TABLE sandbox_close.approval, sandbox_close.billing_calendar IN SHARE MODE NOWAIT;
     LOCK TABLE ledger_tieout_runs IN SHARE MODE NOWAIT;
     snapshot := sandbox_close.proof(d);
     IF snapshot->'billingCalendar'->>'attested_by'=actor THEN
