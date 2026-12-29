@@ -3,7 +3,7 @@
   "digest": "sha256:e61db7fbba15988e07d8effc497d7f9c4513a958be5e520dec606fc172792f14",
   "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui",
   "image_source_sha": "4bce70aa83b6181992653d0e5ea06650d689a20e",
-  "manifest_sha": "4bce70aa83b6181992653d0e5ea06650d689a20e",
+  "manifest_sha": "e46ca0479b1e82bc07dc9e4d56fa49c7eafe265f",
   "rollback": false,
   "tag": "sandbox-4bce70aa83-run52573896501"
 }
