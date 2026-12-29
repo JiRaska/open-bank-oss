@@ -477,6 +477,19 @@ def self_test():
     assert '\n  pull_request:\n' in pr and '\n  pull_request:' not in other
     import yaml
     # Draft hold: first step of `changes`, opt-in, train carriers exempt, and it must FAIL the job.
+    # The evals can pass on a PR even when their main-only publisher is blocked.
+    publisher = (ROOT / '.github/scripts/ai-eval-evidence.py').read_text()
+    assert f'HTTPSConnection("{EVAL_HOST}"' in publisher
+    for workflow, targets in GRADLE_JOBS.items():
+        jobs = yaml.safe_load((ROOT / WORKFLOW.parent / (workflow + '.yml')).read_text())['jobs']
+        for target in targets:
+            steps = jobs[target]['steps']
+            publish = [step for step in steps if 'ai-eval-evidence.py' in step.get('run', '')
+                       and '--publish' in step['run']]
+            endpoints = steps[0]['with']['allowed-endpoints']
+            assert (EVAL_HOST in endpoints) == bool(publish), (workflow, target)
+            for step in publish:
+                assert EVAL_SCOPE in step['if'] and EVAL_METRICS in endpoints
     assert PR_TRIGGER + '\n' in pr
     for branch, lane in [('pr', pr), ('other', other)]:
         jobs = yaml.safe_load(lane)['jobs']
@@ -567,9 +580,16 @@ GRADLE_JOBS = {
     'verification-metadata-drift': ['sweep'],
 }
 PYPI = 'pypi.org:443 files.pythonhosted.org:443'
+# ai-eval-evidence.py --publish runs only on main outside PRs. Keep its
+# HTTPS destination out of PR builds and the fleet-wide Gradle policy.
+EVAL_HOST = 'ci-metrics.open-bank.tech'
+EVAL_SCOPE = "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
+EVAL_METRICS = expression(f"{EVAL_SCOPE} && '{EVAL_HOST}:443' || ''")
 TOOL_ENDPOINTS = {
     'onnx-serving-smoke': 'snapshot.debian.org:443 gcr.io:443',
     'api-fuzz-authenticated': PYPI,
+    'evals-copilot-proposal': EVAL_METRICS,
+    'evals-fraud-review': EVAL_METRICS,
     'identifier-differential': PYPI,
     'mcp-conformance': PYPI + ' registry.npmjs.org:443',
     'pension-accounting-e2e': 'openpolicyagent.org:443',
