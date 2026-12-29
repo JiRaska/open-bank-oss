@@ -52,8 +52,14 @@ class PaymentLimitBeforeSubmissionTest {
     private var submit: () -> SchemeSubmissionOutcome = { SchemeSubmissionOutcome(accepted = true, reasonCode = null) }
     private val registry = SimpleMeterRegistry()
 
+    private var beforeReserveReturns: suspend () -> Unit = {}
     private val limits = object : PaymentLimitPort {
-        override suspend fun reserve(payment: DomesticPayment) = answer.also { calls += "reserve" }
+        override suspend fun reserve(payment: DomesticPayment): PaymentLimitAnswer {
+            calls += "reserve"
+            beforeReserveReturns()
+            return answer
+        }
+
         override suspend fun confirm(payment: DomesticPayment) = settlement.also { calls += "confirm" }
         override suspend fun release(payment: DomesticPayment) = settlement.also { calls += "release" }
     }
@@ -69,7 +75,7 @@ class PaymentLimitBeforeSubmissionTest {
         coEvery { rejectUndispatched(any(), any()) } answers { store(firstArg()) }
         coEvery { clearSchemeDispatch(any()) } answers { payment = payment.copy(schemeDispatchedAt = null) }
         coEvery { claimSchemeDispatch(any(), any()) } answers {
-            (payment.schemeDispatchedAt == null).also {
+            (payment.status == DomesticPaymentStatus.VALIDATED && payment.schemeDispatchedAt == null).also {
                 if (it) payment = payment.copy(schemeDispatchedAt = secondArg())
             }
         }
@@ -188,6 +194,60 @@ class PaymentLimitBeforeSubmissionTest {
         assertThat(rail().submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.SENT_TO_CLEARING)
 
         assertThat(settlementFailures()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a cancellation that releases before reserve completes is reconciled on the lost claim`() {
+        beforeReserveReturns = {
+            store(payment.transitionTo(DomesticPaymentStatus.CANCELLED, clock = Clock.systemUTC()))
+            settlement = PaymentLimitSettlement.NONE
+            limits.release(payment)
+            settlement = PaymentLimitSettlement.DONE
+        }
+
+        assertThat(rail().submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.CANCELLED)
+        assertThat(calls).containsExactly("reserve", "CANCELLED", "release", "release")
+    }
+
+    @Test
+    fun `a retry after a failed confirmation only confirms the stored acceptance`() {
+        settlement = PaymentLimitSettlement.FAILED
+        val activities = rail()
+        activities.submitScheme(payment.id)
+        settlement = PaymentLimitSettlement.DONE
+
+        assertThat(activities.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.SENT_TO_CLEARING)
+        assertThat(calls).containsExactly("reserve", "submit", "SENT_TO_CLEARING", "confirm", "confirm")
+        assertThat(settlementFailures()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a retry releases a failed cancellation without reserving or submitting again`() {
+        payment = payment.transitionTo(DomesticPaymentStatus.CANCELLED, clock = Clock.systemUTC())
+        settlement = PaymentLimitSettlement.FAILED
+        val activities = rail()
+        activities.submitScheme(payment.id)
+        settlement = PaymentLimitSettlement.DONE
+
+        assertThat(activities.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.CANCELLED)
+        assertThat(calls).containsExactly("release", "release")
+    }
+
+    @ParameterizedTest
+    @EnumSource(DomesticPaymentStatus::class, names = ["VALIDATED", "REJECTED"])
+    fun `a dispatch marker never authorizes release even after a booking rejection`(status: DomesticPaymentStatus) {
+        payment = payment.copy(schemeDispatchedAt = Instant.now())
+        if (status == DomesticPaymentStatus.REJECTED) {
+            payment = payment.transitionTo(DomesticPaymentStatus.SENT_TO_CLEARING, clock = Clock.systemUTC())
+                .transitionTo(
+                    DomesticPaymentStatus.REJECTED,
+                    DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED,
+                    clock = Clock.systemUTC(),
+                )
+        }
+
+        assertThat(rail().submitScheme(payment.id)).isEqualTo(status)
+        assertThat(calls).isEmpty()
     }
 
     @Test

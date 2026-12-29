@@ -177,7 +177,7 @@ class AccountStandingPactConsumerTest {
         .willRespondWith()
         .status(201)
         .headers(mapOf("Content-Type" to "application/json"))
-        .body(reservation("RESERVED"))
+        .body(reservation(NEW_PAYMENT_ID, "RESERVED"))
         .toPact()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
@@ -224,7 +224,7 @@ class AccountStandingPactConsumerTest {
         .willRespondWith()
         .status(200)
         .headers(mapOf("Content-Type" to "application/json"))
-        .body(newJsonBody { o -> o.stringValue("state", state) }.build())
+        .body(reservation(RESERVED_PAYMENT_ID, state))
         .toPact()
 
     private fun reservationRequest(amount: String) = newJsonBody { o ->
@@ -233,8 +233,9 @@ class AccountStandingPactConsumerTest {
         o.stringValue("currency", "CZK")
     }.build()
 
-    private fun reservation(state: String) = newJsonBody { o ->
-        o.stringValue("paymentId", NEW_PAYMENT_ID)
+    private fun reservation(paymentId: String, state: String) = newJsonBody { o ->
+        o.stringValue("paymentId", paymentId)
+        o.stringValue("accountId", ACCOUNT_ID)
         o.stringValue("state", state)
     }.build()
 

@@ -67,14 +67,20 @@ interface PaymentLimitRestClient {
 
 data class PaymentLimitReservationRequestDto(val paymentId: UUID, val amount: BigDecimal, val currency: String)
 
-data class PaymentLimitReservationDto(val paymentId: UUID? = null, val state: String? = null)
+data class PaymentLimitReservationDto(
+    val paymentId: UUID? = null,
+    val accountId: UUID? = null,
+    val state: String? = null,
+) {
+    fun matches(payment: DomesticPayment, expected: String): Boolean =
+        paymentId == payment.id && accountId == payment.debtorAccountId && state == expected
+}
 
 private const val HTTP_UNPROCESSABLE = 422
 private const val HTTP_NOT_FOUND = 404
 private val OVER_LIMIT_CODES = setOf("PAYMENT_LIMIT_PER_PAYMENT", "PAYMENT_LIMIT_PER_DAY")
 private const val OTHER_CURRENCY_CODE = "PAYMENT_LIMIT_CURRENCY"
 private const val NO_RESERVATION_CODE = "PAYMENT_LIMIT_RESERVATION_NOT_FOUND"
-private val HOLDS_THE_AMOUNT = setOf("RESERVED", "CONFIRMED")
 
 /** Only a status together with its own code is a decision; every other failure is no answer. */
 @ApplicationScoped
@@ -87,7 +93,8 @@ class PaymentLimitClient(@RestClient private val client: PaymentLimitRestClient)
         val request = PaymentLimitReservationRequestDto(payment.id, payment.amount.amount, payment.currency)
         val held = client.reserve(payment.debtorAccountId, payment.id.toString(), request)
             .awaitSuspending()
-        if (held.paymentId == payment.id && held.state in HOLDS_THE_AMOUNT) {
+        // A confirmed reservation belongs to an earlier submission and cannot permit a fresh dispatch.
+        if (held?.matches(payment, "RESERVED") == true) {
             PaymentLimitAnswer.RESERVED
         } else {
             PaymentLimitAnswer.UNAVAILABLE
@@ -109,15 +116,24 @@ class PaymentLimitClient(@RestClient private val client: PaymentLimitRestClient)
     }
 
     override suspend fun confirm(payment: DomesticPayment): PaymentLimitSettlement =
-        settle { client.confirm(payment.debtorAccountId, payment.id.toString(), payment.id) }
+        settle(payment, "CONFIRMED") { client.confirm(payment.debtorAccountId, payment.id.toString(), payment.id) }
 
     override suspend fun release(payment: DomesticPayment): PaymentLimitSettlement =
-        settle { client.release(payment.debtorAccountId, payment.id.toString(), payment.id) }
+        settle(payment, "RELEASED") { client.release(payment.debtorAccountId, payment.id.toString(), payment.id) }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun settle(call: () -> Uni<PaymentLimitReservationDto>): PaymentLimitSettlement = try {
-        call().awaitSuspending()
-        PaymentLimitSettlement.DONE
+    private suspend fun settle(
+        payment: DomesticPayment,
+        expected: String,
+        call: () -> Uni<PaymentLimitReservationDto>,
+    ): PaymentLimitSettlement = try {
+        val reply = call().awaitSuspending()
+        if (reply?.matches(payment, expected) == true) {
+            PaymentLimitSettlement.DONE
+        } else {
+            log.warn("Unexpected payment limit settlement reply")
+            PaymentLimitSettlement.FAILED
+        }
     } catch (ex: CancellationException) {
         throw ex
     } catch (ex: WebApplicationException) {

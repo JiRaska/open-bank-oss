@@ -9,6 +9,7 @@ import com.openbank.domestic.application.port.out.PaymentLimitMetricsPort
 import com.openbank.domestic.application.port.out.PaymentLimitPort
 import com.openbank.domestic.application.port.out.PaymentLimitSettlement
 import com.openbank.domestic.domain.model.DomesticPayment
+import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,6 +42,27 @@ class PaymentLimitGuard(
         }
         metrics.recordAnswer(answer)
         return answer
+    }
+
+    /**
+     * A re-drive can finish an idempotent limit operation after a lost response. In particular,
+     * cancellation can finish its release before our outstanding reservation call reaches account-service.
+     * REJECTED after acceptance is also possible at booking. A dispatch marker requires reconciliation.
+     */
+    suspend fun reconcile(payment: DomesticPayment) {
+        when (payment.status) {
+            DomesticPaymentStatus.SENT_TO_CLEARING,
+            DomesticPaymentStatus.SETTLED,
+            DomesticPaymentStatus.RETURNED,
+            -> confirm(payment)
+            DomesticPaymentStatus.CANCELLED,
+            DomesticPaymentStatus.REJECTED,
+            -> if (payment.schemeDispatchedAt == null) release(payment)
+            DomesticPaymentStatus.RECEIVED,
+            DomesticPaymentStatus.HELD,
+            DomesticPaymentStatus.VALIDATED,
+            -> Unit
+        }
     }
 
     /** The scheme accepted the payment, so its amount stays used. */

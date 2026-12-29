@@ -386,7 +386,10 @@ open class DomesticPaymentActivitiesImpl(
         if (!schemeSubmissionEnabled) return DomesticPaymentStatus.VALIDATED
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during submitScheme activity")
-        if (payment.status != DomesticPaymentStatus.VALIDATED) return payment.status
+        if (payment.status != DomesticPaymentStatus.VALIDATED) {
+            paymentLimits.reconcile(payment)
+            return payment.status
+        }
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
         if (payment.schemeDispatchedAt == null) {
@@ -535,8 +538,9 @@ open class DomesticPaymentActivitiesImpl(
 
     /** The claim is refused for a payment already claimed, or no longer VALIDATED: answer what the row says. */
     private suspend fun statusAfterRefusedClaim(paymentId: UUID): DomesticPaymentStatus {
-        val status = paymentRepository.findById(paymentId)?.status
+        val current = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found after a refused dispatch claim")
+        val status = current.status
         if (status == DomesticPaymentStatus.VALIDATED) {
             log.errorf(
                 "Payment %s is VALIDATED but the scheme dispatch is already claimed — " +
@@ -545,6 +549,7 @@ open class DomesticPaymentActivitiesImpl(
                 paymentId,
             )
         } else {
+            paymentLimits.reconcile(current)
             log.warnf("Payment %s became %s before its dispatch claim; not submitting", paymentId, status)
         }
         return status
