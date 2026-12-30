@@ -166,7 +166,9 @@ total minor units, revision and timestamps as specified in `openapi.yaml`.
 
 ## Restriction reasons
 
-An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` or `ACCOUNT_FROZEN`. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` or null. When there is no reason, the client asks the customer to contact the bank.
+An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` or `ACCOUNT_FROZEN`. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` or null. When there is no reason, the client asks the customer to contact the bank. A card carries only the fields listed in the `Card` schema; `blockedAt` is present only together with `blockedReason`.
+
+The edge replaces an unreadable or scalar restriction response with `{}` and keeps the original HTTP status.
 
 ## Error model
 

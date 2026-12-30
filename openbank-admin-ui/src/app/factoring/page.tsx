@@ -6,12 +6,14 @@
 
 // Factoring workbench: what needs a person, where every invoice is, then the lists to work with.
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { HandCoins, Plus, RefreshCw } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { factoringUrl } from '@/components/factoring/api'
 import { agingSchema, overviewSchema, type Aging, type Overview } from '@/components/factoring/contracts'
 import css from '@/components/factoring/factoring.module.css'
+import { invoiceScope, scopedQuery } from '@/components/factoring/invoiceScope'
 import { InvoiceList } from '@/components/factoring/InvoiceList'
 import { Limits } from '@/components/factoring/Limits'
 import { isView, type View } from '@/components/factoring/model'
@@ -20,7 +22,7 @@ import { Payments } from '@/components/factoring/Payments'
 import { AgingBars, Attention, InvoiceFlow } from '@/components/factoring/PortfolioOverview'
 import { FactoringUnavailable, useFactoringFormat } from '@/components/factoring/shared'
 import type { UnavailableKind } from '@/components/feedback/DataUnavailable'
-import { LoadingState, PageHeader, Tabs } from '@/components/ui'
+import { EmptyState, LoadingState, PageHeader, ShortId, Tabs } from '@/components/ui'
 import { useAuth } from '@/lib/auth/useAuth'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { getJson } from '@/lib/services/resourceClient'
@@ -37,6 +39,47 @@ export default function FactoringPage() {
 }
 
 function Workbench() {
+  const { t } = useLanguage()
+  const params = useSearchParams()
+  const router = useRouter()
+  const scope = invoiceScope(params)
+  if (!scope) return <Portfolio />
+
+  const remove = (
+    <Link href="/factoring" prefetch={false} className="btn btn-secondary btn-sm">
+      {t('Zobrazit celé portfolio', 'Show entire portfolio')}
+    </Link>
+  )
+  if (scope === 'invalid') {
+    return (
+      <EmptyState title={t('Neplatný výběr faktur', 'Invalid invoice selection')}
+        description={t('Otevřete faktury znovu z detailu firmy.', 'Reopen the invoices from the company detail.')} action={remove} />
+    )
+  }
+
+  const requested = params.get('view')
+  const view = isView(requested) ? requested : 'all'
+  const search = params.get('search') ?? ''
+  const go = (nextView: View, text: string) => {
+    router.replace(`/factoring${scopedQuery(scope, nextView, text)}`, { scroll: false })
+  }
+  return (
+    <div className={css.stack}>
+      <PageHeader
+        title={'facilityId' in scope ? t('Vystavené faktury', 'Sales invoices') : t('Přijaté faktury', 'Purchase invoices')}
+        icon={<HandCoins size={20} aria-hidden="true" />}
+        subtitle={'facilityId' in scope
+          ? <>{t('Rámec dodavatele', 'Supplier facility')} <ShortId value={scope.facilityId} copyLabel={t('Kopírovat ID rámce', 'Copy facility ID')} /></>
+          : t(`IČO odběratele: ${scope.debtorIco}`, `Buyer ICO: ${scope.debtorIco}`)}
+        actions={remove}
+      />
+      <InvoiceList key={scopedQuery(scope, view, search)} scope={scope} view={view} search={search}
+        onView={next => go(next, search)} onSearch={text => go(view, text)} onClear={() => go('all', '')} canOperate={false} />
+    </div>
+  )
+}
+
+function Portfolio() {
   const { t } = useLanguage()
   const { day } = useFactoringFormat()
   const canOperate = useAuth().hasPermission('factoring:operate')

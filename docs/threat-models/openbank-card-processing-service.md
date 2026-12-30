@@ -113,6 +113,13 @@ row needs the account card-issuance would have named. That case answers **503**
 covers an unreachable `card-issuer` token issuer: minting the token is part of reaching
 card-issuance, and a failed mint must not become a 500.
 
+A peer can accept the TCP connection and close it before sending HTTP response headers.
+At lookup this gives the same 503 with no authorisation or outbox row. A disconnect at the
+decision step records one decline with no hold. A replay with the same idempotency key returns
+that decline. The client cannot infer from the disconnect whether the issuer received the request.
+The two HTTP cases in `DisconnectedCardIssuanceIT` exercise the transport behaviour of the pinned
+client and the adapter test checks that a directly thrown decoding error propagates.
+
 This is the opposite of VoP's deliberate fail-open (ADR-0171) because the two answer different
 questions — VoP warns, this authorises.
 
