@@ -326,7 +326,7 @@ class McpClientConnectScaTest {
         val link = if (operation == "payment") {
             linking(requestId = id).copy(amount = "10.00", currency = "CZK", creditorIban = "CZ00")
         } else {
-            // A consent signature covers the reference and no payload hash.
+            // A consent repeats its id as the reference and carries no payload hash.
             val sha = "d".repeat(64).takeUnless { purpose == ScaPurpose.CONSENT_GRANT }
             linking(requestId = id, sha = sha).copy(reference = id)
         }
@@ -340,8 +340,10 @@ class McpClientConnectScaTest {
 
         assertThat(challenges.keys).containsExactlyInAnyOrder(consent.id, payment.id)
         // The device signature must cover WHICH consent it confirms.
-        assertThat(String(consent.dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
-            .contains(consent.link().approvalRequestId)
+        listOf(DeviceDecisionType.APPROVED, DeviceDecisionType.DENIED).forEach { decision ->
+            assertThat(String(consent.dynamicLinkingPayload(decision)))
+                .isEqualTo("${consent.id}|$decision|CONSENT_GRANT|${consent.link().approvalRequestId}|")
+        }
     }
 
     @Test
@@ -365,6 +367,29 @@ class McpClientConnectScaTest {
                 .`as`(command.toString())
                 .isInstanceOf(ScaInitiateScopeViolationException::class.java)
         }
+        assertThat(challenges).isEmpty()
+        assertThat(pushed).isEmpty()
+    }
+
+    @Test
+    fun `a psd2 consent carries nothing the device would not sign`() {
+        val consent = psd2("consent", ScaPurpose.CONSENT_GRANT)
+        val link = requireNotNull(consent.dynamicLinkingData)
+        val unsigned = listOf(
+            link.copy(currency = "CZK"),
+            link.copy(creditorIban = "CZ00"),
+            link.copy(creditorName = "Somebody"),
+            link.copy(documentSha256 = "d".repeat(64)),
+            link.copy(ceremonyId = "ceremony"),
+            link.copy(cardId = "card"),
+            link.copy(cardAction = "ISSUE"),
+            link.copy(payloadSha256 = "d".repeat(64)),
+            link.copy(deviceId = UUID.randomUUID()),
+        )
+        val accepted = unsigned.filter {
+            runCatching { runBlocking { service.initiate(consent.copy(dynamicLinkingData = it)) } }.isSuccess
+        }
+        assertThat(accepted).isEmpty()
         assertThat(challenges).isEmpty()
         assertThat(pushed).isEmpty()
     }

@@ -59,16 +59,7 @@ class PaymentLimitService(
 ) : PaymentLimitUseCase {
 
     override suspend fun reserve(command: ReservePaymentLimitCommand): ReservedPaymentLimit {
-        // PostgreSQL keeps microseconds; the answer to a replay must equal the first answer.
-        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
-        val candidate = PaymentLimitReservation(
-            paymentId = command.paymentId,
-            accountId = command.accountId,
-            amount = command.amount,
-            reservedBy = command.rail,
-            reservedAt = now,
-        )
-        val outcome = reservations.reserve(candidate, PaymentLimitPolicy.dayStart(now)) { currency, usedToday ->
+        val outcome = reservations.reserve(command) { currency, usedToday ->
             PaymentLimitPolicy.refusal(currency, command.amount, defaults.forCurrency(currency), usedToday)
         }
         return when (outcome) {
@@ -76,7 +67,7 @@ class PaymentLimitService(
                 metrics.record(PaymentLimitResult.RESERVED)
                 ReservedPaymentLimit(outcome.reservation, replayed = false)
             }
-            is PaymentLimitReserveOutcome.Existing -> replay(candidate, outcome.reservation)
+            is PaymentLimitReserveOutcome.Existing -> replay(command, outcome.reservation)
             is PaymentLimitReserveOutcome.Refused -> {
                 metrics.record(outcome.refusal.asResult())
                 throw PaymentLimitRefusedException(outcome.refusal.wireError())
@@ -86,8 +77,8 @@ class PaymentLimitService(
         }
     }
 
-    private fun replay(candidate: PaymentLimitReservation, stored: PaymentLimitReservation): ReservedPaymentLimit {
-        if (!stored.isSamePayment(candidate)) {
+    private fun replay(command: ReservePaymentLimitCommand, stored: PaymentLimitReservation): ReservedPaymentLimit {
+        if (!command.matches(stored)) {
             conflict("PAYMENT_LIMIT_KEY_REUSED", "The payment id already belongs to a different reservation")
         }
         // A released amount is free for other payments, so this payment may not go out on it.

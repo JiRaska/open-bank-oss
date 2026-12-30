@@ -140,7 +140,7 @@ Content-Type: application/json
 
 ### Rozhodnutí o případu pozdržené platby (čtyři oči, ADR-0374 bod 3)
 
-Případ, který otevřel příjem pozdržených plateb (`origin = PAYMENT_HOLD_INTAKE`), svým rozhodnutím pozdrženou platbu uvolní nebo zamítne, proto o něm rozhodují dva analytici. `PUT /decision` u takového případu odmítne `CLEARED` a `BLOCKED` kódem 409 a odkáže na cesty níže; `UNDER_REVIEW` a `ESCALATED` zůstávají jednokrokové.
+Případ, který otevřel příjem pozdržených plateb (`origin = PAYMENT_HOLD_INTAKE`), svým rozhodnutím pozdrženou platbu uvolní nebo zamítne, proto o něm rozhodují dva analytici. Když platební cesta uvede, kdo platbu vytvořil, tato osoba nesmí navrhnout ani potvrdit (409). Dokud tato osoba není známa, protože platební cesta neuvedla nikoho nebo jen účet bez osoby za ním, nelze případ uvolnit (409). Zamítnout ho lze. Tvůrce `service-account-` se považuje za známého. `PUT /decision` u takového případu odmítne `CLEARED` a `BLOCKED` kódem 409 a odkáže na cesty níže; `UNDER_REVIEW` a `ESCALATED` zůstávají jednokrokové.
 
 | Metoda | Cesta | Akce | Výsledek |
 |---|---|---|---|
@@ -170,7 +170,7 @@ Odchozí topic: `openbank.aml.events` (JSON; partition key = aggregate id příp
 
 | Typ události | Spouštěč | Payload (klíčová pole) |
 |---|---|---|
-| `aml.case.created.v1` | `POST /aml/cases` nebo onboarding konzument | caseId, idempotencyKey, partyId, accountId, transactionId, customerReference, screeningType, riskLevel, status, alertCode, matchedEntity, occurredAt |
+| `aml.case.created.v1` | `POST /aml/cases` nebo onboarding konzument | caseId, idempotencyKey, partyId, accountId, transactionId, customerReference, screeningType, riskLevel, status, alertCode, matchedEntity, occurredAt, origin (jen příjem pozdržených plateb) |
 | `aml.case.status_changed.v1` | `PUT .../decision` | caseId, partyId, previousStatus, newStatus, decisionReason, assignedAnalyst, decidedBy, occurredAt, transactionId, alertCode, idempotencyKey |
 
 Příchozí topic: `openbank.party.events` — konzumace `PARTY_CREATED` (skupina `openbank-aml-service`, `auto.offset.reset=earliest`).

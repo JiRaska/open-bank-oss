@@ -230,7 +230,10 @@ dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 Každý požadavek vyžaduje v hlavičce `Idempotency-Key` kanonické UUID platby. Pokud klíč chybí nebo nesouhlasí s ID platby, služba vrátí 400 ještě před zápisem.
 
-Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb.
+Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb. I v režimu,
+kdy se rozhodnutí autorizační politiky jen zaznamenává, služba ověří subjekt tokenu, identitu klienta
+a uživatelské jméno jeho služebního účtu. Ostatním volajícím vrátí 403. Rezervaci může potvrdit
+nebo uvolnit jen služba, která ji vytvořila.
 
 | Operace | Kdy ji platební služba volá |
 |---|---|
@@ -253,9 +256,14 @@ Platba přesně na hranici projde. O haléř nebo cent víc už služba odmítne
 platby se sčítají přes všechny tři platební služby. Den začíná o půlnoci pražského času. Uvolnění vrátí
 částku do limitu původního dne rezervace. Měny se nepřepočítávají.
 
-Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen` oddělené
-čárkami. Služba nemá zabudované částky. Měna bez konfigurace vrací 503. Chybná položka zabrání spuštění.
-Kontroly v jednotlivých platebních službách zůstávají vypnuté až do samostatné aktivace.
+Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen`
+oddělené čárkami. Služba při spuštění porovná požadované částky s tabulkou
+`payment-limits/ceilings-v1.txt`. Provozní nastavení smí oba limity snížit. Neschválená měna nebo
+překročení kteréhokoli stropu zabrání spuštění. Změna bankovních stropů vyžaduje samostatnou
+revizi a schválení druhou osobou (ADR-0374 D5).
+
+Pro měnu vynechanou v nastavení vrací rezervace 503. Částky se z tabulky automaticky nedoplní.
+Bez nastavení nelze vytvářet rezervace. Každou platební službu je nutné aktivovat samostatně.
 
 Limity jsou zatím jedna hodnota na měnu pro celou banku. ADR-0374 počítá s tím, že se budou brát
 z katalogu produktů podle produktu.

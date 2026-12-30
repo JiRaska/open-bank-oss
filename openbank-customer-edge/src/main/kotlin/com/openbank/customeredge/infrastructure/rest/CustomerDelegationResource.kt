@@ -84,7 +84,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @Blocking
     fun sharedByMe(): Response {
         val partyId = partyId()
-        return upstream.get("$delegationServiceUrl$UPSTREAM/grantor/$partyId", partyId)
+        return CustomerRestrictionView.of(
+            json,
+            upstream.get("$delegationServiceUrl$UPSTREAM/grantor/$partyId", partyId),
+        )
     }
 
     /** Grants the caller has RECEIVED ("Sdíleno se mnou"), including offers awaiting a response. */
@@ -93,7 +96,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @Blocking
     fun sharedWithMe(): Response {
         val partyId = partyId()
-        return upstream.get("$delegationServiceUrl$UPSTREAM/grantee/$partyId", partyId)
+        return CustomerRestrictionView.of(
+            json,
+            upstream.get("$delegationServiceUrl$UPSTREAM/grantee/$partyId", partyId),
+        )
     }
 
     /** Client-managed approver rosters for the currently selected personal/business profile. */
@@ -293,7 +299,7 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @Blocking
     fun getById(@PathParam("id") id: UUID): Response {
         val partyId = partyId()
-        return upstream.get("$delegationServiceUrl$UPSTREAM/$id", partyId)
+        return CustomerRestrictionView.of(json, upstream.get("$delegationServiceUrl$UPSTREAM/$id", partyId))
     }
 
     /**
@@ -399,7 +405,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @Blocking
     fun decline(@PathParam("id") id: UUID): Response {
         val partyId = partyId()
-        return upstream.post("$delegationServiceUrl$UPSTREAM/$id/decline?granteePartyId=$partyId", partyId, "")
+        return CustomerRestrictionView.of(
+            json,
+            upstream.post("$delegationServiceUrl$UPSTREAM/$id/decline?granteePartyId=$partyId", partyId, ""),
+        )
     }
 
     /** Give back an active grant the caller holds. Same reasoning as decline — no SCA to drop access. */
@@ -408,7 +417,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @Blocking
     fun renounce(@PathParam("id") id: UUID): Response {
         val partyId = partyId()
-        return upstream.post("$delegationServiceUrl$UPSTREAM/$id/renounce?granteePartyId=$partyId", partyId, "")
+        return CustomerRestrictionView.of(
+            json,
+            upstream.post("$delegationServiceUrl$UPSTREAM/$id/renounce?granteePartyId=$partyId", partyId, ""),
+        )
     }
 
     /**
@@ -424,7 +436,7 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     fun revoke(@PathParam("id") id: UUID, @QueryParam("reason") reason: String?): Response {
         val partyId = partyId()
         val body = json.writeValueAsString(mapOf("reason" to (reason?.takeIf { it.isNotBlank() } ?: DEFAULT_REASON)))
-        return upstream.delete("$delegationServiceUrl$UPSTREAM/$id", partyId, body)
+        return CustomerRestrictionView.of(json, upstream.delete("$delegationServiceUrl$UPSTREAM/$id", partyId, body))
     }
 
     // ADR-0284 D4: an owner sharing a BUSINESS account (or reading a business document) does it
@@ -475,7 +487,7 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
         const val FIELD_PORTFOLIO_NAME = "name"
         const val FIELD_PORTFOLIO_ACCOUNTS = "accountIds"
         const val ACTOR_PARTY_HEADER = "X-Customer-Actor-Party-Id"
-        const val DEFAULT_REASON = "Revoked by grantor"
+        const val DEFAULT_REASON = CustomerRestrictionView.REVOKED_BY_GRANTOR
 
         /** Constraints the schema still names but no service enforces. See [offer]. */
 

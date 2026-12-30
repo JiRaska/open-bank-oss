@@ -5,6 +5,7 @@
 package com.openbank.account.application.port.out
 
 import com.openbank.account.application.port.`in`.PaymentLimitReservationKey
+import com.openbank.account.application.port.`in`.ReservePaymentLimitCommand
 import com.openbank.account.domain.model.PaymentLimitRefusal
 import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.account.domain.model.PaymentLimitReservationState
@@ -26,13 +27,12 @@ sealed interface PaymentLimitReserveOutcome {
 
 interface PaymentLimitReservationRepository {
     /**
-     * Looks up the payment, sums what the account used since [dayStart], asks [decide] and inserts,
+     * Locks the account before choosing the reservation day and reading its usage. Calls [decide] and inserts
      * in one transaction that holds a write lock on the account row. Two reservations on one account
      * can therefore never both fit into headroom that only one of them has.
      */
     suspend fun reserve(
-        candidate: PaymentLimitReservation,
-        dayStart: Instant,
+        command: ReservePaymentLimitCommand,
         decide: (accountCurrency: CurrencyCode, usedToday: Money) -> PaymentLimitRefusal?,
     ): PaymentLimitReserveOutcome
 

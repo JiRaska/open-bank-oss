@@ -236,6 +236,11 @@ class AccountPactFolderProviderVerificationTest {
         if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
         }
+        if (context != null) {
+            PaymentLimitReplay.identity(context.pact.consumer.name, context.interaction.description)?.let {
+                testIdentityAssociation.setTestIdentity(it)
+            }
+        }
         context?.verifyInteraction()
     }
 

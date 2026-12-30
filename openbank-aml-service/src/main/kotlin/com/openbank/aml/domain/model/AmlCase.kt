@@ -105,6 +105,22 @@ data class HoldDecisionProposal(
     )
 }
 
+/** Who created the held payment, as its rail reported it. */
+data class PaymentInitiator(val account: String?, val personId: String?) {
+    /** The same login account is the same person even when one of the two tokens carried no person id. */
+    fun isSamePersonAs(analyst: StaffIdentity): Boolean = (account != null && account == analyst.account) ||
+        (personId != null && personId == analyst.person)
+
+    /** An account of a person that the rail could not name: any analyst could be that person. */
+    val isUnidentified: Boolean
+        get() = personId == null && account?.startsWith(MACHINE_ACCOUNT_PREFIX) != true
+
+    private companion object {
+        /** Keycloak's name for the account of a client; no person logs in with it. */
+        const val MACHINE_ACCOUNT_PREFIX = "service-account-"
+    }
+}
+
 /**
  * A decision on a held payment's case was refused by the four-eyes rule: it was made by one analyst
  * alone, by the proposer confirming their own proposal, or against a proposal that is not the one
@@ -161,6 +177,8 @@ data class AmlCase(
      * written before V17, which cannot be backfilled.
      */
     val movementService: String? = null,
+    /** Who created the held payment. `null` when the rail did not say; only the hold intake writes it. */
+    val paymentInitiator: PaymentInitiator? = null,
 ) {
     /**
      * ADR-0374 point 3: a case the hold intake opened releases or rejects a held payment when it is
@@ -244,6 +262,7 @@ data class AmlCase(
         }
         refuseHold(status in TERMINAL_STATUSES) { "The case is already decided: $status" }
         require(reason.isNotBlank()) { "reason is required" }
+        refuseInitiator(proposer, outcome)
         refuseHold(holdProposal?.isOpenAt(id, now) == true) {
             "A decision is already proposed for this case; its proposer withdraws it, or it expires at " +
                 "${holdProposal?.expiresAt}, before another can be made"
@@ -299,8 +318,25 @@ data class AmlCase(
         refuseHold(!proposal.isPersonBound) {
             "The pending proposal predates the person rule and cannot be confirmed; propose the decision again"
         }
+        refuseInitiator(confirmer, outcome)
         val approved = fourEyes { proposal.asProposal(id).approveBy(confirmer, now) }
         return decide(proposal.outcome.status, proposal.reason, assignedAnalyst, approved.decidedBy!!, now)
+    }
+
+    /**
+     * ADR-0374 point 12: whoever created the payment is neither of the two people who decide its hold.
+     * While that person is not known, nobody can show that the rule was kept, so the case is not cleared.
+     * It can still be blocked, which sends nothing, so every case can end.
+     */
+    private fun refuseInitiator(analyst: StaffIdentity, outcome: HoldDisposition) {
+        refuseHold(paymentInitiator?.isSamePersonAs(analyst) == true) {
+            "The person who created the payment cannot take part in the decision on its hold"
+        }
+        val creatorKnown = paymentInitiator != null && !paymentInitiator.isUnidentified
+        refuseHold(!creatorKnown && outcome == HoldDisposition.CLEAR) {
+            "The person who created the payment is not known, so the case cannot be cleared; block it and have " +
+                "the payment submitted again"
+        }
     }
 
     private fun decide(

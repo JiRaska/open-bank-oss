@@ -690,7 +690,7 @@ class ScaService(
      * to [REQUEST_LINKED_PURPOSES].
      *
      * One exception: a CONSENT_GRANT may repeat its `reference` as approvalRequestId, because its
-     * signature covers the reference.
+     * signature covers the reference, or for psd2-service the id itself ([requirePsd2InitiateScope]).
      */
     private fun requireSignedRequestLinking(command: InitiateScaCommand) {
         if (command.purpose in REQUEST_LINKED_PURPOSES) return
@@ -762,7 +762,7 @@ class ScaService(
     /**
      * #15016: psd2-service raises only challenges of its own namespace, and nobody else raises one.
      * The operation in the id must match the purpose, and a consent challenge must repeat the id as
-     * `reference`: that is the field a CONSENT_GRANT signature covers.
+     * `reference`, so the two fields can never name different consents, and carry nothing else.
      */
     private fun requirePsd2InitiateScope(command: InitiateScaCommand) {
         val dl = command.dynamicLinkingData
@@ -774,7 +774,9 @@ class ScaService(
             id != null &&
             ReservedNamespace.PSD2.isWellFormed(id) &&
             when (command.purpose) {
-                ScaPurpose.CONSENT_GRANT -> id.startsWith("psd2-consent:") && dl.reference == id && dl.amount == null
+                ScaPurpose.CONSENT_GRANT ->
+                    id.startsWith("psd2-consent:") &&
+                        dl == DynamicLinkingData(null, null, null, null, reference = id, approvalRequestId = id)
                 ScaPurpose.APPROVAL -> id.startsWith("psd2-payment:") && dl.amount != null
                 else -> false
             }

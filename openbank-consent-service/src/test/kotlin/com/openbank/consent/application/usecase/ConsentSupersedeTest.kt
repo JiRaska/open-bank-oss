@@ -97,6 +97,38 @@ class ConsentSupersedeTest {
     }
 
     @Test
+    fun `a consent to confirm funds replaces only one for the same account`(): Unit = runBlocking {
+        val funds = setOf(ConsentScope.FUNDS_CONFIRMATION)
+        val sameAccount = consent(scopes = funds, id = UUID.randomUUID())
+        val otherAccount = consent(scopes = funds, id = UUID.randomUUID(), account = "CZ4501000000000123456788")
+
+        assertThat(replacedBy(consent(status = ConsentStatus.PENDING_SCA, scopes = funds), sameAccount, otherAccount))
+            .containsExactly(sameAccount.id)
+    }
+
+    @Test
+    fun `an account information consent still replaces one for another account`(): Unit = runBlocking {
+        val otherAccount = consent(id = UUID.randomUUID(), account = "CZ4501000000000123456788")
+
+        assertThat(replacedBy(consent(status = ConsentStatus.PENDING_SCA), otherAccount))
+            .containsExactly(otherAccount.id)
+    }
+
+    private suspend fun replacedBy(pending: Consent, vararg active: Consent): List<UUID> {
+        val scaSessionId = UUID.randomUUID()
+        val superseded = slot<List<Pair<Consent, ConsentSuperseded>>>()
+        coEvery { consentRepository.findById(consentId) } returns pending
+        coEvery { scaChallengeClient.getChallenge(scaSessionId) } returns
+            ScaChallengeSnapshot(scaSessionId, partyId, "CONSENT_GRANT", "COMPLETED")
+        coEvery { consentRepository.findActiveByGranteeAndParty(granteeId, partyId) } returns active.toList()
+        coEvery { consentRepository.saveDecision(any(), any(), capture(superseded)) } answers { firstArg() }
+
+        service.activateConsent(consentId, scaSessionId)
+
+        return superseded.captured.map { (old, _) -> old.id }
+    }
+
+    @Test
     fun `creating an SCA-gated consent supersedes nothing — the old grant stands until the new one is ACTIVE`(): Unit =
         runBlocking {
             // The whole reason superseding lives in activation: a new consent is born PENDING_SCA, and
@@ -130,6 +162,7 @@ class ConsentSupersedeTest {
         status: ConsentStatus = ConsentStatus.ACTIVE,
         scopes: Set<ConsentScope> = setOf(ConsentScope.ACCOUNTS_READ),
         id: UUID = this.consentId,
+        account: String = "CZ6508000000192000145399",
     ): Consent = Consent(
         id = id,
         partyId = partyId,
@@ -137,7 +170,7 @@ class ConsentSupersedeTest {
         granteeType = GranteeType.TPP,
         granteeName = "Test TPP",
         scopes = scopes,
-        accountIbans = listOf("CZ6508000000192000145399"),
+        accountIbans = listOf(account),
         status = status,
         validFrom = now,
         validTo = now.plusDays(1),

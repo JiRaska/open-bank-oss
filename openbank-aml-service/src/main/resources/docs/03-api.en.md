@@ -140,7 +140,7 @@ Content-Type: application/json
 
 ### Decision on a held payment's case (four-eyes, ADR-0374 point 3)
 
-A case the held-payment intake opened (`origin = PAYMENT_HOLD_INTAKE`) releases or rejects a held payment when it is decided, so two analysts decide it. `PUT /decision` refuses `CLEARED` and `BLOCKED` on such a case with 409 and names the routes below; `UNDER_REVIEW` and `ESCALATED` stay single-step.
+A case the held-payment intake opened (`origin = PAYMENT_HOLD_INTAKE`) releases or rejects a held payment when it is decided, so two analysts decide it. When the rail names who created the payment, that person can neither propose nor confirm (409). While that person is not known, because the rail names nobody or an account without the person behind it, the case cannot be cleared (409). It can still be blocked. A `service-account-` creator counts as known. `PUT /decision` refuses `CLEARED` and `BLOCKED` on such a case with 409 and names the routes below; `UNDER_REVIEW` and `ESCALATED` stay single-step.
 
 | Method | Path | Action | Result |
 |---|---|---|---|
@@ -170,7 +170,7 @@ Outbound topic: `openbank.aml.events` (JSON; partition key = case aggregate id; 
 
 | Event type | Trigger | Payload (key fields) |
 |---|---|---|
-| `aml.case.created.v1` | `POST /aml/cases` or onboarding consumer | caseId, idempotencyKey, partyId, accountId, transactionId, customerReference, screeningType, riskLevel, status, alertCode, matchedEntity, occurredAt |
+| `aml.case.created.v1` | `POST /aml/cases` or onboarding consumer | caseId, idempotencyKey, partyId, accountId, transactionId, customerReference, screeningType, riskLevel, status, alertCode, matchedEntity, occurredAt, origin (held-payment intake only) |
 | `aml.case.status_changed.v1` | `PUT .../decision` | caseId, partyId, previousStatus, newStatus, decisionReason, assignedAnalyst, decidedBy, occurredAt, transactionId, alertCode, idempotencyKey |
 
 Inbound topic: `openbank.party.events` — consumed for `PARTY_CREATED` (group `openbank-aml-service`, `auto.offset.reset=earliest`).

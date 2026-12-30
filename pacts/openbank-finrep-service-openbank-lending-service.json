@@ -1,0 +1,154 @@
+{
+  "consumer": {
+    "name": "openbank-finrep-service"
+  },
+  "interactions": [
+    {
+      "description": "GET the recorded credit quality with no identity",
+      "providerStates": [
+        {
+          "name": "no valid identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/reporting/exposure-quality",
+        "query": {
+          "asOf": [
+            "2020-06-30"
+          ]
+        }
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
+      "description": "GET the recorded credit quality of the loan book on a FINREP report date",
+      "providerStates": [
+        {
+          "name": "one forborne stage 3 CZK loan was assessed by a complete provisioning cycle on 2020-06-30"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/reporting/exposure-quality",
+        "query": {
+          "asOf": [
+            "2020-06-30"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "asOf": "2020-06-30",
+          "cycleStatus": "COMPLETE",
+          "lines": [
+            {
+              "collateralReceived": 500.00,
+              "currency": "CZK",
+              "daysPastDue": 120,
+              "demonstrationModel": false,
+              "expectedCreditLoss": 900.00,
+              "forborne": true,
+              "guaranteesReceived": 0.00,
+              "nonPerformingBeforeForbearance": true,
+              "nonPerformingSinceForbearance": true,
+              "outstandingPrincipal": 2009.95,
+              "stage": "STAGE_3"
+            }
+          ],
+          "loansWithForeignCurrencySecurity": 0,
+          "reschedulesWithoutMeasure": 0,
+          "unassessedLoans": 0
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.lines[0].collateralReceived": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].expectedCreditLoss": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].guaranteesReceived": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].outstandingPrincipal": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.loansWithForeignCurrencySecurity": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.reschedulesWithoutMeasure": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.unassessedLoans": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-lending-service"
+  }
+}

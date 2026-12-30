@@ -9,15 +9,18 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.restassured.response.Response
 import io.restassured.response.ValidatableResponse
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.UUID
+import javax.sql.DataSource
 
 /**
  * End-to-end journey for an outbound SWIFT MT103 customer credit transfer on this service's own
@@ -29,7 +32,8 @@ import java.util.UUID
  *
  * Driven through the real HTTP surface (`@QuarkusTest` + RestAssured + `@TestSecurity`) against
  * real Postgres (full Flyway chain) and Valkey via `PostgresRedisTestResource`, with the outbox
- * on the in-memory connector. No use case, repository or domain object is touched directly.
+ * on the in-memory connector. No use case, repository or domain object is touched directly; one
+ * SQL statement stands in for the scheme's acceptance, which this profile switches off.
  *
  * ### Service boundaries — stated, not pretended
  *
@@ -62,6 +66,9 @@ class SwiftJourneyE2E {
         override fun stop() = InMemoryConnector.clear()
     }
 
+    @Inject
+    lateinit var dataSource: DataSource
+
     private data class JourneyMessage(
         val id: String,
         val idempotencyKey: String,
@@ -88,9 +95,14 @@ class SwiftJourneyE2E {
         // message comes back and exactly one row carries it on the full list.
         replayDoesNotDuplicate(message)
 
+        // Nothing was sent yet, so there is no answer to acknowledge.
+        given().contentType("application/json").body("""{"ackRef": "ACK-EARLY"}""")
+            .post("$SWIFT_PATH/${message.id}/ack").then().statusCode(409)
+        assertThat(getById(message.id)["status"] as String).isEqualTo("VALIDATED")
+        markSent(message.id)
+
         // The operator acknowledges the scheme answer: the decision is persisted — status,
-        // ackReceivedAt over the read-back path — and the message moves out of the VALIDATED
-        // lane into the ACKNOWLEDGED one.
+        // ackReceivedAt over the read-back path — and the message moves into the ACKNOWLEDGED lane.
         val acknowledged = Given {
             contentType("application/json")
             body("""{"ackRef": "ACK-${UUID.randomUUID().toString().take(8)}"}""")
@@ -152,6 +164,16 @@ class SwiftJourneyE2E {
         assertThat(storedAfterReject["status"] as String).isEqualTo("REJECTED")
         assertThat(storedAfterReject["rejectionReason"] as String).isEqualTo(REJECTION_REASON)
         assertThat(idsOf(listByStatus("REJECTED"))).contains(rejectedId)
+    }
+
+    private fun markSent(id: String) = dataSource.connection.use { c ->
+        c.prepareStatement(
+            "UPDATE swift_messages SET status = 'SENT', scheme_dispatched_at = now(), booking_first_due_at = now(), " +
+                "booking_clock_covered = TRUE WHERE id = ?",
+        ).use {
+            it.setObject(1, UUID.fromString(id))
+            assertThat(it.executeUpdate()).isEqualTo(1)
+        }
     }
 
     private fun sendFreshMessage(): JourneyMessage {

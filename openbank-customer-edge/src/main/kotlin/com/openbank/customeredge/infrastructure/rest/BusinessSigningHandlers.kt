@@ -137,7 +137,7 @@ class BusinessSigningHandlers(
             (status != "DONE" || a.path("status").asText() != "PENDING") &&
                 (mine != "initiated" || a.path("initiatorPartyId").asText() == human.toString())
         }
-        filtered.filterIsInstance<ObjectNode>().forEach(::projectDomesticReleaseStatus)
+        filtered.filterIsInstance<ObjectNode>().forEach(::projectRelease)
         return ok(objectMapper.createObjectNode().set("data", objectMapper.valueToTree(filtered)))
     }
 
@@ -179,7 +179,7 @@ class BusinessSigningHandlers(
         if (after.path("status").asText() == "APPROVED" && after.path("kind").asText() in RELEASABLE_KINDS) {
             val domestic = after.path("payload").path("rail").asText() == PaymentRail.DOMESTIC.name
             approvals.release(entity, approvalId, domestic)?.let { release ->
-                out.set<JsonNode>("release", objectMapper.valueToTree(release))
+                out.set<JsonNode>("release", objectMapper.valueToTree(CustomerPaymentView.release(release)))
             }
         }
         return ok(out)
@@ -253,7 +253,7 @@ class BusinessSigningHandlers(
     }
 
     private fun detail(node: JsonNode, human: UUID, lang: SigningPolicySummary.Lang): ObjectNode {
-        val out = (node.deepCopy<JsonNode>() as ObjectNode).also(::projectDomesticReleaseStatus)
+        val out = (node.deepCopy<JsonNode>() as ObjectNode).also(::projectRelease)
         val me = human.toString()
         val signedBy = node.path("signatures").associate { it.path("partyId").asText() to it.path("at").asText(null) }
         val eligible = node.path("eligibleSignerIds").map { it.asText() }
@@ -280,7 +280,8 @@ class BusinessSigningHandlers(
         return out
     }
 
-    private fun projectDomesticReleaseStatus(approval: ObjectNode) {
+    private fun projectRelease(approval: ObjectNode) {
+        CustomerPaymentView.approval(approval)
         val domesticPayment = approval.path("kind").asText() == "PAYMENT" &&
             approval.path("payload").path("rail").asText() == "DOMESTIC"
         val releaseId = canonicalPaymentId(approval.path("releaseRef").textOrNull())

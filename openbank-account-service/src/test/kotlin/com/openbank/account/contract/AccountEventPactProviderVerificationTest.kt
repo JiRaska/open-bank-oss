@@ -218,6 +218,11 @@ class AccountEventPactProviderVerificationTest {
         if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
         }
+        if (context != null && context.interaction.providerStates.none { it.name == NEGATIVE_AUTH_STATE }) {
+            PaymentLimitReplay.identity(context.pact.consumer.name, context.interaction.description)?.let {
+                testIdentityAssociation.setTestIdentity(it)
+            }
+        }
         context?.verifyInteraction()
     }
 

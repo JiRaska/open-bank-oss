@@ -11,7 +11,12 @@ import com.openbank.libs.domain.money.Money
 import java.util.UUID
 
 /** [rail] is the caller's verified identity, never a value from the request. */
-data class ReservePaymentLimitCommand(val accountId: UUID, val paymentId: UUID, val amount: Money, val rail: String)
+data class ReservePaymentLimitCommand(val accountId: UUID, val paymentId: UUID, val amount: Money, val rail: String) {
+    fun matches(stored: PaymentLimitReservation): Boolean = paymentId == stored.paymentId &&
+        accountId == stored.accountId &&
+        amount == stored.amount &&
+        rail == stored.reservedBy
+}
 
 /** Which reservation to settle. One made by another rail is not found. */
 data class PaymentLimitReservationKey(val accountId: UUID, val paymentId: UUID, val rail: String)

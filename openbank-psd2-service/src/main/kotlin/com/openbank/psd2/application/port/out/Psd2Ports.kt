@@ -87,22 +87,20 @@ interface ConsentServiceClient {
     /** `null` means consent-service answered that there is no such consent. */
     suspend fun getConsent(consentId: String): ConsentSnapshot?
 
-    @Suppress("LongParameterList")
-    suspend fun createConsent(
-        partyId: String,
-        granteeId: String,
-        granteeName: String,
-        scopes: Set<String>,
-        accountIbans: List<String>?,
-        validUntil: LocalDate,
-        redirectUri: String?,
-        tppTransactionId: String?,
-        ipAddress: String?,
-    ): String
+    /** Records the consent as PENDING_SCA and returns its id; the same request id returns the same consent. */
+    suspend fun createConsent(consent: NewConsent): String
 
     suspend fun validateConsent(consentId: String, granteeId: String, scope: String, iban: String?): Boolean
 
-    suspend fun revokeConsent(consentId: String, granteeId: String)
+    /**
+     * Offers [challengeId] as the PSU's approval of this consent. consent-service decides whether it is one;
+     * read the consent afterwards to learn the outcome.
+     */
+    suspend fun activateConsent(consentId: String, challengeId: UUID)
+
+    suspend fun rejectConsent(consentId: String, reason: String)
+
+    suspend fun revokeConsent(consent: ConsentSnapshot)
 }
 
 /** One AIS access a TPP makes to one resource of one consent. */

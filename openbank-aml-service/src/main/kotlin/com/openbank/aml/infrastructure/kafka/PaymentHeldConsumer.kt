@@ -11,10 +11,12 @@ import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.domain.model.AmlCase
 import com.openbank.aml.domain.model.AmlRiskLevel
 import com.openbank.aml.domain.model.CaseOrigin
+import com.openbank.aml.domain.model.PaymentInitiator
 import com.openbank.aml.domain.model.ScreeningType
 import com.openbank.libs.messaging.EventRetry
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
+import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
 import java.util.UUID
@@ -57,8 +59,8 @@ class PaymentHeldConsumer(
     private val log = Logger.getLogger(PaymentHeldConsumer::class.java)
 
     @Incoming(CHANNEL)
-    suspend fun consume(payload: String) {
-        val held = read(payload)
+    suspend fun consume(record: ConsumerRecord<String, String>) {
+        val held = record.value()?.let { read(it, record.topic()) }
         if (held == null) {
             meters.counter(METRIC, "outcome", "ignored").increment()
             return
@@ -84,6 +86,7 @@ class PaymentHeldConsumer(
                     alertCode = ALERT_CODE,
                     alertDetail = held.detail,
                     matchedEntity = held.matchedEntity,
+                    paymentInitiator = held.initiator,
                 ),
             )
         }
@@ -98,8 +101,11 @@ class PaymentHeldConsumer(
         )
     }
 
-    private fun read(payload: String): HeldPayment? = try {
-        parse(objectMapper.readTree(payload))
+    private fun read(payload: String, topic: String): HeldPayment? = try {
+        parse(objectMapper.readTree(payload))?.also {
+            // A rail speaks for its own payments only, and the broker says whose topic this is.
+            require(RAIL_OF_TOPIC[topic] == it.rail) { "rail ${it.rail} does not publish on this topic" }
+        }
     } catch (e: IllegalArgumentException) {
         meters.counter(METRIC, "outcome", "rejected").increment()
         throw e
@@ -118,6 +124,7 @@ class PaymentHeldConsumer(
         val customerReference: String,
         val detail: String,
         val matchedEntity: String?,
+        val initiator: PaymentInitiator?,
     )
 
     companion object {
@@ -126,8 +133,18 @@ class PaymentHeldConsumer(
 
         /** Alert code of a hold's case; a rail releases only on a decision of a case that carries it. */
         const val ALERT_CODE = "PAYMENT_HELD"
+
+        /** The rail that owns each topic of the channel. An event about any other rail is refused. */
+        val RAIL_OF_TOPIC = mapOf(
+            "openbank.domestic.payment.events" to "DOMESTIC",
+            "openbank.payments.swift.event" to "SWIFT",
+        )
         const val METRIC = "openbank.aml.payment_held.events"
-        private const val MAX_DETAIL = 2_000
+
+        /** A rail keeps what its reviewer must see below this; anything longer is cut, and says so. */
+        const val MAX_DETAIL = 16_000
+        private const val CUT = " [cut: the event lists more]"
+        private const val MAX_INITIATOR = 255
         private const val MAX_REFERENCE = 128
         private const val MAX_MATCHED_ENTITY = 255
         private val RAIL = Regex("[A-Z][A-Z0-9_]{0,31}")
@@ -172,9 +189,21 @@ class PaymentHeldConsumer(
                 debtorAccountId = node.uuid("debtorAccountId"),
                 debtorPartyId = if (party.isMissingNode || party.isNull) null else node.uuid("debtorPartyId"),
                 customerReference = reference,
-                detail = detail(rail, node).take(MAX_DETAIL),
+                detail = detail(rail, node).let {
+                    if (it.length <= MAX_DETAIL) it else it.take(MAX_DETAIL - CUT.length) + CUT
+                },
                 matchedEntity = matchedEntity(node),
+                initiator = initiator(node),
             )
+        }
+
+        /** Absent when the rail does not say who created the payment. A value that cannot be stored is refused. */
+        private fun initiator(node: JsonNode): PaymentInitiator? {
+            fun text(field: String): String? = node.path(field).textValue()?.trim()?.ifEmpty { null }
+                ?.also { require(it.length <= MAX_INITIATOR) { "$field is too long" } }
+            val account = text("initiatedBy")
+            val person = text("initiatorPersonId")
+            return if (account == null && person == null) null else PaymentInitiator(account, person)
         }
 
         private fun JsonNode.uuid(field: String): UUID {
@@ -199,7 +228,7 @@ class PaymentHeldConsumer(
                     ).filter { it.isNotBlank() }.joinToString(" ")
                 }
             return "$rail payment held: ${reasons.joinToString(", ").ifBlank { "no reason given" }}. " +
-                "Expires ${node.path("expiresAt").asText("unknown")}. $steps"
+                "Expires ${node.path("expiresAt").asText("only by a decision")}. $steps"
         }
 
         private fun matchedEntity(node: JsonNode): String? = node.path("steps")

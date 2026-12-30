@@ -160,6 +160,14 @@ class ProductBehaviourDiffTest {
     }
 
     @Test
+    fun `the schema lists every accounting class the diff can write`() {
+        val classes = ObjectMapper()
+            .readTree(checkNotNull(javaClass.getResourceAsStream("/product-ir/behaviour-diff.v1.schema.json")))
+            .at("/\$defs/postedRow/properties/accountingClass/enum").map { it.asText() }
+        assertThat(classes).containsExactlyInAnyOrderElementsOf(AccountingClass.entries.map { it.name })
+    }
+
+    @Test
     fun `the output validates against its trusted-profile JSON Schema`() {
         val mapper = ObjectMapper()
         val schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)

@@ -5,8 +5,10 @@
 package com.openbank.account.infrastructure.persistence.repository
 
 import com.openbank.account.application.port.`in`.PaymentLimitReservationKey
+import com.openbank.account.application.port.`in`.ReservePaymentLimitCommand
 import com.openbank.account.application.port.out.PaymentLimitReservationRepository
 import com.openbank.account.application.port.out.PaymentLimitReserveOutcome
+import com.openbank.account.domain.model.PaymentLimitPolicy
 import com.openbank.account.domain.model.PaymentLimitRefusal
 import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.account.domain.model.PaymentLimitReservationState
@@ -21,7 +23,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -30,20 +34,19 @@ import java.util.UUID
  * accounts fails on the constraint instead of being counted twice.
  */
 @ApplicationScoped
-class PaymentLimitReservationRepositoryImpl : PaymentLimitReservationRepository {
+class PaymentLimitReservationRepositoryImpl(private val clock: Clock) : PaymentLimitReservationRepository {
 
     override suspend fun reserve(
-        candidate: PaymentLimitReservation,
-        dayStart: Instant,
+        command: ReservePaymentLimitCommand,
         decide: (accountCurrency: CurrencyCode, usedToday: Money) -> PaymentLimitRefusal?,
     ): PaymentLimitReserveOutcome = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
-            session.find(AccountEntity::class.java, candidate.accountId, LockModeType.PESSIMISTIC_WRITE)
+            session.find(AccountEntity::class.java, command.accountId, LockModeType.PESSIMISTIC_WRITE)
                 .flatMap { account: AccountEntity? ->
                     if (account == null) {
                         outcome(PaymentLimitReserveOutcome.AccountNotFound)
                     } else {
-                        reserveLocked(session, CurrencyCode.of(account.currencyCode), candidate, dayStart, decide)
+                        reserveLocked(session, CurrencyCode.of(account.currencyCode), command, decide)
                     }
                 }
         }
@@ -52,19 +55,29 @@ class PaymentLimitReservationRepositoryImpl : PaymentLimitReservationRepository 
     private fun reserveLocked(
         session: Mutiny.Session,
         accountCurrency: CurrencyCode,
-        candidate: PaymentLimitReservation,
-        dayStart: Instant,
+        command: ReservePaymentLimitCommand,
         decide: (CurrencyCode, Money) -> PaymentLimitRefusal?,
-    ): Uni<PaymentLimitReserveOutcome> = session.find(PaymentLimitReservationEntity::class.java, candidate.paymentId)
+    ): Uni<PaymentLimitReserveOutcome> = session.find(PaymentLimitReservationEntity::class.java, command.paymentId)
         .flatMap { existing: PaymentLimitReservationEntity? ->
             if (existing != null) {
                 outcome(PaymentLimitReserveOutcome.Existing(existing.toDomain()))
             } else {
-                usedSince(session, candidate.accountId, accountCurrency, dayStart).flatMap { used ->
+                // A request may have queued before Prague midnight. Charge the day in which it acquires
+                // the account lock, using one PostgreSQL-precision instant for both the sum and the row.
+                val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
+                val dayStart = PaymentLimitPolicy.dayStart(now)
+                usedSince(session, command.accountId, accountCurrency, dayStart).flatMap { used ->
                     val refusal = decide(accountCurrency, used)
                     if (refusal != null) {
                         outcome(PaymentLimitReserveOutcome.Refused(refusal))
                     } else {
+                        val candidate = PaymentLimitReservation(
+                            paymentId = command.paymentId,
+                            accountId = command.accountId,
+                            amount = command.amount,
+                            reservedBy = command.rail,
+                            reservedAt = now,
+                        )
                         session.persist(PaymentLimitReservationEntity.fromDomain(candidate))
                             .flatMap { outcome(PaymentLimitReserveOutcome.Created(candidate)) }
                     }

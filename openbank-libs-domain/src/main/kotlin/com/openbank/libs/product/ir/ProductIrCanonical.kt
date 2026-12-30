@@ -45,7 +45,18 @@ object ProductIrCanonical {
     @Suppress("UNCHECKED_CAST")
     fun tree(rev: ProductRevisionIr): Map<String, Any?> = prune(rawTree(rev)) as Map<String, Any?>
 
-    private fun rawTree(rev: ProductRevisionIr): Map<String, Any?> = mapOf(
+    private fun rawTree(rev: ProductRevisionIr): Map<String, Any?> {
+        require(rev.irVersion >= IrVersion.V2 || rev.repayment == null) {
+            "irVersion ${rev.irVersion} cannot express repayment; it needs irVersion 2"
+        }
+        // Pruned when absent, so a revision without it has the bytes it had before the section existed.
+        return rawTreeV1(rev) + mapOf("repayment" to rev.repayment?.let { repayment(it) })
+    }
+
+    private fun repayment(r: RepaymentTerms): Map<String, Any?> =
+        mapOf("ruleId" to r.ruleId, "allocationOrder" to r.allocationOrder)
+
+    private fun rawTreeV1(rev: ProductRevisionIr): Map<String, Any?> = mapOf(
         "irVersion" to rev.irVersion,
         "productCode" to rev.productCode,
         "currency" to rev.currency,
@@ -149,6 +160,7 @@ object ProductIrCanonical {
         is Action.Reprice -> mapOf("type" to "REPRICE", "parameter" to a.parameter, "value" to rate(a.value))
         Action.Mature -> mapOf("type" to "MATURE")
         Action.EarlyWithdrawalPenalty -> mapOf("type" to "EARLY_WITHDRAWAL_PENALTY")
+        Action.AllocateRepayment -> mapOf("type" to "ALLOCATE_REPAYMENT")
     }
 
     fun predicate(p: Predicate): Map<String, Any?> = when (p) {

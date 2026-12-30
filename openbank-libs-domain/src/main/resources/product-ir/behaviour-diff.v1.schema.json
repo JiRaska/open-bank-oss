@@ -100,7 +100,7 @@
       "required": ["ruleId", "accountingClass", "a", "b", "deltaNet"],
       "properties": {
         "ruleId": { "$ref": "#/$defs/ruleId" },
-        "accountingClass": { "enum": ["CUSTOMER_DEPOSIT", "ACCRUED_INTEREST_PAYABLE", "INTEREST_EXPENSE", "FEE_INCOME", "PENALTY_INCOME", "SETTLEMENT"] },
+        "accountingClass": { "enum": ["CUSTOMER_DEPOSIT", "ACCRUED_INTEREST_PAYABLE", "INTEREST_EXPENSE", "FEE_INCOME", "PENALTY_INCOME", "SETTLEMENT", "LOAN_FEE_RECEIVABLE", "LOAN_PENALTY_RECEIVABLE", "LOAN_INTEREST_RECEIVABLE", "LOAN_PRINCIPAL_RECEIVABLE"] },
         "a": { "$ref": "#/$defs/movement" },
         "b": { "$ref": "#/$defs/movement" },
         "deltaNet": { "$ref": "#/$defs/amount" }

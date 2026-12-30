@@ -723,6 +723,36 @@ spec:
     retention.ms: 2592000000
     cleanup.policy: delete
 ---
+# openbank-consent-service :: channel `party-events-in` (GDPR Art. 17, #15755)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.consent.party-events-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
+# openbank-campaign-service :: channel `party-events-in` (GDPR Art. 17, #15755)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.campaign.party-events-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
 # openbank-pid-service :: channel `party-events-in` (GDPR Art. 17 erasure, #15755)
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
@@ -1142,6 +1172,23 @@ apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
   name: openbank.dlq.tax-reporting.ceu-delegation-events-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
+# openbank-swift-service :: channel `screening-decisions-in` (#15724)
+# A record here is a decision on a compliance case that was not applied, so its MT103 stays held.
+# Safe to replay: the first decision counts and a repeated one changes nothing.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.swift-service.screening-decisions-in
   namespace: messaging
   labels:
     strimzi.io/cluster: openbank-cluster

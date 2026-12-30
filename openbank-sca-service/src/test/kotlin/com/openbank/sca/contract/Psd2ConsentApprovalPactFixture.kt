@@ -24,11 +24,14 @@ object Psd2ConsentApprovalPactFixture {
     const val INITIATE_STATE = "psd2-service may ask the PSU to approve a consent"
     const val COMPLETED_STATE = "a consent approval the PSU has given to psd2-service exists"
     const val PENDING_STATE = "a consent approval the PSU has not decided yet exists"
-    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE)
+    const val REFUSED_STATE = "a consent approval the PSU has refused exists"
+    const val UNKNOWN_STATE = "no third-party consent approval exists for the requested challenge id"
+    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE, REFUSED_STATE, UNKNOWN_STATE)
 
     /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest. */
     val completedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000001")
     val pendingId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000002")
+    val refusedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000003")
     private val partyId = UUID.fromString("b5016002-0000-4000-8000-000000000001")
     private const val APPROVAL = "psd2-consent:a5016001-0000-4000-8000-000000000001"
 
@@ -45,6 +48,8 @@ object Psd2ConsentApprovalPactFixture {
     fun completed(version: Int) = challenge(completedId, ScaStatus.COMPLETED, version)
 
     fun pending(version: Int) = challenge(pendingId, ScaStatus.PENDING, version)
+
+    fun refused(version: Int) = challenge(refusedId, ScaStatus.FAILED, version)
 
     private fun challenge(id: UUID, status: ScaStatus, version: Int): ScaChallenge {
         val now = OffsetDateTime.now()

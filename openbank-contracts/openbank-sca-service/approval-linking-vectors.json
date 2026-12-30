@@ -1,5 +1,5 @@
 {
-  "description": "What a device signs for a payment APPROVAL challenge: <challengeId>|<decision>|APPROVAL|<approvalRequestId>|<payloadSha256>|<amount>|<currency>|<creditorIban>. The amount has two fractional digits in every currency. A null signed amount has no canonical form and is refused.",
+  "description": "What a device signs for a payment APPROVAL challenge: <challengeId>|<decision>|APPROVAL|<approvalRequestId>|<payloadSha256>|<amount>|<currency>|<creditorIban>. The amount has two fractional digits in every currency. A null signed amount has no canonical form and is refused. The requests are third-party consents: <challengeId>|<decision>|CONSENT_GRANT|<approvalRequestId>|<payloadSha256>. They carry no payload hash, so the last segment is empty and the text ends with a separator.",
   "amounts": [
     {"currency": "CZK", "sent": "1284", "signed": "1284.00"},
     {"currency": "CZK", "sent": "1284.0", "signed": "1284.00"},
@@ -24,5 +24,9 @@
     "currency": "czk",
     "creditorIban": "cz65 0800 0000 1920 0014 5399",
     "signed": "0f8fad5b-d9cb-469f-a165-70867728950e|APPROVED|APPROVAL|7c9e6679-7425-40de-944b-e07fc1f90ae7|9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08|1284.00|CZK|CZ6508000000192000145399"
-  }
+  },
+  "requests": [
+    {"challengeId": "0f8fad5b-d9cb-469f-a165-70867728950e", "decision": "APPROVED", "purpose": "CONSENT_GRANT", "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001", "payloadSha256": null, "signed": "0f8fad5b-d9cb-469f-a165-70867728950e|APPROVED|CONSENT_GRANT|psd2-consent:a5016001-0000-4000-8000-000000000001|"},
+    {"challengeId": "0f8fad5b-d9cb-469f-a165-70867728950e", "decision": "DENIED", "purpose": "CONSENT_GRANT", "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001", "payloadSha256": null, "signed": "0f8fad5b-d9cb-469f-a165-70867728950e|DENIED|CONSENT_GRANT|psd2-consent:a5016001-0000-4000-8000-000000000001|"}
+  ]
 }

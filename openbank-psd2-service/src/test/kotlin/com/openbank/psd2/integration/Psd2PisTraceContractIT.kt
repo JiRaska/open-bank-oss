@@ -146,6 +146,7 @@ class Psd2PisTraceContractIT {
             return mapOf(
                 "quarkus.rest-client.consent-service.url" to base,
                 "quarkus.oidc-client.auth-server-url" to "$base/realms/openbank",
+                "quarkus.oidc-client.m2m.auth-server-url" to "$base/realms/openbank",
             )
         }
 

@@ -70,6 +70,8 @@ Authenticated as the enrolled device/party (a *different* principal from the ver
 ```
 The service verifies the signature against the device public key over `id | decision | amount | currency | creditorIban | reference` (RTS Art. 5 dynamic linking) before recording it. A decision is **write-once** (a second call is rejected so a DENIED cannot be overwritten with APPROVED).
 
+A `CONSENT_GRANT` that a third party asked for (`approvalRequestId` starts with `psd2-`) is signed, approved or denied, as `id | decision | CONSENT_GRANT | approvalRequestId | ` with an empty last segment. Fixed vectors: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
+
 A `DEVICE_REVOCATION` challenge is signed as `id | decision | DEVICE_REVOCATION | deviceId`.
 
 ## Revoke device — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`

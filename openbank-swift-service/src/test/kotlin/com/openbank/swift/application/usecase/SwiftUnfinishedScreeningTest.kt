@@ -6,6 +6,7 @@ package com.openbank.swift.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.swift.application.port.out.AmlCasePort
+import com.openbank.swift.application.port.out.SwiftRepository
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftPriority
@@ -20,6 +21,7 @@ import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -36,7 +38,10 @@ class SwiftUnfinishedScreeningTest {
         }
     }
     private val aml = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
-    private val screening = SwiftSanctionsScreening(SanctionsScreeningAdapter(client).also { it.self = it }, aml)
+    private val screening = SwiftSanctionsScreening(
+        SanctionsScreeningAdapter(client).also { it.self = it },
+        SwiftScreeningCases(InMemoryScreeningCases(), aml, mockk<SwiftRepository>(), mapper, Clock.systemUTC()),
+    )
 
     @Test
     fun `CLEAR with truncated true holds the message, for either name`(): Unit = runBlocking {

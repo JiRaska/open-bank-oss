@@ -21,3 +21,11 @@ erDiagram
         timestamptz not_after
         timestamptz expires_at
     }
+    CONSENT_AUTHORISATION {
+        uuid id PK
+        varchar tpp_id
+        varchar party_id
+        uuid consent_id
+        uuid challenge_id
+        timestamptz created_at
+    }

@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ReportFormView } from '@/components/regulatory/ReportFormView'
 import {
@@ -48,9 +50,22 @@ describe('FINREP template form', () => {
   })
 
   it('has a layout with unique row codes for every template finrep submits', () => {
-    for (const id of ['F01.01', 'F01.02', 'F01.03', 'F02.00']) {
+    for (const id of ['F01.01', 'F01.02', 'F01.03', 'F02.00', 'F18.00', 'F19.00']) {
       const codes = FINREP_LAYOUTS[id].rows.map(r => r.code)
       expect(new Set(codes).size).toBe(codes.length)
+    }
+  })
+
+  it('has a column for every F 18.00 and F 19.00 datapoint finrep emits', () => {
+    const fixture = JSON.parse(readFileSync(
+      join(__dirname, '../../../openbank-finrep-service/src/test/resources/eba/reporting-framework-4.2-datapoints.json'), 'utf8',
+    )) as { supportedFacts: { templateId: string; rowRef: string; colRef: string }[] }
+    for (const id of ['F18.00', 'F19.00']) {
+      const facts = fixture.supportedFacts.filter(f => f.templateId === id)
+      expect(facts.length).toBeGreaterThan(0)
+      expect(FINREP_LAYOUTS[id].columns.map(c => c.code)).toEqual(facts.map(f => f.colRef))
+      const text = [`manifest=${id}|2026-09-30|1|4.2|4.2|4.2`, ...facts.map(f => `${f.rowRef}|${f.colRef}|CZK=1`), ''].join('\n')
+      expect(buildFinrepForm(parseFinrepPackage(text)!).unplaced).toEqual([])
     }
   })
 
