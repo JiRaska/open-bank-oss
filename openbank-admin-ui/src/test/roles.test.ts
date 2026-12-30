@@ -133,6 +133,14 @@ describe('hasPermission', () => {
     expect(hasPermission([ROLES.DEMO], 'transactions:reverse')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'payments:approve')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'system:config')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'catalog:author')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'catalog:author')).toBe(true)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'payments:create')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'payments:create')).toBe(true)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'cards:issue')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'factoring:operate')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'parties:reveal-pii')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'parties:reveal-pii')).toBe(true)
   })
 
   // Flaky Test Hunter (ADR-0168, issue #5499): 'flaky-test-hunter:trigger' mirrors

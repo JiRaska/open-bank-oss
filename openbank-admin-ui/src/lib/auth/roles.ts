@@ -492,7 +492,9 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'communication:templates:view'
     || permission === 'communication:templates:manage'
     || permission === 'communication:templates:publish'
-    || permission === 'parties:create' || permission === 'accounts:create'
+    || permission === 'parties:create' || permission === 'parties:edit' || permission === 'parties:reveal-pii'
+    || permission === 'parties:search'
+    || permission === 'accounts:create' || permission === 'accounts:freeze' || permission === 'accounts:close'
     || permission === 'referral:program:create' || permission === 'referral:program:publish'
     || permission === 'lending:compliance:view' || permission === 'lending:risk:view'
     || permission === 'lending:decline-review:manage'
@@ -501,7 +503,29 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'treasury:reference:read'
     || permission === 'balance-sheet:view'
     || permission === 'system:config'
-    || permission === 'game:view'
+    || permission === 'game:view' || permission === 'game:edit' || permission === 'game:manage'
+    || permission === 'catalog:author' || permission === 'catalog:publish'
+    || permission === 'payments:create' || permission === 'payments:approve'
+    || permission === 'cards:issue' || permission === 'cards:manage' || permission === 'cards:block'
+    || permission === 'factoring:operate' || permission === 'factoring:approve'
+    || permission === 'closings:run'
+    || permission === 'transactions:create' || permission === 'transactions:reverse'
+    || permission === 'opsmessage:compose' || permission === 'opsmessage:approve'
+    || permission === 'finrep-submissions:operate'
+    || permission === 'sanctions:screen' || permission === 'sanctions:manage' || permission === 'sanctions:review'
+    || permission === 'flaky-test-hunter:trigger'
+    || permission === 'agent:execute' || permission === 'agent:decide'
+    || permission === 'communication:golden-set:manage'
+    || permission === 'kyc:approve'
+    || permission === 'identity-cases:decide'
+    || permission === 'business-onboarding:attest' || permission === 'business-onboarding:publish'
+    || permission === 'technical-accounts:view' || permission === 'technical-accounts:edit'
+    || permission === 'campaign:submit' || permission === 'campaign:activate'
+    || permission === 'balance-sheet:snapshot:create' || permission === 'balance-sheet:curves:upload'
+    || permission === 'ledger-backfill:propose' || permission === 'ledger-backfill:decide'
+    || permission === 'ledger-backfill:execute'
+    || permission === 'regulatory:submit'
+    || permission === 'delegations:mcp-operate'
   )) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
@@ -688,16 +712,17 @@ function relayPrefix(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
 }
 
-/** Party directory stays readable; nested KYC bytes, exports and approvals do not. */
+const DEMO_PARTY_RESERVED_SEGMENTS = new Set([
+  'cases', 'approvals', 'search', 'me', 'resolve', 'self-register',
+  'mcp-native-passkey-age-policy',
+])
+
+/** Party directory stays readable; nested KYC bytes, exports, approvals and policy paths do not. */
 function demoBlockedPartyRelay(upstreamPath: string): boolean {
   if (!relayPrefix(upstreamPath, '/api/v1/parties')) return false
   if (upstreamPath === '/api/v1/parties' || upstreamPath === '/api/v1/parties/search') return false
-  if (/^\/api\/v1\/parties\/[^/]+$/.test(upstreamPath)
-    && upstreamPath !== '/api/v1/parties/cases'
-    && upstreamPath !== '/api/v1/parties/approvals'
-    && upstreamPath !== '/api/v1/parties/search') {
-    return false
-  }
+  const detail = /^\/api\/v1\/parties\/([^/]+)$/.exec(upstreamPath)
+  if (detail && !DEMO_PARTY_RESERVED_SEGMENTS.has(detail[1])) return false
   return true
 }
 
@@ -729,6 +754,8 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || upstreamPath.includes('/aml-profile')
     || upstreamPath.includes('/pii-reveal')
     || relayPrefix(upstreamPath, '/api/v1/lending')
+    || relayPrefix(upstreamPath, '/api/v1/onboarding/business')
+    || relayPrefix(upstreamPath, '/api/v1/ledger/pension-accounting')
     || relayPrefix(upstreamPath, '/api/v1/documents')
     || relayPrefix(upstreamPath, '/api/v1/consents')
     || relayPrefix(upstreamPath, '/api/v1/context')
@@ -830,6 +857,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/pension' || canonical.startsWith('/pension/')
     || canonical.startsWith('/lending/applications')
     || canonical === '/api/fx/refresh'
+    || canonical === '/api/entities/resolve'
     || canonical === '/api/governance/agent-identities'
     || canonical.startsWith('/api/product-catalog/') && (
       canonical.endsWith('/activate') || canonical.endsWith('/deactivate')
