@@ -32,8 +32,13 @@ internal class AdminElevationSettings(
     isdsProduction: Boolean,
     @ConfigProperty(name = "openbank.deployment-environment")
     deploymentEnvironment: Optional<String>,
+    @ConfigProperty(name = "authz.enforce", defaultValue = "true")
+    authzEnforced: Boolean,
 ) {
     init {
+        check(!enabled || authzEnforced) {
+            "admin elevation requires authz.enforce=true (ADR-0406)"
+        }
         check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {
             "admin elevation is refused: the deployment environment is not exactly '$SANDBOX' (ADR-0406 D5)"
         }

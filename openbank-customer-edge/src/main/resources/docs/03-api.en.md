@@ -26,6 +26,10 @@ Lazy authentication (`quarkus.http.auth.proactive=false`) keeps the public route
 
 The customer token is **not** forwarded. The edge fetches a service-account token via `client_credentials` against the operator `openbank` realm (`openbank-edge` client; secret supplied at runtime via `OPENBANK_UPSTREAM_CLIENT_SECRET`) and passes the caller's party via the `X-Customer-Party-Id` header.
 
+## Reject reasons
+
+A payment answer shows a reject reason only when the customer can act on it: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` or `TECHNICAL_ERROR`. Any other reason, including one added to a rail later, reads `DECLINED`. Details and the rail's processing fields (`submittedAt`, `updatedAt`, `aggregateRevision` and similar) are left out. This holds for every rail, domestic included. A refused request (4xx) keeps its field-level validation details; an error text that names an unlisted reason or a control reads `The request was not accepted`.
+
 ## Idempotency
 
 The edge does **not** store idempotency keys. For routes whose upstream requires one, the caller's `Idempotency-Key` header is forwarded:
@@ -160,6 +164,10 @@ returns at most 20 items per page; item replacement needs `If-Match` with the cu
 and returns 409 on a stale revision. Successful responses expose the server-computed item count,
 total minor units, revision and timestamps as specified in `openapi.yaml`.
 
+## Restriction reasons
+
+An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` or `ACCOUNT_FROZEN`. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` or null. When there is no reason, the client asks the customer to contact the bank.
+
 ## Error model
 
 The edge returns small JSON error envelopes of the shape `{"error":"…"}` it generates itself, and otherwise **passes the upstream status and body through unchanged**.
@@ -175,7 +183,7 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 | 502 | upstream transport failure (`{"error":"upstream unavailable"}`) or party-service returned no id on onboarding |
 | *passthrough* | any other status/body returned verbatim from the upstream service |
 
-On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA.
+On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA. A SWIFT payment and a pocket exchange use the currency's own number of decimals (EUR 2, JPY 0, KWD 3): an unknown currency or a non-zero digit beyond them is also a `400`.
 
 ## Events
 
@@ -358,3 +366,21 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
 
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
 `not_verifiable` and `unavailable` never mean that the name matches.
+
+## Business factoring receivables
+
+Access is closed until the bank verifies the seller relationship and grants
+`business.factoring.read` to the person acting for that business. Use a direct customer
+session and send exactly one `X-Acting-For` header with the business UUID. The edge
+checks the current mandate on both reads. It derives both downstream identities from
+the verified session and mandate.
+
+- `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
+  and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`
+  for the next page. The largest accepted offset is 100000.
+- `GET /customer/v1/business/factoring/receivables/{id}/estimate` uses an ID from
+  that business's list. A missing invoice and one outside the verified facility both
+  return 404. When `available` is false, show no amounts. Otherwise, present the CZK
+  advance, fee and conditional reserve release as an illustration only.
+
+Do not cache either response. The estimate grants no approval and reserves no funds.

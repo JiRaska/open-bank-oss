@@ -27,6 +27,7 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query) |
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany po splatnosti v účetním dni banky. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
 | `/parties/{partyId}/open-credit` | `GET` | servisní účet party-service | Zda má strana úvěr, žádost nebo přezkum zamítnuté žádosti, který není ukončený. Tělo je `{"open": boolean}`. Uzavřený a zrušený úvěr je ukončený, odepsaný ne. Party-service odmítne GDPR výmaz, když je odpověď `true` nebo chybí. |
+| `/reporting/exposure-quality` | `GET` | servisní účet finrep-service, `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Zaznamenaný stupeň, dny po splatnosti, úleva a úvěrová ztráta knihy k `asOf` (povinný), sečtené. Bez identifikátorů úvěrů a stran. Úvěry bez hodnocení k danému dni se jen počítají. 200 / 400 / 403 |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Zaznamenat splátku. 200 / 409 |

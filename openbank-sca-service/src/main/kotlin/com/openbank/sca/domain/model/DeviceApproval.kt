@@ -91,13 +91,13 @@ data class DeviceApprovalDecision(
  * compares the document and card fields independently rather than positionally.
  *
  * An [ScaPurpose.APPROVAL] or [ScaPurpose.MCP_CLIENT_CONNECT] challenge signs its own canonical
- * form instead — see [approvalLinkingPayload]. No challenge of any other purpose ever carries
- * approval fields, so every payload that existed before keeps its bytes. An
+ * form instead — see [approvalLinkingPayload]. So does the consent a third party asks for through
+ * psd2-service ([isThirdPartyConsent]). Every other challenge keeps its bytes. An
  * [ScaPurpose.DEVICE_REVOCATION] challenge likewise has its own form, [deviceRevocationPayload].
  */
 fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray {
     if (purpose == ScaPurpose.DEVICE_REVOCATION) return deviceRevocationPayload(decision)
-    if (purpose in REQUEST_LINKED_PURPOSES) return approvalLinkingPayload(decision)
+    if (purpose in REQUEST_LINKED_PURPOSES || isThirdPartyConsent()) return approvalLinkingPayload(decision)
     val dl = dynamicLinkingData
     val segments = listOf(
         id.toString(),
@@ -131,6 +131,10 @@ fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray 
  * An [ScaPurpose.MCP_CLIENT_CONNECT] challenge (ADR-0385 D3) signs the same form with its own
  * purpose segment and never carries payment segments:
  * `<challengeId>|<decision>|MCP_CLIENT_CONNECT|<approvalRequestId>|<payloadSha256>`.
+ *
+ * A third party's consent (#15016) signs it too, approved or denied, with an empty hash segment:
+ * `<challengeId>|<decision>|CONSENT_GRANT|<approvalRequestId>|`. A signer has to know this form, so an
+ * app that does not know third-party requests can decide none of them.
  *
  * The payment segments are present iff the challenge carries an amount (a PAYMENT approval).
  * `reference` and `creditorName` are display-only and never signed here: the payload hash already
@@ -169,6 +173,10 @@ fun ScaChallenge.approvalLinkingPayload(decision: DeviceDecisionType): ByteArray
 fun ScaChallenge.deviceRevocationPayload(decision: DeviceDecisionType): ByteArray =
     listOf(id.toString(), decision.name, purpose.name, dynamicLinkingData?.deviceId?.toString().orEmpty())
         .joinToString("|").toByteArray(Charsets.UTF_8)
+
+/** A [ScaPurpose.CONSENT_GRANT] raised in psd2-service's namespace, unlike the customer's own consents. */
+private fun ScaChallenge.isThirdPartyConsent(): Boolean = purpose == ScaPurpose.CONSENT_GRANT &&
+    dynamicLinkingData?.approvalRequestId?.startsWith(ReservedNamespace.PSD2.prefix) == true
 
 /** Purposes whose device signature is the request-linked canonical form of [approvalLinkingPayload]. */
 val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.APPROVAL, ScaPurpose.MCP_CLIENT_CONNECT)

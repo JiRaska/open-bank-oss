@@ -6,6 +6,7 @@ package com.openbank.swift.application.port.out
 
 import com.openbank.swift.domain.institution.InstitutionTransfer
 import com.openbank.swift.domain.model.SwiftMessage
+import java.util.UUID
 
 /**
  * The SWIFT rail's single exit to "the network" (ADR-0104 D4): convert the MT103 SWIFT message
@@ -84,6 +85,20 @@ class NonConformingMessageException(message: String) : IllegalStateException(mes
  * [rawMt] is the ISO 20022 pacs.008 XML that was actually submitted on the wire.
  */
 data class SchemeSubmissionOutcome(val accepted: Boolean, val reasonCode: String?, val rawMt: String)
+
+/**
+ * Thrown when [SwiftMessage] cannot be turned into a valid scheme message. Nothing was sent, and the
+ * stored content does not change, so another attempt would fail the same way.
+ */
+class SchemeMessageInvalidException(messageId: UUID, cause: Throwable) :
+    RuntimeException("SWIFT message $messageId cannot be built for the scheme", cause)
+
+/**
+ * Thrown when it could not be established whether [SwiftMessage] is a valid scheme message: the check itself
+ * failed. Nothing was sent. This says nothing about the message, so it must never be rejected for it.
+ */
+class SchemeMessageCheckFailedException(messageId: UUID, cause: Throwable) :
+    RuntimeException("SWIFT message $messageId could not be checked against the scheme's format", cause)
 
 /**
  * Thrown when the scheme gateway is unreachable; the rail holds the message in VALIDATED.

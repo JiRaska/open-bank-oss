@@ -34,6 +34,8 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     // @TestSecurity for the ADR-0034 Phase 5 advisory-mode authz regression test.
     testImplementation(libs.quarkus.test.security)
+    // @OidcSecurity: the person id and second factor of the two people who resolve a held message.
+    testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)
     // Boot smoke-test (SwiftBootSmokeIT): per-job Testcontainers Postgres + Valkey and the
     // in-memory Kafka connector, so a real Quarkus boot + Flyway runs in CI (issue #578).

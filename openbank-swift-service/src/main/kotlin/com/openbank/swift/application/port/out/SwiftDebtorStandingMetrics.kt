@@ -17,6 +17,12 @@ enum class DebtorStandingOutcome(val label: String) {
     /** No answer within the bounded retries: the message was rejected unsent. */
     EXHAUSTED("exhausted"),
 
+    /** The scheme submission provably did not leave; the message is checked and submitted again. */
+    REOPENED("submission-reopened"),
+
+    /** The scheme message could not be checked: a fault of this service. The message starts over. */
+    MESSAGE_CHECK_FAILED("message-check-failed"),
+
     /** One message's retry failed outside the check itself, for example on a database error. */
     RETRY_ERROR("retry-error"),
 }

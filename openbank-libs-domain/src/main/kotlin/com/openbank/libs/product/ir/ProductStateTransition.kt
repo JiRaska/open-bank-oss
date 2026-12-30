@@ -21,6 +21,7 @@ object ProductStateTransition {
     fun apply(state: ProductState, instructions: List<Instruction>, on: LocalDate): ProductState {
         var balance = state.balance
         var accrued = state.accruedInterest
+        var loanDue = state.loanDue
         val params = LinkedHashMap(state.parameters)
         val events = ArrayList(state.events)
         for (i in instructions) {
@@ -33,7 +34,8 @@ object ProductStateTransition {
                             events += AccountEvent(eventKindOf(i), on, l.amount)
                         }
                         AccountingClass.ACCRUED_INTEREST_PAYABLE -> accrued += signed
-                        else -> Unit
+                        else -> RepaymentComponent.entries.firstOrNull { it.accountingClass == l.accountingClass }
+                            ?.let { loanDue = loanDue?.settle(it, signed) }
                     }
                 }
                 is Instruction.Reprice -> params[i.parameter] = i.value
@@ -43,6 +45,7 @@ object ProductStateTransition {
         return state.copy(
             balance = balance,
             accruedInterest = accrued,
+            loanDue = loanDue,
             parameters = params,
             events = events,
             balanceSamples = state.balanceSamples + BalanceSample(on, balance),
@@ -61,7 +64,11 @@ object ProductStateTransition {
             AccountingClass.FEE_INCOME -> EventKind.FEE
             AccountingClass.PENALTY_INCOME -> EventKind.PENALTY
             AccountingClass.SETTLEMENT -> EventKind.TRANSFER_OUT
-            AccountingClass.CUSTOMER_DEPOSIT, null -> EventKind.TRANSFER_IN
+            // A loan receivable never faces a customer deposit in an IR posting; it is an inflow if one ever does.
+            AccountingClass.LOAN_FEE_RECEIVABLE, AccountingClass.LOAN_PENALTY_RECEIVABLE,
+            AccountingClass.LOAN_INTEREST_RECEIVABLE, AccountingClass.LOAN_PRINCIPAL_RECEIVABLE,
+            AccountingClass.CUSTOMER_DEPOSIT, null,
+            -> EventKind.TRANSFER_IN
         }
     }
 

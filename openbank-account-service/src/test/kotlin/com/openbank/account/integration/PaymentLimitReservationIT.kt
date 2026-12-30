@@ -9,12 +9,16 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import io.restassured.response.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -30,6 +34,13 @@ import java.util.concurrent.TimeUnit
     initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
 )
 @TestSecurity(user = "00000000-0000-0000-0000-0000000000aa", roles = ["ROLE_API", "ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+        Claim(key = "azp", value = "openbank-domestic-payment"),
+        Claim(key = "preferred_username", value = "service-account-openbank-domestic-payment"),
+    ],
+)
 class PaymentLimitReservationIT {
 
     @Test
@@ -46,6 +57,42 @@ class PaymentLimitReservationIT {
         RestAssured.given().header("Idempotency-Key", UUID.randomUUID().toString())
             .post("$path/$payment/confirm").then().statusCode(400)
         assertThat(settle(account, payment, "release").statusCode).isEqualTo(200)
+    }
+
+    @Test
+    fun `a queued reservation reads the clock after the account lock and replays its timestamp`() {
+        val account = openAccount()
+        val payment = UUID.randomUUID()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            jdbc { blocker ->
+                blocker.autoCommit = false
+                blocker.prepareStatement("SELECT id FROM accounts WHERE id = ? FOR UPDATE").use { lock ->
+                    lock.setObject(1, account)
+                    lock.executeQuery().use { rows -> assertThat(rows.next()).isTrue() }
+                }
+                val queued = pool.submit<Response> { reserve(account, payment, "1.00") }
+                val waitingAt = try {
+                    waitForBlockedRequest(blocker)
+                    Instant.now().truncatedTo(ChronoUnit.MICROS)
+                } finally {
+                    blocker.rollback()
+                }
+                val first = queued.get(30, TimeUnit.SECONDS)
+                assertThat(first.statusCode).isEqualTo(201)
+                assertThat(first.header("X-Idempotency-Replayed")).isEqualTo("false")
+                val stamp = first.jsonPath().getString("reservedAt")
+                assertThat(Instant.parse(stamp)).isAfterOrEqualTo(waitingAt)
+
+                val replay = reserve(account, payment, "1.00")
+                assertThat(replay.statusCode).isEqualTo(201)
+                assertThat(replay.header("X-Idempotency-Replayed")).isEqualTo("true")
+                assertThat(replay.jsonPath().getString("reservedAt")).isEqualTo(stamp)
+                assertThat(rows(account)).isEqualTo(1)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test
@@ -169,6 +216,40 @@ class PaymentLimitReservationIT {
         assertThat(settle(UUID.randomUUID(), UUID.randomUUID(), "release").statusCode).isEqualTo(403)
     }
 
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "operator"),
+        ],
+    )
+    fun `an operator with API access is not a payment rail`() {
+        assertRailDenied()
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-domestic-payment", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+            Claim(key = "azp", value = "openbank-unrelated"),
+            Claim(key = "preferred_username", value = "service-account-openbank-domestic-payment"),
+        ],
+    )
+    fun `a different client cannot claim the rail username`() {
+        assertRailDenied()
+    }
+
+    private fun assertRailDenied() {
+        val account = UUID.randomUUID()
+        val payment = UUID.randomUUID()
+        assertThat(reserve(account, payment, "1.00").statusCode).isEqualTo(403)
+        assertThat(settle(account, payment, "confirm").statusCode).isEqualTo(403)
+        assertThat(settle(account, payment, "release").statusCode).isEqualTo(403)
+    }
+
     private fun openAccount(currency: String = "CZK"): UUID = RestAssured.given()
         .contentType("application/json")
         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -194,6 +275,20 @@ class PaymentLimitReservationIT {
     private fun assertCode(response: Response, status: Int, code: String) {
         assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(status)
         assertThat(response.jsonPath().getString("code")).isEqualTo(code)
+    }
+
+    private fun waitForBlockedRequest(blocker: java.sql.Connection) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        val query =
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+        blocker.prepareStatement(query).use { waiting ->
+            while (System.nanoTime() < deadline) {
+                val blocked = waiting.executeQuery().use { result -> result.next() && result.getBoolean(1) }
+                if (blocked) return
+                Thread.sleep(25)
+            }
+        }
+        error("the reservation did not wait for the account row lock")
     }
 
     private fun rows(account: UUID): Int = jdbc { connection ->

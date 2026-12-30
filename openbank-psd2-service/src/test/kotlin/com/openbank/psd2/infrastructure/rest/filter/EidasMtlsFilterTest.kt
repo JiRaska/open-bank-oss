@@ -41,6 +41,7 @@ class EidasMtlsFilterTest {
         every { uriInfo.path } returns path
         every { ctx.uriInfo } returns uriInfo
         every { identity.tppId() } returns verifiedTpp
+        every { identity.tppName() } returns verifiedTpp?.let { "Name of $it" }
         return ctx
     }
 
@@ -100,6 +101,7 @@ class EidasMtlsFilterTest {
         await(ctx)
 
         verify(exactly = 1) { guard.requireAuthorized("tpp-1", "AISP") }
+        verify(exactly = 1) { ctx.setProperty("tppName", "Name of tpp-1") }
     }
 
     @Test

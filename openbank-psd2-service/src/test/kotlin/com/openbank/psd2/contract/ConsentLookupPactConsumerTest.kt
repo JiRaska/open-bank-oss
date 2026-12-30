@@ -13,19 +13,27 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.psd2.infrastructure.client.ConsentRestResponse
 import com.openbank.psd2.infrastructure.client.ConsentServiceRestClient
 import com.openbank.psd2.infrastructure.client.ConsentValidationRestResponse
+import com.openbank.psd2.infrastructure.client.CreateConsentRestRequest
+import com.openbank.psd2.infrastructure.client.RevokeConsentRestRequest
 import com.openbank.psd2.infrastructure.client.ValidateConsentRestRequest
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import java.time.OffsetDateTime
 
 /**
+ * Reads and writes share one consumer suite because Pact overwrites the file per provider and consumer.
+ * A new consent must be PENDING_SCA. The provider replay has no live SCA verification, so the unknown
+ * consent case pins the activation route and its query parameter (#15016).
+ *
  * Consumer-driven contract for the two consent reads every XS2A account-information request
  * depends on (issue #8345): `RestConsentServiceClient.getConsent` (`GET /api/v1/consents/{id}`)
  * and `validateConsent` (`POST /api/v1/consents/{id}/validate`).
@@ -49,6 +57,23 @@ import org.junit.jupiter.api.extension.ExtendWith
 class ConsentLookupPactConsumerTest {
 
     private val mapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
+    private val createBody: String = mapper.writeValueAsString(
+        CreateConsentRestRequest(
+            partyId = PARTY_ID,
+            granteeId = GRANTEE_ID,
+            granteeType = "TPP",
+            granteeName = "Synthetic Pay",
+            scopes = setOf("ACCOUNTS_READ"),
+            accountIbans = listOf("CZ6508000000192000145399"),
+            // consent-service shortens it to its own maximum.
+            validTo = OffsetDateTime.parse("2099-01-01T00:00:00Z"),
+            redirectUri = null,
+            tppTransactionId = "a5016003-0000-4000-8000-000000000001",
+        ),
+    )
+    private val revokeBody: String = mapper.writeValueAsString(RevokeConsentRestRequest("Deleted by the third party"))
 
     private val validateBody: String = mapper.writeValueAsString(
         ValidateConsentRestRequest(
@@ -164,6 +189,94 @@ class ConsentLookupPactConsumerTest {
         assertThat(result.code).isEqualTo("CONSENT_NOT_FOUND")
     }
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun createPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("psd2-service may record a third-party consent")
+        .uponReceiving("POST a consent a third party asks for")
+        .path(EXPECTED_CONSENTS_PATH)
+        .method("POST")
+        .headers(JSON)
+        .body(createBody)
+        .willRespondWith()
+        .status(201)
+        .headers(JSON)
+        .body(
+            newJsonBody { o ->
+                o.stringMatcher("id", UUID_SHAPE, PENDING_ID)
+                o.stringValue("status", "PENDING_SCA")
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun activateUnknownPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no consent exists with the pact unknown-consent id")
+        .uponReceiving("POST activate a consent id nobody holds")
+        .path("$EXPECTED_CONSENTS_PATH/$UNKNOWN_CONSENT_ID/activate")
+        .query("scaSessionId=$CHALLENGE_ID")
+        .method("POST")
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun rejectPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a PENDING_SCA third-party consent exists")
+        .uponReceiving("POST reject a consent the PSU refused")
+        .path("$EXPECTED_CONSENTS_PATH/$PENDING_ID/reject")
+        .query("reason=Refused")
+        .method("POST")
+        .willRespondWith()
+        .status(200)
+        .headers(JSON)
+        .body(newJsonBody { it.stringValue("status", "REJECTED") }.build())
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun revokePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("an ACTIVE third-party consent exists")
+        .uponReceiving("DELETE a consent on behalf of its grantee")
+        .path("$EXPECTED_CONSENTS_PATH/$ACTIVE_ID")
+        .query("partyId=$PARTY_ID&granteeId=$GRANTEE_ID")
+        .method("DELETE")
+        .headers(JSON)
+        .body(revokeBody)
+        .willRespondWith()
+        .status(200)
+        .headers(JSON)
+        .body(newJsonBody { it.stringValue("status", "REVOKED") }.build())
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "createPact")
+    fun `a new consent waits for the PSU`(server: MockServer) {
+        val status = given().baseUri(server.getUrl()).contentType(JSON_TYPE).body(createBody)
+            .post(base).then().statusCode(201).extract().path<String>("status")
+        assertThat(status).isEqualTo("PENDING_SCA")
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "activateUnknownPact")
+    fun `an unknown consent cannot be activated`(server: MockServer) {
+        given().baseUri(server.getUrl()).queryParam("scaSessionId", CHALLENGE_ID)
+            .post(clientPath("activate", UNKNOWN_CONSENT_ID)).then().statusCode(404)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "rejectPact")
+    fun `a refused consent is rejected`(server: MockServer) {
+        given().baseUri(server.getUrl()).queryParam("reason", "Refused")
+            .post(clientPath("reject", PENDING_ID)).then().statusCode(200)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "revokePact")
+    fun `a deleted consent is revoked`(server: MockServer) {
+        given().baseUri(server.getUrl()).contentType(JSON_TYPE).body(revokeBody)
+            .queryParam("partyId", PARTY_ID).queryParam("granteeId", GRANTEE_ID)
+            .delete(clientPath("revoke", ACTIVE_ID)).then().statusCode(200)
+    }
+
     private fun assertClientPathsMatchContract() {
         assertThat(clientGetPath(PACT_CONSENT_ID))
             .describedAs("ConsentServiceRestClient's @Path no longer produces the path this pact pins")
@@ -190,9 +303,21 @@ class ConsentLookupPactConsumerTest {
         /** LITERAL, retyped from consent-service's `ConsentResource` — never derived from the client. */
         const val EXPECTED_CONSENTS_PATH = "/api/v1/consents"
 
+        const val JSON_TYPE = "application/json"
+        val JSON = mapOf("Content-Type" to JSON_TYPE)
+        const val UUID_SHAPE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+        /** Seeded by consent-service's `ThirdPartyConsentPactFixture` under these exact ids. */
+        const val PENDING_ID = "a5016001-0000-4000-8000-000000000001"
+        const val ACTIVE_ID = "a5016001-0000-4000-8000-000000000002"
+        const val PARTY_ID = "a5016002-0000-4000-8000-000000000001"
+        const val GRANTEE_ID = "PSDCZ-CNB-00000001"
+        const val CHALLENGE_ID = "b5016001-0000-4000-8000-000000000001"
+
         private val base: String = ConsentServiceRestClient::class.java.getAnnotation(Path::class.java).value
         private fun methodPath(name: String): String = ConsentServiceRestClient::class.java.methods
             .single { it.name == name }.getAnnotation(Path::class.java).value
+        fun clientPath(method: String, id: String): String = base + methodPath(method).replace("{id}", id)
         fun clientGetPath(id: String) = (base + methodPath("getById")).replace("{id}", id)
         fun clientValidatePath(id: String) = (base + methodPath("validate")).replace("{id}", id)
     }

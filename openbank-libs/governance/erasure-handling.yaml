@@ -53,8 +53,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The schema keeps a party id.'
   openbank-campaign-service:
-    handling: not-handled
-    reason: 'Enrolments, send log, recipients and journey intents keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'governance.yaml says 5 years; ADR-0240 says attribution rows go at PARTY_ERASED.'
   openbank-card-issuance-service:
     handling: consumes
@@ -70,8 +71,9 @@ services:
     handling: no-party-data
     reason: 'Personas, styles, playbooks and golden-set questions only; no table links to a party (migrations V1 to V5).'
   openbank-consent-service:
-    handling: not-handled
-    reason: 'Consents, their accounts and suppressions keep the party id, IP address, user agent and IBAN.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'Service docs keep ended consents 5 years, analytics erases CONSENT after 3. Does the consent proof keep the IP address and user agent for that time?'
   openbank-context-service:
     handling: not-handled

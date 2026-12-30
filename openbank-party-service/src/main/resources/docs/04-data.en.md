@@ -144,6 +144,18 @@ erasure reports each as `RETAINED_PENDING_DECISION`.
 | `party_erasure_requests` | Latest erasure of a party and the services that have to answer |
 | `party_erasure_outcomes` | Every answer of each service, one per erasure: datasets, actions and counts, no personal data |
 
+### How to read the erasure report
+
+For each new request, party-service records which services must answer. It counts its own report and waits for
+the following services on `openbank.party.erasure-outcomes`. In `GET /api/v1/parties/{id}/erasure`,
+`allExpectedAnswered` means that all expected reports arrived. A report can include retained records.
+Services listed in `notCovered` fall outside that count.
+
+| Reporting service | What its answer means |
+|---|---|
+| `openbank-consent-service` | Keeps the consent and linked accounts for five years after expiry. Retention of IP addresses, user agents and contact suppressions is undecided. |
+| `openbank-campaign-service` | Stops active journeys and deletes queued work that can still enrol the party. Keeps the contact history pending a retention decision. |
+
 ## Retention
 
 | Data | Retention | Reason |

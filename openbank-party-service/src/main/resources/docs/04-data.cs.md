@@ -144,6 +144,18 @@ hlásí jako `RETAINED_PENDING_DECISION`.
 | `party_erasure_requests` | Poslední výmaz party a služby, které musí odpovědět |
 | `party_erasure_outcomes` | Všechny odpovědi každé služby, jedna za každý výmaz: datové sady, akce a počty, bez osobních údajů |
 
+### Jak číst výsledek výmazu
+
+U každé nové žádosti party-service uloží seznam služeb, které mají odpovědět. Započítá vlastní hlášení a čeká
+na odpovědi níže uvedených služeb na tématu `openbank.party.erasure-outcomes`. Ve výsledku volání
+`GET /api/v1/parties/{id}/erasure` znamená `allExpectedAnswered`, že dorazily všechny očekávané odpovědi.
+Služba může v odpovědi uvést i záznamy, které ponechala. Služby v `notCovered` se do počtu nezapočítávají.
+
+| Služba | Co její odpověď znamená |
+|---|---|
+| `openbank-consent-service` | Uchovává souhlas a vazby na účty pět let od skončení souhlasu. O době uchování IP adres, údajů o prohlížeči a zákazů kontaktování se zatím nerozhodlo. |
+| `openbank-campaign-service` | Ukončí aktivní kampaně dané osoby a smaže čekající úlohy, které by ji mohly znovu zařadit. Historii kontaktů uchovává do rozhodnutí o době uchování. |
+
 ## Retence
 
 | Data | Retence | Důvod |

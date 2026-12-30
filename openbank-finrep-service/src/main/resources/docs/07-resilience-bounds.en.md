@@ -15,6 +15,7 @@ services away from its cause.
 | Client | connect-timeout | read-timeout |
 |---|---|---|
 | `ledger-service` | 2000 | 5000 |
+| `lending-service` | 2000 | 5000 |
 
 ## Reactive datasource pool self-heal
 
@@ -36,8 +37,8 @@ continues to decide HTTP access while `authz.enforce` is false. The application
 records advisory decisions in `openbank.authz.decisions`. The default OPA request
 timeout is 500 ms.
 
-The ledger and risk-engine calls keep their respective outbound identities
-`openbank-services` and `openbank-finrep`. Those grants are evaluated by the
+The ledger call keeps the outbound identity `openbank-services`. The risk-engine and lending
+calls use `openbank-finrep`. Those grants are evaluated by the
 upstream services.
 
 ## Client certificate reload (outbound mTLS)

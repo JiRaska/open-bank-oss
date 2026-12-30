@@ -18,6 +18,7 @@ import com.openbank.swift.application.port.out.RescheduleOutcome
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageCheckFailedException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
@@ -59,11 +60,15 @@ class SwiftServiceDebtorStandingTest {
     private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
     private val screeningPort = mockk<SanctionsScreeningPort>().also {
         coEvery { it.screen(any(), any(), any()) } answers {
-            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
+            ScreenedName(
+                ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null),
+                truncated = false,
+            )
         }
     }
     private val amlCasePort = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
     private val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
+    private val screeningCases = InMemoryScreeningCases()
     private val standingPort = mockk<AccountStandingPort>().also {
         coEvery { it.debtorStanding(any()) } returns DebtorStanding.ALLOWED
     }
@@ -75,6 +80,7 @@ class SwiftServiceDebtorStandingTest {
         maxRetries = 3,
         deadline = Duration.ofMinutes(15),
         lease = Duration.ofMinutes(5),
+        valueDateTolerance = 1,
     )
     private val standing = SwiftDebtorStanding(
         standingPort,
@@ -95,7 +101,10 @@ class SwiftServiceDebtorStandingTest {
         objectMapper,
         clock,
         mockk<SwiftSettlementRedrivePort>(),
-        SwiftSanctionsScreening(screeningPort, amlCasePort),
+        SwiftSanctionsScreening(
+            screeningPort,
+            SwiftScreeningCases(screeningCases, amlCasePort, repo, objectMapper, clock),
+        ),
         schemeSubmissionEnabled = true,
     ).also { it.schemeDispatch = SwiftSchemeDispatch(repo, schemeGatewayPort, objectMapper, clock, standing) }
 
@@ -208,12 +217,12 @@ class SwiftServiceDebtorStandingTest {
     }
 
     @Test
-    fun `a message screening holds leaves the retry schedule`(): Unit = runBlocking {
+    fun `a message screening holds is recorded and not sent`(): Unit = runBlocking {
         coEvery { screeningPort.screen(any(), any(), any()) } throws
             ScreeningUnavailableException(RuntimeException("down"))
         val held = message(UUID.randomUUID(), SwiftStatus.VALIDATED)
         assertThat(serviceWithFlag.release(held)).isEqualTo(held)
-        coVerify(exactly = 1) { standingRetry.cancel(held.id) }
+        assertThat(screeningCases.stored.values.map { it.messageId }).containsExactly(held.id)
         assertNothingSent()
     }
 
@@ -228,7 +237,27 @@ class SwiftServiceDebtorStandingTest {
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 1) { standingRetry.reopen(result.id, Instant.now(clock), policy.toBackoff()) }
+        assertThat(outcomes).containsExactly(DebtorStandingOutcome.ALLOWED, DebtorStandingOutcome.REOPENED)
         coVerify(exactly = 1) { schemeGatewayPort.submit(any()) }
+    }
+
+    /** A broken validator says nothing about the message, so it must not use up the retries that reject it. */
+    @Test
+    fun `a message that could not be checked starts over and is never rejected for it`(): Unit = runBlocking {
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
+        coEvery { schemeGatewayPort.submit(any()) } answers {
+            throw SchemeMessageCheckFailedException(firstArg<SwiftMessage>().id, IllegalStateException("no validator"))
+        }
+
+        val result = serviceWithFlag.send(command())
+
+        assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
+        val now = Instant.now(clock)
+        coVerify(exactly = 1) { standingRetry.restart(result.id, now, now.plus(Duration.ofMinutes(4))) }
+        coVerify(exactly = 0) { standingRetry.reopen(any(), any(), any()) }
+        coVerify(exactly = 0) { repo.saveWithOutbox(any(), any()) }
+        assertThat(outcomes).containsExactly(DebtorStandingOutcome.ALLOWED, DebtorStandingOutcome.MESSAGE_CHECK_FAILED)
     }
 
     @Test

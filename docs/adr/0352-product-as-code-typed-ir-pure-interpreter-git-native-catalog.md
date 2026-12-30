@@ -119,6 +119,12 @@ because ADR-0264 phase D needs durable component balances the lending aggregate 
 (issue #668, 2026-10-06) and because v1 must prove the pipeline on the product with the smallest
 state. The loan pack's `allocationOrder` vocabulary (ADR-0264) is the v2 input, not re-decided here.
 
+> **Amendment 2026-12-24 (#20317).** The owner chose to extend v2 with the repayment allocation order
+> instead of adding a v3. A schema version is immutable once a revision is published under it, and no v2
+> revision had been published. A v3 would have required removing v1, with every product on it. The
+> section is optional: a v2 document without it keeps its canonical bytes and hash. Amortisation method
+> and restructuring stay out of the IR; adding them after the first published v2 revision needs a new version.
+
 ### 2. Lifecycle hooks, instructions, hard run limits
 
 A revision declares behaviour per hook: `onOpen`, `prePosting`, `postPosting`, `scheduled`,

@@ -5,6 +5,7 @@
 package com.openbank.psd2.infrastructure.rest
 
 import com.openbank.psd2.application.port.`in`.AccountBalances
+import com.openbank.psd2.application.port.`in`.ConsentAuthorisation
 import com.openbank.psd2.application.port.`in`.TransactionPage
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.ObAccount
@@ -62,8 +63,7 @@ object BerlinXs2aMappers {
         val links = buildMap<String, Any> {
             put("self", href("$BASE/consents/${c.consentId}"))
             put("status", href("$BASE/consents/${c.consentId}/status"))
-            put("scaStatus", href("$BASE/consents/${c.consentId}/authorisations"))
-            c.links.scaRedirect?.let { put("scaRedirect", href(it)) }
+            c.links.scaStatus?.let { put("scaStatus", href(it)) }
         }
         return mapOf(
             "consentStatus" to consentStatus(c.consentStatus),
@@ -71,6 +71,13 @@ object BerlinXs2aMappers {
             "_links" to links,
         )
     }
+
+    /** 201 response to `POST …/authorisations`: the PSU approves on their own device (decoupled). */
+    fun authorisationStarted(resource: String, a: ConsentAuthorisation): Map<String, Any?> = mapOf(
+        "scaStatus" to a.scaStatus.wire,
+        "authorisationId" to a.authorisationId.toString(),
+        "_links" to mapOf("scaStatus" to href("$resource/authorisations/${a.authorisationId}")),
+    )
 
     /** `GET /v1/consents/{id}` — full consent information response. */
     fun consentInformation(c: ObConsentResponse): Map<String, Any?> = mapOf(
