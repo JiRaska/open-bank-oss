@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest'
 import { callWorkflowTool, workflowTools } from '@/lib/agent/operatorWorkflows'
-import { parseQueueView } from '@/lib/agent/useQueueView'
+import { clearQueueView, parseQueueView } from '@/lib/agent/useQueueView'
 
 const roles = ['ROLE_COMPLIANCE']
 const id = '00000000-0000-4000-8000-000000000001'
@@ -68,4 +68,17 @@ it('resolves a bounded reference with no path or action suffix', async () => {
   }
   expect(await callWorkflowTool(name, { area: 'settlement', id }, admin)).toBeNull()
   expect(await callWorkflowTool(name, { area: 'agent', id }, ['ROLE_COMPLIANCE'])).toBeNull()
+})
+
+it('clears queue state locally and preserves an unrelated tab without an upstream reload', () => {
+  const prior = window.location.href
+  try {
+    window.history.replaceState(null, '', '/aml?status=OPEN&unassigned=true&tab=work#list')
+    let handled = false
+    clearQueueView({ preventDefault: () => { handled = true } })
+    expect(handled).toBe(true)
+    expect(window.location.search + window.location.hash).toBe('?tab=work#list')
+  } finally {
+    window.history.replaceState(null, '', prior)
+  }
 })

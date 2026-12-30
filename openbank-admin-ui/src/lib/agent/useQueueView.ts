@@ -20,3 +20,14 @@ export function useQueueView(domain: 'aml' | 'disputes') {
   const query = useSearchParams()?.toString() ?? ''
   return parseQueueView(domain, query)
 }
+
+// These are client-side table filters. Keep the current authenticated snapshot
+// and any unrelated parameters when clearing the handoff within this tab.
+export function clearQueueView(event: { preventDefault(): void }) {
+  event.preventDefault()
+  const url = new URL(window.location.href)
+  for (const key of ['status', 'riskLevel', 'unassigned', 'oldestFirst', 'breached']) {
+    url.searchParams.delete(key)
+  }
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}

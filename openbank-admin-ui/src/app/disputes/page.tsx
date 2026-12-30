@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Suspense, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { MessageSquareWarning, Search, CheckCircle2, Clock, RefreshCw, AlertTriangle, Timer } from 'lucide-react'
-import { useQueueView } from '@/lib/agent/useQueueView'
+import { clearQueueView, useQueueView } from '@/lib/agent/useQueueView'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useServiceResource } from '@/lib/services/useServiceResource'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
@@ -92,7 +92,7 @@ function DisputesRegister() {
 
         {view.active && <div role="status">
           {t('Filtr tabulky', 'Table filter')} {view.status} {view.breached && t('Překročené SLA', 'SLA breached')}
-          {' '}<Link href="/disputes" prefetch={false}>{t('Zrušit filtr', 'Clear filter')}</Link>
+          {' '}<Link href="/disputes" prefetch={false} onNavigate={clearQueueView}>{t('Zrušit filtr', 'Clear filter')}</Link>
         </div>}
 
         {showingRetainedSnapshot && <div role="status" aria-live="polite" style={{ marginBottom: 20 }}>

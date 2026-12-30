@@ -7,7 +7,7 @@ import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ShieldAlert, Search, Clock, RefreshCw, AlertTriangle, UserRoundSearch, AlertOctagon } from 'lucide-react'
-import { useQueueView } from '@/lib/agent/useQueueView'
+import { clearQueueView, useQueueView } from '@/lib/agent/useQueueView'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { ServiceStatusBadge } from '@/components/feedback/ServiceStatusBadge'
@@ -98,7 +98,7 @@ function AmlRegister() {
 
         {view.active && <div role="status">
           {t('Filtr tabulky', 'Table filter')} {view.status} {view.riskLevel} {view.unassigned && t('Bez řešitele', 'Unassigned')} {view.oldestFirst && t('Od nejstaršího', 'Oldest first')}
-          {' '}<Link href="/aml" prefetch={false}>{t('Zrušit filtr', 'Clear filter')}</Link>
+          {' '}<Link href="/aml" prefetch={false} onNavigate={clearQueueView}>{t('Zrušit filtr', 'Clear filter')}</Link>
         </div>}
 
         {showingRetainedSnapshot && <div role="status" aria-live="polite" style={{ marginBottom: 20 }}>
