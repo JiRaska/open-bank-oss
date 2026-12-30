@@ -28,7 +28,7 @@ import {
   ArrowRightLeft, CalendarCheck2, Play, ChevronDown, ChevronRight, History, FileClock, ShieldCheck,
 } from 'lucide-react'
 import { svcUrl, classifyBffFailure, type BffFailure } from '@/lib/services/bff'
-import { hasPermission } from '@/lib/auth/roles'
+import { hasPermission, ROLES } from '@/lib/auth/roles'
 import { useCheckLog, type CheckLogEntry } from '@/lib/services/useCheckLog'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShortId } from '@/components/ui'
@@ -67,13 +67,17 @@ function ClosingsContent() {
   const { t } = useLanguage()
   const searchParams = useSearchParams()
   const router = useRouter()
+  const { data: session } = useSession()
+  const demo = (session?.user?.roles ?? []).includes(ROLES.DEMO)
   const requestedTab = searchParams.get('tab')
-  const [tab, setTab] = useState<Tab>(requestedTab === 'eom' || requestedTab === 'regulatory' ? requestedTab : 'eod')
+  const initialTab: Tab = requestedTab === 'eom' || (requestedTab === 'regulatory' && !demo) ? requestedTab : 'eod'
+  const [tab, setTab] = useState<Tab>(initialTab)
 
   const changeTab = useCallback((next: Tab) => {
-    setTab(next)
-    router.replace(next === 'eod' ? '/day-end' : `/day-end?tab=${next}`, { scroll: false })
-  }, [router])
+    const resolved = demo && next === 'regulatory' ? 'eod' : next
+    setTab(resolved)
+    router.replace(resolved === 'eod' ? '/day-end' : `/day-end?tab=${resolved}`, { scroll: false })
+  }, [demo, router])
 
   return (
     <div>
@@ -85,7 +89,7 @@ function ClosingsContent() {
           { key: 'eod' as Tab, icon: Scale, labelCs: 'Závěrka dne (EoD)', labelEn: 'Day-end (EoD)' },
           { key: 'eom' as Tab, icon: CalendarCheck2, labelCs: 'Měsíční uzávěrka (EoM)', labelEn: 'Month-end (EoM)' },
           { key: 'regulatory' as Tab, icon: ShieldCheck, labelCs: 'Regulatorní období', labelEn: 'Regulatory period' },
-        ]).map(item => {
+        ]).filter(item => !(demo && item.key === 'regulatory')).map(item => {
           const Icon = item.icon
           const isActive = tab === item.key
           return (
@@ -103,7 +107,7 @@ function ClosingsContent() {
         })}
       </div>
 
-      {tab === 'eod' ? <EodPanel /> : tab === 'eom' ? <EomPanel /> : <RegulatoryPeriodPanel />}
+      {tab === 'eod' || (demo && tab === 'regulatory') ? <EodPanel /> : tab === 'eom' ? <EomPanel /> : <RegulatoryPeriodPanel />}
     </div>
   )
 }

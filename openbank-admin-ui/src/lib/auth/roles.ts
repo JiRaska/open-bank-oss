@@ -792,6 +792,7 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/delegation-portfolios')
     || relayPrefix(upstreamPath, '/api/v1/payment-proposals')
     || relayPrefix(upstreamPath, '/api/v1/statutory-returns')
+    || relayPrefix(upstreamPath, '/api/v1/ledger/periods')
     || relayPrefix(upstreamPath, '/api/v1/corporate-register')
     || relayPrefix(upstreamPath, '/api/v1/personas')
     || relayPrefix(upstreamPath, '/api/v2/personas')
