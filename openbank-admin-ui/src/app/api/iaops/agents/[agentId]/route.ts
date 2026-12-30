@@ -16,6 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { loadAgentCharters } from '@/lib/governance/agentCharters'
 import { deriveAgentDiagnostics, deriveAgentMesh } from '@/lib/governance/agentDiagnostics'
 import { loadAgentCharterDoc } from '@/lib/governance/docs'
@@ -27,10 +28,6 @@ function agentBase(): string {
   return (process.env.AGENT_SERVICE_URL ?? 'http://localhost:8109/mcp').replace(/\/mcp$/, '')
 }
 
-async function operatorBearer(): Promise<string | null> {
-  return (await auth())?.user?.accessToken ?? null
-}
-
 interface ProposalSummary {
   id: string
   title: string
@@ -40,8 +37,11 @@ interface ProposalSummary {
 }
 
 async function fetchProposals(agentId: string): Promise<{ available: boolean; proposals: ProposalSummary[] }> {
-  const accessToken = await operatorBearer()
-  if (!accessToken) return { available: false, proposals: [] }
+  const session = await auth()
+  const accessToken = session?.user?.accessToken ?? null
+  if (!accessToken || !hasPermission(session.user?.roles ?? [], 'agent:view')) {
+    return { available: false, proposals: [] }
+  }
   try {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 10000)

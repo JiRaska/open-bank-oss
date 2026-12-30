@@ -75,6 +75,10 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/agent/credit-officer', [ROLES.OPERATOR])).toBe(true)
     expect(pathAllowedByRoles('/api/compliance/trace', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/compliance/controls', [ROLES.COMPLIANCE])).toBe(true)
+    expect(pathAllowedByRoles('/api/approvals/pending', [ROLES.VIEWER, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/approvals/pending', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/approvals/pending', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/iaops/agents/compliance-officer', [ROLES.DEMO])).toBe(true)
   })
 
   it('hides the destinations in navigation and keeps demo system access', () => {

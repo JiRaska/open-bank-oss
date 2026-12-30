@@ -458,6 +458,8 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   if (permission === 'audit:view' && roles.includes(ROLES.DEMO)) return false
   // Same deny for compliance evidence: docker/local demo also holds ADMIN/COMPLIANCE/AUDITOR.
   if (permission === 'compliance:view' && roles.includes(ROLES.DEMO)) return false
+  // Approval queues include agent HITL proposals; keep a demo session out even with ADMIN.
+  if (permission === 'approvals:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -561,7 +563,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // pauses land in. Longest-prefix wins: this OR-set only loosens /approvals/communication.
   [['approvals:view', 'communication:style:decide'], ['/approvals/communication']],
   ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement']],
-  ['approvals:view', ['/approvals']],
+  ['approvals:view', ['/approvals', '/api/approvals']],
   ['settlements:view', ['/settlements']],
   ['security:view', [
     '/security', '/api/security', '/system/inventory', '/api/sbom',
@@ -575,7 +577,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
-    '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
+    '/devops', '/finops', '/iaops', '/api/iaops', '/infrastructure', '/observability', '/temporal',
     '/system', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra', '/api/tempo',
   ]],
   ['notifications:view', ['/notifications']],
