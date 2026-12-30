@@ -354,6 +354,15 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bjob%3D%22observability%2Fopenbank-services%22%7D',
     ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bnamespace%3D%22pension%22%7D',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=sum%20by%20(pod)%20(jvm_memory_used_bytes%7Bnamespace%3D%22pension%22%7D)',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bnamespace%3D%22falco%22%7D',
+    ), ctx('grafana'))).status).toBe(403)
     const daemonsetRegexQuery = JSON.stringify({
       queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
     })

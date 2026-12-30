@@ -214,17 +214,25 @@ const DEMO_ALLOWED_NAMESPACE_REGEX = new Set([
   "sanctions|aml|kyc",
 ])
 
+function decodedQueryHaystack(haystack: string): string {
+  // Grafana datasource-proxy GETs percent-encode `{namespace="pension"}`. The
+  // encoded form has braces but no `namespace=` matcher, so a LogQL check on
+  // the raw URI would false-deny every provisioned Loki/PromQL board query.
+  return decodeGrafanaQueryText(haystack.replace(/\\"/g, "\""))
+}
+
 function namespaceSelectorDeniedForDemo(haystack: string): boolean {
+  const text = decodedQueryHaystack(haystack)
   // Do not compile a caller-supplied regex: CodeQL treats that as ReDoS, and a
   // negative or catch-all matcher can include Falco without spelling the name.
-  if (/namespace\s*!(?:=|~)/.test(haystack)) return true
-  if (/(?:pod|container|job|daemonset|app)\s*(?:=~|!~|!=)/.test(haystack)) return true
+  if (/namespace\s*!(?:=|~)/.test(text)) return true
+  if (/(?:pod|container|job|daemonset|app)\s*(?:=~|!~|!=)/.test(text)) return true
   // Prometheus boards select spanmetrics with service=~; only a LogQL stream selector can
   // use the same matcher to read Falco logs without spelling the namespace.
-  if (/(?:^|[^a-zA-Z0-9_:])\{[^{}]*\bservice\s*(?:=~|!~|!=)/.test(haystack)) return true
-  if (/namespace\s*=\s*["'`](?:falco|kyverno)["'`]/.test(haystack)) return true
+  if (/(?:^|[^a-zA-Z0-9_:])\{[^{}]*\bservice\s*(?:=~|!~|!=)/.test(text)) return true
+  if (/namespace\s*=\s*["'`](?:falco|kyverno)["'`]/.test(text)) return true
   const matcher = /namespace\s*=~\s*(?:["']([^"']+)["']|`([^`]+)`)/g
-  for (const match of haystack.matchAll(matcher)) {
+  for (const match of text.matchAll(matcher)) {
     const value = match[1] ?? match[2] ?? ""
     if (!DEMO_ALLOWED_NAMESPACE_REGEX.has(value)) return true
   }
@@ -232,7 +240,7 @@ function namespaceSelectorDeniedForDemo(haystack: string): boolean {
 }
 
 function alertsDeniedForDemo(haystack: string): boolean {
-  const text = haystack.replace(/\\"/g, "\"")
+  const text = decodedQueryHaystack(haystack)
   if (!/\bALERTS(?:_FOR_STATE)?\b/.test(text)) return false
   return !DEMO_NOC_ALERT_EXCLUSION.test(text)
 }
@@ -240,7 +248,7 @@ function alertsDeniedForDemo(haystack: string): boolean {
 function logqlSelectorDeniedForDemo(haystack: string): boolean {
   // A LogQL stream selector is `{labels}` with no metric name in front. Any label
   // other than an allowlisted namespace can select Falco or Kyverno streams.
-  const text = stripGrafanaLegendTemplates(haystack.replace(/\\"/g, "\""))
+  const text = stripGrafanaLegendTemplates(decodedQueryHaystack(haystack))
   try {
     const parsed = JSON.parse(text) as unknown
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -275,11 +283,18 @@ function prometheusLabelOnlySelector(expr: string): boolean {
   // `{job="…"}` has no metric name, so Prometheus returns every matching series,
   // including audit-chain. LogQL uses the same braces and is excluded by caller.
   // Grafana legend templates such as `{{pod}}` are not selectors.
-  const text = stripGrafanaLegendTemplates(expr)
+  const text = stripGrafanaLegendTemplates(decodedQueryHaystack(expr))
   return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(text) && !text.includes("|")
 }
 
+function grafanaLokiProxy(text: string): boolean {
+  return /datasources\/proxy\/(?:uid\/)?loki\b|\/loki\/api\//.test(decodedQueryHaystack(text))
+}
+
 function prometheusExprsDeniedForDemo(text: string): boolean {
+  // Loki proxy GETs carry LogQL `{namespace="pension"}` in the query string.
+  // That brace form is a stream selector, not a Prometheus label-only read.
+  if (grafanaLokiProxy(text)) return false
   try {
     const parsed = JSON.parse(text) as unknown
     const exprs: string[] = []
@@ -316,6 +331,7 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
     }
     if (inspected.some(namespaceSelectorDeniedForDemo)) return true
     if (inspected.some(logqlSelectorDeniedForDemo)) return true
+    if (parts.some(candidate => !!candidate && grafanaLokiProxy(candidate))) return false
     return haystacks.some(prometheusExprsDeniedForDemo)
   })
 }
