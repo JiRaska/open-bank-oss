@@ -829,6 +829,11 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/legal-process' || canonical.startsWith('/legal-process/')
     || canonical === '/pension' || canonical.startsWith('/pension/')
     || canonical.startsWith('/lending/applications')
+    || canonical === '/api/fx/refresh'
+    || canonical === '/api/governance/agent-identities'
+    || canonical.startsWith('/api/product-catalog/') && (
+      canonical.endsWith('/activate') || canonical.endsWith('/deactivate')
+    )
   )) {
     return false
   }

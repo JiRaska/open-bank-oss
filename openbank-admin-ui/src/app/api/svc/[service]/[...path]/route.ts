@@ -127,6 +127,14 @@ async function proxy(
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }
   }
+  // Public demo is a read-only board. Docker/local demo also holds ADMIN, so a
+  // generic relay write would otherwise succeed against money-path services.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const session = await auth()
+    if ((session?.user?.roles ?? []).includes(ROLES.DEMO)) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
+  }
   const search = req.nextUrl.search
   const upstreamUrl = `${resolved.url}${upstreamPath}${search}`
 

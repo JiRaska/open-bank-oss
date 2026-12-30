@@ -157,4 +157,17 @@ describe('generic BFF SBOM relay', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
+
+  it('denies demo writes on an otherwise open board relay', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/svc/[service]/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN', 'ROLE_DEMO'], accessToken: 'tok' } })
+    const req = new NextRequest('http://localhost/api/svc/account-service/api/v1/accounts', { method: 'POST', body: '{}' })
+    const ctx = { params: Promise.resolve({ service: 'account-service', path: ['api', 'v1', 'accounts'] }) }
+
+    expect((await POST(req, ctx)).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
 })
