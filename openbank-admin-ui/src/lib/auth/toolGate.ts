@@ -64,9 +64,11 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *     denies the public account — Security KPIs (`openbank_security_kpi_*`) and
  *     SOC (`openbank_audit_chain_*`, Falco). Those UIDs are refused for ROLE_DEMO
  *     when the edge forwards the original URI. Grafana Viewer can also POST
- *     arbitrary PromQL to `/api/ds/query`, so the same series are refused in
- *     the query text. Grafana itself stays reachable. Engineering Pulse may
- *     still read snapshot age (`openbank_security_kpi_generated_timestamp_seconds`).
+ *     arbitrary PromQL to `/api/ds/query`, so the same series, any `__name__`
+ *     matcher, Tempo traces, and the Grafana 13 dashboard list (which returns
+ *     full board JSON) are refused. Grafana browse still uses search. Grafana
+ *     itself stays reachable. Engineering Pulse may still read snapshot age
+ *     (`openbank_security_kpi_generated_timestamp_seconds`).
  *   - Pyrra: read-only by construction — there is nothing to restrict.
  *   - Alertmanager: DENIED, and it is the exception because it has no role model at
  *     all. Its UI is its API: anything that can load the page can silence or expire
@@ -99,20 +101,29 @@ export const DEMO_DENIED_GRAFANA_UIDS = [
 ] as const
 
 const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid|dashboards)\/([^/?#]+)/
+/** Grafana 13 list returns every board's spec, including the denied security boards. Browse uses search. */
+const GRAFANA_DASHBOARD_LIST = /\/apis\/dashboard\.grafana\.app\/[^/]+\/namespaces\/[^/]+\/dashboards\/?$/
+/** Classic fetch by numeric id skips the UID deny. Grafana 13 loads boards by UID. */
+const GRAFANA_DASHBOARD_BY_ID = /(?:^|\/)api\/dashboards\/id\/\d+/
 
-/** PromQL/LogQL the public demo account must not run through Grafana Viewer. */
+/** PromQL/LogQL/TraceQL the public demo account must not run through Grafana Viewer. */
 const DEMO_DENIED_GRAFANA_QUERY = [
-  /openbank_security_kpi_(?!generated_timestamp_seconds\b)/,
+  /openbank_security_(?!kpi_generated_timestamp_seconds\b)/,
   /(?:netpol_coverage_pct|dependency_freshness_score|credentials_overdue|credentials_undeclared|fuzz_coverage_pct|fuzz_tested_operations|fuzz_in_scope_operations|threat_models_stale|dependabot_queue_|dependabot_oldest_open_days)/,
-  /openbank_audit_chain/,
-  /openbank:audit_chain/,
+  /openbank_audit_/,
+  /openbank:audit_/,
   /kyverno_/,
   /namespace\s*=~?\s*["'][^"']*falco/,
   /team\s*=~?\s*["']security["']/,
-  /__name__\s*=~?\s*["'][^"']*(?:security_kpi|audit_chain|kyverno_|falco|netpol_coverage|credentials_overdue|fuzz_coverage)/,
+  /__name__\s*=~?/,
   /Security(?:FuzzCoverageRegression|CredentialRotationOverdue|ThreatModelStale|DependabotCriticalOpenOld)/,
   /AuditChain(?:Broken|NeverVerified|VerificationStale)/,
   /FalcoCriticalRuntimeDetection/,
+  /(?:^|\/)(?:api\/)?datasources\/(?:proxy\/)?uid\/tempo\b/,
+  /"uid"\s*:\s*"tempo"/,
+  /"type"\s*:\s*"tempo"/,
+  /"queryType"\s*:\s*"(?:traceql|traceqlSearch|serviceMap)"/,
+  /resource\.service\.name/,
 ]
 
 function grafanaOriginalPath(originalUri: string): string | null {
@@ -131,6 +142,7 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   const path = grafanaOriginalPath(originalUri)
   if (!path) return false
   const pathname = path.split("?")[0] ?? path
+  if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)

@@ -275,9 +275,60 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards/openbank-soc',
     ), ctx('grafana'))).status).toBe(403)
+    const securityPrefixQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"openbank_security_.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', securityPrefixQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const auditPrefixQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"openbank_audit_.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', auditPrefixQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const cnpgNameQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"cnpg_.+"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', cnpgNameQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const tempoQuery = JSON.stringify({
+      queries: [{
+        queryType: 'traceql',
+        query: '{ resource.service.name="openbank-app" }',
+        datasource: { type: 'tempo', uid: 'tempo' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', tempoQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/tempo/api/search?q=%7B%7D',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/dashboards/id/12',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/d/openbank-rum',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v0alpha1/namespaces/default/search?query=*',
+    ), ctx('grafana'))).status).toBe(200)
     vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
     expect((await envoy.POST(
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', tempoQuery),
       ctx('grafana'),
     )).status).toBe(200)
   })
