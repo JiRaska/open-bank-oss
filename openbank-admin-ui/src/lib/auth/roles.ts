@@ -687,7 +687,7 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || demoBlockedPartyRelay(upstreamPath)
     || upstreamPath.includes('/aml-profile')
     || upstreamPath.includes('/pii-reveal')
-    || relayPrefix(upstreamPath, '/api/v1/lending/applications')
+    || relayPrefix(upstreamPath, '/api/v1/lending')
     || relayPrefix(upstreamPath, '/api/v1/documents')
     || relayPrefix(upstreamPath, '/api/v1/consents')
     || relayPrefix(upstreamPath, '/api/v1/context')
@@ -718,12 +718,18 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/statutory-returns')
     || relayPrefix(upstreamPath, '/api/v1/corporate-register')
     || relayPrefix(upstreamPath, '/api/v1/personas')
+    || relayPrefix(upstreamPath, '/api/v2/personas')
     || relayPrefix(upstreamPath, '/api/v1/eligibility')
+    || relayPrefix(upstreamPath, '/api/v1/finrep')
+    || relayPrefix(upstreamPath, '/api/v1/corep')
+    || relayPrefix(upstreamPath, '/api/v1/protected-account-requests')
+    || relayPrefix(upstreamPath, '/api/v1/card-tokens')
     || upstreamPath.includes('/tax-facts')
     || upstreamPath.includes('/approvals')
     || upstreamPath.includes('/documents')
     || upstreamPath.includes('/gdpr-export')
     || upstreamPath.includes('/payees')
+    || upstreamPath.includes('/protection')
 }
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
