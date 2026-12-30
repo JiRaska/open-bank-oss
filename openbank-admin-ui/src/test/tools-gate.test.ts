@@ -214,6 +214,10 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       ctx('grafana'),
     )).status).toBe(403)
     expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/%25252525256Fpenbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
       envoyReq('/api/gate/grafana/tools/grafana/api/dashboards/uid/%6Fpenbank-security-kpis'),
       ctx('grafana'),
     )).status).toBe(403)
@@ -443,6 +447,9 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     ), ctx('grafana'))).status).toBe(403)
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadataX/%252e%252e/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/metadataX/%25252525252E%25252525252E/metadata',
     ), ctx('grafana'))).status).toBe(403)
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadata',

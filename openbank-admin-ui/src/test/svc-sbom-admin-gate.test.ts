@@ -42,6 +42,8 @@ describe('generic BFF SBOM relay', () => {
       ['q', 'openbank', '%252e%252e', 'openbank', 'sbom'],
       ['q', 'openbank', '%73bom'],
       ['q', 'openbank', '%2573bom'],
+      ['q', 'openbank', '%25252525252E%25252525252E', 'openbank', 'sbom'],
+      ['q', 'openbank', '%2525252525252E%2525252525252E', 'openbank', 'sbom'],
     ]
     for (const path of paths) {
       const req = new NextRequest(`http://localhost/api/svc/ledger-service/${path.join('/')}`)

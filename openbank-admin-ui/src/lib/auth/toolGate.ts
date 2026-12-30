@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { auth } from "@/auth"
+import { decodeRepeated, stillPercentEncoded } from "@/lib/auth/canonicalPath"
 import { hasPermission, type Permission } from "@/lib/auth/roles"
 import { sameOriginPath } from "@/lib/auth/safeCallbackPath"
 
@@ -180,17 +181,7 @@ function collapseGrafanaDotSegments(pathname: string): string {
 function decodeGrafanaPathname(pathname: string): string {
   // Envoy can forward a percent-encoded dashboard UID. Grafana then decodes it
   // and serves the denied board, so the gate must decode before matching.
-  let current = pathname
-  for (let i = 0; i < 5; i++) {
-    try {
-      const next = decodeURIComponent(current)
-      if (next === current) return collapseGrafanaDotSegments(current)
-      current = next
-    } catch {
-      return collapseGrafanaDotSegments(current)
-    }
-  }
-  return collapseGrafanaDotSegments(current)
+  return collapseGrafanaDotSegments(decodeRepeated(pathname))
 }
 
 function grafanaDatasourceForwardedPath(pathname: string): string | null {
@@ -258,6 +249,8 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   const path = grafanaOriginalPath(originalUri)
   if (!path) return false
   const pathname = decodeGrafanaPathname(path.split("?")[0] ?? path)
+  // A leftover `%XX` can still be decoded by Grafana after this gate.
+  if (stillPercentEncoded(pathname)) return true
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
   if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || grafanaTempoForwardedDenied(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
@@ -278,7 +271,7 @@ function decodeGrafanaQueryText(text: string): string {
   // Grafana and a caller can percent-encode a query more than once.
   // A single decode leaves `%7Bnamespace=...%7D`, which hides the selector.
   let current = text
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i <= text.length; i++) {
     try {
       const next = decodeURIComponent(current.replace(/\+/g, " "))
       if (next === current) return current
@@ -538,6 +531,7 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
   return parts.some(part => {
     if (!part) return false
     const haystacks = grafanaQueryHaystacks(part).map(decodedQueryHaystack)
+    if (haystacks.some(stillPercentEncoded)) return true
     if (haystacks.some(alertsDeniedForDemo)) return true
     // The NOC exclusion itself spells Falco; strip it before the Falco substring deny.
     const inspected = haystacks.map(haystack => haystack.replace(DEMO_NOC_ALERT_EXCLUSION, ""))

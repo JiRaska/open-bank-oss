@@ -2,12 +2,21 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-const DECODE_CAP = 5
+const PERCENT_ENCODED = /%[0-9A-Fa-f]{2}/
 
-/** Percent-decode until the value stops changing, capped so hostile input cannot spin. */
+/** True when a later hop could still percent-decode the value. */
+export function stillPercentEncoded(value: string): boolean {
+  return PERCENT_ENCODED.test(value)
+}
+
+/**
+ * Percent-decode until the value stops changing.
+ * Each successful decode shortens a `%XX` triplet, so the loop cannot spin.
+ * A fixed cap of 5 left a sixth encoding layer for the next hop to decode.
+ */
 export function decodeRepeated(value: string): string {
   let current = value
-  for (let i = 0; i < DECODE_CAP; i++) {
+  for (let i = 0; i <= value.length; i++) {
     try {
       const next = decodeURIComponent(current)
       if (next === current) return current
