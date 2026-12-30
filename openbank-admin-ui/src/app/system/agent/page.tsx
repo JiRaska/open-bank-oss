@@ -11,6 +11,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { OperatorToolCatalog } from '@/components/agent/OperatorToolCatalog'
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
 import { AgentCallError, classifyAgentFailure, type AgentFailureKind } from '@/lib/agent/mcpFailure'
 
@@ -105,6 +106,8 @@ export default function AgentPage() {
           {t('Obnovit', 'Refresh')}
         </button>}
       />
+
+      <OperatorToolCatalog />
 
       {/* Server info chips */}
       {serverInfo && (

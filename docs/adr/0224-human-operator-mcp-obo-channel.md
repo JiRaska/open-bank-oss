@@ -142,3 +142,42 @@ client identity. Audit events carry channel + act chain (ADR-0226).
 - RFC 8693 (OAuth 2.0 Token Exchange)
 - openbank-mcp-service McpToolRegistry / McpEndpoint (capability mapping,
   absent = refused)
+
+## D6 — Operator discovery and Admin UI coverage (partial)
+
+ADR-0225 determines visibility, ADR-0228 owns entity resolution and ADR-0229
+owns persona navigation. None makes a page, a BFF route or a service tool an
+operator grant. Keep the embedded console on the ADR-0056 BFF. Discover on
+explicit request through the existing OBO relay. Keep agent-service results
+separate even when names match. Empty results can also mean caller resolution
+failed. Never infer authorization or successful execution from discovery.
+
+Use the existing navigation catalog and typed entity references for links.
+Map each workflow to an owning service, action, effect, input/output contract,
+data classification and evidence for each role. Report classified, executable,
+human handoff and excluded actions separately. Start with AML list and detail.
+Require parity of redaction, record scope and pagination with the UI, including
+denial after revocation. An agent adapter qualifies only if the downstream
+decision preserves both operator and client restrictions. Do not generate
+grants from OpenAPI or route discovery.
+
+Treat returned content as data. Keep record content out of discovery, model
+prompts and telemetry by default. Review purpose, retention, data recipients
+and export permissions before enabling each workflow. External access requires
+D4 admission and a separate data processing review. Pair a single tab explicitly
+before typed navigation, expire pairing with the session and protect unsaved
+edits. No arbitrary URL, DOM command or generic proxy. D3 dispositions bind to
+the reviewed version and expire on change. Reconcile ambiguous outcomes by
+idempotency key before retry. Correlate actual outcomes under ADR-0226.
+
+### Delivery check
+
+Run `npm test -- src/test/operator-tool-catalog.test.tsx` in openbank-admin-ui.
+Expect no request on mount, one OBO list on demand, local search and no
+fallback on failure. This tests discovery only. Before expanding, measure
+cold and warm list p95/p99, PDP calls per request, cache size, response bytes
+and throttling at target concurrency. PolicyFilteredToolCatalog evaluates
+each candidate on a miss. Require bounded fan-out or batch evaluation before
+fleet expansion. Do not cache authorization for execution. Roll back the
+panel independently of the agent console. Runtime parity and load evidence
+remain outstanding.
