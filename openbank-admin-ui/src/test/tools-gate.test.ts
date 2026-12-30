@@ -405,6 +405,20 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       })),
       ctx('grafana'),
     )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="pension"}', datasource: 'loki' }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=' +
+        encodeURIComponent(encodeURIComponent('{namespace="audit"}')),
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=' +
+        encodeURIComponent(encodeURIComponent('{namespace="pension"}')),
+    ), ctx('grafana'))).status).toBe(200)
     const daemonsetRegexQuery = JSON.stringify({
       queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
     })

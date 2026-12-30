@@ -169,11 +169,19 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
 }
 
 function decodeGrafanaQueryText(text: string): string {
-  try {
-    return decodeURIComponent(text.replace(/\+/g, " "))
-  } catch {
-    return text
+  // Grafana and a caller can percent-encode a query more than once.
+  // A single decode leaves `%7Bnamespace=...%7D`, which hides the selector.
+  let current = text
+  for (let i = 0; i < 5; i++) {
+    try {
+      const next = decodeURIComponent(current.replace(/\+/g, " "))
+      if (next === current) return current
+      current = next
+    } catch {
+      return current
+    }
   }
+  return current
 }
 
 function decodeJsonUnicodeEscapes(text: string): string {
@@ -270,6 +278,7 @@ function logqlSelectorDeniedForDemo(haystack: string): boolean {
 }
 
 function isLokiDatasource(datasource: unknown): boolean {
+  if (datasource === "loki") return true
   if (!datasource || typeof datasource !== "object") return false
   const value = datasource as { type?: unknown; uid?: unknown }
   return value.type === "loki" || value.uid === "loki"
