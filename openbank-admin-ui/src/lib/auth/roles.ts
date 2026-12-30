@@ -462,6 +462,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   if (permission === 'approvals:view' && roles.includes(ROLES.DEMO)) return false
   // Sanctions hits are leftover screening evidence; VIEWER without DEMO still reads them.
   if (permission === 'sanctions:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'operational-resilience:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -658,7 +659,11 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/parties/cases')
     || upstreamPath.includes('/aml-profile')
     || upstreamPath.includes('/pii-reveal')
-    || (relayPrefix(upstreamPath, '/api/v1/lending/applications') && upstreamPath.includes('/evidence'))
+    || relayPrefix(upstreamPath, '/api/v1/lending/applications')
+    || relayPrefix(upstreamPath, '/api/v1/documents')
+    || relayPrefix(upstreamPath, '/api/v1/consents')
+    || relayPrefix(upstreamPath, '/api/v1/context')
+    || relayPrefix(upstreamPath, '/api/v1/entities')
 }
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {

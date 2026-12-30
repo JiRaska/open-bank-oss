@@ -10,7 +10,8 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.accessToken) return fail('unauthorized', 401)
-  if (!session.user.roles?.some(role => ['ROLE_ADMIN', 'ROLE_COMPLIANCE'].includes(role))) return fail('forbidden', 403)
+  if (session.user.roles?.includes('ROLE_DEMO')
+    || !session.user.roles?.some(role => ['ROLE_ADMIN', 'ROLE_COMPLIANCE'].includes(role))) return fail('forbidden', 403)
   const { id } = await ctx.params
   if (!AUTHORITY_UUID.test(id)) return fail('invalid_scope', 400)
   const view = req.nextUrl.searchParams.getAll('view')
