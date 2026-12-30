@@ -10,6 +10,7 @@ resources:
 - manifests/httproute.yaml
 - manifests/namespace.yaml
 - manifests/network-policies.yaml
+- manifests/scheduled-jobs-policy.yaml
 - manifests/tier-classifier.yaml
 - manifests/tools-gate.yaml
 images:
