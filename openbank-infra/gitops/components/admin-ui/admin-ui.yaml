@@ -31,6 +31,8 @@ spec:
       app.kubernetes.io/name: admin-ui
   template:
     metadata:
+      annotations:
+        openbank.tech/policy-checksum: "b4720e06aa93d3b7587fce59a66c90ee33eca4958c418a8b558d3b7dbda9d59b"
       labels:
         app.kubernetes.io/name: admin-ui
     spec:
@@ -326,7 +328,7 @@ spec:
       volumes:
         - name: scheduled-jobs-policy
           configMap:
-            name: scheduled-jobs-policy-v1
+            name: scheduled-jobs-policy-b4720e06aa93d3b7
         - name: tmp
           emptyDir: {}
         - name: next-cache

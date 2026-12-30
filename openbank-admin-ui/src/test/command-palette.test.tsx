@@ -100,10 +100,11 @@ describe('CommandPalette (ADR-0228 D3)', () => {
     expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false')
   })
 
+  // 'nov' also matches the scheduled jobs navigation entry (Plánované úlohy).
   it('navigates with arrows and opens the active result on Enter, storing it in recents', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     await waitFor(() => expect(screen.getByText('Jan Novák')).toBeTruthy(), { timeout: 2000 })
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'Enter' })
@@ -115,7 +116,7 @@ describe('CommandPalette (ADR-0228 D3)', () => {
   it('keeps arrows and Enter working when focus has moved off the input onto the dialog', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     await waitFor(() => expect(screen.getByText('Jan Novák')).toBeTruthy(), { timeout: 2000 })
     // A mouse click on a non-input area leaves focus on the dialog container (tabIndex=-1);
     // the keydown then targets that element, not the input and not window.
@@ -128,7 +129,7 @@ describe('CommandPalette (ADR-0228 D3)', () => {
   it('ignores keys typed into another editable control', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     await waitFor(() => expect(screen.getByText('Jan Novák')).toBeTruthy(), { timeout: 2000 })
     const other = document.createElement('textarea')
     screen.getByRole('dialog').appendChild(other)
@@ -139,7 +140,7 @@ describe('CommandPalette (ADR-0228 D3)', () => {
   it('leaves Enter on a focused button inside the dialog to that button', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     await waitFor(() => expect(screen.getByText('Jan Novák')).toBeTruthy(), { timeout: 2000 })
     const button = document.createElement('button')
     screen.getByRole('dialog').appendChild(button)
@@ -155,7 +156,7 @@ describe('CommandPalette (ADR-0228 D3)', () => {
   it('survives an ArrowDown pressed before results arrive — no out-of-range selection (#3886)', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     // Still inside DEBOUNCE_MS: the list is empty and no row exists yet.
     expect(screen.queryAllByRole('option')).toHaveLength(0)
     fireEvent.keyDown(window, { key: 'ArrowDown' })
@@ -169,7 +170,7 @@ describe('CommandPalette (ADR-0228 D3)', () => {
   it('highlights the active row with a balanced var() — an unclosed one is dropped by real CSS parsers', async () => {
     const user = userEvent.setup()
     renderPalette()
-    await user.type(screen.getByRole('textbox'), 'nov')
+    await user.type(screen.getByRole('textbox'), 'novák')
     await waitFor(() => expect(screen.getByText('Jan Novák')).toBeTruthy(), { timeout: 2000 })
     const rows = screen.getAllByRole('option')
     expect(rows[0].getAttribute('aria-selected')).toBe('true')
