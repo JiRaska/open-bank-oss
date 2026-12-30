@@ -59,8 +59,7 @@ class ExpireLeavesUseCase(
                 occurredAt = now,
             )
         }
-        ledger.appendExpiries(entries, lots.map { it.id })
-        return entries.size
+        return if (ledger.appendExpiries(entries, lots.map { it.id })) entries.size else 0
     }
 
     private companion object {
