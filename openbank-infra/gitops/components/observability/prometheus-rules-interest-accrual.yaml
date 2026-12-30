@@ -1,4 +1,5 @@
-# Interest accrual held by an unresolvable catalog pin (ADR-0341 / ADR-0342).
+# Interest accrual held by an unresolvable catalog pin (ADR-0341 / ADR-0342), a product-IR
+# refusal (ADR-0352), or an ACTIVE account whose balance could not be read (#20535).
 # Picked up by the Prometheus operator automatically, same as every PrometheusRule here.
 #
 # WHY THIS EXISTS: when an account's pinned catalog revision cannot be resolved to a cached rate
@@ -7,6 +8,10 @@
 # incomplete, and the ledger holds the accounting day (REFUSED) instead of closing it without that
 # interest. The counter below increments once per such account per run. Nothing else pages: the pod
 # is Ready and the scheduler tick completes, so this counter is the only live signal.
+#
+# A missing balance row is the same shape: the day's run is incomplete, the ledger holds it, and
+# the pod stays Ready. InterestAccrualBalanceUnavailable reads the workflow-units counter that
+# recordRun already writes for reason=balance_unavailable.
 #
 # The subject is the once-a-day accrual run (period 24h), so the window is 2d: wider than
 # 1.5 x the period, which keeps the condition true between runs until a run no longer increments.
@@ -63,3 +68,24 @@ spec:
               was posted for the affected accounts. The reason label names the construct (for example
               PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow,
               then re-run the business date; accrual is idempotent per account and day.
+        # #20535: an ACTIVE CURRENT/SAVINGS account whose balance read failed is counted as
+        # balance_unavailable and the ledger holds the day. One such account is already a
+        # broken opening invariant, so the threshold is any increment. The counter is created
+        # on the first failed unit, so absence means no unavailable balances.
+        - alert: InterestAccrualBalanceUnavailable
+          expr: |
+            sum(increase(openbank_workflow_units_total{workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}[2d])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: 24h
+            summary: "Interest accrual skipped accounts whose balance could not be read"
+            absence: "not-applicable:the balance_unavailable unit counter is created only on a first failed read, so absence means no unavailable balances"
+            description: >-
+              interest-service could not read the booked balance of at least one ACTIVE account
+              in the last two days. The accrual for those accounts was skipped and the ledger
+              holds the accounting day. A 404 means the balance row is absent; a 403 or timeout
+              means the read itself failed. Repair the missing row through the supported
+              initialize path, restore the read, then re-run the business date.
