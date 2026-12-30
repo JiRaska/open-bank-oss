@@ -76,6 +76,9 @@ staff member. The payload has the event ID, party ID, staff subject identifier, 
 event time. It carries no revealed values. The party-service KafkaUser can publish and the
 audit-service KafkaUser can read. The consumer deduplicates delivery by event ID.
 
+`PARTY_FULL_RECORD_EXPORTED` on the same topic records a staff read of a complete party record. It
+adds the case reference, the approval ID and the username of the second person who approved it.
+
 ## Retention
 
 - **10 years**, enforced two ways: a per-row `retention_until = occurred_at + INTERVAL '10 years'` set by the `trg_audit_retention` trigger, and the service property `openbank.gdpr.audit-retention-days: 3650`.

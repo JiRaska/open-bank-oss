@@ -1,5 +1,34 @@
 # Changelog
 
+## [6.15.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.2...admin-ui-v6.15.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** deny demo access to remaining vulnerability evidence ([#20825](https://github.com/JiRaska/open-bank-oss/issues/20825)) ([f3ef644](https://github.com/JiRaska/open-bank-oss/commit/f3ef644313dabdc0c2d9d1340f86eb5128f8d222)), refs [#20824](https://github.com/JiRaska/open-bank-oss/issues/20824)
+* **admin-ui:** recover draft submission after session expiry ([#20768](https://github.com/JiRaska/open-bank-oss/issues/20768)) ([5b26831](https://github.com/JiRaska/open-bank-oss/commit/5b26831653fa96930c1055d678c9d7f29e8efd03))
+
+## [6.15.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.1...admin-ui-v6.15.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **admin-ui:** require administrator access for security evidence ([#20810](https://github.com/JiRaska/open-bank-oss/issues/20810)) ([e46ca04](https://github.com/JiRaska/open-bank-oss/commit/e46ca0479b1e82bc07dc9e4d56fa49c7eafe265f))
+
+## [6.15.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.0...admin-ui-v6.15.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** handle empty deadline scans and bound test history memory ([#20802](https://github.com/JiRaska/open-bank-oss/issues/20802)) ([25143a3](https://github.com/JiRaska/open-bank-oss/commit/25143a3a6a718b5384f0f3a89efb429ff1185a70)), refs [#20782](https://github.com/JiRaska/open-bank-oss/issues/20782) [#20360](https://github.com/JiRaska/open-bank-oss/issues/20360)
+
+## [6.15.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.14.0...admin-ui-v6.15.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** expand sandbox posture evidence ([#20776](https://github.com/JiRaska/open-bank-oss/issues/20776)) ([cd77029](https://github.com/JiRaska/open-bank-oss/commit/cd770296bc56edb5cbf5afec1709ca210e8c0e1f))
+
 ## [6.14.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.13.0...admin-ui-v6.14.0) (2026-12-28)
 
 

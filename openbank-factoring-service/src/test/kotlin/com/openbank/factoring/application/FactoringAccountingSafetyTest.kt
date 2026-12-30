@@ -267,7 +267,7 @@ class FactoringAccountingSafetyTest {
             "f",
             "alice",
         )
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
+        store.seedLimit("12345678", Money.czk("100000"))
         return service.submitReceivable(
             facility.id,
             "12345678",

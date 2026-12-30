@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache-2.0 license.
 
 import { NextResponse } from 'next/server'
+import { hasPermission } from '@/lib/auth/roles'
 import { auth } from '@/auth'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { INCIDENT_REGISTER_LIMIT, parseIncidentList, type IctIncident } from '@/lib/security/incidentEvidence'
@@ -11,7 +12,10 @@ export const revalidate = 0
 
 /** Read-only BFF for the durable DORA ICT incident register (ADR-0146). */
 export async function GET(request: Request) {
-  const token = (await auth())?.user?.accessToken
+  const user = (await auth())?.user
+  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if (!hasPermission(user.roles ?? [], 'security:view')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  const token = user.accessToken
   if (!token) return NextResponse.json({ available: false, reason: 'unauthorized' }, { status: 200 })
   const url = new URL(request.url)
   const filters = new URLSearchParams(url.searchParams)

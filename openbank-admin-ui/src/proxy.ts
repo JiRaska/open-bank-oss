@@ -95,8 +95,12 @@ export default auth((req) => {
     return nextWithNonce()
   }
 
-  // Not authenticated → send to login.
+  // API callers must receive an auth failure, not follow a login redirect as a mutation.
+  const unauthenticated = () => withCsp(NextResponse.json({ error: "unauthorized" }, { status: 401 }))
+
+  // Not authenticated → send pages to login.
   if (!session?.user) {
+    if (pathname.startsWith("/api/")) return unauthenticated()
     const loginUrl = new URL("/auth/login", req.url)
     loginUrl.searchParams.set("callbackUrl", pathname)
     return withCsp(NextResponse.redirect(loginUrl))
@@ -104,6 +108,7 @@ export default auth((req) => {
 
   // Token error (e.g. refresh failed) → force re-login.
   if (session.user.error === "RefreshAccessTokenError") {
+    if (pathname.startsWith("/api/")) return unauthenticated()
     const loginUrl = new URL("/auth/login", req.url)
     loginUrl.searchParams.set("error", "SessionExpired")
     return withCsp(NextResponse.redirect(loginUrl))
@@ -162,12 +167,8 @@ export const config = {
     // contract. /api/gate is also passed through without the console auth check (ADR-0234): nginx's
     // route and Envoy ext_authz route both perform their own session + role check. This path must
     // reach its route handler with the original slash intact so an upstream 308 is not misread as
-    // an auth denial. /api/security/kpis/metrics is passed through so the in-cluster Prometheus
-    // ServiceMonitor (servicemonitor-admin-ui.yaml) can scrape it: Prometheus cannot hold a console
-    // session, and a 302-to-login would read as a permanently-down target. The series it
-    // exposes are aggregate posture gauges (counts and percentages from the weekly CI
-    // snapshot), not secrets — the same exposure class as every Quarkus /q/metrics pod
-    // scraped cluster-wide. The human-facing JSON sibling /api/security/kpis stays gated.
+    // an auth denial. /api/security/kpis/metrics authenticates the ServiceMonitor bearer
+    // in the handler, independently of browser sessions.
     "/((?!_next/static|_next/image).*)",
   ],
 }

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+import { readdirSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { ROLES, pathAllowedByRoles } from '@/lib/auth/roles'
+import { visibleNavigation } from '@/lib/navigation/catalog'
+
+const auth = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth }))
+
+// Include new pages and handlers automatically, even if a more specific permission is added.
+function routes(root: string, file: string) {
+  return readdirSync('src/app/' + root, { recursive: true, encoding: 'utf8' })
+    .filter(name => name === file || name.endsWith('/' + file))
+    .map(name => ('/' + root + '/' + name.slice(0, -file.length)).replace(/\/$/, ''))
+}
+
+const pages = [...routes('security', 'page.tsx'), '/docs/cluster', '/docs/zero-trust', '/docs/threat-models', '/system/inventory', '/docs/control-tower']
+const apis = [...routes('api/security', 'route.ts'), ...routes('api/sbom', 'route.ts'), '/api/cluster/topology', '/api/services/[name]/sbom']
+const denied = [
+  [], [ROLES.DEMO], [ROLES.VIEWER, ROLES.DEMO], [ROLES.OPERATOR], [ROLES.VIEWER],
+  [ROLES.ADMIN, ROLES.DEMO],
+  [ROLES.DEMO, ROLES.ADMIN, ROLES.OPERATOR, ROLES.POSTURE_REPORTS_VIEWER],
+]
+
+describe('security evidence requires an administrator', () => {
+  it.each([...pages, ...apis])('guards %s at the proxy', path => {
+    expect(pathAllowedByRoles(path, [ROLES.ADMIN])).toBe(true)
+    for (const roles of denied) expect(pathAllowedByRoles(path, roles)).toBe(false)
+  })
+
+  it('defaults new security routes to admin and keeps demo denied with other grants', () => {
+    for (const prefix of ['/security', '/api/security', '/api/sbom']) {
+      const future = prefix + '/future/report'
+      expect(pathAllowedByRoles(future, [ROLES.ADMIN])).toBe(true)
+      expect(pathAllowedByRoles(future, Object.values(ROLES))).toBe(false)
+    }
+  })
+
+  it('keeps individual service inventories under the same policy', () => {
+    expect(pathAllowedByRoles('/api/services/example/sbom', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/services/example/sbom', [ROLES.ADMIN])).toBe(true)
+  })
+
+  it('hides the destinations in navigation and keeps demo system access', () => {
+    for (const roles of denied) {
+      expect(visibleNavigation(roles).filter(item => pages.includes(item.href))).toEqual([])
+    }
+    expect(pathAllowedByRoles('/system/health', [ROLES.DEMO])).toBe(true)
+    expect(pathAllowedByRoles('/observability', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/prometheus/api/v1/query', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/observability', [ROLES.OPERATOR])).toBe(true)
+  })
+
+  it('denies demo PromQL even when the observability page stays on system:view for operators', async () => {
+    const { NextRequest } = await import('next/server')
+    const { GET } = await import('../app/api/prometheus/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: [ROLES.VIEWER, ROLES.DEMO] } })
+    const deniedResponse = await GET(
+      new NextRequest('https://example.test/api/prometheus/api/v1/query?query=up'),
+      { params: Promise.resolve({ path: ['api', 'v1', 'query'] }) },
+    )
+    expect(deniedResponse.status).toBe(403)
+    auth.mockResolvedValue({ user: { roles: [ROLES.OPERATOR] } })
+    const fetchMock = vi.fn(async () => new Response('{"status":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const allowed = await GET(
+      new NextRequest('https://example.test/api/prometheus/api/v1/query?query=up'),
+      { params: Promise.resolve({ path: ['api', 'v1', 'query'] }) },
+    )
+    expect(allowed.status).toBe(200)
+    vi.unstubAllGlobals()
+  })
+
+  // The metrics handler checks the ServiceMonitor credential in its own suite.
+  it.each(apis.filter(path => path !== '/api/security/kpis/metrics'))('checks %s in the handler', async path => {
+    const modulePath = `../app${path}/route.ts`
+    const handlers = await import(/* @vite-ignore */ modulePath)
+    const methods = Object.keys(handlers).filter(key => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].includes(key))
+    expect(methods.length).toBeGreaterThan(0)
+    for (const method of methods) {
+      for (const roles of denied) {
+        auth.mockResolvedValue({ user: { roles, accessToken: 'test-only' } })
+        const response = await handlers[method](new Request('https://example.test' + path, { method }))
+        expect(response.status, roles.join(',')).toBe(403)
+      }
+    }
+  })
+})

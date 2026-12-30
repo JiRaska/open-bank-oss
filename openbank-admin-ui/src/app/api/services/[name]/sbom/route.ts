@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -246,6 +247,9 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ name: string }> }
 ) {
+  const access = await requireApiPermission('security:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+
   const { name } = await ctx.params
   if (!SAFE_NAME_RE.test(name)) {
     return NextResponse.json({ error: 'invalid service name' }, { status: 400 })

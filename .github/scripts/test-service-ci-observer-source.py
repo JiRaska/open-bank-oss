@@ -26,6 +26,7 @@ class ActiveObserverTest(unittest.TestCase):
         self.helper.write_text(self.body)
         self.document = yaml.safe_load((ROOT / '.github/workflows/_service-ci-build.yml').read_text())
         self.steps = self.document['jobs']['build']['steps']
+        self.checkout = next(step for step in self.steps if step.get('uses', '').startswith('actions/checkout@'))
         self.build = next(step for step in self.steps if step.get('name') == 'Build + test (:${{ inputs.service }})')
         self.stage = next(step for step in self.steps if step.get('name') == 'Stage trusted service CI step helpers')
 
@@ -127,11 +128,11 @@ class ActiveObserverTest(unittest.TestCase):
         self.stage['run'] = next(s['run'] for s in yaml.safe_load(
             (ROOT / '.github/workflows/_service-ci-build.yml').read_text())['jobs']['build']['steps']
             if s.get('name') == self.stage['name'])
-        self.steps[0]['with']['ref'] = '${{ inputs.ref }}'
+        self.checkout['with']['ref'] = '${{ inputs.ref }}'
         self.assertFalse(self.observed())
 
     def test_trusted_checkout_cannot_be_conditional_or_tolerate_failure(self):
-        checkout = self.steps[0]
+        checkout = self.checkout
         for change in [{'if': 'false'}, {'continue-on-error': True}]:
             with self.subTest(change=change):
                 original = copy.deepcopy(checkout)
