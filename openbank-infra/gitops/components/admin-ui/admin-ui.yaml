@@ -31,6 +31,8 @@ spec:
       app.kubernetes.io/name: admin-ui
   template:
     metadata:
+      annotations:
+        openbank.tech/policy-checksum: "b4720e06aa93d3b7587fce59a66c90ee33eca4958c418a8b558d3b7dbda9d59b"
       labels:
         app.kubernetes.io/name: admin-ui
     spec:
@@ -294,7 +296,39 @@ spec:
             limits:
               cpu: "1"
               memory: 512Mi
+        # The jobs BFF requires a defined decision. Only the local process can call OPA.
+        - name: jobs-opa
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+          args: ["run", "--server", "--addr=127.0.0.1:8181", "--diagnostic-addr=0.0.0.0:8282", "--bundle", "/bundle"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+          readinessProbe:
+            httpGet:
+              path: /health?bundles=true
+              port: 8282
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scheduled-jobs-policy
+              mountPath: /bundle/.manifest
+              subPath: manifest.json
+              readOnly: true
+            - name: scheduled-jobs-policy
+              mountPath: /bundle/scheduled-jobs.rego
+              subPath: scheduled-jobs.rego
+              readOnly: true
       volumes:
+        - name: scheduled-jobs-policy
+          configMap:
+            name: scheduled-jobs-policy-b4720e06aa93d3b7
         - name: tmp
           emptyDir: {}
         - name: next-cache
