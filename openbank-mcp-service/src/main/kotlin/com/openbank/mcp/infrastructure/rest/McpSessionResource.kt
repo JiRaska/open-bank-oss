@@ -112,13 +112,11 @@ class McpSessionResource(
     suspend fun current(): Response {
         val response = Response.status(Response.Status.FORBIDDEN).header("Cache-Control", "no-store")
         val active = callerResolver.resolveOperatorSession() ?: return response.build()
-        val roles = active.caller.roles.filter { it in identity.roles }.distinct().sorted()
-        if (
-            active.session.clientId != "admin-ui" || active.caller.actChain.firstOrNull() != "openbank-admin-ui" ||
-            roles.none { it == "ROLE_OPERATOR" || it == "ROLE_ADMIN" }
-        ) {
+        if (active.session.clientId != "admin-ui" || active.caller.actChain.firstOrNull() != "openbank-admin-ui") {
             return response.build()
         }
+        val roles = active.caller.roles.filter { it in identity.roles }.distinct().sorted()
+        if (roles.none { it == "ROLE_OPERATOR" || it == "ROLE_ADMIN" }) return response.build()
         val view = CurrentOperatorSession(active.session.id, active.session.clientId, roles)
         return response.status(Response.Status.OK).entity(view).build()
     }

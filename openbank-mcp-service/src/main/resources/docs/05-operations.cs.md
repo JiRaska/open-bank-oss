@@ -676,3 +676,19 @@ schopností. Hostovaná cesta pro dodavatele omezuje handshake na `tools`.
 Úloha `stageBusinessDomains` kopíruje data do generovaného kořene resources. Kořen repozitáře
 není vstupem `processResources`, aby Quarkus ve vývojovém režimu nekopíroval celý repozitář
 včetně svého výstupu. `verifyQuarkusResourceRoots` v rámci `check` ověřuje umístění těchto kořenů.
+
+## Ověření relace pracovníka v Admin UI
+
+Před zapnutím konzole nasaďte službu s kontraktem OpenAPI 1.7.
+Při načtení katalogu, přípravě návrhu, kontrole podkladů a potvrzení operace
+volá konzole `GET /api/v1/mcp/sessions/current` s vyměněným tokenem pracovníka.
+Úspěšná odpověď obsahuje identifikátor vázané relace, klienta a účinné role.
+Konzole porovná identifikátor s relací z výměny a použije průnik vrácených
+rolí s rolemi přihlášeného uživatele.
+
+Při odmítnutí ověřte profil pracovníka, klienta výměny, platnost relace
+a omezení rolí. Chybějící nebo nedostupný koncový bod operaci zastaví.
+Odvoláním relace odeberete přístup k dalším operacím. Odpověď neukládejte
+do mezipaměti a přihlašovací údaje nepište do logů. Oprávnění pracovníka,
+nezávislost schvalovatele a ověření konkrétní transakce kontroluje příslušná
+doménová služba.

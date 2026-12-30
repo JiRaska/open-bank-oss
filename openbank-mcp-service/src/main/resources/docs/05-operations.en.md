@@ -927,3 +927,19 @@ Delegation's HTTPS ingress for the MCP workload. That change mounts the certific
 
 After enforcement, a 403 with code `MCP_TRANSPORT_REFUSED` signals a transport identity mismatch.
 The rollout and verification steps are in `docs/runbooks/mcp-transport-mtls-cutover.md`.
+
+## Staff session admission for Admin UI
+
+Deploy the service and its OpenAPI 1.7 contract before enabling the console.
+The console calls `GET /api/v1/mcp/sessions/current` with the exchanged
+staff bearer at discovery, preparation, inspection and submission. A successful
+response includes the bound session ID, client ID and effective roles. The
+console compares the session ID with the exchange and intersects the roles
+with its signed-in user before selecting a domain operation.
+
+On refusal, check the operator profile, the exchange client, live grant and
+staff role ceiling. A missing endpoint or unavailable lookup blocks the action.
+Revoke the session to withdraw admission. Do not cache the response or log
+credentials. The session check grants no authority to decide a case.
+The domain service still authorizes the staff member and enforces any
+independent review and transaction-specific authentication.
