@@ -66,6 +66,7 @@ class GdprSelfServiceExportIT {
     fun `the Art 15 export reaches party-service scoped to the caller's own party`() {
         Given { this } When { get("/customer/v1/privacy/gdpr-export") } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
             body("party.id", equalTo(GDPR_PARTY_ID))
         }
         val calls = StubUpstreamResource.requests(ART15_PATH)
@@ -77,6 +78,7 @@ class GdprSelfServiceExportIT {
     fun `the Art 20 portability export reaches its own party-service path, not the Art 15 one`() {
         Given { this } When { get("/customer/v1/privacy/portability-export") } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
             body("party.id", equalTo(GDPR_PARTY_ID))
         }
         assertThat(StubUpstreamResource.requests(ART20_PATH)).hasSize(1)

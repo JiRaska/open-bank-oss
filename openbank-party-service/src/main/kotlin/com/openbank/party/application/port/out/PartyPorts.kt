@@ -169,17 +169,17 @@ class GdprAggregationAuthException(service: String, status: Int) :
 
 /**
  * Outbound port for GDPR Art. 15 aggregation: fetches PII from downstream services
- * on a best-effort basis (null = service unavailable, export proceeds with party PII only).
+ * on a best-effort basis (an unavailable service is reported as such, the export proceeds).
  *
  * Best-effort covers *absence* and *unavailability* only. An authorization rejection throws
  * [GdprAggregationAuthException] rather than degrading — see its KDoc.
  */
 interface GdprAggregationPort {
-    /** Returns the latest KYC case for [partyId], or null if absent/unavailable. */
-    suspend fun fetchKycData(partyId: java.util.UUID): Map<String, Any?>?
+    /** Returns the latest KYC case for [partyId], and whether kyc-service could answer at all. */
+    suspend fun fetchKycData(partyId: java.util.UUID): com.openbank.party.domain.model.KycSection
 
-    /** Returns all cards for [partyId], or empty list if absent/unavailable. */
-    suspend fun fetchCardData(partyId: java.util.UUID): List<Map<String, Any?>>
+    /** Returns all cards for [partyId], empty when it holds none, or null if unavailable. */
+    suspend fun fetchCardData(partyId: java.util.UUID): List<Map<String, Any?>>?
 }
 
 /** consent-service refused or was unreachable — the toggle must not silently appear to succeed. */

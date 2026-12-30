@@ -153,7 +153,7 @@ A customer reads only their own SCA challenge; any other id answers `404`. **Kno
 
 ## Delegated card actions ask for the action's own capability (ADR-0375 D7)
 
-A shared card is reached through `mayControlCard(id, party, capability)`: the holder and the account
+A shared card is reached through `cardAccess(id, party, capability)`: the holder and the account
 owner pass outright, anyone else needs an ACTIVE delegation grant carrying **that action's**
 capability. Which capability each action asks for is the whole control, and it used to be the same
 one for everything:
