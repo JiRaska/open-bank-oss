@@ -135,7 +135,7 @@ export function filterAndSortDomainApprovals(
  * links hand the opaque approval id to the domain that already owns RBAC, self-approval and
  * maker-checker enforcement.
  */
-export function approvalWorkbenchHref(item: DomainApprovalItem): string | null {
+export function approvalWorkbenchHref(item: Pick<DomainApprovalItem, 'domain' | 'id'>): string | null {
   if (item.domain === 'sanctions') {
     return `/sanctions?approvalId=${encodeURIComponent(item.id)}#sanctions-approval-id`
   }

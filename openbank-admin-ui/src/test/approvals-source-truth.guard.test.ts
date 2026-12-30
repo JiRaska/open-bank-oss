@@ -6,7 +6,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 
-const routeSource = fs.readFileSync(path.join(process.cwd(), 'src/app/api/approvals/pending/route.ts'), 'utf8')
+const routeSource = fs.readFileSync(path.join(process.cwd(), 'src/lib/approvals/pendingUpstream.ts'), 'utf8')
 const pageSource = fs.readFileSync(path.join(process.cwd(), 'src/app/approvals/page.tsx'), 'utf8')
 
 function yamlFiles(dir: string): string[] {

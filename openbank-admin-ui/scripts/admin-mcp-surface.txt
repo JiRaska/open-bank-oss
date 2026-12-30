@@ -14,6 +14,7 @@ src/app/api/agent/credit-officer/route.ts	GET /api/agent/credit-officer POST /ap
 src/app/api/agent/mcp/route.ts	POST /api/agent/mcp
 src/app/api/agent/merge-records/route.ts	GET /api/agent/merge-records
 src/app/api/agent/obo-mcp/route.ts	POST /api/agent/obo-mcp
+src/app/api/agent/operator-review/route.ts	POST /api/agent/operator-review
 src/app/api/agent/proposals/route.ts	GET /api/agent/proposals POST /api/agent/proposals
 src/app/api/app-status/route.ts	GET /api/app-status
 src/app/api/approvals/pending/route.ts	GET /api/approvals/pending
@@ -125,6 +126,7 @@ src/app/api/loyalty/route.ts	GET /api/loyalty
 src/app/api/markets/ask/route.ts	POST /api/markets/ask
 src/app/api/markets/grants/propose/route.ts	POST /api/markets/grants/propose
 src/app/api/markets/grants/revoke/[grantId]/route.ts	POST /api/markets/grants/revoke/[grantId]
+src/app/api/observability/scheduled-jobs/route.ts	GET /api/observability/scheduled-jobs
 src/app/api/onboarding/funnel-analytics/route.ts	GET /api/onboarding/funnel-analytics
 src/app/api/operational-resilience/evaluations/route.ts	GET /api/operational-resilience/evaluations POST /api/operational-resilience/evaluations
 src/app/api/parties/[id]/mcp-native-passkey-age-exception/route.ts	DELETE /api/parties/[id]/mcp-native-passkey-age-exception GET /api/parties/[id]/mcp-native-passkey-age-exception PUT /api/parties/[id]/mcp-native-passkey-age-exception
@@ -319,6 +321,8 @@ src/app/markets/grants/page.tsx	/markets/grants form form.onSubmit.inline
 src/app/merchants/page.tsx	/merchants MerchantRemovalDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onCancel button.onClick.onConfirm button.onClick.onSave button.onClick.save
 src/app/notifications/page.tsx	/notifications
 src/app/observability/page.tsx	/observability button.onClick.load
+src/app/observability/scheduled-jobs/JobTimeline.tsx	button.onClick.inline
+src/app/observability/scheduled-jobs/page.tsx	/observability/scheduled-jobs button.onClick.inline button.onClick.inline button.onClick.inline
 src/app/observability/stack/page.tsx	/observability/stack
 src/app/observability/traces/page.tsx	/observability/traces button.onClick.inline button.onClick.loadTraces
 src/app/onboarding/analytics/page.tsx	/onboarding/analytics button.onClick.load button.onClick.load button.onClick.load
@@ -400,6 +404,7 @@ src/app/treasury/page.tsx	/treasury
 src/app/treasury/positions/page.tsx	/treasury/positions button.onClick.inline button.onClick.inline
 src/components/agent/AgentDock.tsx	button.onClick.inline button.onClick.inline button.onClick.send
 src/components/agent/AgentInsightsPanel.tsx	button.onClick.inline button.onClick.inline
+src/components/agent/OperatorActions.tsx	button.onClick.clear button.onClick.inline button.onClick.inline button.onClick.load form form.onSubmit.inline
 src/components/agent/OperatorNavigation.tsx	button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
 src/components/agent/OperatorQuery.tsx	form form.onSubmit.run
 src/components/agent/OperatorToolCatalog.tsx	button.onClick.discover button.onClick.inline
@@ -510,5 +515,12 @@ src/components/ui/HumanReference.tsx	button.onClick.inline
 src/components/ui/LoadMoreControl.tsx	button.onClick.onLoadMore
 src/components/ui/Tabs.tsx	button.onClick.inline
 src/components/workqueue/AssignmentControl.tsx	form form.onSubmit.inline
+src/lib/agent/actions/approvals.ts	admin.approvals.agentDecision admin.approvals.amlDecision admin.approvals.inbox admin.approvals.nativeReview admin.approvals.operatorDecision admin.approvals.operatorStatus admin.approvals.strApproval
+src/lib/agent/actions/banking.ts	admin.form.account.close admin.form.account.freeze admin.form.account.unfreeze admin.form.card.activate admin.form.card.block admin.form.card.cancel admin.form.card.resume admin.form.card.suspend admin.form.lending.compliance.decide admin.form.lending.compliance.propose admin.form.lending.policy.decide admin.form.lending.policy.propose
+src/lib/agent/actions/batch.ts	admin.bulk.campaignProgress admin.bulk.clientExposure admin.bulk.closeReview admin.bulk.connections admin.bulk.decide admin.bulk.openReviews admin.bulk.pending admin.bulk.proposeRevocation admin.bulk.proposeUnsuspend admin.bulk.resumeCampaign admin.bulk.revokeConnection admin.bulk.startCampaign admin.bulk.suspend
+src/lib/agent/actions/businessApprovals.ts	admin.approvals.invoiceApproval admin.approvals.mergeDecision admin.approvals.messageDecision admin.approvals.revisionLegalApproval admin.approvals.revisionOwnerApproval admin.approvals.sanctionsReview admin.approvals.styleDecision
+src/lib/agent/actions/campaignForms.ts	admin.form.campaign.activate admin.form.campaign.close admin.form.campaign.enrol admin.form.campaign.pause admin.form.campaign.resume admin.form.campaign.submit admin.form.referral.publish
+src/lib/agent/actions/forms.ts	admin.form.assignment.propose admin.form.grant.propose admin.form.payment.review admin.form.protected.notice admin.form.protected.propose admin.form.protected.request admin.form.protected.withdraw admin.form.referral.draft
+src/lib/agent/actions/identity.ts	admin.approvals.communicationDecide admin.approvals.communicationPending admin.approvals.identityCases admin.approvals.identityConfirm admin.approvals.identityPropose admin.approvals.identityReopen
 src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.reference.open admin.review.open admin.transactions.queue
 src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.pages admin.ui.record admin.ui.search

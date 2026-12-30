@@ -11,6 +11,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { OperatorActions } from '@/components/agent/OperatorActions'
 import { OperatorNavigation } from '@/components/agent/OperatorNavigation'
 import { OperatorToolCatalog } from '@/components/agent/OperatorToolCatalog'
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
@@ -109,6 +110,7 @@ export default function AgentPage() {
       />
 
       <OperatorNavigation />
+      <OperatorActions />
       <OperatorToolCatalog />
 
       {/* Server info chips */}

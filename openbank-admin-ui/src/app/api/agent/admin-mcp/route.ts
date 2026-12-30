@@ -6,17 +6,11 @@ import { callNavigationTool, navigationTools, recordTools } from '@/lib/navigati
 import { callWorkflowTool, workflowTools } from '@/lib/agent/operatorWorkflows'
 import { POST as relay } from '../obo-mcp/route'
 
-export const dynamic = 'force-dynamic'
+import { actionTools, visibleActions, dispatchAction, ActionError } from '@/lib/agent/actions/dispatcher'
+import { operatorCeiling } from '@/lib/agent/actions/delegation'
+import { boundedBody, sameOrigin } from '@/lib/agent/actions/origin'
 
-function sameOrigin(req: NextRequest) {
-  const site = req.headers.get('sec-fetch-site')
-  if (site) return site === 'same-origin'
-  try {
-    return new URL(process.env.NEXTAUTH_URL ?? '').origin === req.headers.get('origin')
-  } catch {
-    return false
-  }
-}
+export const dynamic = 'force-dynamic'
 
 // Embedded profile only. The admin.* namespace is reserved for the BFF. Every
 // service call uses the original OBO relay and its independent live policy checks.
@@ -38,7 +32,7 @@ export async function POST(req: NextRequest) {
     if (!user?.accessToken || user.error) return fail(401, -32001, 'unauthenticated')
     const roles = user.roles ?? []
     if (!hasPermission(roles, 'agent:view') || roles.includes('ROLE_DEMO')) return fail(403, -32001, 'forbidden')
-    const body = await req.clone().json().catch(() => null)
+    const body = await boundedBody(req.clone())
     if (body?.jsonrpc !== '2.0' || typeof body.method !== 'string') return fail(400, -32600, 'invalid_request')
     if (body.method === 'notifications/initialized') return relay(req)
     if (typeof body.id !== 'string' && !Number.isSafeInteger(body.id)) return fail(400, -32600, 'invalid_request')
@@ -55,7 +49,12 @@ export async function POST(req: NextRequest) {
         return fail(502, -32603, 'invalid_catalog')
       }
       if (!hasPermission(roles, 'agent:execute')) return ok({ ...rpc.result, tools: [] })
-      return ok({ ...rpc.result, tools: [...tools, ...navigationTools, ...recordTools(roles), ...workflowTools(roles)] })
+      const identity = user.id && tools.length && visibleActions(roles).length
+        ? await operatorCeiling(user.accessToken, user.id, roles, AbortSignal.timeout(10000)) : null
+      return ok({ ...rpc.result, tools: [
+        ...tools, ...navigationTools, ...recordTools(roles), ...workflowTools(roles),
+        ...(identity ? actionTools(identity.roles) : []),
+      ] })
     }
     if (body.method !== 'tools/call') return fail(400, -32601, 'unknown_method')
     if (!hasPermission(roles, 'agent:execute')) return fail(403, -32001, 'forbidden')
@@ -64,6 +63,12 @@ export async function POST(req: NextRequest) {
     if (typeof name !== 'string' || !name.trim()) return fail(400, -32602, 'invalid_params')
     if (!name.startsWith('admin.')) return relay(req)
     if (!args || typeof args !== 'object' || Array.isArray(args)) return fail(400, -32602, 'invalid_params')
+    if (user.id && visibleActions(roles).some(tool => tool.name === name)) {
+      const structuredContent = await dispatchAction(req, {
+        ...user, id: user.id, accessToken: user.accessToken, roles,
+      }, { name, arguments: args }, 'prepare')
+      return ok({ content: [{ type: 'text', text: JSON.stringify(structuredContent) }], structuredContent })
+    }
     const content = callNavigationTool(name, args, roles)
     if (content) return ok({ content: [{ type: 'text', text: JSON.stringify(content) }], structuredContent: content })
     if (workflowTools(roles).some(tool => tool.name === name)) {
@@ -71,7 +76,8 @@ export async function POST(req: NextRequest) {
       if (result) return ok(result)
     }
     return fail(400, -32602, 'unavailable_or_invalid')
-  } catch {
+  } catch (error) {
+    if (error instanceof ActionError) return fail(error.status, -32003, error.message)
     return fail(502, -32603, 'operator_channel_unavailable')
   }
 }

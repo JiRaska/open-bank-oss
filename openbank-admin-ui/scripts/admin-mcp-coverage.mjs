@@ -22,9 +22,15 @@ export function inspectFile(file, source) {
   }
   if (file.startsWith('src/lib/')) {
     function definition(node) {
-      if (ts.isPropertyAssignment(node) && node.name.getText(tree) === 'name'
-        && ts.isStringLiteral(node.initializer) && node.initializer.text.startsWith('admin.')) {
-        add('embedded', node.initializer.text, node)
+      if (file.startsWith('src/lib/agent/actions/') && ts.isStringLiteral(node)
+        && /^admin\.(form|approvals|bulk)\.[a-zA-Z0-9._-]+$/.test(node.text) && !node.text.endsWith('.')) {
+        add('embedded', node.text, node)
+      } else if (!file.startsWith('src/lib/agent/actions/') && ts.isPropertyAssignment(node) && node.name.getText(tree) === 'name') {
+        const expression = node.initializer
+        const options = ts.isConditionalExpression(expression) ? [expression.whenTrue, expression.whenFalse] : [expression]
+        for (const option of options) {
+          if (ts.isStringLiteral(option) && option.text.startsWith('admin.')) add('embedded', option.text, option)
+        }
       }
       if (ts.isCallExpression(node) && node.expression.getText(tree) === 'workflow'
         && node.arguments.length && ts.isStringLiteral(node.arguments[0])) {
@@ -119,7 +125,9 @@ export function inventory() {
       rows.push(...inspectFile(file, readFileSync(join(root, file), 'utf8')))
     }
   }
-  for (const file of ['src/lib/navigation/operatorMcp.ts', 'src/lib/agent/operatorWorkflows.ts']) {
+  const actions = 'src/lib/agent/actions'
+  const modules = readdirSync(join(root, actions)).filter(path => path.endsWith('.ts')).map(path => actions + '/' + path)
+  for (const file of ['src/lib/navigation/operatorMcp.ts', 'src/lib/agent/operatorWorkflows.ts', ...modules]) {
     rows.push(...inspectFile(file, readFileSync(join(root, file), 'utf8')))
   }
   return [...rows, ...tools('agent'), ...tools('mcp')]

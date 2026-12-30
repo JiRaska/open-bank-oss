@@ -67,6 +67,29 @@ describe('obo-mcp relay (ADR-0224 D4 + D2)', () => {
     vi.restoreAllMocks()
   })
 
+  it('rechecks the live delegation on every action even with a cached exchange', async () => {
+    const fetches = fetchMockSequence()
+    const session = { id: 'sess-1', clientId: 'admin-ui', roles: SESSION.user.roles }
+    vi.stubGlobal('fetch', fetches)
+    await (await route()).POST(req())
+    const { operatorCeiling } = await import('@/lib/agent/actions/delegation')
+    const check = () => operatorCeiling(SESSION.user.accessToken, 'checker', SESSION.user.roles, AbortSignal.timeout(2000))
+    fetches.mockResolvedValueOnce(Response.json(session))
+    expect(await check()).toEqual({ id: session.id, roles: session.roles })
+    const [url, init] = fetches.mock.calls[4]
+    expect(url).toContain('/api/v1/mcp/sessions/current')
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + fakeOboToken())
+    for (const change of [{ id: 'other' }, { clientId: 'other' }, { roles: '[]' }, { roles: [false] }]) {
+      fetches.mockResolvedValueOnce(Response.json({ ...session, ...change }))
+      expect(await check()).toBeNull()
+    }
+    fetches.mockResolvedValueOnce(Response.json({ ...session, roles: ['ROLE_ADMIN'] }))
+    expect(await check()).toEqual({ id: session.id, roles: [] })
+    fetches.mockResolvedValueOnce(new Response(null, { status: 403 }))
+    expect(await check()).toBeNull()
+    expect(fetches).toHaveBeenCalledTimes(11)
+  })
+
   it('404s when the flag is off — the chain is inert by default', async () => {
     vi.stubEnv('OBO_MCP_ENABLED', 'false')
     const res = await (await route()).POST(req())

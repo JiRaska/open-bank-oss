@@ -46,7 +46,7 @@ const SANCTIONED = new Set(['src/lib/services/registry.ts'])
  * list fails. Do not add to it; derive the set from the catalog instead.
  */
 const BASELINE = new Set([
-  'src/app/api/approvals/pending/route.ts',
+  'src/lib/approvals/pendingUpstream.ts',
   'src/app/api/bcp/health/route.ts',
   'src/app/api/customer-360/[partyId]/graph/route.ts',
   'src/app/api/pyrra/summary/route.ts',

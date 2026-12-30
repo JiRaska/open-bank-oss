@@ -198,8 +198,8 @@ The AML register and dispute portfolio keep their original snapshot totals.
 Service tool requests continue through the existing OBO relay. Discover
 under the current operator and execute reviewed reads explicitly. A change
 of operator or roles discards the catalog, form and results. The authority
-for downstream calls remains with the service. Existing approval pages
-own the final human disposition. Track runtime evidence and the remaining
+for downstream calls remains with the service. The console or a native approval page
+own the final human disposition under D7. Track runtime evidence and the remaining
 workflow mappings in #20857.
 
 ### Delivery check
@@ -232,3 +232,72 @@ PolicyFilteredToolCatalog evaluates each candidate on a miss. Require bounded
 fan-out or batch evaluation before fleet expansion. Roll back by disabling
 the embedded profile and reverting the panels. Runtime parity and load
 evidence remain outstanding.
+
+## D7 — Staff forms, batch runs and independent review (partial)
+
+The registry at this revision contains 27 form operations, 13 batch
+operations and 20 approval operations. The independent classification in
+`operator-workflow-inventory.test.ts` counts nine reads, 34 reviewed writes
+and 17 native handoffs. The inbox and case lookup span multiple domains.
+Case lookup counts once as a handoff adapter, irrespective of how many queues
+feed it. Controls outside the registry retain their native behavior.
+
+Extend the embedded profile with typed adapters in the reserved
+`admin.form.`, `admin.bulk.` and `admin.approvals.` families. The underlying
+service owns the transition, role grant, resource scope and maker/checker
+invariant. Each adapter declares a closed schema, a page, a domain permission,
+an effect and any additional conditions on the operator. A specialist needs
+both operator-channel access and the exact native grant. Adding an adapter
+never creates a grant. Reject unknown fields and targets. Never let a model
+supply an actor, bearer, permission, service address or execution method.
+
+- **Admission.** Discover local operations only alongside an admitted service
+  catalog. Check the current OBO token through `GET /api/v1/mcp/sessions/current`.
+  Resolve its subject, live bound session, TTL, client and effective roles in
+  mcp-service. Intersect with the authenticated staff roles. Require recent
+  step-up for action calls and repeat admission during inspection and submission.
+  Domain services receive the staff credential via existing BFF patterns and
+  make the final access decision. The exchanged token stays on the MCP plane.
+  Correlate operator session, action and request with the domain audit. This
+  local adapter path does not propagate an exchanged act chain to a domain API.
+- **Review.** A write via `tools/call` returns a pending ticket with a request
+  ID. No MCP operation can confirm it. System → Agent shows the exact typed
+  arguments and live evidence through a same-origin review handler. The human
+  inspects this data, acknowledges scope and confirms explicitly. The ticket
+  binds the session, actor, grants, authentication, operation and normalized
+  evidence. Refreshing the evidence changes the confirmation challenge.
+  Editing the form discards the preview. Changed evidence, lost grants,
+  expired authentication or a different user invalidate the disposition.
+  The service checks its own concurrency controls and the independent checker.
+  A maker confirming submission never counts as that independent checker.
+- **Bulk scope.** Use service-owned jobs or named proposals. Show the audience
+  reference, version or bounded exposure before a write. Re-read state on
+  disposition. Preserve native limits, pauses and independent approvals.
+  A service accepting work does not establish completion of a batch.
+- **Data and failure modes.** Keep review evidence and the confirmation
+  challenge out of the MCP preparation result. Store pending fingerprints
+  and opaque identifiers in a bounded process-local map for 90 seconds.
+  A restart or replica change can require a new review. Coalesce identical
+  pending drafts within one replica, consume a challenge once and never
+  auto-retry a write. A timeout can follow a committed operation. Reconcile
+  using the request ID and service record before trying again. Cross-replica
+  deduplication and exactly-once effects depend on the domain service.
+  Use the existing OBO switch to disable this profile.
+
+### Alternatives and evidence
+
+A generic BFF replay cannot encode row scope, actor separation, decision
+evidence or safe batch bounds. Reuse typed native handlers. Keep a native
+handoff for a transaction signature, an unbound transition or a decision
+that needs additional evidence. A handoff checks inputs or current state
+and opens a destination. It never completes the underlying write.
+
+Run the inventory check and `npm test -- src/test/operator- src/test/mcp-
+src/test/admin-mcp-route.test.ts src/test/obo-mcp-relay.test.ts` in the UI.
+The registry test compares literal names with actual adapters and checks
+persona reachability, closed inputs and review requirements. Boundary and
+bulk-flow tests exercise roles, expired grants, changed evidence, two tabs,
+independent actors and refusal by the upstream. The service tests exercise
+the current-session contract separately. Record real-realm admission,
+per-domain audit correlation, retention, recovery, load, native handoffs
+and remaining UI controls in #20857 before claiming end-to-end coverage.

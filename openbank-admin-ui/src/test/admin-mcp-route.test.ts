@@ -2,9 +2,11 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
+import { operatorCeiling } from '@/lib/agent/actions/delegation'
 import { POST as relay } from '@/app/api/agent/obo-mcp/route'
 import { POST } from '@/app/api/agent/admin-mcp/route'
 
+vi.mock('@/lib/agent/actions/delegation', () => ({ operatorCeiling: vi.fn() }))
 vi.mock('@/auth', () => ({ auth: vi.fn() }))
 vi.mock('@/app/api/agent/obo-mcp/route', () => ({ POST: vi.fn() }))
 
@@ -184,4 +186,20 @@ it('walks a finite operator catalog with bounded batches and no duplicate or ext
     expect((await POST(request('admin.ui.pages', args))).status).toBe(400)
   }
   expect(relay).not.toHaveBeenCalled()
+})
+
+it('intersects local discovery with the live session and an admitted upstream catalog', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: {
+    id: 'human', roles: ['ROLE_ADMIN'], accessToken: 'staff',
+  } } as never)
+  const list = async (tools: unknown[]) => {
+    vi.mocked(relay).mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: { tools } }) as never)
+    const rpc = await (await POST(request())).json()
+    return rpc.result.tools.filter((entry: { name: string }) => entry.name.startsWith('admin.bulk.'))
+  }
+  expect(await list([])).toHaveLength(0)
+  vi.mocked(operatorCeiling).mockResolvedValueOnce({ id: 'session', roles: [] })
+  expect(await list([{ name: 'read' }])).toHaveLength(0)
+  vi.mocked(operatorCeiling).mockResolvedValueOnce({ id: 'session', roles: ['ROLE_ADMIN'] })
+  expect((await list([{ name: 'read' }])).length).toBeGreaterThan(0)
 })
