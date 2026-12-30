@@ -11,6 +11,7 @@ import com.openbank.factoring.application.port.out.PageRequest
 import com.openbank.factoring.application.port.out.ReceiptUsage
 import com.openbank.factoring.application.port.out.ReceivableFilter
 import com.openbank.factoring.application.port.out.StageTotal
+import com.openbank.factoring.application.port.out.VerifiedCompany
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Receivable
@@ -19,6 +20,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.transaction.Transactional
 import java.time.LocalDate
+import java.util.UUID
 
 private const val MAX_PAGE_SIZE = 100
 private const val MAX_SEARCH_LENGTH = 64
@@ -60,9 +62,20 @@ class FactoringOverviewService @Inject constructor(
         overdue: Boolean,
         search: String?,
         page: PageRequest,
+        facilityId: String? = null,
+        debtorIco: String? = null,
     ): Page<ReceivableRow> {
-        val filter =
-            ReceivableFilter(status, accountingFailed, if (overdue) factoring.businessDate() else null, text(search))
+        require(facilityId == null || debtorIco == null) { "Select one relationship" }
+        require(facilityId == null || UUID.fromString(facilityId).toString() == facilityId) { "Invalid facility" }
+        require(debtorIco == null || debtorIco.matches(Regex("[0-9]{8}"))) { "Invalid debtor" }
+        val filter = ReceivableFilter(
+            status,
+            accountingFailed,
+            if (overdue) factoring.businessDate() else null,
+            text(search),
+            facilityId,
+            debtorIco,
+        )
         val found = paged(page) { store.receivables(filter, it) }
         val blocking = store.unfinishedAccounting(found.items.map { it.id })
             .sortedByDescending { it.status == AccountingStatus.FAILED }
@@ -75,6 +88,12 @@ class FactoringOverviewService @Inject constructor(
         factoring.receivable(receivableId)
         return store.accountingOf(receivableId)
     }
+
+    @Transactional
+    fun debtorUsage(identifiers: List<String>) = store.debtorUsage(identifiers)
+
+    @Transactional
+    fun company(verified: VerifiedCompany) = store.company(verified)
 
     @Transactional
     fun facilities(page: PageRequest): Page<FacilityUsage> = paged(page, store::facilities)

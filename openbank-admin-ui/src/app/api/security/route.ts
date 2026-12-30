@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { hasPermission } from '@/lib/auth/roles'
 import { auth } from '@/auth'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { classifySecurityReportFreshness, parseSecurityReportTimestamp } from '@/lib/security/reportFreshness'
@@ -25,7 +26,7 @@ import { parseSecurityEnvelope } from '@/lib/security/summary'
 //      (OPENBANK_SECURITY_REPORT, mirrors the SBOM-bundle pattern), or
 //   2. a read-only GET against a deployed scanner's `/report` (if configured).
 //
-// Contract (ADR-0056 graceful degradation): ALWAYS HTTP 200 with a typed envelope
+// Contract (ADR-0056 graceful degradation): after authorization, HTTP 200 with a typed envelope
 //   { available: true,  report }                              — have a report
 //   { available: false, reason: 'not_deployed'|'unreachable'|'error', detail? }
 // so the page degrades through <DataUnavailable> and never leaks a raw status.
@@ -74,7 +75,7 @@ async function fromBundle(): Promise<NextResponse | null> {
   }
 }
 
-async function fromScanner(): Promise<NextResponse | null> {
+async function fromScanner(accessToken?: string): Promise<NextResponse | null> {
   const resolved = await scannerBase()
   const { base } = resolved
   if (!base) {
@@ -86,7 +87,6 @@ async function fromScanner(): Promise<NextResponse | null> {
   // read needs the operator's Keycloak bearer relayed server-side — exactly like the generic
   // /api/svc proxy does. Without it the scanner answered 401 and this route surfaced
   // "scanner HTTP 401" on a healthy, deployed service.
-  const accessToken = (await auth())?.user?.accessToken
   if (!accessToken) {
     const payload: Unavailable = { available: false, reason: 'unauthorized' }
     return NextResponse.json(payload, { status: 200 })
@@ -135,7 +135,10 @@ async function fromScanner(): Promise<NextResponse | null> {
 }
 
 export async function GET() {
-  const [bundle, scanner] = await Promise.all([fromBundle(), fromScanner()])
+  const user = (await auth())?.user
+  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if (!hasPermission(user.roles ?? [], 'security:view')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  const [bundle, scanner] = await Promise.all([fromBundle(), fromScanner(user.accessToken)])
   if (bundle && scanner) {
     const [bundleBody, scannerBody] = await Promise.all([
       bundle.clone().json().catch(() => null),

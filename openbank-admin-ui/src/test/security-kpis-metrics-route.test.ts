@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 
 // /api/security/kpis/metrics — Prometheus text exposition over the same snapshot
 // as /api/security/kpis. The invariants that must never blur:
-//   * always HTTP 200, even with no snapshot (scrape target stays up);
+//   * authorized scrapes return HTTP 200, even with no snapshot (scrape target stays up);
 //   * unavailable collectors are OMITTED, never emitted as 0 — a 0 would read as
 //     "no overdue credentials" and disarm the alerts that consume these series;
 //   * every emitted series carries the const team="security" label.
@@ -19,6 +19,7 @@ let tmpDir: string
 
 beforeEach(async () => {
   vi.resetModules()
+  vi.stubEnv('SECURITY_KPI_SCRAPE_TOKEN', 'test-scrape')
   delete process.env.OPENBANK_EVIDENCE_STORE_URL
   delete process.env.OPENBANK_SECURITY_KPIS_SNAPSHOT_URL
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kpis-metrics-'))
@@ -28,12 +29,15 @@ afterEach(() => {
   delete process.env.OPENBANK_SECURITY_KPIS
   delete process.env.OPENBANK_EVIDENCE_STORE_URL
   delete process.env.OPENBANK_SECURITY_KPIS_SNAPSHOT_URL
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
 async function loadGet() {
   const { GET } = await import('@/app/api/security/kpis/metrics/route')
-  return GET
+  return () => GET(new Request('https://example.test/api/security/kpis/metrics', {
+    headers: { Authorization: 'Bearer test-scrape' },
+  }))
 }
 
 async function scrape(fileContents: string | null): Promise<{ status: number; body: string; contentType: string }> {
@@ -59,6 +63,18 @@ const FULL_SNAPSHOT = {
 }
 
 describe('GET /api/security/kpis/metrics', () => {
+  it('requires its own scrape credential even with a browser cookie', async () => {
+    const { GET } = await import('@/app/api/security/kpis/metrics/route')
+    const request = (authorization: string) => new Request('https://example.test/api/security/kpis/metrics', {
+      headers: { authorization, cookie: 'session=demo' },
+    })
+    for (const header of ['', 'Bearer test-denied', 'Bearer wrong']) {
+      expect((await GET(request(header))).status).toBe(403)
+    }
+    vi.stubEnv('SECURITY_KPI_SCRAPE_TOKEN', '')
+    expect((await GET(request('Bearer test-scrape'))).status).toBe(403)
+  })
+
   it('scrapes the independently published snapshot using its original timestamp', async () => {
     const collectedAt = new Date(Date.now() - 60_000).toISOString()
     const snapshot = { ...FULL_SNAPSHOT, generatedAt: collectedAt }

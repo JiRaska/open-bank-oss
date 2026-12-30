@@ -4,6 +4,8 @@
 
 'use client'
 import Link from 'next/link'
+import { useInitialRoles } from '@/components/auth/InitialRolesContext'
+import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { GitBranch, BookOpen, Network, FileCode, Shield, ShieldAlert, Cloud, ScrollText, ShieldCheck, LayoutGrid, Smartphone, Bluetooth, Fingerprint, FileSignature, Radar, Scale, QrCode, Bot } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { bi, type Bilingual } from '@/lib/i18n/bilingual'
@@ -209,7 +211,8 @@ function buildSections(bpmnCount: number): HubSection[] {
 
 export function DocsHub({ bpmnCount }: { bpmnCount: number }) {
   const { t } = useLanguage()
-  const sections = buildSections(bpmnCount)
+  const roles = useInitialRoles() ?? []
+  const sections = buildSections(bpmnCount).filter(section => pathAllowedByRoles(section.href, roles))
   return (
     <div>
       <DocsPageHeader

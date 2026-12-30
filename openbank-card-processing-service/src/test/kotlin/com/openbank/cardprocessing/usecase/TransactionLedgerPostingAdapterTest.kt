@@ -17,6 +17,7 @@ import com.openbank.clients.transaction.model.TransactionResponse
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.quarkus.oidc.client.OidcClientException
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.core.Response
@@ -203,6 +204,31 @@ class TransactionLedgerPostingAdapterTest {
         assertThat(result.outcome).isEqualTo(PostingOutcome.FAILED)
         assertThat(result.detail).isEqualTo("POSTING_FAILED")
         Unit
+    }
+
+    @Test
+    fun `a token issuer outage fails the posting and a retry keeps the original clearing key`() {
+        val sent = mutableListOf<InitiateTransactionRequest>()
+        val booked = TransactionResponse(id = UUID.randomUUID(), status = "COMPLETED")
+        every { client.initiateTransaction(capture(sent)) } returnsMany listOf(
+            Uni.createFrom().failure<Response>(OidcClientException("token issuer unreachable")),
+            Uni.createFrom().item(ok(TransactionResponse::class.java, booked)),
+        )
+        val adapter = TransactionLedgerPostingAdapter(client, clock, postingEnabled = true)
+        val auth = authorization("CZK")
+        val key = "oidc-replay"
+        val ledgerKey = CardClearingLedgerKey.of(auth.id, key)
+
+        val failed = runBlocking { adapter.postClearedSpend(auth, 1_000, key) }
+        assertThat(failed.outcome).isEqualTo(PostingOutcome.FAILED)
+        assertThat(failed.transactionId).isNull()
+        assertThat(failed.detail).isEqualTo("POSTING_FAILED")
+        assertThat(sent).hasSize(1)
+
+        val replay = runBlocking { adapter.postClearedSpend(auth, 1_000, key) }
+        assertThat(replay.outcome).isEqualTo(PostingOutcome.POSTED)
+        assertThat(replay.transactionId).isEqualTo(booked.id)
+        assertThat(sent.map { it.idempotencyKey }).containsExactly(ledgerKey, ledgerKey)
     }
 
     @Test

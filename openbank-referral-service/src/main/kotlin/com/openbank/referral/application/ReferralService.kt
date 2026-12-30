@@ -43,11 +43,11 @@ private const val DEFAULT_WINDOW_DAYS = 30L
 /** Fallback when `openbank.referral.link-base-url` is not configured (e.g. tests). */
 internal const val DEFAULT_LINK_BASE_URL = "https://app.open-bank.tech/r/"
 
-@ApplicationScoped
 // One use-case class mirrors the referral surface. The published-programme read added for the
 // catalogue (#7198) is the 11th function, and detekt's threshold FIRES AT 11 rather than above it.
 // Splitting a read that shares the repository and the clock with the rest of the surface would add
 // a class to satisfy a counter, not a boundary.
+@ApplicationScoped
 @Suppress("TooManyFunctions")
 class ReferralService(
     private val programs: ReferralProgramRepository,
@@ -224,7 +224,7 @@ class ReferralService(
         if (invite.status != InviteStatus.ISSUED) {
             throw ReferralConflictException("invite is not attributable", ReferralConflictReason.NOT_ATTRIBUTABLE)
         }
-        val attributed = invites.attribute(invite.id, refereePartyId, now)
+        val attributed = invites.attribute(invite, refereePartyId, now)
         audit.append("INVITE_ATTRIBUTED", attributed.id, actor, "referee=$refereePartyId", now)
         return attributed
     }
@@ -245,9 +245,6 @@ class ReferralService(
         val invite = invites.findByToken(hash(token)) ?: throw ReferralNotFoundException("invite not found")
         val program = programs.find(invite.programId) ?: throw ReferralNotFoundException("program not found")
         if (program.qualifyingEvent != eventName) throw ReferralConflictException("event does not qualify this program")
-        if (invite.status != InviteStatus.ATTRIBUTED || invite.refereePartyId == null) {
-            throw ReferralConflictException("invite must be attributed before qualification")
-        }
         return qualifyAttributed(invite, program, eventId, actor)
     }
 
@@ -264,8 +261,12 @@ class ReferralService(
         eventId: String,
         actor: String,
     ): ReferralReward {
-        val refereePartyId = checkNotNull(invite.refereePartyId) { "invite ${invite.id} has no referee" }
+        // Erasure closes the invite. A replay may still read its existing reward, never create another.
         rewards.findByInviteAndEvent(invite.id, eventId)?.let { return it }
+        val refereePartyId = invite.refereePartyId
+        if (invite.status != InviteStatus.ATTRIBUTED || refereePartyId == null) {
+            throw ReferralConflictException("invite must be attributed before qualification")
+        }
         val now = Instant.now(clock)
         val reward = ReferralReward(
             id = Ids.newId(),

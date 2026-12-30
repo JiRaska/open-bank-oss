@@ -44,6 +44,7 @@ allowed_reasons contains "operator-kyb-review" if {
 	role in input.principal.roles
 	startswith(input.action, "kyb.")
 	not startswith(input.action, "kyb.statutory-representation.")
+    input.action != "kyb.factoring-identity.read"
 	# Ongoing-monitoring decisions and the four-eyes exit are the KYC reviewer's alone
 	# (rules.yaml matrix, #16028); the staff prefix must not reach them.
 	not startswith(input.action, "kyb.monitoring.")
@@ -84,4 +85,18 @@ allowed_reasons contains "delegation-inspects-statutory-attestation" if {
     input.principal.service_account == true
     machine_named("service-account-openbank-delegation")
     input.action == "kyb.statutory-representation.inspect"
+}
+
+# This action ends in .read. Withhold it from the generic operator and compliance
+# grants in this service's bundle, as well as from the KYB staff prefix above.
+operator_read_any_excluded(action) if {
+    action == "kyb.factoring-identity.read"
+}
+
+allowed_reasons contains "factoring-inspects-entity-registration" if {
+    input.action == "kyb.factoring-identity.read"
+    input.principal.type == "HUMAN"
+    input.principal.service_account == true
+    "ROLE_API" in input.principal.roles
+    machine_named("service-account-openbank-factoring")
 }

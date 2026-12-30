@@ -213,12 +213,24 @@ class AuditInvestigationJourneyE2E {
     @Test
     @Order(6)
     @TestSecurity(user = "edge-proxied-customer", roles = ["ROLE_OPERATOR"])
-    fun `6 - the grantor's own access log shows metadata only, never the payload`() {
+    fun `6 - the grantor's own access log shows neutral categories only, never the payload`() {
+        val own = entry(
+            grantorId,
+            "CUSTOMER_ACTION",
+            "CUSTOMER_PAYMENT_INITIATED",
+            grantorId,
+            "2026-10-06T08:00:00Z",
+            "payments.domestic",
+        )
+        onEventLoop { repository.save(own) }
+
+        // The two seeded entries about the grantor are not on the customer's list.
         given().get("/api/v1/audit/customer/$grantorId").then()
             .statusCode(200)
-            .body("", hasSize<Any>(2))
-            .body("[0].eventType", equalTo("card.details.viewed"))
-            .body("[0].actorType", equalTo("HUMAN"))
+            .body("", hasSize<Any>(1))
+            .body("[0].eventType", equalTo("PAYMENT"))
+            .body("[0].actorType", nullValue())
+            .body("[0].sourceService", equalTo("openbank"))
             .body("[0].payload", nullValue())
             .body("[0].correlationId", nullValue())
     }

@@ -109,7 +109,7 @@ export default function IncidentsPage() {
     CONTAINED: t('Omezený', 'Contained'), RESOLVED: t('Vyřešený', 'Resolved'), CLOSED: t('Uzavřený', 'Closed'),
   }[value])
   const failureDetail = failure === 'unauthorized'
-    ? t('Vaše role nemá oprávnění zobrazit registr. Požádejte správce o přístup system:view.', 'Your role cannot view this register. Ask an administrator for system:view access.')
+    ? t('Vaše role nemá oprávnění zobrazit registr. Požádejte správce o přístup security:view.', 'Your role cannot view this register. Ask an administrator for security:view access.')
     : failure === 'not_deployed'
       ? t('Zdroj incidentů není nasazen. To není důkaz, že incidenty neexistují.', 'The incident source is not deployed. This is not evidence that no incidents exist.')
       : failure === 'discovery_unavailable'
@@ -120,7 +120,7 @@ export default function IncidentsPage() {
           ? t('Registr překročil bezpečný limit 500 incidentů. Pro úplnou evidenci použijte užší filtr.', 'The register exceeds the safe 500-incident limit. Use a narrower filter for complete evidence.')
         : t('Zdroj incidentů momentálně neodpovídá. Zobrazená data mohou být starší.', 'The incident source is not responding. Displayed data may be older.')
 
-  return <AuthGuard permission="system:view"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
+  return <AuthGuard permission="security:view"><div style={{ padding: '28px 32px', maxWidth: 1400 }}>
     <PageHeader icon={<ShieldAlert size={20} aria-hidden="true" />} title={t('ICT incidenty', 'ICT incidents')}
       subtitle={t('DORA registr · od detekce po regulatorní důkaz', 'DORA register · from detection to regulatory evidence')}
       actions={<button type="button" onClick={() => void load()} disabled={loading} aria-busy={loading} aria-label={t('Obnovit ICT incidenty', 'Refresh ICT incidents')} className="btn btn-secondary btn-sm"><RefreshCw aria-hidden="true" size={13} className={loading ? 'animate-spin' : undefined} /> {t('Obnovit', 'Refresh')}</button>} />

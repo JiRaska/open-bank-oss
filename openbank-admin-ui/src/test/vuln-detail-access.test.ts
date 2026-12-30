@@ -16,15 +16,15 @@ const as = (...roles: string[]) => auth.mockResolvedValue({ user: { roles } })
 beforeEach(() => auth.mockReset())
 
 describe('vulns:detail', () => {
-  it('belongs to the roles that operate the estate, never to demo', () => {
-    expect([...PERMISSIONS['vulns:detail']].sort()).toEqual([ROLES.ADMIN, ROLES.OPERATOR].sort())
+  it('belongs only to admins', () => {
+    expect([...PERMISSIONS['vulns:detail']].sort()).toEqual([ROLES.ADMIN])
   })
 
-  it.each([[ROLES.DEMO], [ROLES.VIEWER], [ROLES.COMPLIANCE]])('%s gets totals only', async role => {
+  it.each([[ROLES.DEMO], [ROLES.VIEWER], [ROLES.COMPLIANCE]])('%s cannot read totals or details', async role => {
     as(role)
-    const summary = await (await (await import('@/app/api/security/vulns/summary/route')).GET()).json()
-    expect(summary.counts.critical).toBe(3)
-    expect(summary).not.toHaveProperty('zones')
+    const summary = await (await import('@/app/api/security/vulns/summary/route')).GET()
+    expect(summary.status).toBe(403)
+    expect(await summary.json()).toEqual({ error: 'forbidden' })
     expect((await (await import('@/app/api/security/vulns/findings/route')).GET()).status).toBe(403)
     for (const path of ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']) expect(pathAllowedByRoles(path, [role])).toBe(false)
   })
@@ -33,11 +33,11 @@ describe('vulns:detail', () => {
     expect(readFileSync('src/components/layout/Header.tsx', 'utf8')).toContain("canOpenDetail={hasPermission(roles, 'vulns:detail')}")
   })
 
-  it('an operator gets zones and findings', async () => {
-    as(ROLES.OPERATOR)
+  it('an admin gets zones and findings', async () => {
+    as(ROLES.ADMIN)
     expect(await (await (await import('@/app/api/security/vulns/summary/route')).GET()).json()).toHaveProperty('zones')
     expect((await (await import('@/app/api/security/vulns/findings/route')).GET()).status).toBe(200)
-    expect(hasPermission([ROLES.OPERATOR], 'vulns:detail') && pathAllowedByRoles('/security/vulnerabilities', [ROLES.OPERATOR])).toBe(true)
+    expect(hasPermission([ROLES.ADMIN], 'vulns:detail') && pathAllowedByRoles('/security/vulnerabilities', [ROLES.ADMIN])).toBe(true)
   })
 })
 
@@ -52,7 +52,7 @@ it('reads sanitized remediation aggregates only after detail authorization', asy
     as(ROLES.DEMO)
     expect((await GET()).status).toBe(403)
     expect(readFile).not.toHaveBeenCalled()
-    as(ROLES.OPERATOR)
+    as(ROLES.ADMIN)
     const result = await (await GET()).json()
     expect(result.remediation['30d'].mitigate).toEqual(empty)
     expect(result.remediation.scope).toBeUndefined()
