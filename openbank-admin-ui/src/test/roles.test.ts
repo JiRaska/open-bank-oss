@@ -120,6 +120,12 @@ describe('hasPermission', () => {
     expect(hasPermission([ROLES.OPERATOR], 'approvals:view')).toBe(true)
     expect(hasPermission([ROLES.VIEWER, ROLES.DEMO], 'sanctions:view')).toBe(false)
     expect(hasPermission([ROLES.VIEWER], 'sanctions:view')).toBe(true)
+    expect(hasPermission([ROLES.VIEWER, ROLES.DEMO], 'statutory-returns:view')).toBe(false)
+    expect(hasPermission([ROLES.VIEWER], 'statutory-returns:view')).toBe(true)
+    expect(hasPermission([ROLES.OPERATOR, ROLES.DEMO], 'legal:protected-read')).toBe(false)
+    expect(hasPermission([ROLES.OPERATOR], 'legal:protected-read')).toBe(true)
+    expect(hasPermission([ROLES.OPERATOR, ROLES.DEMO], 'kyc:view')).toBe(false)
+    expect(hasPermission([ROLES.OPERATOR], 'kyc:view')).toBe(true)
     expect(hasPermission([ROLES.COMPLIANCE, ROLES.DEMO], 'operational-resilience:view')).toBe(false)
     expect(hasPermission([ROLES.COMPLIANCE], 'operational-resilience:view')).toBe(true)
     // Demo must never gain a write-capable permission, regardless of what view access it holds.

@@ -473,6 +473,32 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   if (permission === 'feedback:view' && roles.includes(ROLES.DEMO)) return false
   if (permission === 'legal:elevate' && roles.includes(ROLES.DEMO)) return false
   if (permission === 'regulatory:view' && roles.includes(ROLES.DEMO)) return false
+  // Docker/local demo also holds ADMIN/OPERATOR/COMPLIANCE/AUDITOR. Keep leftover PII,
+  // KYC, legal, statutory and write surfaces closed even when those extra roles are present.
+  if (roles.includes(ROLES.DEMO) && (
+    permission.startsWith('legal:')
+    || permission === 'kyc:view' || permission === 'kyc:approve'
+    || permission === 'pid:view'
+    || permission === 'identity-cases:view'
+    || permission === 'business-onboarding:view'
+    || permission === 'statutory-returns:view' || permission === 'statutory-returns:operate'
+    || permission === 'submission-register:view'
+    || permission === 'notifications:view'
+    || permission === 'templates:view' || permission === 'templates:edit'
+    || permission === 'communication:templates:view'
+    || permission === 'communication:templates:manage'
+    || permission === 'communication:templates:publish'
+    || permission === 'parties:create' || permission === 'accounts:create'
+    || permission === 'referral:program:create' || permission === 'referral:program:publish'
+    || permission === 'lending:compliance:view' || permission === 'lending:risk:view'
+    || permission === 'lending:decline-review:manage'
+    || permission === 'ledger-backfill:view'
+    || permission === 'treasury:view' || permission === 'treasury:nostro:read'
+    || permission === 'treasury:reference:read'
+    || permission === 'balance-sheet:view'
+    || permission === 'system:config'
+    || permission === 'game:view'
+  )) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -724,6 +750,13 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/corep')
     || relayPrefix(upstreamPath, '/api/v1/protected-account-requests')
     || relayPrefix(upstreamPath, '/api/v1/card-tokens')
+    || relayPrefix(upstreamPath, '/api/v1/settlements')
+    || relayPrefix(upstreamPath, '/api/v1/legal-cases')
+    || relayPrefix(upstreamPath, '/api/v1/legal-replies')
+    || relayPrefix(upstreamPath, '/api/v1/legal-inbox')
+    || relayPrefix(upstreamPath, '/api/v1/admin-elevations')
+    || relayPrefix(upstreamPath, '/api/v1/anacredit')
+    || relayPrefix(upstreamPath, '/api/v1/wealth')
     || upstreamPath.includes('/tax-facts')
     || upstreamPath.includes('/approvals')
     || upstreamPath.includes('/documents')
@@ -773,12 +806,19 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/api/iaops/agents' || canonical.startsWith('/api/iaops/agents/')
     || canonical === '/api/closings' || canonical.startsWith('/api/closings/')
     || canonical.startsWith('/api/loyalty/party/')
+    || canonical === '/cards/tokens' || canonical.startsWith('/cards/tokens/')
+    || canonical === '/cards/disputes' || canonical.startsWith('/cards/disputes/')
+    || canonical === '/iaops/cases' || canonical.startsWith('/iaops/cases/')
+    || canonical === '/iaops/agents' || canonical.startsWith('/iaops/agents/')
+    || canonical === '/iaops/flaky-test-hunter' || canonical.startsWith('/iaops/flaky-test-hunter/')
+    || canonical === '/legal-process' || canonical.startsWith('/legal-process/')
   )) {
     return false
   }
   const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
   if (roles.includes(ROLES.DEMO) && relay && (
-    relay[1] === 'pid-service' || relay[1] === 'customer-edge' || demoBlockedRelay(relay[2] || '/')
+    relay[1] === 'pid-service' || relay[1] === 'customer-edge' || relay[1] === 'legal-process-service'
+    || demoBlockedRelay(relay[2] || '/')
   )) {
     return false
   }
