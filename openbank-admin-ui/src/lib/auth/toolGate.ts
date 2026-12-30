@@ -66,10 +66,14 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *     when the edge forwards the original URI. Grafana Viewer can also POST
  *     arbitrary PromQL to `/api/ds/query`, so the same series, any `__name__`
  *     matcher, Tempo traces, and the Grafana 13 dashboard list (which returns
- *     full board JSON) are refused. Grafana browse still uses search. Grafana
- *     itself stays reachable. Engineering Pulse may still read snapshot age
- *     (`openbank_security_kpi_generated_timestamp_seconds`).
- *   - Pyrra: read-only by construction — there is nothing to restrict.
+ *     full board JSON) are refused. Label-only Prometheus selectors are refused
+ *     because `{job="observability/openbank-services"}` returns audit-chain
+ *     values without naming the series. Grafana browse still uses search.
+ *     Grafana itself stays reachable. Engineering Pulse may still read snapshot
+ *     age (`openbank_security_kpi_generated_timestamp_seconds`).
+ *   - Pyrra: the UI stays reachable. Pyrra v0.10 forwards browser PromQL through
+ *     `prometheus.v1.PrometheusService`, so ROLE_DEMO query bodies are inspected
+ *     with the same series deny as Grafana.
  *   - Alertmanager: DENIED, and it is the exception because it has no role model at
  *     all. Its UI is its API: anything that can load the page can silence or expire
  *     an alert on the whole platform. There is no read-only Alertmanager to offer,
@@ -114,8 +118,9 @@ const DEMO_DENIED_GRAFANA_QUERY = [
   /openbank:audit_/,
   /kyverno_/,
   /namespace\s*=~?\s*["'][^"']*falco/,
-  /team\s*=~?\s*["']security["']/,
+  /team\s*=~?/,
   /__name__\s*=~?/,
+  /falco/i,
   /Security(?:FuzzCoverageRegression|CredentialRotationOverdue|ThreatModelStale|DependabotCriticalOpenOld)/,
   /AuditChain(?:Broken|NeverVerified|VerificationStale)/,
   /FalcoCriticalRuntimeDetection/,
@@ -186,14 +191,67 @@ function grafanaQueryHaystacks(text: string): string[] {
   return haystacks
 }
 
+function namespaceRegexMatchesFalco(haystack: string): boolean {
+  const matcher = /namespace\s*=~\s*["']([^"']+)["']/g
+  for (const match of haystack.matchAll(matcher)) {
+    try {
+      if (new RegExp(`^(?:${match[1]})$`).test("falco")) return true
+    } catch {
+      return true
+    }
+  }
+  return false
+}
+
+function isLokiDatasource(datasource: unknown): boolean {
+  if (!datasource || typeof datasource !== "object") return false
+  const value = datasource as { type?: unknown; uid?: unknown }
+  return value.type === "loki" || value.uid === "loki"
+}
+
+function prometheusLabelOnlySelector(expr: string): boolean {
+  // `{job="…"}` has no metric name, so Prometheus returns every matching series,
+  // including audit-chain. LogQL uses the same braces and is excluded by caller.
+  return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(expr) && !expr.includes("|")
+}
+
+function prometheusExprsDeniedForDemo(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text) as unknown
+    const exprs: string[] = []
+    const walk = (value: unknown): void => {
+      if (!value || typeof value !== "object") return
+      if (Array.isArray(value)) {
+        for (const item of value) walk(item)
+        return
+      }
+      const obj = value as { expr?: unknown; query?: unknown; datasource?: unknown }
+      if (typeof obj.expr === "string" && !isLokiDatasource(obj.datasource)) exprs.push(obj.expr)
+      if (typeof obj.query === "string" && !obj.expr) exprs.push(obj.query)
+      for (const item of Object.values(obj)) walk(item)
+    }
+    walk(parsed)
+    return exprs.some(prometheusLabelOnlySelector)
+  } catch {
+    return prometheusLabelOnlySelector(text)
+  }
+}
+
 /** True when a Grafana URI or query body names a series ROLE_DEMO must not read. */
 export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefined>): boolean {
   return parts.some(part => {
     if (!part) return false
-    return grafanaQueryHaystacks(part).some(haystack =>
-      DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)),
-    )
+    const haystacks = grafanaQueryHaystacks(part)
+    if (haystacks.some(haystack => DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)))) {
+      return true
+    }
+    if (haystacks.some(namespaceRegexMatchesFalco)) return true
+    return prometheusExprsDeniedForDemo(part)
   })
+}
+
+function pyrraPrometheusQuery(originalUri: string | null | undefined): boolean {
+  return !!originalUri && originalUri.includes("PrometheusService")
 }
 
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
@@ -239,6 +297,12 @@ export async function decideToolAccess(
     grafanaUriDeniedForDemo(originalUri) || grafanaQueryDeniedForDemo(originalUri, requestBody)
   )) {
     return "forbidden"
+  }
+
+  // Pyrra Query/QueryRange is a Prometheus proxy. A missing body cannot be
+  // inspected, so ROLE_DEMO fails closed on that RPC.
+  if (tool === "pyrra" && roles.includes("ROLE_DEMO") && pyrraPrometheusQuery(originalUri)) {
+    if (!requestBody || grafanaQueryDeniedForDemo(originalUri, requestBody)) return "forbidden"
   }
 
   return "allow"

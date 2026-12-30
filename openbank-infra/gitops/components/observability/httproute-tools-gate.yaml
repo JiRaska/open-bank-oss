@@ -137,6 +137,10 @@ spec:
   extAuth:
     failOpen: false
     headersToExtAuth: [cookie]
+    # Pyrra Query/QueryRange forwards browser PromQL. The demo gate inspects
+    # that body with the same series deny as Grafana. Match the route 1Mi buffer.
+    bodyToExtAuth:
+      maxRequestBytes: 1048576
     http:
       backendRefs:
         - name: admin-ui

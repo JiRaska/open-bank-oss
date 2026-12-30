@@ -333,6 +333,62 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     )).status).toBe(200)
   })
 
+  it('403s the demo account on remaining Grafana selector bypasses and Pyrra PromQL', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    const teamRegexQuery = JSON.stringify({
+      queries: [{ expr: '{team=~"sec.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', teamRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const jobOnlyQuery = JSON.stringify({
+      queries: [{ expr: '{job="observability/openbank-services"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', jobOnlyQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoRegexQuery = JSON.stringify({
+      queries: [{ expr: '{namespace=~"fal.+"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoJobQuery = JSON.stringify({
+      queries: [{ expr: '{job="falco"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoJobQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const lokiBoardQuery = JSON.stringify({
+      queries: [{ expr: '{namespace="pension"} |~ "(?i)error|exception"', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', lokiBoardQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    const pyrraPath = '/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/Query'
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'openbank_security_kpi_netpol_coverage_pct' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'sum(rate(http_server_requests_seconds_count[5m]))' })),
+      ctx('pyrra'),
+    )).status).toBe(200)
+    expect((await envoy.POST(envoyReq(pyrraPath, 'POST', ''), ctx('pyrra'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq('/api/gate/pyrra/tools/pyrra/'), ctx('pyrra'))).status).toBe(200)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'openbank_security_kpi_netpol_coverage_pct' })),
+      ctx('pyrra'),
+    )).status).toBe(200)
+  })
+
   it('403s the demo account on alertmanager and an unknown tool — never a login loop', async () => {
     vi.mocked(auth).mockResolvedValue(session(['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_DEMO']))
     const am = await (await envoyRoute()).GET(envoyReq('/api/gate/alertmanager/tools/alertmanager/'), ctx('alertmanager'))
@@ -525,7 +581,7 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
       expect(policy, `no SecurityPolicy targets ${route.metadata.name}`).toBeDefined()
       expect(policy.spec.extAuth.http.path).toBe(`/api/gate/${tool}`)
       expect(gateTools).toContain(tool)
-      if (tool === 'grafana') {
+      if (tool === 'grafana' || tool === 'pyrra') {
         expect(policy.spec.extAuth.bodyToExtAuth?.maxRequestBytes).toBe(1048576)
       } else {
         expect(policy.spec.extAuth.bodyToExtAuth).toBeUndefined()

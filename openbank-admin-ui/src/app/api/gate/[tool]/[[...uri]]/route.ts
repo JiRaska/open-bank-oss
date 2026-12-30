@@ -31,8 +31,9 @@ export const dynamic = "force-dynamic"
  * property the nginx `?tool=` had — and the remainder is the browser's URI, used only as
  * the post-login destination and only when it stays under that tool's own prefix.
  *
- * Envoy issues the check with the ORIGINAL method. The Grafana policy also forwards the
- * request body (`bodyToExtAuth`) so ROLE_DEMO query inspection can read POST /api/ds/query.
+ * Envoy issues the check with the ORIGINAL method. The Grafana and Pyrra policies also
+ * forward the request body (`bodyToExtAuth`) so ROLE_DEMO query inspection can read
+ * Grafana `/api/ds/query` and Pyrra `PrometheusService` PromQL.
  * Every method answers.
  * Matched by `src/proxy.ts` but selectively passed through before console authentication
  * and trailing-slash canonicalization: the middleware's own redirect would not carry the
