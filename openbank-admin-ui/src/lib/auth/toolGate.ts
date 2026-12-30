@@ -70,6 +70,8 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *     because `{job="observability/openbank-services"}` returns audit-chain
  *     values without naming the series. LogQL pipelines that never spell Falco
  *     (`{pod!~"nomatch"} | json`, `{namespace="kyverno"}`) are refused too.
+ *     A LogQL selector without an allowlisted namespace is refused, so a
+ *     filename or app matcher cannot read those streams either.
  *     Unfiltered `ALERTS` is refused; the NOC board excludes Security, AuditChain,
  *     Falco, and Kyverno alert names. Grafana alerting APIs are refused.
  *     Grafana browse still uses search. Grafana itself stays reachable.
@@ -235,6 +237,24 @@ function alertsDeniedForDemo(haystack: string): boolean {
   return !DEMO_NOC_ALERT_EXCLUSION.test(text)
 }
 
+function logqlSelectorDeniedForDemo(haystack: string): boolean {
+  // A LogQL stream selector is `{labels}` with no metric name in front. Any label
+  // other than an allowlisted namespace can select Falco or Kyverno streams.
+  const text = haystack.replace(/\\"/g, "\"")
+  try {
+    const parsed = JSON.parse(text) as unknown
+    if (parsed && typeof parsed === "object") return false
+  } catch {
+    // Query text also arrives as a raw PromQL/LogQL URI, not only as JSON.
+  }
+  const selector = /(?:^|[^a-zA-Z0-9_:])\{([^{}]+)\}/g
+  for (const match of text.matchAll(selector)) {
+    const inner = match[1] ?? ""
+    if (!/\bnamespace\s*(?:=|=~)/.test(inner)) return true
+  }
+  return false
+}
+
 function isLokiDatasource(datasource: unknown): boolean {
   if (!datasource || typeof datasource !== "object") return false
   const value = datasource as { type?: unknown; uid?: unknown }
@@ -283,6 +303,7 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
       return true
     }
     if (inspected.some(namespaceSelectorDeniedForDemo)) return true
+    if (inspected.some(logqlSelectorDeniedForDemo)) return true
     return haystacks.some(prometheusExprsDeniedForDemo)
   })
 }

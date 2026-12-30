@@ -457,6 +457,20 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', rumServiceQuery),
       ctx('grafana'),
     )).status).toBe(200)
+    const filenameCatchAll = JSON.stringify({
+      queries: [{ expr: '{filename=~".+"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', filenameCatchAll),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoAppLogs = JSON.stringify({
+      queries: [{ expr: '{app="kyverno"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoAppLogs),
+      ctx('grafana'),
+    )).status).toBe(403)
     expect((await envoy.POST(
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ''),
       ctx('grafana'),
