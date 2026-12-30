@@ -24,6 +24,7 @@ COPY requirements.txt /tmp/requirements.txt
 RUN set -eu; \
     apt-get update; \
     apt-get -y upgrade; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata; \
     python -m pip uninstall -q -y --root-user-action=ignore uWSGI; \
     apt-get -y purge libxml2; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*; \
@@ -36,6 +37,7 @@ RUN set -eu; \
 USER app:app
 # Guard: the application starts with these libraries, and no binary lost a shared library.
 RUN set -eu; \
+    python -c 'from zoneinfo import ZoneInfo; ZoneInfo("UTC")'; \
     SECRET_KEY=build python -c 'import os, django; os.environ["DJANGO_SETTINGS_MODULE"] = "glitchtip.settings"; django.setup(); import glitchtip.asgi'; \
     find /usr/local/lib/python3.14/site-packages -name '*.so' -exec ldd {} + 2>/dev/null > /tmp/ldd; \
     if grep 'not found' /tmp/ldd; then exit 1; fi; \
