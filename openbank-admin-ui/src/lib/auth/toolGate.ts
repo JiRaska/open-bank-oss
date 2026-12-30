@@ -177,6 +177,18 @@ function decodeGrafanaPathname(pathname: string): string {
   return current
 }
 
+function grafanaProxyPathHasApi(pathname: string, apiPath: string): boolean {
+  // `.+` between `/datasources/proxy/` and the Prometheus catalog API is polynomial
+  // on a URI that repeats that prefix. Scan the decoded path instead.
+  const proxyAt = pathname.indexOf("/datasources/proxy/")
+  if (proxyAt < 0) return false
+  const rest = pathname.slice(proxyAt + "/datasources/proxy/".length)
+  const apiAt = rest.indexOf(apiPath)
+  if (apiAt < 0) return false
+  const after = rest.slice(apiAt + apiPath.length)
+  return after === "" || after.startsWith("/")
+}
+
 /** True when a Grafana original URI names a dashboard ROLE_DEMO must not open. */
 export function grafanaUriDeniedForDemo(originalUri: string | null | undefined): boolean {
   if (!originalUri) return false
@@ -188,8 +200,9 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
   // Metric names and metadata enumerate the same security series the query deny hides.
   // Label values for a named label, such as postgres `cluster`, stay reachable.
-  if (/\/datasources\/proxy\/.+\/api\/v1\/(?:metadata|labels)(?:\/|$)/.test(pathname)) return true
-  if (/\/datasources\/proxy\/.+\/api\/v1\/label\/__name__\/values(?:\/|$)/.test(pathname)) return true
+  if (grafanaProxyPathHasApi(pathname, "/api/v1/metadata")) return true
+  if (grafanaProxyPathHasApi(pathname, "/api/v1/labels")) return true
+  if (grafanaProxyPathHasApi(pathname, "/api/v1/label/__name__/values")) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
