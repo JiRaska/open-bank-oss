@@ -433,6 +433,8 @@ class Enrollment:
                 "UPDATE model_company SET state='CLOSED' WHERE id=?", (row[1],)
             )
         if row[0]:
-            if row[2] == "ENROLLED":
+            # Retry after CANCELLED must still drop ROLE_CUSTOMER if the first
+            # enrolled offboarding failed after the invitation row was closed.
+            if row[2] in ("ENROLLED", "CANCELLED"):
                 self.iam.unassign_customer(row[0])
             self.iam.erase_user(row[0])

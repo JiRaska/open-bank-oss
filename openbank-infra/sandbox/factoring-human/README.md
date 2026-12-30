@@ -67,7 +67,8 @@ clock describes elapsed age in this pilot. It does not impose policy on a shared
    action email cannot complete against an erased, disabled identity. Do not keep cancelled
    invitation PII after that erase. If cancellation or expiry races with identity creation,
    keep the resulting subject for reconciliation. Retry cancellation after a failed provider
-   erase. Never re-send a reservation with an ambiguous provider result.
+   erase or a failed customer-role removal. Never re-send a reservation with an ambiguous
+   provider result.
 3. Use a fresh staging database. Existing pre-review schemas cannot mark a company verified.
    Keep previously prepared companies pending until fresh verification. Operator-side
    Enrollment.reconcile_company requires an enrolled invitation and an active company from

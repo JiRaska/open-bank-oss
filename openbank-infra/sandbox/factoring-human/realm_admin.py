@@ -93,6 +93,12 @@ class RealmAdmin:
         )
 
     def unassign_customer(self, subject):
+        subject = canonical_id(subject)
+        mappings = self.request(
+            "GET", "/users/" + subject + "/role-mappings/realm", 200
+        ).json()
+        if not any(item.get("name") == "ROLE_CUSTOMER" for item in mappings):
+            return
         role = self.request("GET", "/roles/ROLE_CUSTOMER", 200).json()
         if (
             role["name"] != "ROLE_CUSTOMER"
@@ -102,7 +108,7 @@ class RealmAdmin:
             raise ValueError("invalid customer role")
         self.request(
             "DELETE",
-            "/users/" + canonical_id(subject) + "/role-mappings/realm",
+            "/users/" + subject + "/role-mappings/realm",
             204,
             [{"id": role["id"], "name": role["name"]}],
         )

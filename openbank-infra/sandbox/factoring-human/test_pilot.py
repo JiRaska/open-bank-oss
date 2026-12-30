@@ -198,6 +198,7 @@ class IsolatedPilot(unittest.TestCase):
         self.enroll()
         role_id = str(uuid.uuid4())
         self.client.request.side_effect = [
+            self.response(200, [{"name": "ROLE_CUSTOMER"}]),
             self.response(
                 200,
                 {
@@ -211,14 +212,53 @@ class IsolatedPilot(unittest.TestCase):
             self.response(204),
         ]
         self.lab.cancel(self.person)
-        methods = [call.args[0] for call in self.client.request.call_args_list[-3:]]
-        self.assertEqual(methods, ["GET", "DELETE", "PUT"])
+        methods = [call.args[0] for call in self.client.request.call_args_list[-4:]]
+        self.assertEqual(methods, ["GET", "GET", "DELETE", "PUT"])
         self.assertEqual(
             self.db.execute("SELECT state FROM invitations").fetchone(), ("CANCELLED",)
         )
         self.assertEqual(
             self.db.execute("SELECT state FROM model_company").fetchone(), ("CLOSED",)
         )
+
+    def test_enrolled_cancel_retry_removes_the_customer_role_after_a_failed_unassign(self):
+        self.enroll()
+        role_id = str(uuid.uuid4())
+        self.client.request.side_effect = [
+            self.response(200, [{"name": "ROLE_CUSTOMER"}]),
+            self.response(
+                200,
+                {
+                    "name": "ROLE_CUSTOMER",
+                    "id": role_id,
+                    "composite": False,
+                    "clientRole": False,
+                },
+            ),
+            RuntimeError("pilot provider did not confirm operation"),
+        ]
+        with self.assertRaises(RuntimeError):
+            self.lab.cancel(self.person)
+        self.assertEqual(
+            self.db.execute("SELECT state FROM invitations").fetchone(), ("CANCELLED",)
+        )
+        self.client.request.side_effect = [
+            self.response(200, [{"name": "ROLE_CUSTOMER"}]),
+            self.response(
+                200,
+                {
+                    "name": "ROLE_CUSTOMER",
+                    "id": role_id,
+                    "composite": False,
+                    "clientRole": False,
+                },
+            ),
+            self.response(204),
+            self.response(204),
+        ]
+        self.lab.cancel(self.person)
+        methods = [call.args[0] for call in self.client.request.call_args_list[-4:]]
+        self.assertEqual(methods, ["GET", "GET", "DELETE", "PUT"])
 
     def test_reconcile_expired_closes_open_invitations(self):
         self.send()
