@@ -116,7 +116,7 @@ async function proxy(
   }
   // Dedicated security and audit BFFs already deny ROLE_DEMO. This relay used to
   // skip those gates and forward the session bearer to the same evidence APIs.
-  const relayPermission = permissionForRelay(service, upstreamPath)
+  const relayPermission = permissionForRelay(upstreamPath)
   if (relayPermission) {
     const access = await requireApiPermission(relayPermission)
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })

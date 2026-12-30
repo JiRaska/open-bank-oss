@@ -94,6 +94,8 @@ describe('generic BFF SBOM relay', () => {
       { service: 'security-scanner-service', path: ['api', 'v1', 'security', 'report'] },
       { service: 'security-scanner-service', path: ['api', 'v1', 'ict-incidents'] },
       { service: 'audit-service', path: ['api', 'v1', 'audit', 'integrity'] },
+      { service: 'vuln-intel-watcher', path: ['api', 'v1', 'vuln-intel-watcher', 'findings'] },
+      { service: 'agent-service', path: ['agent', 'chat'] },
     ]
     for (const item of cases) {
       const req = new NextRequest(`http://localhost/api/svc/${item.service}/${item.path.join('/')}`)

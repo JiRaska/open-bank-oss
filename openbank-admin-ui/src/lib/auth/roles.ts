@@ -451,6 +451,8 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'vulns:detail' || permission === 'posture-reports:view') {
     if (roles.includes(ROLES.DEMO) || !roles.includes(ROLES.ADMIN)) return false
   }
+  // Demo stays out of the agent cockpit even if a local realm also grants ADMIN.
+  if (permission === 'agent:view' && roles.includes(ROLES.DEMO)) return false
   // A public demo session must not read the audit trail even if a local realm also
   // grants ADMIN/AUDITOR/COMPLIANCE. Gitops demo is VIEWER+DEMO and already lacks audit:view.
   if (permission === 'audit:view' && roles.includes(ROLES.DEMO)) return false
@@ -590,24 +592,30 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
 ]
 
 /** Permission the generic `/api/svc` relay must enforce for a canonical upstream path. */
-export function permissionForRelay(service: string, upstreamPath: string): Permission | undefined {
+export function permissionForRelay(upstreamPath: string): Permission | undefined {
   if (upstreamPath === '/q/openbank/sbom' || upstreamPath.startsWith('/q/openbank/sbom/')) {
     return 'security:view'
   }
-  if (service === 'security-scanner-service' || service === 'openbank-security-scanner') {
-    // `/info` is deliberate PermitAll capability metadata, not scan evidence.
-    if (upstreamPath === '/api/v1/security/info' || upstreamPath.startsWith('/api/v1/security/info/')) {
-      return undefined
-    }
-    if (upstreamPath === '/api/v1/security' || upstreamPath.startsWith('/api/v1/security/')
-      || upstreamPath === '/api/v1/ict-incidents' || upstreamPath.startsWith('/api/v1/ict-incidents/')
-      || upstreamPath === '/api/v2/ict-incidents' || upstreamPath.startsWith('/api/v2/ict-incidents/')) {
-      return 'security:view'
-    }
+  // `/info` is deliberate PermitAll capability metadata, not scan evidence.
+  if (upstreamPath === '/api/v1/security/info' || upstreamPath.startsWith('/api/v1/security/info/')) {
+    return undefined
   }
-  if ((service === 'audit-service' || service === 'openbank-audit-service')
-    && (upstreamPath === '/api/v1/audit' || upstreamPath.startsWith('/api/v1/audit/'))) {
+  if (upstreamPath === '/api/v1/security' || upstreamPath.startsWith('/api/v1/security/')
+    || upstreamPath === '/api/v1/ict-incidents' || upstreamPath.startsWith('/api/v1/ict-incidents/')
+    || upstreamPath === '/api/v2/ict-incidents' || upstreamPath.startsWith('/api/v2/ict-incidents/')) {
+    return 'security:view'
+  }
+  if (upstreamPath === '/api/v1/audit' || upstreamPath.startsWith('/api/v1/audit/')) {
     return 'audit:view'
+  }
+  if (upstreamPath === '/api/v1/vuln-intel-watcher/findings'
+    || upstreamPath.startsWith('/api/v1/vuln-intel-watcher/findings/')
+    || upstreamPath === '/api/v1/vuln-intel-watcher/run'
+    || upstreamPath.startsWith('/api/v1/vuln-intel-watcher/run/')) {
+    return 'vulns:detail'
+  }
+  if (upstreamPath === '/agent/chat' || upstreamPath.startsWith('/agent/chat/')) {
+    return 'agent:view'
   }
   return undefined
 }
@@ -617,7 +625,7 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
   if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(canonical)) return 'security:view'
   const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
   if (relay) {
-    const permission = permissionForRelay(relay[1], relay[2] || '/')
+    const permission = permissionForRelay(relay[2] || '/')
     if (permission) return permission
   }
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined

@@ -104,6 +104,8 @@ describe('hasPermission', () => {
     expect(hasPermission([ROLES.DEMO], 'audit:view')).toBe(false)
     expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'audit:view')).toBe(false)
     expect(hasPermission([ROLES.ADMIN], 'audit:view')).toBe(true)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'agent:view')).toBe(false)
+    expect(hasPermission([ROLES.OPERATOR], 'agent:view')).toBe(true)
     expect(hasPermission([ROLES.DEMO], 'delegations:view')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'notifications:view')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'regulatory:view')).toBe(false)

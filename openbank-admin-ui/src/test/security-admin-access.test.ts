@@ -63,6 +63,11 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/svc/audit-service/api/v1/audit/integrity', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/audit-service/api/v1/audit/integrity', [ROLES.AUDITOR])).toBe(true)
     expect(pathAllowedByRoles('/audit', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/vuln-intel-watcher/api/v1/vuln-intel-watcher/findings', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/vuln-intel-watcher/api/v1/vuln-intel-watcher/findings', [ROLES.ADMIN])).toBe(true)
+    expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.OPERATOR])).toBe(true)
   })
 
   it('hides the destinations in navigation and keeps demo system access', () => {
