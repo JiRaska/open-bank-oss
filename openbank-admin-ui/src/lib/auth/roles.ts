@@ -6,6 +6,7 @@
 // Aligned with EBA ICT Risk, PSD2, AML 5AMLD, CNB requirements
 
 import { canonicalPathname } from '@/lib/auth/canonicalPath'
+import { demoRelayOpen } from '@/lib/services/registry'
 
 export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
@@ -697,6 +698,17 @@ function demoBlockedPartyRelay(upstreamPath: string): boolean {
   return true
 }
 
+/** Whole-service demo deny. Health stays reachable so the system board can still probe. */
+export function demoBlockedRelayService(service: string, upstreamPath: string): boolean {
+  if (upstreamPath === '/q/health' || upstreamPath.startsWith('/q/health/')) return false
+  // Bare `/api/v1` is not a board path; VIEWER screens call a named resource under it.
+  if (upstreamPath === '/api/v1' || upstreamPath === '/api/v1/') return true
+  // Party directory lives only on party-service. The same path on any other
+  // allowlisted board would otherwise skip the nested-party deny.
+  if (relayPrefix(upstreamPath, '/api/v1/parties') && service !== 'party-service') return true
+  return !demoRelayOpen(service)
+}
+
 /** Evidence relays that stay open to staff roles the page permissions do not cover. */
 export function demoBlockedRelay(upstreamPath: string): boolean {
   return relayPrefix(upstreamPath, '/api/v1/aml')
@@ -812,12 +824,13 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/iaops/agents' || canonical.startsWith('/iaops/agents/')
     || canonical === '/iaops/flaky-test-hunter' || canonical.startsWith('/iaops/flaky-test-hunter/')
     || canonical === '/legal-process' || canonical.startsWith('/legal-process/')
+    || canonical.startsWith('/lending/applications')
   )) {
     return false
   }
   const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
   if (roles.includes(ROLES.DEMO) && relay && (
-    relay[1] === 'pid-service' || relay[1] === 'customer-edge' || relay[1] === 'legal-process-service'
+    demoBlockedRelayService(relay[1], relay[2] || '/')
     || demoBlockedRelay(relay[2] || '/')
   )) {
     return false
