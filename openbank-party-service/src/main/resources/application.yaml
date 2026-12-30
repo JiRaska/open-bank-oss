@@ -388,9 +388,10 @@ openbank:
     #   plaintext -> as before; needs no key
     #   dual      -> writes both; needs the key, and the backfill may run
     #   encrypted -> writes the ciphertext only; only after the backfill reports 0 unverified rows
+    # After V35 this image refuses to start unless the mode is encrypted.
     # Rollout and rollback: docs/runbooks/0038-party-tax-id-encryption.md
     tax-id:
-      storage-mode: "${PARTY_TAX_ID_STORAGE_MODE:plaintext}"
+      storage-mode: "${PARTY_TAX_ID_STORAGE_MODE:encrypted}"
       index-pepper: "${PARTY_TAX_ID_INDEX_PEPPER:}"
       openbao:
         address: "${PARTY_TAX_ID_OPENBAO_ADDRESS:}"

@@ -36,9 +36,8 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 ### Minimalizace dat
 
 - **`parties.tax_id` obsahuje identifikátor, který zadal zákazník nebo operátor, a u české fyzické osoby je to rodné číslo.** Co se ukládá, určuje `openbank.party.tax-id.storage-mode` (#16898):
-  - `plaintext` (výchozí): čitelná hodnota, tak jako dosud.
-  - `dual`: čitelná hodnota a šifrovaný text (OpenBao Transit, vázaný na id party) a klíčovaný blind index. Používá se, než backfill zašifruje starší řádky.
-  - `encrypted`: nové řádky mají jen šifrovaný text a index. Starší řádky si čitelnou hodnotu drží, dokud ji neodstraní pozdější migrace.
+  - `plaintext` a `dual` zůstávají v kódu dřívějších kroků zavedení, ale toto vydání už použilo `V35` a odmítne start, pokud režim není `encrypted`.
+  - `encrypted`: nové řádky mají jen šifrovaný text a index. `V35` odstraní ověřenou čitelnou hodnotu a pozdější zápis ji nevrátí.
 - Čitelnou hodnotu vrací jediné čtení, export podle čl. 15. Eventy, obrazovky pro zaměstnance, export podle čl. 20, logy ani analytika ji nenesou.
 - Je-li nastaven pepper pro rodná čísla, party-service ukládá i blind index rodného čísla (`rc_blind_index`) pro deduplikaci. Bez pepperu index ani deduplikace nejsou.
 - `pid-service` drží rodné číslo jen jako blind index. Sloupec `birth_number_encrypted` existuje, ale žádný kód ho neplní.

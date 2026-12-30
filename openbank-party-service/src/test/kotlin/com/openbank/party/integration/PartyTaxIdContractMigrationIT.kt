@@ -31,7 +31,10 @@ class PartyTaxIdContractMigrationIT {
 
     class Profile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
-        override fun getConfigOverrides() = mapOf("openbank.outbox.dispatch-enabled" to "false")
+        override fun getConfigOverrides() = mapOf(
+            "openbank.outbox.dispatch-enabled" to "false",
+            "openbank.party.tax-id.storage-mode" to "encrypted",
+        )
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
                 PostgresRedpandaTestResource::class.java,

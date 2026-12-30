@@ -106,7 +106,7 @@ Flyway, immutable forward-only scripts (`db/migration/`):
 | `party_id` | pseudonymous identifier |
 | `pep_flag`, `risk_rating`, `fatca_status`, `crs_status` | special compliance metadata |
 
-The service data classification is **restricted** (`governance.yaml`). `tax_id` may contain a **birth number (rodné číslo)** and is stored in clear until the encryption rollout completes; see `06-compliance.md`, Data minimisation.
+The service data classification is **restricted** (`governance.yaml`). `tax_id` may contain a **birth number (rodné číslo)**. After `V35` the clear value is gone and the service starts only in `encrypted` mode; see `06-compliance.md`, Data minimisation.
 
 | Column (V32) | Content |
 |---|---|
