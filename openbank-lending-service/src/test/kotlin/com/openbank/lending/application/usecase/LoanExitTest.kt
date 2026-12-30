@@ -350,6 +350,51 @@ class LoanExitTest {
         assertThat(accruals.intents.values.single().completed).isTrue()
     }
 
+    /** A begun accrual on a quoted loan: unfinishedAccrual leaves the loan ACTIVE. */
+    private fun unfinishedQuotedAccrual(interest: String = "120.00"): PreparedAccrualPosting {
+        val sent = unfinishedAccrual(interest)
+        loan = loan.copy(status = LoanStatus.SETTLEMENT_QUOTED)
+        return sent
+    }
+
+    @Test
+    fun `a settlement finishes a begun accrual before it posts the quoted amounts`() {
+        val sent = unfinishedQuotedAccrual()
+
+        assertThat(settle().status).isEqualTo(LoanStatus.CLOSED)
+
+        assertThat(accrued.values).containsExactly(sent)
+        assertThat(accruals.intents.values.single().completed).isTrue()
+        assertThat(accrualTaints).containsExactly(false)
+        assertThat(amounts()).isEqualTo(
+            mapOf(
+                "settle-${quote.id}-principal" to eur("12000.00"),
+                "settle-${quote.id}-compensation" to eur("120.00"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a settlement stays open while the ledger refuses a begun accrual and a retry finishes both`() {
+        val sent = unfinishedQuotedAccrual()
+        refusal = { IllegalStateException("no answer from internal-host") }
+
+        val incomplete = terminationRefusal(catchThrowable { settle() })
+
+        assertThat(incomplete.status).isEqualTo(503)
+        assertThat(incomplete.entity.toString()).contains("SETTLEMENT_INCOMPLETE").doesNotContain("internal-host")
+        assertThat(loan.status).isEqualTo(LoanStatus.SETTLEMENT_QUOTED)
+        assertThat(receipts.exits.getValue(loan.id).completedAt).isNull()
+        assertThat(booked).describedAs("nothing of the exit before the accrual is finished").isEmpty()
+        refusal = { null }
+
+        assertThat(settle().status).isEqualTo(LoanStatus.CLOSED)
+
+        assertThat(accrued.values).containsExactly(sent)
+        assertThat(accruals.intents.values.single().completed).isTrue()
+        assertThat(amounts()).containsKeys("settle-${quote.id}-principal", "settle-${quote.id}-compensation")
+    }
+
     @Test
     fun `the amounts are committed before the first posting`() {
         var openAtFirstCall: Boolean? = null

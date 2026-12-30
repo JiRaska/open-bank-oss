@@ -1353,6 +1353,19 @@ depend on the ledger. The accrual is finished, always with real origin, before t
 An accrual that recognizes more interest than the days drawn earned is booked in full and not reversed,
 whether it was finished before the withdrawal or by it.
 
+## 2026-12-30 — Settlement finishes a begun accrual before it closes the loan
+
+No new caller, action, credential, topic or outbound service. A settlement used to skip the
+accrual finish that a withdrawal already runs, so an intent the pass had begun could still
+complete after the loan closed, because `complete()` does not re-check the freeze.
+
+- **Tampering / integrity.** Settlement now finishes every begun accrual, always with real
+  origin, before it posts the quoted amounts. The quote itself is unchanged: finishing the
+  accrual books the installment interest the pass already committed, it does not rewrite the
+  settlement principal or compensation.
+- **Concurrency.** The open exit still refuses a new accrual. A retry or the recovery job
+  finishes the same stored intent, then the same settlement references.
+
 ## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
 
 Lending keeps deciding every repayment. A background job decides it again with the signed product IR of the

@@ -123,6 +123,43 @@ class LoanExitIT {
     }
 
     @Test
+    fun `a settlement finishes a begun accrual before it closes the loan`() {
+        val f = fixture()
+        unfinishedAccrual(f)
+        assertThat(step(f, "settlement-quote").statusCode).isEqualTo(201)
+
+        val settled = step(f, "settle")
+
+        assertThat(settled.statusCode).describedAs(settled.asString()).isEqualTo(200)
+        assertThat(status(f)).isEqualTo("CLOSED")
+        assertThat(booked(f, PostingKind.INTEREST_ACCRUAL)).isEqualByComparingTo("10.00")
+        val open = "SELECT count(*) FROM lending_accrual_progress WHERE loan_id = ? AND completed_at IS NULL"
+        assertThat(count(open, f.loan)).isZero()
+        assertThat(count("SELECT count(*) FROM installment WHERE loan_id = ? AND interest_accrued", f.loan))
+            .isEqualTo(1)
+    }
+
+    @Test
+    fun `a settlement stays open while the ledger refuses a begun accrual and a retry finishes both`() {
+        val f = fixture()
+        val accrual = unfinishedAccrual(f)
+        assertThat(step(f, "settlement-quote").statusCode).isEqualTo(201)
+        ledger.failOnce += accrual.reference
+
+        val refused = step(f, "settle")
+
+        assertThat(refused.statusCode).describedAs(refused.asString()).isEqualTo(503)
+        assertThat(refused.jsonPath().getString("error")).isEqualTo("SETTLEMENT_INCOMPLETE")
+        assertThat(status(f)).isEqualTo("SETTLEMENT_QUOTED")
+        assertThat(booked(f, PostingKind.SETTLEMENT)).isZero()
+        assertThat(step(f, "settle").statusCode).isEqualTo(200)
+        assertThat(status(f)).isEqualTo("CLOSED")
+        assertThat(booked(f, PostingKind.INTEREST_ACCRUAL)).isEqualByComparingTo("10.00")
+        val open = "SELECT count(*) FROM lending_accrual_progress WHERE loan_id = ? AND completed_at IS NULL"
+        assertThat(count(open, f.loan)).isZero()
+    }
+
+    @Test
     fun `two settle requests at once close the loan once`() {
         repeat(CONCURRENT_ROUNDS) {
             val f = quoted()

@@ -197,16 +197,15 @@ class TerminationService(
     }
 
     /**
-     * Finishes the accruals a withdrawal counted as recognized, before it can complete: afterwards the accrual
-     * pass no longer takes the loan up. None can begin any more, because the exit is open. Never synthetic,
-     * whatever the exit is: the pass began them, and an accrual begun by a repayment comes with a pending
-     * repayment, which refuses the exit.
+     * Finishes every accrual that has already begun, before the exit can complete: afterwards the accrual
+     * pass no longer takes the loan up. None can begin any more, because the exit is open. A withdrawal
+     * counts those accruals as recognized when it decides the charge; a settlement's quote is independent
+     * of them, and still must not close the loan over an unfinished intent. Never synthetic, whatever the
+     * exit is: the pass began them, and an accrual begun by a repayment comes with a pending repayment,
+     * which refuses the exit.
      */
-    private fun finishAccruals(exit: LoanExit): Uni<Unit> = if (exit.kind == LoanExitKind.WITHDRAWAL) {
+    private fun finishAccruals(exit: LoanExit): Uni<Unit> =
         withTaint(synthetic = false) { accruals.finishAccruals(exit.loanId, ledger, clock) }
-    } else {
-        Uni.createFrom().item(Unit)
-    }
 
     /**
      * Runs [work] with the stored origin, for an exit that of the request that decided it, whoever retries it, so
