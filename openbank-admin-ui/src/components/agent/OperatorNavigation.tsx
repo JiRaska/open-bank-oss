@@ -30,6 +30,7 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
     'admin.accounts.queue': t('Seznam účtů', 'Account queue'),
     'admin.transactions.queue': t('Seznam transakcí', 'Transaction queue'),
     type: t('Typ', 'Type'),
+    'admin.reference.open': t('Dokument nebo pracovní prostor', 'Document or workspace'),
     'admin.review.open': t('Otevřít k přezkoumání', 'Open for review'),
     area: t('Oblast přezkoumání', 'Review area'),
     entity: t('Typ záznamu', 'Record type'),

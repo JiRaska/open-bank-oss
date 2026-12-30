@@ -57,3 +57,15 @@ it('opens a review without accepting a disposition or forwarding a decision', as
   expect(await callWorkflowTool(name, { area: 'settlement', id, approve: true }, admin)).toBeNull()
   expect(await callWorkflowTool(name, { area: '/accounts', id }, admin)).toBeNull()
 })
+
+it('resolves a bounded reference with no path or action suffix', async () => {
+  const name = 'admin.reference.open'
+  const admin = ['ROLE_ADMIN']
+  const result = await callWorkflowTool(name, { area: 'adr', id: '0224-mcp' }, admin)
+  expect(result?.structuredContent.href).toBe('/docs/adr/0224-mcp')
+  for (const bad of ['..', '../aml', '%2f', 'foo?save=true', 'a#b', '', 'x'.repeat(201)]) {
+    expect(await callWorkflowTool(name, { area: 'adr', id: bad }, admin)).toBeNull()
+  }
+  expect(await callWorkflowTool(name, { area: 'settlement', id }, admin)).toBeNull()
+  expect(await callWorkflowTool(name, { area: 'agent', id }, ['ROLE_COMPLIANCE'])).toBeNull()
+})

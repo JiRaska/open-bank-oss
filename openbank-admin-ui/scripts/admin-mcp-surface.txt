@@ -510,5 +510,5 @@ src/components/ui/HumanReference.tsx	button.onClick.inline
 src/components/ui/LoadMoreControl.tsx	button.onClick.onLoadMore
 src/components/ui/Tabs.tsx	button.onClick.inline
 src/components/workqueue/AssignmentControl.tsx	form form.onSubmit.inline
-src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.review.open admin.transactions.queue
+src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.reference.open admin.review.open admin.transactions.queue
 src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.record admin.ui.search

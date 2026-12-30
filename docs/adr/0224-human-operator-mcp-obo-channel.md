@@ -188,6 +188,8 @@ The AML register and dispute portfolio keep their original snapshot totals.
 | `admin.ui.record` | Select a reviewed record kind and a UUID within the operator's destinations |
 | `admin.accounts.queue` | Prepare account status and type in the saved view |
 | `admin.transactions.queue` | Prepare transaction status and type in the saved view |
+| `admin.review.open` | Review a typed approval, balance-sheet snapshot or other permitted record |
+| `admin.reference.open` | Resolve a bounded document or operations identifier within a fixed route |
 | `admin.aml.queue` | Select status, risk, assignment and ordering in the register |
 | `admin.aml.case` | Open one case by validated UUID |
 | `admin.disputes.queue` | Filter the disputes portfolio by status and service deadline |
