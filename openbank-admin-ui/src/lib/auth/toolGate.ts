@@ -155,12 +155,28 @@ function grafanaOriginalPath(originalUri: string): string | null {
   }
 }
 
+function decodeGrafanaPathname(pathname: string): string {
+  // Envoy can forward a percent-encoded dashboard UID. Grafana then decodes it
+  // and serves the denied board, so the gate must decode before matching.
+  let current = pathname
+  for (let i = 0; i < 5; i++) {
+    try {
+      const next = decodeURIComponent(current)
+      if (next === current) return current
+      current = next
+    } catch {
+      return current
+    }
+  }
+  return current
+}
+
 /** True when a Grafana original URI names a dashboard ROLE_DEMO must not open. */
 export function grafanaUriDeniedForDemo(originalUri: string | null | undefined): boolean {
   if (!originalUri) return false
   const path = grafanaOriginalPath(originalUri)
   if (!path) return false
-  const pathname = path.split("?")[0] ?? path
+  const pathname = decodeGrafanaPathname(path.split("?")[0] ?? path)
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
   const match = pathname.match(GRAFANA_UID_PATH)
@@ -331,16 +347,18 @@ function prometheusExprsDeniedForDemo(text: string): boolean {
   try {
     const parsed = JSON.parse(text) as unknown
     const exprs: string[] = []
-    const walk = (value: unknown): void => {
+    const walk = (value: unknown, inheritedDatasource?: unknown): void => {
       if (!value || typeof value !== "object") return
       if (Array.isArray(value)) {
-        for (const item of value) walk(item)
+        for (const item of value) walk(item, inheritedDatasource)
         return
       }
       const obj = value as { expr?: unknown; query?: unknown; datasource?: unknown }
-      if (typeof obj.expr === "string" && !isLokiDatasource(obj.datasource)) exprs.push(obj.expr)
-      if (typeof obj.query === "string" && !obj.expr) exprs.push(obj.query)
-      for (const item of Object.values(obj)) walk(item)
+      // Grafana can put the datasource on the request, not on each query.
+      const datasource = obj.datasource ?? inheritedDatasource
+      if (typeof obj.expr === "string" && !isLokiDatasource(datasource)) exprs.push(obj.expr)
+      if (typeof obj.query === "string" && !obj.expr && !isLokiDatasource(datasource)) exprs.push(obj.query)
+      for (const item of Object.values(obj)) walk(item, datasource)
     }
     walk(parsed)
     return exprs.some(prometheusLabelOnlySelector)
