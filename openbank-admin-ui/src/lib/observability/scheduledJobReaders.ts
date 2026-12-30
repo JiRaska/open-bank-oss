@@ -99,32 +99,50 @@ async function kubernetes(signal: AbortSignal): Promise<ScheduledJob[]> {
   })
 }
 
-// One bounded snapshot per replica. Neither operator tokens nor decisions enter this cache.
-// A replica restart discards it. A failed refresh has a short negative TTL.
-async function capture(): Promise<ScheduledJobsSnapshot> {
-  const signal = AbortSignal.timeout(4500)
-  const [owners, cron] = await Promise.allSettled([ownerJobs(signal), kubernetes(signal)])
-  const observedAt = new Date().toISOString()
-  function source(kind: JobSource, result: PromiseSettledResult<ScheduledJob[]>): ScheduledJobSourceSnapshot {
-    if (result.status === 'rejected') return { source: kind, state: 'unavailable', jobs: [] }
-    const jobs = result.value.filter(row => row.key.source === kind)
-    return { source: kind, state: jobs.length ? 'available' : 'empty', jobs }
-  }
-  return { observedAt, sources: [
-    source('QUARKUS', owners), source('KUBERNETES', cron), source('TEMPORAL', owners),
-  ] }
+// Cache the two PromQL batches independently. Quarkus and Temporal are projections
+// of the same owner metrics. Neither a session nor a policy decision is cached.
+interface Batch {
+  jobs: ScheduledJob[] | undefined
+  observedAt: number
+  expiresAt: number
 }
 
-let cached: ScheduledJobsSnapshot | undefined
-let expiresAt = 0
-let pending: Promise<ScheduledJobsSnapshot> | undefined
+function cachedBatch(read: (signal: AbortSignal) => Promise<ScheduledJob[]>) {
+  async function refresh(): Promise<Batch> {
+    const jobs = await read(AbortSignal.timeout(4500)).catch(() => undefined)
+    const observedAt = Date.now()
+    const ttl = jobs === undefined ? 15_000 : 60_000
+    return { jobs, observedAt, expiresAt: observedAt + ttl }
+  }
 
-export function readJobSnapshot(): Promise<ScheduledJobsSnapshot> {
-  if (cached && Date.now() < expiresAt) return Promise.resolve(cached)
-  pending ??= capture().then(snapshot => {
-    cached = snapshot
-    expiresAt = Date.now() + (snapshot.sources.some(item => item.state === 'unavailable') ? 15000 : 60000)
-    return snapshot
-  }).finally(() => { pending = undefined })
-  return pending
+  let cached: Batch | undefined
+  let pending: Promise<Batch> | undefined
+  return () => {
+    if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached)
+    pending ??= refresh().then(batch => {
+      cached = batch
+      return batch
+    }).finally(() => { pending = undefined })
+    return pending
+  }
+}
+
+const readOwners = cachedBatch(ownerJobs)
+const readCron = cachedBatch(kubernetes)
+
+function source(kind: JobSource, batch: Batch): ScheduledJobSourceSnapshot {
+  if (batch.jobs === undefined) return { source: kind, state: 'unavailable', jobs: [] }
+  const jobs = batch.jobs.filter(row => row.key.source === kind)
+  return {
+    source: kind, state: jobs.length ? 'available' : 'empty',
+    observedAt: new Date(batch.observedAt).toISOString(), jobs,
+  }
+}
+
+export async function readJobSnapshot(): Promise<ScheduledJobsSnapshot> {
+  const [owners, cron] = await Promise.all([readOwners(), readCron()])
+  return {
+    observedAt: new Date(Math.max(owners.observedAt, cron.observedAt)).toISOString(),
+    sources: [source('QUARKUS', owners), source('KUBERNETES', cron), source('TEMPORAL', owners)],
+  }
 }

@@ -70,6 +70,6 @@ export function retainSnapshots(next: ScheduledJobsSnapshot,
   return { ...next, sources: next.sources.map(source => {
     const prior = previous?.sources.find(item => item.source === source.source)
     if (source.state !== 'unavailable' || !prior?.jobs.length) return source
-    return { ...source, lastObservedAt: prior.lastObservedAt ?? previous?.observedAt, jobs: prior.jobs }
+    return { ...source, lastObservedAt: prior.lastObservedAt ?? prior.observedAt ?? previous?.observedAt, jobs: prior.jobs }
   }) }
 }

@@ -29,6 +29,7 @@ export interface ScheduledJob {
 export interface ScheduledJobSourceSnapshot {
   source: JobSource
   state: 'available' | 'empty' | 'unavailable' | 'unconfigured'
+  observedAt?: string
   lastObservedAt?: string
   jobs: ScheduledJob[]
 }

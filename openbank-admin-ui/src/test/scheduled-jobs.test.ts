@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attention, category, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
+import { attention, category, clipAttempt, durationMs, overlaps, retainSnapshots } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { GET } from '@/app/api/observability/scheduled-jobs/route'
@@ -25,7 +25,8 @@ const sample = (metric: Record<string, string>, value: number) => ({ metric, val
 let epoch = Date.now()
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  epoch += 120000
+  // Each test starts beyond both readers’ TTLs, including staggered recovery.
+  epoch += 240_000
   vi.setSystemTime(epoch)
   vi.stubGlobal('fetch', fetchSource.mockReset().mockImplementation(() => vector([])))
 })
@@ -78,6 +79,70 @@ describe('scheduled jobs', () => {
       { id: 'second', outcome: 'FAILED', finishedAt: null }, { id: 'first', outcome: 'SUCCEEDED' },
     ] })
     expect(temporal.state).toBe('empty')
+  })
+
+  it.each([
+    { failing: 'owners', at15: [6, 9], at30: [9, 9], at60: [9, 18] },
+    { failing: 'kubernetes', at15: [3, 18], at30: [3, 27], at60: [6, 27] },
+  ])('retries only $failing while preserving the other deadline and coalescing recovery', async ({
+    failing, at15, at30, at60,
+  }) => {
+    let down = true
+    const calls = { owners: 0, kubernetes: 0 }
+    fetchSource.mockImplementation((url: string) => {
+      const query = new URL(url).searchParams.get('query')!
+      const group = query.includes('kube_') ? 'kubernetes' : 'owners'
+      calls[group]++
+      if (down && group === failing) return new Response(null, { status: 503 })
+      return vector([])
+    })
+    async function burst(seconds: number, expected: number[]) {
+      vi.setSystemTime(epoch + seconds * 1000)
+      const responses = await Promise.all(Array.from({ length: 60 }, read))
+      expect([calls.owners, calls.kubernetes]).toEqual(expected)
+      const ownerState = down && failing === 'owners' ? 'unavailable' : 'empty'
+      const kubeState = down && failing === 'kubernetes' ? 'unavailable' : 'empty'
+      for (const sources of responses) expect(sources.map(s => s.state)).toEqual([ownerState, kubeState, ownerState])
+    }
+    await burst(0, [3, 9])
+    await burst(14, [3, 9])
+    await burst(15, at15)
+    down = false
+    await burst(30, at30)
+    await burst(59, at30)
+    await burst(60, at60)
+    await burst(89, at60)
+    await burst(90, failing === 'owners' ? [12, 18] : [6, 36])
+  })
+
+  it('starts the healthy TTL on completion even while the other reader is still in flight', async () => {
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const signals = new Set<AbortSignal>()
+    fetchSource.mockImplementation(async (url: string, init: RequestInit) => {
+      signals.add(init.signal!)
+      if (!new URL(url).searchParams.get('query')!.includes('kube_')) await blocked
+      return vector([])
+    })
+    const first = readJobSnapshot()
+    // Let the CronJob vector finish before the delayed owner signals arrive.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    vi.setSystemTime(epoch + 4000)
+    release()
+    expect(signals.size).toBe(2)
+    const previous = await first
+    expect(fetchSource).toHaveBeenCalledTimes(12)
+    expect(previous.sources[1].observedAt).toBe(new Date(epoch).toISOString())
+    expect(previous.sources[0].observedAt).toBe(new Date(epoch + 4000).toISOString())
+    vi.setSystemTime(epoch + 60000)
+    const current = await readJobSnapshot()
+    expect(fetchSource).toHaveBeenCalledTimes(21)
+    expect(current.sources[0].observedAt).toBe(previous.sources[0].observedAt)
+    expect(current.sources[1].observedAt).toBe(new Date(epoch + 60000).toISOString())
+    const last = { ...current, view: 'operations' as const }
+    last.sources[0] = { ...last.sources[0], jobs: [fixture('cached', 100, 160)] }
+    const unavailable = { ...last, sources: [{ source: 'QUARKUS' as const, state: 'unavailable' as const, jobs: [] }] }
+    expect(retainSnapshots(unavailable, last).sources[0].lastObservedAt).toBe(previous.sources[0].observedAt)
   })
 
   it('coalesces reads and never contacts the Temporal API, even with legacy configuration', async () => {
