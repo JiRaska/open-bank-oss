@@ -456,6 +456,8 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   // A public demo session must not read the audit trail even if a local realm also
   // grants ADMIN/AUDITOR/COMPLIANCE. Gitops demo is VIEWER+DEMO and already lacks audit:view.
   if (permission === 'audit:view' && roles.includes(ROLES.DEMO)) return false
+  // Same deny for compliance evidence: docker/local demo also holds ADMIN/COMPLIANCE/AUDITOR.
+  if (permission === 'compliance:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }

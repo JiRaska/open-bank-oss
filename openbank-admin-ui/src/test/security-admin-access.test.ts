@@ -73,6 +73,8 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/agent/chat', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/agent/mcp', [ROLES.OPERATOR])).toBe(true)
     expect(pathAllowedByRoles('/api/agent/credit-officer', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/compliance/trace', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/compliance/controls', [ROLES.COMPLIANCE])).toBe(true)
   })
 
   it('hides the destinations in navigation and keeps demo system access', () => {
@@ -107,6 +109,17 @@ describe('security evidence requires an administrator', () => {
     )
     expect(allowed.status).toBe(200)
     vi.unstubAllGlobals()
+  })
+
+  it('denies demo compliance trace and controls in the handler', async () => {
+    const { GET: trace } = await import('../app/api/compliance/trace/route')
+    const { GET: controls } = await import('../app/api/compliance/controls/route')
+    auth.mockResolvedValue({ user: { roles: [ROLES.ADMIN, ROLES.DEMO] } })
+    expect((await trace(new Request('https://example.test/api/compliance/trace'))).status).toBe(403)
+    expect((await controls()).status).toBe(403)
+    auth.mockResolvedValue({ user: { roles: [ROLES.COMPLIANCE] } })
+    expect((await trace(new Request('https://example.test/api/compliance/trace'))).status).toBe(200)
+    expect((await controls()).status).toBe(200)
   })
 
   // The metrics handler checks the ServiceMonitor credential in its own suite.

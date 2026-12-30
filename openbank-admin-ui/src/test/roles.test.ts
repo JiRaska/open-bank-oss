@@ -114,6 +114,8 @@ describe('hasPermission', () => {
     // ROLE_VIEWER as excluded from compliance data on PII grounds; a product/compliance call,
     // not something this matrix should silently widen.
     expect(hasPermission([ROLES.DEMO], 'compliance:view')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'compliance:view')).toBe(false)
+    expect(hasPermission([ROLES.COMPLIANCE], 'compliance:view')).toBe(true)
     // Demo must never gain a write-capable permission, regardless of what view access it holds.
     expect(hasPermission([ROLES.DEMO], 'accounts:create')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'transactions:reverse')).toBe(false)
