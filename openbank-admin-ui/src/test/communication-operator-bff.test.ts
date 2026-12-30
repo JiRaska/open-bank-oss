@@ -90,6 +90,11 @@ it.each([
   { name: 'submit vertical tab', path: [...submits.slice(0, -1), 'submit\u000b'] },
   { name: 'submit C0 start', path: [...submits.slice(0, -1), 'submit\u0001'] },
   { name: 'submit C0 end', path: [...submits.slice(0, -1), 'submit\u001f'] },
+  { name: 'submit hash suffix', path: [...submits.slice(0, -1), 'submit#'] },
+  { name: 'submit hash fragment', path: [...submits.slice(0, -1), 'submit#bypass'] },
+  { name: 'submit query suffix', path: [...submits.slice(0, -1), 'submit?'] },
+  { name: 'save hash suffix', path: [...saves.slice(0, -1), 'style-versions#'] },
+  { name: 'save query suffix', path: [...saves.slice(0, -1), 'style-versions?'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()

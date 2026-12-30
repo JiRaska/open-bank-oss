@@ -98,7 +98,8 @@ function canonicalProxyPath(pathSegments: string[]): string {
     }
     decoded = decoded.replace(/[\u0000-\u001F]/g, '')
     for (const part of decoded.replaceAll('\\', '/').split('/')) {
-      const bare = part.split(';', 1)[0].replace(/ +$/g, '')
+      // Node URL drops `#` and `?` from the outbound path. Keep the gate on that same path.
+      const bare = part.split('#', 1)[0].split('?', 1)[0].split(';', 1)[0].replace(/ +$/g, '')
       if (!bare || bare === '.') continue
       if (bare === '..') {
         stack.pop()
