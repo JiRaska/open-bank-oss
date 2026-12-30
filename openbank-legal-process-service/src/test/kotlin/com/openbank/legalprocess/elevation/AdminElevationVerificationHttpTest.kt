@@ -50,6 +50,9 @@ class AdminElevationVerificationHttpTest {
     lateinit var dataSource: DataSource
 
     @Inject
+    internal lateinit var settings: AdminElevationSettings
+
+    @Inject
     lateinit var registry: MeterRegistry
 
     @TestHTTPResource("/api/v1/internal/admin-elevations")
@@ -216,6 +219,44 @@ class AdminElevationVerificationHttpTest {
         assertEquals(before + 1, headSeq(), "the failed append burned no number; audit-service rejects a gap")
         assertHeadMatchesLog()
     }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+            Claim(key = "client_id", value = "openbank-account"),
+            Claim(key = "sub", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `case scoped elevations cannot be used remotely even after approval`() {
+        val before = restrictedUses()
+        val ordinary = grant(TARGET_SUB)
+        assertEquals(200, live(TARGET_SUB).statusCode(), "ordinary elevation is still available")
+        assertEquals(200, use(ordinary, TARGET_SUB).statusCode())
+        assertEquals(before, restrictedUses(), "an ordinary use does not page")
+        store.end(TARGET_SUB)
+
+        val request = ElevationRequest.validate(
+            "Repair a protected account for issue triage",
+            "#18908",
+            listOf("ROLE_LEGAL_APPROVER"),
+            "WRITE",
+            restricted = true,
+            caseId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
+        )
+        val id = store.request(TARGET_SUB, request, requireApproval = true, ttl = Duration.ofMinutes(30)).id
+        assertEquals(409, use(id, TARGET_SUB).statusCode(), "pending: no use")
+        store.approve(id, OTHER_SUB, settings, acknowledgedRestricted = true, acknowledgedCaseId = request.caseId)
+        assertEquals(404, live(TARGET_SUB).statusCode(), "no case scope may be exported")
+        assertEquals(409, use(id, TARGET_SUB).statusCode(), "a direct use cannot bypass the lookup")
+        assertEquals(0L, uses(id, "%"), "a refused use is not chained")
+        assertEquals(before, restrictedUses(), "a refused use does not count as admitted")
+    }
+
+    private fun restrictedUses(): Double =
+        registry.get("openbank.legal.admin.elevation.restricted.requests").counter().count()
 
     private fun admitted(access: String): Double =
         registry.get("openbank.legal.admin.elevation.requests").tag("access", access).counter().count()

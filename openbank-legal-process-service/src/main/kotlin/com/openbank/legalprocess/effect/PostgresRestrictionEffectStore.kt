@@ -293,10 +293,14 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
     private fun visibleCase(db: Connection, caseId: UUID, actor: LegalCaseActor): CaseRow = db.query(
         """
         SELECT $EFFECTIVE_CASE_RESTRICTED FROM legal_case c
-        WHERE c.case_id = ? AND (? OR NOT $EFFECTIVE_CASE_RESTRICTED) FOR SHARE
+        WHERE c.case_id = ?
+          AND CASE WHEN ?::uuid IS NULL THEN (? OR NOT $EFFECTIVE_CASE_RESTRICTED) ELSE c.case_id = ? END
+        FOR SHARE
         """,
         caseId,
+        actor.restrictedCaseId,
         actor.restrictedClearance,
+        actor.restrictedCaseId,
     ) {
         if (!next()) throw RestrictionEffectMissing()
         CaseRow(getBoolean(1))

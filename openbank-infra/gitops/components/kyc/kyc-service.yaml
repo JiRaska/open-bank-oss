@@ -48,7 +48,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-kyc-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "5bdf51d477b7ef0e"
+        openbank.tech/policy-checksum: "9c74dec374fe4d67"
     spec:
       securityContext:
         runAsNonRoot: true
