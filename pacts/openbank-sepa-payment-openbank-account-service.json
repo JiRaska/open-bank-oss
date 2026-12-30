@@ -32,6 +32,30 @@
         },
         "status": 422
       }
+    },
+    {
+      "description": "POST a SEPA payment limit reservation with no M2M identity is refused",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 12.34,
+          "currency": "EUR",
+          "paymentId": "b2b2b2b2-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "b2b2b2b2-0000-4000-8000-000000000001"
+        },
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"
+      },
+      "response": {
+        "status": 401
+      }
     }
   ],
   "metadata": {
