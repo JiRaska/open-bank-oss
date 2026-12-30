@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'operator-token' } }) }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { roles: ['ROLE_ADMIN'], accessToken: 'admin-token' } }) }))
 vi.mock('@/lib/discovery', () => ({
   inCluster: vi.fn(() => true),
   resolveInClusterService: vi.fn(async () => ({ state: 'found', service: {}, baseUrl: 'http://security-scanner', coverage: 'complete' })),

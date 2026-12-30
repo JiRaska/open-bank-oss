@@ -84,11 +84,35 @@ test.describe('deployed security posture', () => {
     expect(pyrra.running.observedAt).toBeTruthy()
   })
 
-  test('public header preserves search and detail renders measured remediation evidence @sandbox-session', async ({ page }) => {
+  test('security posture follows the signed-in role in the header, page and API @sandbox-session', async ({ page }) => {
     const { writes, serverErrors } = watchTraffic(page)
+    const session = await page.request.get('/api/auth/session')
+    expect(session.status()).toBe(200)
+    const roles: string[] = (await session.json()).user.roles
+    const admin = roles.includes('ROLE_ADMIN') && !roles.includes('ROLE_DEMO')
     await page.setViewportSize({ width: 1280, height: 900 })
+    if (!admin) {
+      expect(roles).toContain('ROLE_OPERATOR')
+      await page.goto('/system/health')
+      await expect(page.getByRole('button', { name: /Quick search|Rychlé hledání/i })).toBeVisible()
+      await expect(page.getByTestId('vuln-posture-badge')).toHaveCount(0)
+    }
     const response = await page.goto('/security/vulnerabilities')
     expect(response?.status() ?? 0).toBeLessThan(500)
+    // Keep an independent expectation here so widening the shared matrix cannot change the test.
+    if (!admin) {
+      const url = new URL(page.url())
+      expect(url.pathname).toBe('/auth/forbidden')
+      expect(url.searchParams.get('path')).toBe('/security/vulnerabilities')
+      for (const resource of ['summary', 'findings']) {
+        const denied = await page.request.get('/api/security/vulns/' + resource, { maxRedirects: 0 })
+        expect(denied.status(), resource).toBe(403)
+        expect(await denied.json()).toEqual({ error: 'forbidden' })
+      }
+      expect(serverErrors).toEqual([])
+      expect(writes).toEqual([])
+      return
+    }
     await expect(page.getByRole('heading', { name: /Security posture|Bezpečnostní stav/i })).toBeVisible()
 
     const badge = page.getByTestId('vuln-posture-badge')
