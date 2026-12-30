@@ -36,9 +36,9 @@ class HostedArmJavaTest(unittest.TestCase):
         (version / f"{key}.complete").touch()
         return version
 
-    def prepare(self, expect_success=True, **homes):
+    def prepare(self, expect_success=True):
         result = subprocess.run(
-            ["bash", str(HELPER)], env={"PATH": os.environ["PATH"], "RUNNER_TOOL_CACHE": str(self.root), **homes},
+            ["bash", str(HELPER)], env={**os.environ, "RUNNER_TOOL_CACHE": str(self.root)},
             capture_output=True, text=True, timeout=10,
         )
         self.assertEqual(result.returncode == 0, expect_success, result.stderr)
@@ -93,41 +93,37 @@ class HostedArmJavaTest(unittest.TestCase):
             self.prepare(False)
             self.assertFalse((version / "aarch64").exists())
 
-    def package(self, major):
-        directory = self.jdk(major)
-        home = (directory / "x64").resolve()
-        (directory / "x64").unlink()
-        (directory / "x64.complete").unlink()
-        directory.rmdir()
-        with (home / "release").open("a") as f:
-            f.write(f'JAVA_RUNTIME_VERSION="{major}.0.3+9-LTS"\n')
-        return home
+    def image_update(self, major, patch):
+        directory = self.jdk(major).rename(self.cache / f"{major}.0.{patch}-2")
+        release = directory / "x64/release"
+        full = f"{major}.0.{patch}.1"
+        release.write_text(
+            release.read_text().replace(f"{major}.0.3", full)
+            + f'SEMANTIC_VERSION="{full}+2"\n'
+        )
+        return directory
 
-    def test_image_packages_without_cache_index(self):
-        homes = {f"JAVA_HOME_{major}_X64": str(self.package(major)) for major in (21, 25)}
-        self.prepare(**homes)
-        self.prepare(**homes)
-        for major in (21, 25):
-            directory = self.cache / f"{major}.0.3-9"
-            self.assertTrue((directory / "aarch64").samefile(homes[f"JAVA_HOME_{major}_X64"]))
+    def test_hosted_arm_cpu_update_keys(self):
+        directories = [self.image_update(21, 13), self.image_update(25, 5)]
+        self.prepare()
+        self.prepare()
+        for directory in directories:
+            self.assertTrue((directory / "aarch64").samefile(directory / "x64"))
             self.assertTrue((directory / "aarch64.complete").is_file())
 
-    def test_package_must_match_native_release_and_never_replace_partial_entry(self):
-        home = self.package(21)
-        self.jdk(25)
-        release = home / "release"
+    def test_short_key_must_match_full_image_release_and_build(self):
+        directory = self.image_update(21, 13)
+        self.image_update(25, 5)
+        release = directory / "x64/release"
         original = release.read_text()
-        for bad in ("aarch64", "Eclipse Adoptium", "21.0.3+9-LTS", 'JAVA_VERSION="21.0.3"'):
-            with self.subTest(field=bad):
-                release.write_text(original.replace(bad, "invalid"))
-                self.prepare(False, JAVA_HOME_21_X64=str(home))
-                self.assertFalse(list(self.cache.glob("21.*/aarch64.complete")))
-        release.write_text(original)
-        directory = self.cache / "21.0.3-9"
-        directory.mkdir()
-        (directory / "aarch64").symlink_to("missing")
-        self.prepare(False, JAVA_HOME_21_X64=str(home))
-        self.assertEqual(os.readlink(directory / "aarch64"), "missing")
+        for bad in ("21.0.13.2+2", "21.0.13.1+3", "21.0.13.1+2-ea", ""):
+            with self.subTest(version=bad):
+                release.write_text(original.replace("21.0.13.1+2", bad))
+                self.prepare(False)
+                self.assertFalse((directory / "aarch64").exists())
+                self.assertFalse((directory / "aarch64.complete").exists())
+        release.write_text(original.replace("21.0.13.1", "21.0.14.1"))
+        self.prepare(False)
         self.assertFalse((directory / "aarch64.complete").exists())
 
     def test_missing_25_does_not_fall_back_to_21(self):
