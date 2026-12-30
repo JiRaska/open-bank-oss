@@ -93,6 +93,11 @@ jobs:
       continue-on-error: true
       timeout-minutes: 1
       run: bash -e "$SERVICE_CI_HELPERS/raise-aio-max-nr.sh"
+    # The hosted Ubuntu ARM image preloads native Temurin under the x64 toolcache key.
+    # Expose only verified, complete installs to setup-java. Keep its pin and the network policy.
+    - name: Verify the hosted ARM Temurin cache
+      if: runner.environment == 'github-hosted' && runner.os == 'Linux' && runner.arch == 'ARM64'
+      run: bash -e "$SERVICE_CI_HELPERS/prepare-hosted-arm-java.sh"
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
         distribution: temurin
