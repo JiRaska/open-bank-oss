@@ -439,6 +439,37 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/targets/metadata',
     ), ctx('grafana'))).status).toBe(403)
     expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/labels',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/label/__name__/values',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/status/tsdb',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/targets/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/label/cluster/values',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/prometheus.datasource.grafana.app/v0alpha1/namespaces/default/datasources/prometheus/resources/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/loki/resources/loki/api/v1/query_range?query=%7Bnamespace%3D%22pension%22%7D',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/tempo/resources/api/search',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/label/cluster/values',
     ), ctx('grafana'))).status).toBe(200)
     expect((await envoy.GET(envoyReq(

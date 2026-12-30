@@ -177,16 +177,57 @@ function decodeGrafanaPathname(pathname: string): string {
   return current
 }
 
+function grafanaDatasourceForwardedPath(pathname: string): string | null {
+  // Grafana 13 Prometheus metadataRequest uses plugin resources, not the proxy
+  // URL. The experimental /apis datasource group is off by default, but denying
+  // only the proxy path would reopen the catalog if that flag flips.
+  const proxyAt = pathname.indexOf("/datasources/proxy/")
+  if (proxyAt >= 0) return pathname.slice(proxyAt + "/datasources/proxy/".length)
+
+  const uidAt = pathname.indexOf("/datasources/uid/")
+  if (uidAt >= 0) {
+    const afterUid = pathname.slice(uidAt + "/datasources/uid/".length)
+    const slash = afterUid.indexOf("/")
+    if (slash >= 0 && afterUid.slice(slash).startsWith("/resources/")) {
+      return afterUid.slice(slash + "/resources/".length)
+    }
+  }
+
+  const dsAt = pathname.indexOf("/datasources/")
+  if (dsAt >= 0) {
+    const afterDs = pathname.slice(dsAt + "/datasources/".length)
+    const slash = afterDs.indexOf("/")
+    if (slash > 0 && /^\d+$/.test(afterDs.slice(0, slash)) && afterDs.slice(slash).startsWith("/resources/")) {
+      return afterDs.slice(slash + "/resources/".length)
+    }
+  }
+
+  const apiAt = pathname.indexOf(".datasource.grafana.app/")
+  if (apiAt >= 0) {
+    const resAt = pathname.indexOf("/resources/", apiAt)
+    if (resAt >= 0) return pathname.slice(resAt + "/resources/".length)
+  }
+  return null
+}
+
 function grafanaProxyPathHasApi(pathname: string, apiPath: string): boolean {
   // `.+` between `/datasources/proxy/` and the Prometheus catalog API is polynomial
   // on a URI that repeats that prefix. Scan the decoded path instead.
-  const proxyAt = pathname.indexOf("/datasources/proxy/")
-  if (proxyAt < 0) return false
-  const rest = pathname.slice(proxyAt + "/datasources/proxy/".length)
-  const apiAt = rest.indexOf(apiPath)
+  const rest = grafanaDatasourceForwardedPath(pathname)
+  if (rest == null) return false
+  // Plugin resources paths start at `api/v1/...`; proxy paths keep a `/api/v1/...` suffix.
+  const forwarded = rest.startsWith("/") ? rest : `/${rest}`
+  const apiAt = forwarded.indexOf(apiPath)
   if (apiAt < 0) return false
-  const after = rest.slice(apiAt + apiPath.length)
+  const after = forwarded.slice(apiAt + apiPath.length)
   return after === "" || after.startsWith("/")
+}
+
+function grafanaTempoForwardedDenied(pathname: string): boolean {
+  const rest = grafanaDatasourceForwardedPath(pathname)
+  if (rest == null) return false
+  const forwarded = rest.startsWith("/") ? rest : `/${rest}`
+  return /\/(?:tempo\/)?(?:querier\/)?api\/(?:v2\/)?(?:search|traces|echo|metrics)(?:\/|$)/.test(forwarded)
 }
 
 /** True when a Grafana original URI names a dashboard ROLE_DEMO must not open. */
@@ -197,7 +238,7 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   const pathname = decodeGrafanaPathname(path.split("?")[0] ?? path)
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
-  if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
+  if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || grafanaTempoForwardedDenied(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
   // Metric names and metadata enumerate the same security series the query deny hides.
   // Label values for a named label, such as postgres `cluster`, stay reachable.
   // TSDB status and scrape targets list those same metric names without a PromQL query.
@@ -368,15 +409,19 @@ function grafanaRequestPath(text: string): string | null {
 
 function grafanaLokiProxy(text: string): boolean {
   const path = grafanaRequestPath(text)
-  // Grafana can proxy Loki by uid or by numeric datasource id. Both paths include `/loki/api/`.
-  return !!path && /\/datasources\/proxy\//.test(path) && /\/loki\/api\//.test(path)
+  if (!path) return false
+  const forwarded = grafanaDatasourceForwardedPath(path)
+  // Grafana can proxy Loki by uid, numeric id, or plugin resources. Those paths include `/loki/api/`.
+  return !!forwarded && /\/loki\/api\//.test(forwarded.startsWith("/") ? forwarded : `/${forwarded}`)
 }
 
 function grafanaPrometheusQueryProxy(text: string): boolean {
   const path = grafanaRequestPath(text)
-  return !!path && /\/datasources\/proxy\//.test(path)
-    && !grafanaLokiProxy(text)
-    && /\/api\/v1\/(?:query|query_range|series|query_exemplars)(?:\/|$)/.test(path)
+  if (!path || grafanaLokiProxy(text)) return false
+  const forwarded = grafanaDatasourceForwardedPath(path)
+  if (!forwarded) return false
+  const haystack = forwarded.startsWith("/") ? forwarded : `/${forwarded}`
+  return /\/api\/v1\/(?:query|query_range|series|query_exemplars)(?:\/|$)/.test(haystack)
 }
 
 function grafanaQueryCarriesExpr(originalUri: string | null | undefined, requestBody?: string | null): boolean {
