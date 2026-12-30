@@ -289,6 +289,14 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
       ctx('grafana'),
     )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/%64s/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/%61pi/ds/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
     const escapedKpiQuery = '{"queries":[{"expr":"openbank_security_kpi_\\u006eetpol_coverage_pct"}]}'
     expect((await envoy.POST(
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', escapedKpiQuery),

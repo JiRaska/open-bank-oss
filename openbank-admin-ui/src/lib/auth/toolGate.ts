@@ -602,7 +602,7 @@ export async function decideToolAccess(
   // Prometheus datasource-proxy query whose expression is not in the URI.
   if (
     tool === "grafana" && roles.includes("ROLE_DEMO") && !!originalUri && !requestBody && (
-      originalUri.includes("/api/ds/query") ||
+      decodedQueryHaystack(originalUri).includes("/api/ds/query") ||
       (grafanaPrometheusQueryProxy(originalUri) && !grafanaQueryCarriesExpr(originalUri, requestBody))
     )
   ) {

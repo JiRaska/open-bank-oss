@@ -45,6 +45,11 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/%252e%252e/openbank/sbom', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/%73bom', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/%25252525252E%25252525252E/openbank/sbom', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/%70rod-readiness', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/system/%72eadiness', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/%70yrra/summary', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/%74empo/api/search', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/%70rometheus/api/v1/query', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/ledger-service/api/v1/accounts', [ROLES.OPERATOR])).toBe(true)
   })
 

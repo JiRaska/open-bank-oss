@@ -594,7 +594,7 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined
   for (const [permission, prefixes] of ROUTE_PREFIXES) {
     for (const prefix of prefixes) {
-      if ((pathname === prefix || pathname.startsWith(`${prefix}/`)) && (!match || prefix.length > match.length)) {
+      if ((canonical === prefix || canonical.startsWith(`${prefix}/`)) && (!match || prefix.length > match.length)) {
         match = { permission, length: prefix.length }
       }
     }
@@ -606,11 +606,12 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
 export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
   // Demo keeps general system telemetry, but PromQL and the observability console
   // can read security KPI series that /api/security/kpis denies.
+  const canonical = canonicalPathname(pathname)
   if (roles.includes(ROLES.DEMO) && (
-    pathname === '/observability' || pathname.startsWith('/observability/')
-    || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
-    || pathname === '/api/pyrra' || pathname.startsWith('/api/pyrra/')
-    || pathname === '/api/tempo' || pathname.startsWith('/api/tempo/')
+    canonical === '/observability' || canonical.startsWith('/observability/')
+    || canonical === '/api/prometheus' || canonical.startsWith('/api/prometheus/')
+    || canonical === '/api/pyrra' || canonical.startsWith('/api/pyrra/')
+    || canonical === '/api/tempo' || canonical.startsWith('/api/tempo/')
   )) {
     return false
   }
