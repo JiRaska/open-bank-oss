@@ -55,8 +55,28 @@ describe('generic BFF SBOM relay', () => {
       ['q', 'openbank', 'sbom%0a'],
       ['q', 'openbank', 'sbom\n'],
       ['q', 'openbank', 'sbom\r'],
+      ['q', 'openbank', 'sbom;x=1'],
+      ['q', 'openbank', 'sbom?x'],
+      ['q', 'openbank', 'sbom#x'],
+      ['q', 'openbank', 'sbom%3Fx'],
+      ['q', 'openbank', 'sbom%23x'],
+      ['q', 'openbank', 'sbom%3Bx=1'],
     ]
     for (const path of paths) {
+      const req = new NextRequest(`http://localhost/api/svc/ledger-service/${path.join('/')}`)
+      const ctx = { params: Promise.resolve({ service: 'ledger-service', path }) }
+      expect((await GET(req, ctx)).status).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    auth.mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'tok' } })
+    for (const path of [
+      ['q', 'openbank', 'sbom;x=1'],
+      ['q', 'openbank', 'sbom?x'],
+      ['q', 'openbank', 'sbom#x'],
+      ['q', 'openbank', 'sbom%3Fx'],
+      ['q', 'openbank', 'sbom%23x'],
+      ['q', 'openbank', 'sbom%3Bx=1'],
+    ]) {
       const req = new NextRequest(`http://localhost/api/svc/ledger-service/${path.join('/')}`)
       const ctx = { params: Promise.resolve({ service: 'ledger-service', path }) }
       expect((await GET(req, ctx)).status).toBe(403)

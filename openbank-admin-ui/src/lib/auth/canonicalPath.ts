@@ -37,10 +37,20 @@ export function decodeRepeated(value: string): string {
   return current
 }
 
-/** Collapse `.` and `..` after decoding so a leftover encoded parent cannot hide a later segment. */
-export function collapseDotSegments(pathname: string): string {
+/**
+ * Fetch drops `?` and `#` from the outbound path, and JAX-RS ignores `;` matrix
+ * parameters. A deny that keeps those suffixes misses `/q/openbank/sbom;x=1`
+ * while the backend still serves the SBOM.
+ */
+export function stripPathSegmentSuffixes(part: string): string {
+  return part.split('#', 1)[0].split('?', 1)[0].split(';', 1)[0].replace(/ +$/g, '')
+}
+
+function canonicalizeDecodedPath(pathname: string): string {
   const out: string[] = []
-  for (const part of pathname.split('/')) {
+  const decoded = stripUrlDroppedPathChars(pathname).replace(/[\u0000-\u001F]/g, '')
+  for (const raw of decoded.replaceAll('\\', '/').split('/')) {
+    const part = stripPathSegmentSuffixes(raw)
     if (part === '' || part === '.') continue
     if (part === '..') {
       out.pop()
@@ -51,11 +61,16 @@ export function collapseDotSegments(pathname: string): string {
   return `/${out.join('/')}`
 }
 
+/** Collapse `.` and `..` after decoding so a leftover encoded parent cannot hide a later segment. */
+export function collapseDotSegments(pathname: string): string {
+  return canonicalizeDecodedPath(pathname)
+}
+
 export function canonicalPathname(pathname: string): string {
-  return collapseDotSegments(stripUrlDroppedPathChars(decodeRepeated(pathname)))
+  return canonicalizeDecodedPath(decodeRepeated(pathname))
 }
 
 /** Join BFF catch-all segments, decode each, then collapse traversal before any upstream fetch. */
 export function canonicalUpstreamPath(pathSegments: string[]): string {
-  return collapseDotSegments(stripUrlDroppedPathChars(`/${pathSegments.map(segment => decodeRepeated(segment)).join('/')}`))
+  return canonicalizeDecodedPath(`/${pathSegments.map(segment => decodeRepeated(segment)).join('/')}`)
 }

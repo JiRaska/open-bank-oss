@@ -182,7 +182,9 @@ function decodeGrafanaPathname(pathname: string): string {
   // Envoy can forward a percent-encoded dashboard UID. Grafana then decodes it
   // and serves the denied board, so the gate must decode before matching.
   // URL parsers also drop a trailing NUL or space, so the UID match must too.
-  return collapseGrafanaDotSegments(stripUrlDroppedPathChars(decodeRepeated(pathname)))
+  // Grafana treats `;` as a matrix parameter, so the UID compare must drop it.
+  const decoded = collapseGrafanaDotSegments(stripUrlDroppedPathChars(decodeRepeated(pathname)))
+  return decoded.split('/').map(part => part.split(';', 1)[0]).join('/')
 }
 
 function grafanaDatasourceForwardedPath(pathname: string): string | null {

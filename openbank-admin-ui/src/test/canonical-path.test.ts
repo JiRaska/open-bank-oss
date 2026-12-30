@@ -18,6 +18,16 @@ describe('canonical BFF paths', () => {
     expect(canonicalPathname('/api/svc/ledger-service/q/openbank/sbom%00'))
       .toBe('/api/svc/ledger-service/q/openbank/sbom')
     expect(canonicalPathname('/api/prod-readiness%00')).toBe('/api/prod-readiness')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom;x=1'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom?x'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom#x'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom%3Fx'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom%23x'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', 'sbom%3Bx=1'])).toBe('/q/openbank/sbom')
+    expect(canonicalPathname('/api/svc/ledger-service/q/openbank/sbom;x=1'))
+      .toBe('/api/svc/ledger-service/q/openbank/sbom')
+    expect(canonicalPathname('/api/svc/ledger-service/q/openbank/sbom%3Fx'))
+      .toBe('/api/svc/ledger-service/q/openbank/sbom')
   })
 
   it('leaves an ordinary service path unchanged', () => {

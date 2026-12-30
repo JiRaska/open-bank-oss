@@ -89,31 +89,6 @@ const FORWARD_HEADERS = [
 
 export const dynamic = 'force-dynamic'
 
-/** Strip matrix parameters, encoded separators, URL-dropped bytes and dot segments so a gated write cannot be renamed past the check. */
-function canonicalProxyPath(pathSegments: string[]): string {
-  const stack: string[] = []
-  for (const segment of pathSegments) {
-    let decoded = segment
-    try {
-      decoded = decodeURIComponent(segment)
-    } catch {
-      decoded = segment
-    }
-    decoded = decoded.replace(/[\u0000-\u001F]/g, '')
-    for (const part of decoded.replaceAll('\\', '/').split('/')) {
-      // Node URL drops `#` and `?` from the outbound path. Keep the gate on that same path.
-      const bare = part.split('#', 1)[0].split('?', 1)[0].split(';', 1)[0].replace(/ +$/g, '')
-      if (!bare || bare === '.') continue
-      if (bare === '..') {
-        stack.pop()
-        continue
-      }
-      stack.push(bare)
-    }
-  }
-  return '/' + stack.join('/')
-}
-
 async function proxy(
   req: NextRequest,
   service: string,
@@ -140,7 +115,9 @@ async function proxy(
   if (stillPercentEncoded(upstreamPath)) {
     return NextResponse.json({ error: 'invalid_path' }, { status: 400 })
   }
-  const gatedPath = canonicalProxyPath(pathSegments)
+  // Bind and fetch must see the same decode-until-stable path. A one-decode
+  // matcher let `%2573tyle-versions` skip the operator check and still mutate.
+  const gatedPath = upstreamPath
   // Dedicated security and audit BFFs already deny ROLE_DEMO. This relay used to
   // skip those gates and forward the session bearer to the same evidence APIs.
   const relayPermission = permissionForRelay(upstreamPath)
