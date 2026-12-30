@@ -385,6 +385,26 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query', 'POST', ''),
       ctx('grafana'),
     )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bnamespace%3D%22audit%22%7D&note=%7C',
+    ), ctx('grafana'))).status).toBe(403)
+    const legendPathPad = JSON.stringify({
+      queries: [{
+        expr: '{namespace="audit"}',
+        legendFormat: '/tools/grafana/api/datasources/proxy/uid/loki/',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', legendPathPad),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="pension"}', datasource: { uid: 'loki' } }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(200)
     const daemonsetRegexQuery = JSON.stringify({
       queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
     })
@@ -444,6 +464,10 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     )).status).toBe(403)
     expect((await envoy.POST(
       envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.prometheusservice/Query', 'POST', JSON.stringify({ query: 'openbank_audit_chain_intact' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.Prometheus%53ervice/Query', 'POST', JSON.stringify({ query: 'openbank_audit_chain_intact' })),
       ctx('pyrra'),
     )).status).toBe(403)
     const falcoPipeline = JSON.stringify({

@@ -284,14 +284,15 @@ function prometheusLabelOnlySelector(expr: string): boolean {
   // including audit-chain. LogQL uses the same braces and is excluded by caller.
   // Grafana legend templates such as `{{pod}}` are not selectors.
   const text = stripGrafanaLegendTemplates(decodedQueryHaystack(expr))
-  return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(text) && !text.includes("|")
+  // A dummy `|` in a query string or PromQL expression is not a LogQL pipeline.
+  return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(text)
 }
 
 function grafanaRequestPath(text: string): string | null {
-  const decoded = decodedQueryHaystack(text)
-  // Query strings and JSON bodies are not paths. A Loki marker in `note=` or
-  // `legendFormat` must not turn a Prometheus label-only read into a Loki skip.
-  if (!(decoded.startsWith("/") || decoded.includes("/tools/grafana/"))) return null
+  const decoded = decodedQueryHaystack(text).trimStart()
+  // Only a real request URI is a path. JSON bodies and query strings can embed
+  // `/tools/grafana/` or `/loki/api/` without being a Loki datasource proxy.
+  if (!decoded.startsWith("/")) return null
   return decoded.split("?")[0] ?? decoded
 }
 
@@ -302,8 +303,9 @@ function grafanaLokiProxy(text: string): boolean {
 
 function grafanaPrometheusQueryProxy(text: string): boolean {
   const path = grafanaRequestPath(text)
-  return !!path && /\/datasources\/proxy\/(?:uid\/)?prometheus(?:\/|$)/.test(path)
-    && /\/api\/v1\/(?:query|query_range)(?:\/|$)/.test(path)
+  return !!path && /\/datasources\/proxy\//.test(path)
+    && !/\/datasources\/proxy\/(?:uid\/)?loki(?:\/|$)/.test(path)
+    && /\/api\/v1\/(?:query|query_range|series)(?:\/|$)/.test(path)
 }
 
 function grafanaQueryCarriesExpr(originalUri: string | null | undefined, requestBody?: string | null): boolean {
@@ -352,12 +354,15 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
     if (inspected.some(namespaceSelectorDeniedForDemo)) return true
     if (inspected.some(logqlSelectorDeniedForDemo)) return true
     if (parts.some(candidate => !!candidate && grafanaLokiProxy(candidate))) return false
-    return haystacks.some(prometheusExprsDeniedForDemo)
+    // Label-only inspection belongs on the request URI or JSON body, not on a
+    // LogQL string collected out of that JSON. `{namespace="pension"}` is a
+    // valid Loki selector and a Prometheus label-only read depending on context.
+    return prometheusExprsDeniedForDemo(part)
   })
 }
 
 function pyrraPrometheusQuery(originalUri: string | null | undefined): boolean {
-  return !!originalUri && /prometheus\.v1\.PrometheusService/i.test(originalUri)
+  return !!originalUri && /prometheus\.v1\.PrometheusService/i.test(decodedQueryHaystack(originalUri))
 }
 
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
