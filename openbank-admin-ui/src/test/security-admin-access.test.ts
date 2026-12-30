@@ -68,6 +68,11 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/svc/agent-service/agent/chat', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/svc/agent-service/mcp', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/agent-service/api/v1/proposals', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/agent/chat', [ROLES.ADMIN, ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/agent/mcp', [ROLES.OPERATOR])).toBe(true)
+    expect(pathAllowedByRoles('/api/agent/credit-officer', [ROLES.OPERATOR])).toBe(true)
   })
 
   it('hides the destinations in navigation and keeps demo system access', () => {

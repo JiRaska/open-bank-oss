@@ -18,7 +18,7 @@ function request(method: string) {
 describe('MCP domain source boundary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'test-operator' } } as never)
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'test-operator', roles: ['ROLE_OPERATOR'] } } as never)
     vi.mocked(currentDomainOwnership).mockResolvedValue({
       byModule: new Map([['openbank-ledger-service', 'accounting']]), byWorkload: new Map(),
     })

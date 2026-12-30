@@ -577,7 +577,11 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
     '/system', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra', '/api/tempo',
   ]],
   ['notifications:view', ['/notifications']],
-  ['agent:view', ['/system/agent']],
+  ['agent:view', [
+    '/system/agent',
+    '/api/agent/chat', '/api/agent/mcp', '/api/agent/proposals',
+    '/api/agent/merge-records', '/api/agent/catalog-reviews', '/api/agent/obo-mcp',
+  ]],
   // Longest-prefix-wins: '/communication/edit' must be registered so it beats the bare
   // '/communication' entry below for anything under it, since ROUTE_PREFIXES only does a
   // startsWith match (no wildcards) — a dynamic segment can only differentiate a permission
@@ -614,7 +618,16 @@ export function permissionForRelay(upstreamPath: string): Permission | undefined
     || upstreamPath.startsWith('/api/v1/vuln-intel-watcher/run/')) {
     return 'vulns:detail'
   }
-  if (upstreamPath === '/agent/chat' || upstreamPath.startsWith('/agent/chat/')) {
+  if (upstreamPath === '/mcp' || upstreamPath.startsWith('/mcp/')
+    || ((upstreamPath === '/agent' || upstreamPath.startsWith('/agent/'))
+      && upstreamPath !== '/agent/credit-officer'
+      && !upstreamPath.startsWith('/agent/credit-officer/')
+      && upstreamPath !== '/agent/resilience'
+      && !upstreamPath.startsWith('/agent/resilience/'))
+    || upstreamPath === '/api/v1/proposals' || upstreamPath.startsWith('/api/v1/proposals/')
+    || upstreamPath === '/api/v1/redteam-findings' || upstreamPath.startsWith('/api/v1/redteam-findings/')
+    || upstreamPath === '/api/v1/agent-merge-records' || upstreamPath.startsWith('/api/v1/agent-merge-records/')
+    || upstreamPath === '/api/v1/admin/agents' || upstreamPath.startsWith('/api/v1/admin/agents/')) {
     return 'agent:view'
   }
   return undefined
