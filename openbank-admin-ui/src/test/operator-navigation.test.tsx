@@ -61,3 +61,18 @@ it('submits the selected entity type and UUID as structured fields', async () =>
   expect((await screen.findByRole('link')).getAttribute('href')).toBe('/cards/' + id)
   expect(JSON.parse(request.mock.calls[0][1].body).params).toEqual({ name: 'admin.ui.record', arguments: { entity: 'card', id } })
 })
+
+it('browses the current catalog in small batches without sending a query', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(reply({ destinations: [{ destination: '/accounts', nameEn: 'Accounts' }], nextOffset: 12 }))
+    .mockResolvedValueOnce(reply({ destinations: [{ destination: '/aml', nameEn: 'AML' }], nextOffset: null }))
+  vi.stubGlobal('fetch', request)
+  render(<OperatorNavigation />)
+  fireEvent.click(screen.getByText('Browse pages'))
+  await screen.findByText('Accounts')
+  fireEvent.click(screen.getByText('Next pages'))
+  await screen.findByText('AML')
+  expect(screen.queryByText('Next pages')).toBeNull()
+  expect(screen.queryByText('Accounts')).toBeNull()
+  expect(request.mock.calls.map(([, options]) => JSON.parse(options.body).params.arguments)).toEqual([{}, { offset: 12 }])
+})

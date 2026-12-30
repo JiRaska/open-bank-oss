@@ -400,7 +400,7 @@ src/app/treasury/page.tsx	/treasury
 src/app/treasury/positions/page.tsx	/treasury/positions button.onClick.inline button.onClick.inline
 src/components/agent/AgentDock.tsx	button.onClick.inline button.onClick.inline button.onClick.send
 src/components/agent/AgentInsightsPanel.tsx	button.onClick.inline button.onClick.inline
-src/components/agent/OperatorNavigation.tsx	button.onClick.inline form form.onSubmit.submit
+src/components/agent/OperatorNavigation.tsx	button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
 src/components/agent/OperatorQuery.tsx	form form.onSubmit.run
 src/components/agent/OperatorToolCatalog.tsx	button.onClick.discover button.onClick.inline
 src/components/aml/AmlFourEyesPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
@@ -511,4 +511,4 @@ src/components/ui/LoadMoreControl.tsx	button.onClick.onLoadMore
 src/components/ui/Tabs.tsx	button.onClick.inline
 src/components/workqueue/AssignmentControl.tsx	form form.onSubmit.inline
 src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.reference.open admin.review.open admin.transactions.queue
-src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.record admin.ui.search
+src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.pages admin.ui.record admin.ui.search

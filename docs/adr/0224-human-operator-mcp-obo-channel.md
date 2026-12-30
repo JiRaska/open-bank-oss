@@ -183,6 +183,7 @@ The AML register and dispute portfolio keep their original snapshot totals.
 
 | Tool | Operator outcome |
 | --- | --- |
+| `admin.ui.pages` | Browse permitted destinations in batches of twelve, rechecking roles on each page |
 | `admin.ui.search` | Search Czech or English navigation within the caller's visible destinations |
 | `admin.ui.navigate` | Resolve an internal catalog destination for review |
 | `admin.ui.record` | Select a reviewed record kind and a UUID within the operator's destinations |
@@ -208,6 +209,15 @@ src/test/operator-navigation.test.tsx src/test/obo-mcp-relay.test.ts
 src/test/admin-mcp-route.test.ts src/test/operator-workflows.test.ts`.
 Expect discovery on demand, typed calls, cancellation on identity change,
 denied navigation outside the catalog and independent workflow validation.
+
+The role walkthrough in `src/test/operator-page-parity.test.ts` traverses
+`admin.ui.pages` and resolves the exact keys again. A new static workflow
+that cannot be reached for any tested role fails the suite. Login, denial,
+error, privacy and redirects are outside the workflow denominator. Resolving
+a link proves the handoff contract. Page rendering and every mutation need
+independent evidence. Exercise the embedded UI with a fresh test server via
+`OBO_MCP_ENABLED=true npm run test:e2e -- e2e/embedded-operator-mcp.spec.ts`
+under the Admin UI package.
 
 Run `node scripts/admin-mcp-coverage.mjs --csv` to enumerate static evidence.
 The pretest hook checks the reviewed surface against the source tree. Review

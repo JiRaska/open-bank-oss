@@ -42,6 +42,14 @@ export function recordTools(roles: string[]) {
 
 export const navigationTools = [
   {
+    name: 'admin.ui.pages',
+    description: 'List the current internal destinations permitted for the operator. Supply nextOffset to continue.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: { offset: { type: 'integer', minimum: 0, maximum: 10000 } },
+    },
+  },
+  {
     name: 'admin.ui.search',
     description: 'Search internal Admin UI pages by Czech or English title. Returns up to twelve choices.',
     inputSchema: {
@@ -116,6 +124,18 @@ function authorizedChildren(roles: string[]) {
 // Resolve again when the operator chooses a result. The request supplies a catalog key only.
 export function callNavigationTool(name: string, args: unknown, roles: string[]) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null
+  if (name === 'admin.ui.pages') {
+    if (Object.keys(args).some(key => key !== 'offset')) return null
+    const offset = 'offset' in args ? args.offset : 0
+    if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > 10000) return null
+    const catalog = visibleNavigation(roles).filter(item => available(item, roles))
+    const unique = new Map([...catalog, ...authorizedChildren(roles)].map(item => [item.href, item]))
+    const items = [...unique.values()].sort((a, b) => a.href.localeCompare(b.href, 'en'))
+    const destinations = items.slice(offset, offset + 12)
+      .map(({ href, nameCs, nameEn }) => ({ destination: href, nameCs, nameEn }))
+    const next = offset + destinations.length
+    return { destinations, nextOffset: next < items.length ? next : null }
+  }
   if (name === 'admin.ui.record') {
     if (Object.keys(args).length !== 2 || !('id' in args) || !('entity' in args)
       || typeof args.id !== 'string' || !AUTHORITY_UUID.test(args.id)) return null

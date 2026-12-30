@@ -161,3 +161,27 @@ it('requires the destination permission even for a visible parent', async () => 
   expect(result.result.structuredContent.destinations).toEqual([])
   expect(relay).not.toHaveBeenCalled()
 })
+
+it('walks a finite operator catalog with bounded batches and no duplicate or external destination', async () => {
+  const found = new Set<string>()
+  let offset = 0
+  for (let page = 0; page < 50; page++) {
+    const reply = await (await POST(request('admin.ui.pages', { offset }))).json()
+    const { destinations, nextOffset } = reply.result.structuredContent
+    expect(destinations.length).toBeLessThanOrEqual(12)
+    for (const { destination } of destinations) {
+      expect(destination).toMatch(/^\/[a-zA-Z0-9_-]/)
+      expect(found.has(destination)).toBe(false)
+      found.add(destination)
+    }
+    if (nextOffset === null) break
+    expect(nextOffset).toBeGreaterThan(offset)
+    offset = nextOffset
+  }
+  expect(found.size).toBeGreaterThan(100)
+  expect(found.has('/accounts')).toBe(true)
+  for (const args of [{ offset: -1 }, { offset: 1.5 }, { offset: '12' }, { url: '/aml' }]) {
+    expect((await POST(request('admin.ui.pages', args))).status).toBe(400)
+  }
+  expect(relay).not.toHaveBeenCalled()
+})

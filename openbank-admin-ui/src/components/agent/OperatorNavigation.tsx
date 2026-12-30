@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useOperatorScope } from '@/lib/agent/useOperatorScope'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { recordTools } from '@/lib/navigation/operatorMcp'
 import { workflowTools } from '@/lib/agent/operatorWorkflows'
-
 
 type Destination = { nameCs: string; nameEn: string; destination: string }
 type Field = { type: string; enum?: readonly string[] }
@@ -41,6 +41,7 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
     oldestFirst: t('Od nejstaršího', 'Oldest first'),
     breached: t('Po lhůtě SLA', 'SLA breached'),
   }
+  const [nextOffset, setNextOffset] = useState<number | null>(null)
   const [choices, setChoices] = useState<Destination[]>([])
   const [link, setLink] = useState<{ href: string; title: string } | null>(null)
   const [status, setStatus] = useState<'idle' | 'pending' | 'empty' | 'failed'>('idle')
@@ -51,6 +52,7 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
   function clear() {
     setLink(null)
     setChoices([])
+    setNextOffset(null)
     setStatus('idle')
   }
 
@@ -71,9 +73,10 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
       const rpc = await response.json()
       const data = rpc?.result?.structuredContent
       if (rpc?.id !== 1 || rpc.jsonrpc !== '2.0' || rpc.error || !data) throw new Error()
-      if (tool === 'admin.ui.search') {
+      if (tool === 'admin.ui.search' || tool === 'admin.ui.pages') {
         if (!Array.isArray(data.destinations)) throw new Error()
         setChoices(data.destinations)
+        if (tool === 'admin.ui.pages' && Number.isSafeInteger(data.nextOffset)) setNextOffset(data.nextOffset)
         setStatus(data.destinations.length ? 'idle' : 'empty')
       } else {
         if (typeof data.href !== 'string' || !/^\/[a-zA-Z0-9_-]/.test(data.href)
@@ -123,6 +126,9 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
         <button type="submit" className="btn btn-secondary">
           {schema ? t('Připravit odkaz', 'Prepare link') : t('Hledat', 'Search')}
         </button>
+        {!schema && <button className="btn btn-secondary" type="button" onClick={() => call('admin.ui.pages', {})}>
+          {t('Procházet stránky', 'Browse pages')}
+        </button>}
       </fieldset>
     </form>
     <div role="status">
@@ -137,6 +143,8 @@ function NavigationForm({ tools }: { tools: Tool[] }) {
         </button>
       </li>)}
     </ul>}
-    {link && <a className="btn btn-primary" href={link.href}>{t('Otevřít', 'Open')} {link.title}</a>}
+    {nextOffset !== null && <button type="button" className="btn btn-secondary"
+      onClick={() => call('admin.ui.pages', { offset: nextOffset })}>{t('Další stránky', 'Next pages')}</button>}
+    {link && <Link prefetch={false} className="btn btn-primary" href={link.href}>{link.title}</Link>}
   </section>
 }
