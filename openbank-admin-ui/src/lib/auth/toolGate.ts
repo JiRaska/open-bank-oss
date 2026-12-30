@@ -118,6 +118,12 @@ const GRAFANA_DASHBOARD_BY_ID = /(?:^|\/)api\/dashboards\/id\/\d+/
 /** Alerting UI and Prometheus/Grafana alert APIs return firing SOC and security-KPI alerts. */
 const GRAFANA_DEMO_DENIED_ALERT_PATH =
   /\/(?:alerting|api\/alertmanager|api\/ruler)(?:\/|$)|\/api\/v1\/(?:alerts|rules)(?:\/|$)|\/api\/prometheus\/grafana\/api\/v1\/(?:alerts|rules)|\/provisioning\/alert-rules/
+/** Tempo is reachable by numeric datasource id as well as uid. Prometheus uses /api/v1. */
+const GRAFANA_TEMPO_PROXY_PATH =
+  /\/datasources\/proxy\/(?:uid\/)?[^/]+\/(?:tempo\/)?api\/(?:v2\/)?(?:search|traces|echo|metrics)(?:\/|$)/
+/** A snapshot or public dashboard can republish a denied security board's JSON. */
+const GRAFANA_DEMO_DENIED_SNAPSHOT_PATH =
+  /\/(?:api\/)?(?:dashboard\/)?snapshots(?:\/|$)|\/dashboard\/snapshot(?:\/|$)|\/api\/dashboards\/public-dashboards(?:\/|$)/
 /** NOC may still count platform alerts after security, SOC, Falco, and Kyverno names are excluded. */
 const DEMO_NOC_ALERT_EXCLUSION =
   /alertname\s*!~\s*["']Security\.\*\|AuditChain\.\*\|Falco\.\*\|Kyverno\.\*["']/
@@ -179,6 +185,7 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   const pathname = decodeGrafanaPathname(path.split("?")[0] ?? path)
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
+  if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)

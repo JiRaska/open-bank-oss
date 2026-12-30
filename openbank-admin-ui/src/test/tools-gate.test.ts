@@ -226,6 +226,18 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       ctx('grafana'),
     )).status).toBe(403)
     expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/3/api/search?tags=service.name%3Dopenbank-app'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/3/api/traces/abc'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/dashboard/snapshots'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
       envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis-evil'),
       ctx('grafana'),
     )).status).toBe(200)
