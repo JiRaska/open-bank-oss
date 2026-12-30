@@ -396,6 +396,67 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/QueryRange', 'POST', JSON.stringify({ query: '{job="observability/openbank-services"}' })),
       ctx('pyrra'),
     )).status).toBe(403)
+    const falcoPipeline = JSON.stringify({
+      queries: [{ expr: '{pod!~"nomatch"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoPipeline),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoLogs = JSON.stringify({
+      queries: [{ expr: '{namespace="kyverno"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoLogs),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const backtickNs = JSON.stringify({
+      queries: [{ expr: '{namespace=~`.*`} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', backtickNs),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const alertsFiring = JSON.stringify({
+      queries: [{ expr: 'ALERTS{alertstate="firing"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', alertsFiring),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'ALERTS{alertstate="firing"}' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    const nocAlerts = JSON.stringify({
+      queries: [{
+        expr: 'ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', nocAlerts),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/alerting/list',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/alerts',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/d/openbank-noc',
+    ), ctx('grafana'))).status).toBe(200)
+    const rumServiceQuery = JSON.stringify({
+      queries: [{
+        expr: 'sum by (span_name) (rate(traces_spanmetrics_calls_total{service=~"$app.*"}[5m]))',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', rumServiceQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
     expect((await envoy.POST(
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ''),
       ctx('grafana'),

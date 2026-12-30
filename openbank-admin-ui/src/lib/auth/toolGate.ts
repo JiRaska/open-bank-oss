@@ -68,9 +68,13 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *     matcher, Tempo traces, and the Grafana 13 dashboard list (which returns
  *     full board JSON) are refused. Label-only Prometheus selectors are refused
  *     because `{job="observability/openbank-services"}` returns audit-chain
- *     values without naming the series. Grafana browse still uses search.
- *     Grafana itself stays reachable. Engineering Pulse may still read snapshot
- *     age (`openbank_security_kpi_generated_timestamp_seconds`).
+ *     values without naming the series. LogQL pipelines that never spell Falco
+ *     (`{pod!~"nomatch"} | json`, `{namespace="kyverno"}`) are refused too.
+ *     Unfiltered `ALERTS` is refused; the NOC board excludes Security, AuditChain,
+ *     Falco, and Kyverno alert names. Grafana alerting APIs are refused.
+ *     Grafana browse still uses search. Grafana itself stays reachable.
+ *     Engineering Pulse may still read snapshot age
+ *     (`openbank_security_kpi_generated_timestamp_seconds`).
  *   - Pyrra: the UI stays reachable. Pyrra v0.10 forwards browser PromQL through
  *     `prometheus.v1.PrometheusService`, so ROLE_DEMO query bodies are inspected
  *     with the same series deny as Grafana.
@@ -109,6 +113,12 @@ const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid
 const GRAFANA_DASHBOARD_LIST = /\/apis\/dashboard\.grafana\.app\/[^/]+\/namespaces\/[^/]+\/dashboards\/?$/
 /** Classic fetch by numeric id skips the UID deny. Grafana 13 loads boards by UID. */
 const GRAFANA_DASHBOARD_BY_ID = /(?:^|\/)api\/dashboards\/id\/\d+/
+/** Alerting UI and Prometheus/Grafana alert APIs return firing SOC and security-KPI alerts. */
+const GRAFANA_DEMO_DENIED_ALERT_PATH =
+  /\/(?:alerting|api\/alertmanager|api\/ruler)(?:\/|$)|\/api\/v1\/(?:alerts|rules)(?:\/|$)|\/api\/prometheus\/grafana\/api\/v1\/(?:alerts|rules)|\/provisioning\/alert-rules/
+/** NOC may still count platform alerts after security, SOC, Falco, and Kyverno names are excluded. */
+const DEMO_NOC_ALERT_EXCLUSION =
+  /alertname\s*!~\s*["']Security\.\*\|AuditChain\.\*\|Falco\.\*\|Kyverno\.\*["']/
 
 /** PromQL/LogQL/TraceQL the public demo account must not run through Grafana Viewer. */
 const DEMO_DENIED_GRAFANA_QUERY = [
@@ -124,6 +134,8 @@ const DEMO_DENIED_GRAFANA_QUERY = [
   /Security(?:FuzzCoverageRegression|CredentialRotationOverdue|ThreatModelStale|DependabotCriticalOpenOld)/,
   /AuditChain(?:Broken|NeverVerified|VerificationStale)/,
   /FalcoCriticalRuntimeDetection/,
+  /Kyverno[A-Z]/,
+  /SecurityKpi/,
   /(?:^|\/)(?:api\/)?datasources\/(?:proxy\/)?uid\/tempo\b/,
   /"uid"\s*:\s*"tempo"/,
   /"type"\s*:\s*"tempo"/,
@@ -148,6 +160,7 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   if (!path) return false
   const pathname = path.split("?")[0] ?? path
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
+  if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
@@ -203,12 +216,23 @@ function namespaceSelectorDeniedForDemo(haystack: string): boolean {
   // Do not compile a caller-supplied regex: CodeQL treats that as ReDoS, and a
   // negative or catch-all matcher can include Falco without spelling the name.
   if (/namespace\s*!(?:=|~)/.test(haystack)) return true
-  if (/(?:pod|container|service|job|daemonset)\s*=~/.test(haystack)) return true
-  const matcher = /namespace\s*=~\s*["']([^"']+)["']/g
+  if (/(?:pod|container|job|daemonset|app)\s*(?:=~|!~|!=)/.test(haystack)) return true
+  // Prometheus boards select spanmetrics with service=~; only a LogQL stream selector can
+  // use the same matcher to read Falco logs without spelling the namespace.
+  if (/(?:^|[^a-zA-Z0-9_:])\{[^{}]*\bservice\s*(?:=~|!~|!=)/.test(haystack)) return true
+  if (/namespace\s*=\s*["'`](?:falco|kyverno)["'`]/.test(haystack)) return true
+  const matcher = /namespace\s*=~\s*(?:["']([^"']+)["']|`([^`]+)`)/g
   for (const match of haystack.matchAll(matcher)) {
-    if (!DEMO_ALLOWED_NAMESPACE_REGEX.has(match[1] ?? "")) return true
+    const value = match[1] ?? match[2] ?? ""
+    if (!DEMO_ALLOWED_NAMESPACE_REGEX.has(value)) return true
   }
   return false
+}
+
+function alertsDeniedForDemo(haystack: string): boolean {
+  const text = haystack.replace(/\\"/g, "\"")
+  if (!/\bALERTS(?:_FOR_STATE)?\b/.test(text)) return false
+  return !DEMO_NOC_ALERT_EXCLUSION.test(text)
 }
 
 function isLokiDatasource(datasource: unknown): boolean {
@@ -250,10 +274,15 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
   return parts.some(part => {
     if (!part) return false
     const haystacks = grafanaQueryHaystacks(part)
-    if (haystacks.some(haystack => DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)))) {
+    if (haystacks.some(alertsDeniedForDemo)) return true
+    // The NOC exclusion itself spells Falco; strip it before the Falco substring deny.
+    const inspected = haystacks.map(haystack =>
+      haystack.replace(/\\"/g, "\"").replace(DEMO_NOC_ALERT_EXCLUSION, ""),
+    )
+    if (inspected.some(haystack => DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)))) {
       return true
     }
-    if (haystacks.some(namespaceSelectorDeniedForDemo)) return true
+    if (inspected.some(namespaceSelectorDeniedForDemo)) return true
     return haystacks.some(prometheusExprsDeniedForDemo)
   })
 }
