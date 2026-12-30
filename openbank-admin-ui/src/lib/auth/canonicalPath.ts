@@ -10,6 +10,15 @@ export function stillPercentEncoded(value: string): boolean {
 }
 
 /**
+ * Node URL and fetch drop ASCII tab/LF/CR anywhere, then drop a trailing run of
+ * C0 controls or spaces. A deny that compares the unsanitized path misses
+ * `/q/openbank/sbom%00` while the request that leaves the process is the SBOM.
+ */
+export function stripUrlDroppedPathChars(value: string): string {
+  return value.replace(/[\t\n\r]/g, '').replace(/[\u0000-\u0020]+$/u, '')
+}
+
+/**
  * Percent-decode until the value stops changing.
  * Each successful decode shortens a `%XX` triplet, so the loop cannot spin.
  * A fixed cap of 5 left a sixth encoding layer for the next hop to decode.
@@ -43,10 +52,10 @@ export function collapseDotSegments(pathname: string): string {
 }
 
 export function canonicalPathname(pathname: string): string {
-  return collapseDotSegments(decodeRepeated(pathname))
+  return collapseDotSegments(stripUrlDroppedPathChars(decodeRepeated(pathname)))
 }
 
 /** Join BFF catch-all segments, decode each, then collapse traversal before any upstream fetch. */
 export function canonicalUpstreamPath(pathSegments: string[]): string {
-  return collapseDotSegments(`/${pathSegments.map(segment => decodeRepeated(segment)).join('/')}`)
+  return collapseDotSegments(stripUrlDroppedPathChars(`/${pathSegments.map(segment => decodeRepeated(segment)).join('/')}`))
 }

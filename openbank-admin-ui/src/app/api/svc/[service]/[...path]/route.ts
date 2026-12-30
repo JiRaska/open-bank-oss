@@ -7,6 +7,7 @@ import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
 import { requireApiPermission } from '@/lib/auth/api-permission'
 import { canonicalUpstreamPath, stillPercentEncoded } from '@/lib/auth/canonicalPath'
+import { permissionForRelay } from '@/lib/auth/roles'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -106,15 +107,18 @@ async function proxy(
     return NextResponse.json({ error: 'scaled_to_zero' }, { status: 503 })
   }
 
-  // Decode and collapse first: Next leaves `%252e%252e` as `%2e%2e`, and fetch then
-  // normalizes that parent segment onto `/q/openbank/sbom`.
+  // Decode, drop URL-stripped suffixes, and collapse first: Next leaves
+  // `%252e%252e` as `%2e%2e`, and fetch then normalizes that parent segment
+  // onto `/q/openbank/sbom`. A trailing NUL or space is dropped the same way.
   const upstreamPath = canonicalUpstreamPath(pathSegments)
   if (stillPercentEncoded(upstreamPath)) {
     return NextResponse.json({ error: 'invalid_path' }, { status: 400 })
   }
-  // Dedicated /api/services/*/sbom is admin-only; this relay used to bypass that gate.
-  if (upstreamPath === '/q/openbank/sbom' || upstreamPath.startsWith('/q/openbank/sbom/')) {
-    const access = await requireApiPermission('security:view')
+  // Dedicated security and audit BFFs already deny ROLE_DEMO. This relay used to
+  // skip those gates and forward the session bearer to the same evidence APIs.
+  const relayPermission = permissionForRelay(service, upstreamPath)
+  if (relayPermission) {
+    const access = await requireApiPermission(relayPermission)
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   }
   const search = req.nextUrl.search

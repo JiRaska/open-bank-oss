@@ -102,6 +102,8 @@ describe('hasPermission', () => {
     // service's @RolesAllowed / rego, not assumed):
     expect(hasPermission([ROLES.DEMO], 'kyc:view')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'audit:view')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'audit:view')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'audit:view')).toBe(true)
     expect(hasPermission([ROLES.DEMO], 'delegations:view')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'notifications:view')).toBe(false)
     expect(hasPermission([ROLES.DEMO], 'regulatory:view')).toBe(false)

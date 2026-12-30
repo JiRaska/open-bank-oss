@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { auth } from "@/auth"
-import { decodeRepeated, stillPercentEncoded } from "@/lib/auth/canonicalPath"
+import { decodeRepeated, stillPercentEncoded, stripUrlDroppedPathChars } from "@/lib/auth/canonicalPath"
 import { hasPermission, type Permission } from "@/lib/auth/roles"
 import { sameOriginPath } from "@/lib/auth/safeCallbackPath"
 
@@ -181,7 +181,8 @@ function collapseGrafanaDotSegments(pathname: string): string {
 function decodeGrafanaPathname(pathname: string): string {
   // Envoy can forward a percent-encoded dashboard UID. Grafana then decodes it
   // and serves the denied board, so the gate must decode before matching.
-  return collapseGrafanaDotSegments(decodeRepeated(pathname))
+  // URL parsers also drop a trailing NUL or space, so the UID match must too.
+  return collapseGrafanaDotSegments(stripUrlDroppedPathChars(decodeRepeated(pathname)))
 }
 
 function grafanaDatasourceForwardedPath(pathname: string): string | null {

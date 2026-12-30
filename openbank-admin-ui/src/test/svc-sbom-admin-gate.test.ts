@@ -44,6 +44,17 @@ describe('generic BFF SBOM relay', () => {
       ['q', 'openbank', '%2573bom'],
       ['q', 'openbank', '%25252525252E%25252525252E', 'openbank', 'sbom'],
       ['q', 'openbank', '%2525252525252E%2525252525252E', 'openbank', 'sbom'],
+      ['q', 'openbank', 'sbom%00'],
+      ['q', 'openbank', 'sbom\0'],
+      ['q', 'openbank', '%73bom%00'],
+      ['q', 'openbank', 'sbom%2500'],
+      ['q', 'openbank', 'sbom%20'],
+      ['q', 'openbank', 'sbom '],
+      ['q', 'openbank', 'sbom%09'],
+      ['q', 'openbank', 'sbom\t'],
+      ['q', 'openbank', 'sbom%0a'],
+      ['q', 'openbank', 'sbom\n'],
+      ['q', 'openbank', 'sbom\r'],
     ]
     for (const path of paths) {
       const req = new NextRequest(`http://localhost/api/svc/ledger-service/${path.join('/')}`)
@@ -70,6 +81,26 @@ describe('generic BFF SBOM relay', () => {
       'http://localhost:8101/q/openbank/sbom',
       expect.anything(),
     )
+    vi.unstubAllGlobals()
+  })
+
+  it('denies demo sessions on scanner and audit evidence relayed through /api/svc', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/svc/[service]/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN', 'ROLE_DEMO'], accessToken: 'tok' } })
+
+    const cases = [
+      { service: 'security-scanner-service', path: ['api', 'v1', 'security', 'report'] },
+      { service: 'security-scanner-service', path: ['api', 'v1', 'ict-incidents'] },
+      { service: 'audit-service', path: ['api', 'v1', 'audit', 'integrity'] },
+    ]
+    for (const item of cases) {
+      const req = new NextRequest(`http://localhost/api/svc/${item.service}/${item.path.join('/')}`)
+      const ctx = { params: Promise.resolve({ service: item.service, path: item.path }) }
+      expect((await GET(req, ctx)).status).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 })
