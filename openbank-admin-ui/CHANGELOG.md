@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.15.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.2...admin-ui-v6.15.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** deny demo access to remaining vulnerability evidence ([#20825](https://github.com/JiRaska/open-bank-oss/issues/20825)) ([f3ef644](https://github.com/JiRaska/open-bank-oss/commit/f3ef644313dabdc0c2d9d1340f86eb5128f8d222)), refs [#20824](https://github.com/JiRaska/open-bank-oss/issues/20824)
+* **admin-ui:** recover draft submission after session expiry ([#20768](https://github.com/JiRaska/open-bank-oss/issues/20768)) ([5b26831](https://github.com/JiRaska/open-bank-oss/commit/5b26831653fa96930c1055d678c9d7f29e8efd03))
+
 ## [6.15.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.1...admin-ui-v6.15.2) (2026-12-29)
 
 
