@@ -624,6 +624,22 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', nocAlerts),
       ctx('grafana'),
     )).status).toBe(200)
+    const alertsUnion = JSON.stringify({
+      queries: [{
+        expr: 'ALERTS{alertstate="firing"} or ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', alertsUnion),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({
+        query: 'ALERTS{alertstate="firing"} or ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+      })),
+      ctx('pyrra'),
+    )).status).toBe(403)
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/alerting/list',
     ), ctx('grafana'))).status).toBe(403)

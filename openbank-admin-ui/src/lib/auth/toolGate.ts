@@ -290,7 +290,14 @@ function namespaceSelectorDeniedForDemo(haystack: string): boolean {
 function alertsDeniedForDemo(haystack: string): boolean {
   const text = decodedQueryHaystack(haystack)
   if (!/\bALERTS(?:_FOR_STATE)?\b/.test(text)) return false
-  return !DEMO_NOC_ALERT_EXCLUSION.test(text)
+  // A union that merely also contains the NOC exclusion still returns the
+  // unfiltered firing series. Strip only ALERTS selectors that carry that
+  // exclusion, then deny if any ALERTS token remains.
+  const stripped = text.replace(
+    /\bALERTS(?:_FOR_STATE)?\s*(?:\{[^}]*\}|\([^)]*\))/g,
+    match => DEMO_NOC_ALERT_EXCLUSION.test(match) ? "" : match,
+  )
+  return /\bALERTS(?:_FOR_STATE)?\b/.test(stripped)
 }
 
 /** Exact LogQL namespaces used by provisioned demo boards. */
