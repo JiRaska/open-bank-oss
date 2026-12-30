@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/loyalty-service-v0.4.3...loyalty-service-v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare loyalty and referral erasure with test-only delivery ([#20344](https://github.com/JiRaska/open-bank-oss/issues/20344)) ([f4cc64f](https://github.com/JiRaska/open-bank-oss/commit/f4cc64f13a36b70f7f2badf440d14831cb8992c1))
+
 ## [0.4.3](https://github.com/JiRaska/open-bank-oss/compare/loyalty-service-v0.4.2...loyalty-service-v0.4.3) (2026-10-14)
 
 
