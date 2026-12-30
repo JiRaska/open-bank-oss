@@ -17,10 +17,24 @@ jobs:
       contents: read
       actions: read
     env:
+      pact_do_not_track: 'true'
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
     steps:
+    - name: Block unlisted Gradle traffic
+      if: runner.environment == 'github-hosted'
+      uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+      with:
+        egress-policy: block
+        disable-telemetry: 'true'
+        allowed-endpoints: services.gradle.org:443 release-assets.githubusercontent.com:443 maven-central.storage-download.googleapis.com:443
+          repo.maven.apache.org:443 plugins.gradle.org:443 plugins-artifacts.gradle.org:443 auth.docker.io:443 registry-1.docker.io:443
+          production.cloudfront.docker.com:443 docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+          pkg-containers.githubusercontent.com:443 quay.io:443 cdn01.quay.io:443
+          cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 d2glxqk2uabbnd.cloudfront.net:443
+          ${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST)
+          || '' }}
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         ref: ${{ inputs.ref != '' && github.sha || '' }}
@@ -63,7 +77,7 @@ jobs:
       env:
         W: ${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}
         R: ${{ vars.GRADLE_CACHE_READ_PASSWORD }}
-        U: ${{ vars.GRADLE_CACHE_URL }}
+        U: ${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}
         H: ${{ inputs.ref }}
       run: bash -e "$SERVICE_CI_HELPERS/remote-build-cache.sh"
     - name: Normalize DOCKER_HOST for Testcontainers (#873)
@@ -155,6 +169,8 @@ jobs:
       if: always()
       continue-on-error: true
       uses: ./.github/actions/service-ci-coverage-evidence
+      with:
+        defer-codecov: 'true'
       env:
         SERVICE: ${{ inputs.service }}
         SERVICE_CI_JOB_STATUS: ${{ job.status }}
@@ -226,6 +242,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      pact_do_not_track: 'true'
       EXPECTED_CONSUMER_SOURCE: ${{ inputs.ref || github.sha }}
       PACT_BROKER_URL: ${{ vars.PACT_BROKER_URL }}
       PACT_BROKER_USERNAME: ${{ vars.PACT_BROKER_USERNAME }}

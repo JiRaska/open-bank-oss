@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -73,6 +74,9 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(req: NextRequest) {
+  const access = await requireApiPermission('security:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+
   const ecosystem = req.nextUrl.searchParams.get('ecosystem')
   const pkg = req.nextUrl.searchParams.get('pkg')
   const version = req.nextUrl.searchParams.get('version')

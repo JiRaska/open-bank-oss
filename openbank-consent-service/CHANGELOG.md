@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/consent-service-v0.28.0...consent-service-v0.29.0) (2026-12-28)
+
+
+### Features
+
+* **gdpr:** erase or report party data in consent and campaign ([#20340](https://github.com/JiRaska/open-bank-oss/issues/20340)) ([54953bb](https://github.com/JiRaska/open-bank-oss/commit/54953bb9c0a0376063c0f49a2368c85e6d4e9b4e))
+
+
+### Bug Fixes
+
+* **consent:** keep funds confirmation consents for different accounts ([#20694](https://github.com/JiRaska/open-bank-oss/issues/20694)) ([527269a](https://github.com/JiRaska/open-bank-oss/commit/527269a2d776908884d99b8ca901155cb2db3dd2)), refs [#15016](https://github.com/JiRaska/open-bank-oss/issues/15016)
+
 ## [0.28.0](https://github.com/JiRaska/open-bank-oss/compare/consent-service-v0.27.1...consent-service-v0.28.0) (2026-12-26)
 
 

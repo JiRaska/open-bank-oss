@@ -32,6 +32,8 @@ github:
       - PLATFORM_TOFU_AWS_REGION
       - PLATFORM_TOFU_PLAN_ROLE
       - RULESET_AUDIT_TOKEN
+      - RUNTIME_DIGEST_RESCAN_BUCKET
+      - RUNTIME_DIGEST_RESCAN_ROLE_ARN
       - RUNTIME_TRIAGE_HMAC_KEY
       - SYNTHETIC_OPERATOR_PASSWORD
       - SYNTHETIC_OPERATOR_USERNAME
@@ -53,13 +55,13 @@ github:
       - DRILL_DECOY_URL
       - DRILL_SSM_PARAM
       - GITOPS_APP_ID
+      - GRADLE_CACHE_HOST
       - GRADLE_CACHE_READ_PASSWORD
       - GRADLE_CACHE_URL
       - MERGE_TRAIN_RUNNER
       - MINI_RUNNER_SERVICES
       - PACT_BROKER_URL
       - PACT_BROKER_USERNAME
-      - RUNTIME_DIGEST_RESCAN_ROLE_ARN
       - VULN_FINDINGS_READER_ROLE_ARN
   environments:
     gradle-cache-writer:
@@ -459,6 +461,10 @@ openbao:
 # ExternalSecrets whose value an ESO generator draws in-cluster: no store key to provision, but
 # whoever else must hold the same value is named, so a rotation cannot forget them.
 generated:
+  - secret: admin-ui/admin-ui-kpi-scrape
+    generator: Password admin-ui-kpi-scrape (refreshPolicy CreatedOnce)
+    holders:
+      - "Admin UI deployment and Prometheus via the admin-ui ServiceMonitor. Restart Admin UI after rotation."
   - secret: platform/mcp-customer-store-valkey
     generator: Password mcp-customer-store-valkey-password (refreshPolicy CreatedOnce)
     holders:

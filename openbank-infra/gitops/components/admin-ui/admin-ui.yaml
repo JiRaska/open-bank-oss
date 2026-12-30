@@ -87,6 +87,11 @@ spec:
                 secretKeyRef:
                   name: admin-ui-oidc
                   key: client-secret
+            - name: SECURITY_KPI_SCRAPE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: admin-ui-kpi-scrape
+                  key: token
             - name: NEXTAUTH_SECRET
               valueFrom:
                 secretKeyRef:
@@ -1453,3 +1458,37 @@ subjects:
   - kind: ServiceAccount
     name: admin-ui
     namespace: admin-ui
+---
+# The UI and ServiceMonitor use one namespace-local credential. For rotation regenerate
+# the Secret and restart the deployment to pick up the replacement.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: admin-ui-kpi-scrape
+  namespace: admin-ui
+spec:
+  length: 48
+  digits: 12
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: admin-ui-kpi-scrape
+  namespace: admin-ui
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: admin-ui-kpi-scrape
+    creationPolicy: Owner
+    template:
+      data:
+        token: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: admin-ui-kpi-scrape

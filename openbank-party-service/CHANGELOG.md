@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.38.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.0...party-service-v0.38.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **party:** make the tax id backfill safe against an unreliable key service ([#20371](https://github.com/JiRaska/open-bank-oss/issues/20371)) ([d210a39](https://github.com/JiRaska/open-bank-oss/commit/d210a39f9951c310a0031883791da46c8f2456a1))
+
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.37.0...party-service-v0.38.0) (2026-12-28)
+
+
+### Features
+
+* **gdpr:** erase or report party data in consent and campaign ([#20340](https://github.com/JiRaska/open-bank-oss/issues/20340)) ([54953bb](https://github.com/JiRaska/open-bank-oss/commit/54953bb9c0a0376063c0f49a2368c85e6d4e9b4e))
+
 ## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.1...party-service-v0.37.0) (2026-12-27)
 
 

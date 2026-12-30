@@ -126,7 +126,11 @@ class HandoffTest(unittest.TestCase):
         self.assertNotIn('environment', job)
         for forbidden in ('secrets.', 'id-token:', 'pull-requests:', 'configure-aws-credentials', 'deploy signal'):
             self.assertNotIn(forbidden, text)
-        self.assertFalse(job['steps'][0]['with']['persist-credentials'])
+        policy, checkout = job['steps'][:2]
+        self.assertTrue(policy['uses'].startswith('step-security/harden-runner@'))
+        self.assertEqual(policy['with']['egress-policy'], 'block')
+        self.assertTrue(checkout['uses'].startswith('actions/checkout@'))
+        self.assertFalse(checkout['with']['persist-credentials'])
 
 
 if __name__ == '__main__':

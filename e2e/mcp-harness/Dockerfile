@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Keep the browser image version in sync with playwright-core in package-lock.json.
-ARG PLAYWRIGHT_VERSION=1.66.0
-FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+ARG PLAYWRIGHT_VERSION=1.66.1
+FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libnss3-tools \

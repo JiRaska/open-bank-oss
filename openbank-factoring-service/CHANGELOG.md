@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.3.0...factoring-service-v0.4.0) (2026-12-28)
+
+
+### Features
+
+* **factoring-service:** add closed customer receivable reads ([#20659](https://github.com/JiRaska/open-bank-oss/issues/20659)) ([9253aa2](https://github.com/JiRaska/open-bank-oss/commit/9253aa2ab6640b79cfc9b293437969bfd5739114))
+
+
+### Bug Fixes
+
+* **factoring-service:** post journals through the dedicated ledger intent endpoint ([#20666](https://github.com/JiRaska/open-bank-oss/issues/20666)) ([4ceb536](https://github.com/JiRaska/open-bank-oss/commit/4ceb5368584d825e2ef3d4fcf804dd42f613c920))
+
 ## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.2.0...factoring-service-v0.3.0) (2026-12-23)
 
 

@@ -88,7 +88,8 @@ data class GoldenScenario(
         }
 
         /** Every component must be stated: an omitted or misspelled one is not "nothing owed". */
-        private fun loanDue(t: Map<*, *>): LoanDue {
+        private fun loanDue(v: Any): LoanDue {
+            val t = requireNotNull(v as? Map<*, *>) { "loanDue must be an object" }
             require(t.keys == setOf("fees", "penalty", "interest", "principal") && t.values.none { it == null }) {
                 "loanDue needs exactly fees, penalty, interest and principal, got ${t.keys}"
             }
@@ -115,7 +116,8 @@ data class GoldenScenario(
                 BalanceSample(LocalDate.parse(it.getValue("on") as String), dec(it["balance"]))
             },
             parameters = (t["parameters"] as? Map<String, Any?> ?: emptyMap()).mapValues { dec(it.value) },
-            loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
+            loanDue = t["loanDue"]?.let { loanDue(it) },
+            maturesOn = t["maturesOn"]?.let { LocalDate.parse(it as String) },
         )
 
         @Suppress("UNCHECKED_CAST")
@@ -187,7 +189,7 @@ class GoldenScenarioRunner(private val interpreter: ProductInterpreter = Product
             state = ProductStateTransition.apply(state, out, today)
             val posting = step.event.posting
             if (posting != null && step.event.hook == Hook.PRE_POSTING && !rejected) {
-                state = ProductStateTransition.applyPosting(state, posting, today)
+                state = ProductStateTransition.applyAccepted(state, posting, out, today)
             }
             GoldenStepResult(i, step.event, out, stripHash(out), step.expectedCanonical)
         }
