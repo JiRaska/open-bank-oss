@@ -49,11 +49,6 @@ data class PaymentLimitReservation(
             "settledAt is set exactly when the reservation has left RESERVED (is $state)"
         }
     }
-
-    fun isSamePayment(other: PaymentLimitReservation): Boolean = paymentId == other.paymentId &&
-        accountId == other.accountId &&
-        amount == other.amount &&
-        reservedBy == other.reservedBy
 }
 
 enum class PaymentLimitRefusal {

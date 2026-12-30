@@ -14,9 +14,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.Optional
 
 /**
- * The bank's default limits, one `CURRENCY:perPayment:perDay` entry per account currency, separated
- * by commas. There is no built-in amount: unset means no currency has limits and every reservation
- * is refused. A malformed value stops the start, so a typing error cannot remove a limit unnoticed.
+ * A deployment selects currencies and may tighten either approved ceiling. The versioned policy
+ * is an upper bound, never a fallback for missing configuration (ADR-0374 D5).
  */
 @Startup
 @ApplicationScoped
@@ -25,12 +24,33 @@ class ConfiguredPaymentLimitDefaults(
     configured: Optional<String>,
 ) : PaymentLimitDefaults {
 
-    private val limits: Map<CurrencyCode, PaymentLimits> = parse(configured.orElse(""))
+    private val limits: Map<CurrencyCode, PaymentLimits> = parse(configured.orElse("")).also { requested ->
+        if (requested.isNotEmpty()) {
+            val ceilings = approvedCeilings()
+            requested.forEach { (currency, limits) ->
+                val allowed = requireNotNull(ceilings[currency]) { "No approved payment limits for ${currency.code}" }
+                require(limits.perPayment <= allowed.perPayment && limits.perDay <= allowed.perDay) {
+                    "Configured amounts exceed the approved payment limits for ${currency.code}"
+                }
+            }
+        }
+    }
 
     override fun forCurrency(currency: CurrencyCode): PaymentLimits? = limits[currency]
 
     companion object {
         private const val FIELDS = 3
+        private const val CEILINGS = "/payment-limits/ceilings-v1.txt"
+
+        private fun approvedCeilings(): Map<CurrencyCode, PaymentLimits> {
+            val source = checkNotNull(ConfiguredPaymentLimitDefaults::class.java.getResourceAsStream(CEILINGS)) {
+                "Missing approved payment limits"
+            }
+            return source.bufferedReader().use { parse(it.readText()) }
+        }
+
+        // V49 stores reservations in NUMERIC(20,6). The daily cap bounds every accepted amount.
+        private const val STORAGE_INTEGER_DIGITS = 14
 
         fun parse(value: String): Map<CurrencyCode, PaymentLimits> {
             if (value.isBlank()) return emptyMap()
@@ -40,8 +60,12 @@ class ConfiguredPaymentLimitDefaults(
                     "openbank.account.payment-limits.defaults: '$entry' is not CURRENCY:perPayment:perDay"
                 }
                 val (currency, perPayment, perDay) = fields
-                CurrencyCode.of(currency) to
-                    PaymentLimits(Money.of(perPayment, currency), Money.of(perDay, currency))
+                val limits = PaymentLimits(Money.of(perPayment, currency), Money.of(perDay, currency))
+                val daily = limits.perDay.amount
+                require(daily.precision() - daily.scale() <= STORAGE_INTEGER_DIGITS) {
+                    "daily payment limit exceeds reservation storage capacity"
+                }
+                CurrencyCode.of(currency) to limits
             }
             require(entries.map { it.first }.toSet().size == entries.size) {
                 "openbank.account.payment-limits.defaults names a currency twice"

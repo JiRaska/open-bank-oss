@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.time.Instant
+import java.util.Optional
 
 class PaymentLimitPolicyTest {
 
@@ -82,6 +83,46 @@ class PaymentLimitPolicyTest {
         assertThat(parsed[czk]).isEqualTo(limits)
         assertThat(parsed[CurrencyCode.of("EUR")]).isEqualTo(PaymentLimits(money("4", "EUR"), money("10", "EUR")))
         assertThat(ConfiguredPaymentLimitDefaults.parse("")).isEmpty()
+    }
+
+    @Test
+    fun `approved ceilings never become implicit settings and lower settings stay lower`() {
+        val eur = CurrencyCode.of("EUR")
+        val off = ConfiguredPaymentLimitDefaults(Optional.empty())
+        assertThat(off.forCurrency(czk)).isNull()
+        assertThat(off.forCurrency(eur)).isNull()
+
+        val lower = ConfiguredPaymentLimitDefaults(Optional.of("CZK:100:250"))
+        assertThat(lower.forCurrency(czk)).isEqualTo(limits)
+        assertThat(lower.forCurrency(eur)).isNull()
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "CZK:100000.01:200000.00",
+            "CZK:100000.00:200000.01",
+            "EUR:4000.01:8000.00",
+            "EUR:4000.00:8000.01",
+            "CZK:100:200,EUR:4000.01:8000.00",
+            "USD:10:20",
+        ],
+    )
+    fun `a deployment cannot raise either ceiling or add an unapproved currency`(setting: String) {
+        assertThatThrownBy { ConfiguredPaymentLimitDefaults(Optional.of(setting)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("approved")
+            .hasMessageNotContaining(setting)
+    }
+
+    @Test
+    fun `defaults cannot authorize amounts wider than reservation storage`() {
+        val maximum = "99999999999999.99"
+        val parsed = ConfiguredPaymentLimitDefaults.parse("CZK:$maximum:$maximum")
+        assertThat(parsed.getValue(czk).perDay).isEqualTo(money(maximum))
+        assertThatThrownBy { ConfiguredPaymentLimitDefaults.parse("CZK:1:100000000000000") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("storage capacity")
     }
 
     @ParameterizedTest

@@ -15,20 +15,20 @@ import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.PostgresLegalDeliveryInbox
 import com.openbank.legalprocess.TestPki
+import com.openbank.legalprocess.elevation.ElevationEnabledProfile
 import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
-import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
-import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
@@ -38,6 +38,7 @@ import javax.sql.DataSource
 
 /** Publishes the same real-route verification to the broker on main; PRs use the folder replay. */
 @QuarkusTest
+@TestProfile(ElevationEnabledProfile::class)
 @QuarkusTestResource(
     value = LegalInboxDatabase::class,
     restrictToAnnotatedClass = true,
@@ -78,26 +79,14 @@ class LegalProcessPactBrokerProviderVerificationTest {
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
         // A caller outside account-service must receive the contract's 403 response.
-        val denied = context?.interaction?.providerStates?.any { it.name == LEGAL_NEGATIVE_AUTH_STATE } == true
-        testIdentityAssociation.setTestIdentity(callerIdentity(if (denied) "openbank-other" else "openbank-account"))
-        context?.verifyInteraction()
-    }
-
-    private fun callerIdentity(client: String): QuarkusSecurityIdentity {
-        val name = "service-account-$client"
-        val jwt = object : JsonWebToken {
-            private val claims = mapOf(
-                "azp" to client,
-                "client_id" to client,
-                "preferred_username" to name,
-                "sub" to name,
-            )
-
-            override fun getName(): String = name
-            override fun getClaimNames(): Set<String> = claims.keys
-            override fun <T : Any?> getClaim(claimName: String): T = claims[claimName] as T
+        val states = context?.interaction?.providerStates.orEmpty().mapNotNull { it.name }
+        val client = if (LEGAL_NEGATIVE_AUTH_STATE in states) {
+            "openbank-other"
+        } else {
+            pactClientOf(context?.consumer?.name.orEmpty())
         }
-        return QuarkusSecurityIdentity.builder().setPrincipal(jwt).addRole("ROLE_API").build()
+        testIdentityAssociation.setTestIdentity(pactCallerIdentity(client))
+        context?.verifyInteraction()
     }
 
     @State("a signed court notice is attested for the requested debtor")
@@ -130,6 +119,15 @@ class LegalProcessPactBrokerProviderVerificationTest {
     fun noVerifiedCourtNotice() {
         // The consumer queries a distinct, never-imported delivery id; statutory evidence is retained.
     }
+
+    @State("a live admin elevation for the requested admin")
+    fun liveElevation() = ElevationPactState(dataSource).live()
+
+    @State("an expired admin elevation for the requested admin")
+    fun expiredElevation() = ElevationPactState(dataSource).expired()
+
+    @State("no admin elevation for the requested admin")
+    fun noElevation() = Unit
 
     private fun importSignedNotice(): UUID {
         // Reuse retained WORM evidence across broker runs; never delete or overwrite a receipt.

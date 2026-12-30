@@ -26,7 +26,7 @@ Každé AIS čtení a PIS iniciace volá `consent-service.validateConsent(consen
 
 ### SCA (RTS čl. 4, ADR-0021)
 
-Silné ověření zákazníka se **zde neprovádí**. Fasáda vystavuje SCA odkazy (`scaRedirect`, `startAuthorisation`) a `scaStatus`; decoupled flow schvalování na zařízení (bez auto-approve) žije v `sca-service` — viz [ADR 0021](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md).
+Silné ověření zákazníka se **zde neprovádí**. Fasáda vystavuje SCA odkazy (`startAuthorisation`, `scaStatus`); decoupled flow schvalování na zařízení (bez auto-approve) žije v `sca-service` — viz [ADR 0021](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md).
 
 ### Iniciace platby (PIS, čl. 66)
 

@@ -9,11 +9,13 @@ import com.openbank.account.application.port.`in`.PaymentLimitUseCase
 import com.openbank.account.application.port.`in`.ReservePaymentLimitCommand
 import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -47,6 +49,7 @@ class PaymentLimitReservationResource(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         request: ReservePaymentLimitRequest?,
     ): Response {
+        val rail = verifiedRail()
         requireNotNull(request) { "request body is required" }
         val paymentId = requireNotNull(request.paymentId) { "paymentId is required" }
         requirePaymentKey(paymentId, idempotencyKey)
@@ -58,7 +61,7 @@ class PaymentLimitReservationResource(
                 accountId,
                 paymentId,
                 Money.of(amount, currency),
-                rail = identity.principal.name,
+                rail = rail,
             ),
         )
         return Response.status(Response.Status.CREATED)
@@ -90,8 +93,22 @@ class PaymentLimitReservationResource(
         PaymentLimitReservationResponse.from(paymentLimits.release(key(accountId, paymentId, idempotencyKey)))
 
     private fun key(accountId: UUID, paymentId: UUID, idempotencyKey: String?): PaymentLimitReservationKey {
+        val rail = verifiedRail()
         requirePaymentKey(paymentId, idempotencyKey)
-        return PaymentLimitReservationKey(accountId, paymentId, rail = identity.principal.name)
+        return PaymentLimitReservationKey(accountId, paymentId, rail = rail)
+    }
+
+    // Keep ownership bound to the verified client even when policy decisions are advisory.
+    private fun verifiedRail(): String = ServiceAccountIdentity.verifiedPrincipalName(identity)
+        ?.takeIf { it in PAYMENT_RAILS }
+        ?: throw ForbiddenException("caller is not a payment rail")
+
+    private companion object {
+        val PAYMENT_RAILS = setOf(
+            "service-account-openbank-domestic-payment",
+            "service-account-openbank-sepa-payment",
+            "service-account-openbank-sepa-instant",
+        )
     }
 
     private fun requirePaymentKey(paymentId: UUID, idempotencyKey: String?) {

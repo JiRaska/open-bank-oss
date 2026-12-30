@@ -83,7 +83,7 @@ info:
   # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
   # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
-  version: 1.114.0
+  version: 1.116.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -6659,6 +6659,85 @@ paths:
                         role: { type: string, nullable: true }
                         authority: { type: string, nullable: true }
 
+  /business/factoring/receivables:
+    get:
+      operationId: listBusinessFactoringReceivables
+      summary: Read the authorized business's factoring receivables
+      description: >-
+        Read-only, 20 rows per page ordered by due date then ID. Access is closed until
+        business.factoring.read and a verified seller binding are available.
+        The maximum offset is 100000 to bound the cost of skipping rows.
+        hasMore is true only if a next page at offset + 20 is within this window
+        and there is at least one further matching invoice.
+      security:
+        - customerOidc: []
+      parameters:
+        - name: X-Acting-For
+          in: header
+          required: true
+          description: A represented active company or sole trader with a current read entitlement.
+          schema: {type: string, format: uuid}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        '200':
+          description: Seller-scoped page
+          headers:
+            Cache-Control: {schema: {type: string, example: 'private, no-store'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerFactoringPage'}
+        '400': {description: Invalid offset}
+        '401': {description: Authentication required}
+        '403':
+          description: >-
+            Missing or ambiguous authority, profile or product entitlement. The current
+            mandate lookup also refuses access when it cannot retrieve a valid profile
+            list. The response gives no indication whether the requested business exists.
+        '502': {description: Factoring service unavailable or invalid response}
+  /business/factoring/receivables/{id}/estimate:
+    get:
+      operationId: estimateBusinessFactoringReceivable
+      summary: Get a non-binding price illustration for one seller invoice
+      description: >-
+        Read-only. Available means an indicative price can be calculated from current
+        facility terms and seller capacity. It never indicates eligibility, approval,
+        a guaranteed payout, an offer, a funding reservation or a debtor-limit decision.
+        Only submitted, verified or approved invoices before funding can be illustrated.
+        Advance and fee are rounded independently in CZK using HALF_UP to two decimals.
+        Reserve release is original value minus advance and fee, conditional on full payment.
+        No mandate, rate or limit is supplied by the caller. The product remains closed
+        until the same verified customer and business authorities as the list are available.
+      security:
+        - customerOidc: []
+      parameters:
+        - name: X-Acting-For
+          in: header
+          required: true
+          description: A represented active company or sole trader with a current read entitlement.
+          schema: {type: string, format: uuid}
+        - name: id
+          in: path
+          required: true
+          description: The opaque receivable identifier returned in this business's list.
+          schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,35}$'}
+      responses:
+        '200':
+          description: Non-binding illustration or unavailable without amounts or reason
+          headers:
+            Cache-Control: {schema: {type: string, example: 'private, no-store'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CustomerFactoringEstimate'}
+        '401': {description: Authentication required}
+        '403':
+          description: >-
+            Missing or ambiguous authority, profile or product entitlement. The current
+            mandate lookup also refuses access when it cannot retrieve a valid profile
+            list. The response gives no indication whether the requested business exists.
+        '502': {description: Factoring service unavailable or invalid response}
+        '404': {description: No matching receivable in the verified business and facility}
   /business/company:
     get:
       tags: [Business]
@@ -8039,6 +8118,49 @@ components:
           schema: {$ref: '#/components/schemas/PensionContract'}
 
   schemas:
+    CustomerFactoringEstimate:
+      description: >-
+        An indication only. No credit decision, booking, approval or signed quote is created.
+        A false availability flag discloses no price, limit, other seller information or staff reason.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [available, currency]
+          properties:
+            available: {type: boolean, enum: [false]}
+            currency: {type: string, enum: [CZK]}
+        - type: object
+          additionalProperties: false
+          required: [available, currency, advance, fee, reserveRelease]
+          properties:
+            available: {type: boolean, enum: [true]}
+            currency: {type: string, enum: [CZK]}
+            advance: {type: string, pattern: '^[0-9]{1,17}[.][0-9]{2}$', example: '90000.00'}
+            fee: {type: string, pattern: '^[0-9]{1,17}[.][0-9]{2}$', example: '1200.00'}
+            reserveRelease: {type: string, pattern: '^[0-9]{1,17}[.][0-9]{2}$', example: '8800.00'}
+    CustomerFactoringPage:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        hasMore: {type: boolean, description: Another page can be requested at offset + 20 within the allowed window.}
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, invoiceNumber, dueDate, originalValue, fundedAmount, status, currency]
+            properties:
+              id: {type: string}
+              invoiceNumber: {type: string}
+              dueDate: {type: string, format: date}
+              originalValue: {type: string, pattern: '^[0-9]+[.][0-9]{2}$'}
+              fundedAmount: {type: string, pattern: '^[0-9]+[.][0-9]{2}$'}
+              status:
+                type: string
+                enum: [SUBMITTED, VERIFIED, APPROVED, FUNDING_PENDING, FUNDED, RECOURSE_PENDING, RECOURSED, SETTLED]
+              currency: {type: string, enum: [CZK]}
     AppVersionPolicy:
       type: object
       required: [ios, android]

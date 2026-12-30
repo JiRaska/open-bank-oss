@@ -253,7 +253,9 @@ earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 Requests must carry the canonical payment UUID in the `Idempotency-Key` header for every operation. A missing or mismatched key returns 400 before any write.
 
-Only the domestic, SEPA and SEPA instant payment services may call these operations.
+Only the domestic, SEPA and SEPA instant payment services may call these operations. The service
+checks the token subject, authorized client and service-account username even in advisory mode.
+It returns 403 to other callers. Only the service that reserved the amount can confirm or release it.
 
 | Operation | When the payment service calls it |
 |---|---|
@@ -277,8 +279,13 @@ confirmed payments count together across all three rails. The day starts at midn
 A release restores capacity for the original reservation day. No currency conversion applies.
 
 The `openbank.account.payment-limits.defaults` setting takes comma-separated
-`CURRENCY:perPayment:perDay` entries. No amount is built into the service. Missing currency configuration
-returns 503. Invalid entries stop startup. The individual rails remain off until separately enabled.
+`CURRENCY:perPayment:perDay` entries. The service validates these against
+`payment-limits/ceilings-v1.txt` at startup, before accepting reservations. A deployment may set
+lower limits. An unapproved currency or either amount above the approved ceiling prevents startup.
+Changing the bank's ceilings requires independent review and a new policy revision (ADR-0374 D5).
+
+A currency omitted from the deployment still returns 503. The policy supplies no fallback amounts.
+An unset configuration leaves reservations unavailable. Each rail has its own activation switch.
 
 These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
 product catalogue, per product.

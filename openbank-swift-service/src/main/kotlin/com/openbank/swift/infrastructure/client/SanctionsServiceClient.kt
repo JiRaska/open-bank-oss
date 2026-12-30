@@ -52,4 +52,9 @@ data class ScreenResponse(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class ScreenMatch(val matchedName: String? = null, val matchScore: Double? = null)
+data class ScreenMatch(
+    val listType: String? = null,
+    val matchedId: String? = null,
+    val matchedName: String? = null,
+    val matchScore: Double? = null,
+)

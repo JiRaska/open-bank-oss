@@ -29,7 +29,7 @@ info:
   # 1.23.0 -> 1.24.0: DynamicLinkingData states which fields a purpose may carry and the bounds of
   # amount. Stricter at initiate. Minor: no known caller sends a refused
   # combination (checked: the app, customer-edge, pension, MCP connect and the committed pacts).
-  version: 1.24.0
+  version: 1.24.1
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a
@@ -699,6 +699,9 @@ components:
         and payloadSha256 over the canonical connect context, and carries nothing else.
         DEVICE_REVOCATION requires deviceId and carries nothing else; the device signs
         `challengeId|decision|DEVICE_REVOCATION|deviceId` with the id in lower case.
+        A CONSENT_GRANT that a third party asked for carries its id, `psd2-consent:<consent id>`, as
+        approvalRequestId and reference and nothing else; the device signs, approved or denied,
+        `challengeId|decision|CONSENT_GRANT|approvalRequestId|` with an empty last segment.
         A challenge may carry only fields its purpose signs, otherwise it is refused with 400:
         approvalRequestId and payloadSha256 belong to APPROVAL and MCP_CLIENT_CONNECT (a
         CONSENT_GRANT may repeat its reference as approvalRequestId), and an APPROVAL carries no

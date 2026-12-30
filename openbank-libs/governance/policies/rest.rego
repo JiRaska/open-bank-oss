@@ -1011,7 +1011,8 @@ prohibited if {
 	not admin_elevation_ordinary_read
 }
 
-# Nobody has decided whether an elevation may reach this action, so it is refused.
+# Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
+# fails the build for the same gap; this is the refusal if it is ever deployed.
 prohibited if {
 	admin_elevated
 	not input.action in admin_elevation_lifecycle_actions

@@ -70,6 +70,8 @@ Autentizováno jako zapsané zařízení/party (*jiný* principal než volajíc�
 ```
 Služba ověří podpis vůči veřejnému klíči zařízení nad `id | decision | amount | currency | creditorIban | reference` (RTS čl. 5 dynamické provázání) před jeho záznamem. Rozhodnutí je **write-once** (druhé volání je odmítnuto, aby DENIED nešlo přepsat na APPROVED).
 
+`CONSENT_GRANT`, o který požádala třetí strana (`approvalRequestId` začíná `psd2-`), se při schválení i odmítnutí podepisuje jako `id | decision | CONSENT_GRANT | approvalRequestId | ` s prázdným posledním segmentem. Pevné vektory: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
+
 Výzva `DEVICE_REVOCATION` se podepisuje jako `id | decision | DEVICE_REVOCATION | deviceId`.
 
 ## Odebrání zařízení — `DELETE /api/v1/sca/parties/{partyId}/devices/{deviceId}`

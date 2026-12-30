@@ -125,6 +125,39 @@ class ApprovalLinkingPayloadTest {
     }
 
     @Test
+    fun `the published vectors give the signed text of a third-party consent, approved and denied`() {
+        val requests = ObjectMapper()
+            .readTree(File("../openbank-contracts/openbank-sca-service/approval-linking-vectors.json"))
+            .path("requests")
+        assertThat(requests.map { it.path("decision").asText() }).containsExactlyInAnyOrder("APPROVED", "DENIED")
+        requests.forEach { row ->
+            val signed = consentGrant(row.path("approvalRequestId").asText())
+                .copy(id = UUID.fromString(row.path("challengeId").asText()))
+                .dynamicLinkingPayload(DeviceDecisionType.valueOf(row.path("decision").asText()))
+            assertThat(String(signed, Charsets.UTF_8)).isEqualTo(row.path("signed").asText())
+        }
+    }
+
+    @Test
+    fun `every other consent grant and every other psd2 purpose keeps its bytes`() {
+        val consent = "a5016001-0000-4000-8000-000000000001"
+        assertThat(String(consentGrant(consent).dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
+            .isEqualTo("$id|APPROVED||||$consent")
+        assertThat(
+            String(
+                consentGrant("x").copy(dynamicLinkingData = null).dynamicLinkingPayload(DeviceDecisionType.DENIED),
+            ),
+        ).isEqualTo("$id|DENIED||||")
+        val login = consentGrant("psd2-consent:$consent").copy(purpose = ScaPurpose.LOGIN)
+        assertThat(String(login.dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
+            .isEqualTo("$id|APPROVED||||psd2-consent:$consent")
+    }
+
+    private fun consentGrant(requestId: String) =
+        challenge(DynamicLinkingData(null, null, null, null, requestId, approvalRequestId = requestId))
+            .copy(purpose = ScaPurpose.CONSENT_GRANT)
+
+    @Test
     fun `amount canonical form - two fractional digits, dot, no grouping, over-precision refused`() {
         assertThat(canonicalAmount("1000")).isEqualTo("1000.00")
         assertThat(canonicalAmount("250.5")).isEqualTo("250.50")

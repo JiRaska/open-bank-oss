@@ -40,9 +40,11 @@ const canonicalAmount = (a: string): string => {
 /**
  * Mirrors `ScaChallenge.dynamicLinkingPayload` / `approvalLinkingPayload`, and — for the purpose
  * ADR-0385 D3 introduces — `challengeId|decision|MCP_CLIENT_CONNECT|approvalRequestId|payloadSha256`.
+ * A consent a third party asked for (#15016) signs that form too, with an empty last segment.
  */
 export function linkingPayload(c: PendingChallenge, d: Decision): string {
-  if (c.purpose === 'APPROVAL' || c.purpose === 'MCP_CLIENT_CONNECT') {
+  const thirdPartyConsent = c.purpose === 'CONSENT_GRANT' && c.approvalRequestId?.startsWith('psd2-') === true
+  if (c.purpose === 'APPROVAL' || c.purpose === 'MCP_CLIENT_CONNECT' || thirdPartyConsent) {
     const s = [c.id, d, c.purpose, c.approvalRequestId ?? '', (c.payloadSha256 ?? '').toLowerCase()]
     if (c.purpose === 'APPROVAL' && c.amount) {
       s.push(canonicalAmount(c.amount), (c.currency ?? '').toUpperCase(), (c.creditorIban ?? '').replace(/ /g, '').toUpperCase())

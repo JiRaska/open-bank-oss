@@ -409,7 +409,7 @@ tests:
               for_zero_reason: "One admitted request is a security signal even during otherwise quiet periods. Alert on the first evaluation that observes it."
               absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
               summary: "An ADMIN is acting under a legal elevation (WRITE)"
-              description: "1 legal-process request(s) passed elevation admission in the last 5 minutes with WRITE access. Check the reason, ticket, actor and expiry in legal_admin_elevation_log."
+              description: "1 request(s) to legal-process, account-service or balance-service passed elevation admission in the last 5 minutes with WRITE access. Check the reason, ticket, actor, path and expiry in legal_admin_elevation_log."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationinuse"
       - eval_time: 10m
         alertname: LegalAdminElevationInUse

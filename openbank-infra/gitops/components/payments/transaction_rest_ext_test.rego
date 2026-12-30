@@ -43,7 +43,12 @@ grants := {
 	# #10486 batch 2
 	"domestic-payment": {"reason": "service-domestic-payment-transaction-create", "actions": {"transaction.create"}},
 	"sepa-instant": {"reason": "service-sepa-instant-transaction-create", "actions": {"transaction.create"}},
-	"swift": {"reason": "service-swift-transaction-create", "actions": {"transaction.create"}},
+	# #15724: swift also searches, under its own reason; test_swift_may_also_search covers that grant.
+	"swift": {
+		"reason": "service-swift-transaction-create",
+		"actions": {"transaction.create"},
+		"also": {"transaction.search"},
+	},
 	"interest": {"reason": "service-interest-transaction-create", "actions": {"transaction.create"}},
 }
 
@@ -68,7 +73,7 @@ test_each_identity_may_perform_its_granted_actions if {
 # --- must-DENY: each identity, every action it was not granted ---
 test_each_identity_denied_everything_else if {
 	every name, g in grants {
-		every action in all_actions - g.actions {
+		every action in (all_actions - g.actions) - object.get(g, "also", set()) {
 			rest.allow == false with input as {"principal": sa(name), "action": action}
 				with data.rules as rules_mock
 		}
@@ -153,6 +158,16 @@ test_each_read_identity_denied_every_other_action if {
 			rest.allow == false with input as {"principal": sa(name), "action": action}
 				with data.rules as rules_mock
 		}
+	}
+}
+
+test_swift_may_also_search if {
+	decision := rest.allow with input as {"principal": sa("swift"), "action": "transaction.search"}
+		with data.rules as rules_mock
+	decision.allow == true
+	every action in {"transaction.list", "transaction.read"} {
+		rest.allow == false with input as {"principal": sa("swift"), "action": action}
+			with data.rules as rules_mock
 	}
 }
 

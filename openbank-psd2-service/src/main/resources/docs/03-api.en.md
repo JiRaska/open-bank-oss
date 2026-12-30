@@ -70,7 +70,6 @@ Transactions are paged; when more results exist the response carries `_links.nex
 POST /open-banking/v2/consents
 X-Request-ID: <uuid>            # required
 TPP-Redirect-URI: <uri>         # optional
-TPP-Name: <name>                # optional, defaults to tppId
 
 { "access": { "accounts": [...], "balances": [...], "transactions": [...] },
   "recurringIndicator": true, "validUntil": "2026-09-01",
@@ -82,9 +81,12 @@ TPP-Name: <name>                # optional, defaults to tppId
 Location: /open-banking/v2/consents/{consentId}
 { "consentId": "...", "consentStatus": "RECEIVED", "access": {...},
   "links": { "self": "...", "status": ".../status",
-             "scaRedirect": ".../authorisations" } }
+             "scaStatus": ".../authorisations/{authorisationId}" } }
 ```
 
+The name shown to the PSU is the organisation from the TPP certificate; a `TPP-Name` header is ignored. `scaStatus` leads to the authorisation the PSU decides on their own device.
+
+- A TPP may ask one PSU to approve at most three times for one consent and ten times over all consents in 24 hours (`429 ACCESS_EXCEEDED`). At most 20 accounts can be named, and only recurring access (`recurringIndicator: true`) is granted.
 - Requested `validUntil` is capped to **90 days** from now.
 - `access` is translated into internal scopes (`ACCOUNTS_READ`, `BALANCES_READ`, `TRANSACTIONS_READ`, plus ČOBS extensions `STANDING_ORDERS_READ`, `DIRECT_DEBITS_READ`).
 - `GET /open-banking/v2/consents/{id}` and `GET .../{id}/status` return the consent / its status; `DELETE .../{id}` revokes it (`204 No Content`).

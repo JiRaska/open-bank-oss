@@ -22,6 +22,7 @@ import com.openbank.libs.product.ir.PostingAttribute
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.product.ir.RepaymentComponent
 
 /**
  * The authoring DSL (ADR-0352 §5, §11.2): sugar that builds the IR document TREE — the same
@@ -79,6 +80,7 @@ class ProductBuilder internal constructor(
     private var interest: Map<String, Any?>? = null
     private val fees = ArrayList<Map<String, Any?>>()
     private var termDeposit: Map<String, Any?>? = null
+    private var repayment: Map<String, Any?>? = null
     private val hooks = LinkedHashMap<String, MutableList<Map<String, Any?>>>()
     internal val sources = LinkedHashMap<String, SourceLocation>()
 
@@ -119,6 +121,12 @@ class ProductBuilder internal constructor(
         termDeposit = TermBuilder(ruleId, termMonths, maturityAction, this).apply(block).build()
     }
 
+    /** IR v2 only, loans: the order an incoming repayment settles the due components in. */
+    fun repayment(ruleId: String, vararg allocationOrder: RepaymentComponent) {
+        record(ruleId)
+        repayment = mapOf("ruleId" to ruleId, "allocationOrder" to allocationOrder.map { it.name })
+    }
+
     fun onOpen(block: HookBuilder.() -> Unit) = hook("onOpen", block)
 
     fun prePosting(block: HookBuilder.() -> Unit) = hook("prePosting", block)
@@ -147,6 +155,7 @@ class ProductBuilder internal constructor(
         "interest" to interest,
         "fees" to fees.toList(),
         "termDeposit" to termDeposit,
+        "repayment" to repayment,
         "hooks" to hooks.mapValues { it.value.toList() },
     ).filterValues { it != null }
 }
@@ -292,6 +301,9 @@ class HookBuilder internal constructor(private val owner: ProductBuilder) {
 
     fun earlyWithdrawalPenalty(ruleId: String, whenPredicate: Predicate? = null) =
         rule(ruleId, mapOf("type" to "EARLY_WITHDRAWAL_PENALTY"), null, whenPredicate)
+
+    /** IR v2 only, `prePosting` only, and never gated: see [ProductBuilder.repayment]. */
+    fun allocateRepayment(ruleId: String) = rule(ruleId, mapOf("type" to "ALLOCATE_REPAYMENT"))
 }
 
 /** A predicate tree in the closed language (ADR-0352 §1). Built only through the factory functions below. */

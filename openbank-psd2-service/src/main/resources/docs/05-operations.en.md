@@ -20,6 +20,7 @@ The image is assembled by `.github/workflows/Dockerfile.deploy` from a host-side
 | Path | Port | Purpose |
 |---|---|---|
 | `/open-banking/v2/...` | 8107 | Open Banking AIS / PIS / consents (TPP-facing) |
+| `/open-banking/v2/...` | 8443 | the same over TLS 1.3 with a TPP client certificate, when a server certificate is configured |
 | `/open-banking/sandbox/v2/...` | 8107 | sandbox fixtures (no auth) |
 | `/open-banking/docs` | 8107 | Swagger UI |
 | `/api/v1/info` | 8107 | service / build metadata |
@@ -39,9 +40,12 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotency cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
+| `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | lets the service start with the CA of synthetic TPPs in its trust store; **sandbox only** |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |
+
+**TPP trust store:** An issuer added to or removed from the trust store takes effect only after a restart; the server certificate is reloaded hourly.
 
 Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
 

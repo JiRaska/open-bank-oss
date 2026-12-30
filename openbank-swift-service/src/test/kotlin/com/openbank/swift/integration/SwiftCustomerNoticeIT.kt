@@ -4,12 +4,17 @@
 
 package com.openbank.swift.integration
 
+import com.openbank.libs.governance.StaffIdentity
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
 import com.openbank.swift.application.port.`in`.SwiftUseCase
 import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.SwiftRepository
 import com.openbank.swift.application.usecase.CUSTOMER_NOTICE_EVENT_TYPE
+import com.openbank.swift.application.usecase.DecideDispatchResolution
+import com.openbank.swift.application.usecase.ProposeDispatchResolution
+import com.openbank.swift.application.usecase.SwiftDispatchResolutionService
 import com.openbank.swift.application.usecase.SwiftSchemeDispatch
+import com.openbank.swift.domain.model.SchemeAnswer
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftStatus
@@ -27,6 +32,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -59,6 +65,9 @@ class SwiftCustomerNoticeIT {
 
     @Inject
     lateinit var dispatch: SwiftSchemeDispatch
+
+    @Inject
+    lateinit var resolutions: SwiftDispatchResolutionService
 
     @AfterEach
     fun reset() = StubAccountStandingPort.answers.clear()
@@ -114,6 +123,21 @@ class SwiftCustomerNoticeIT {
         assertThat(notices(stale.id)).isZero()
     }
 
+    @Test
+    fun `a payment the scheme refused, as two people recorded, has one notice`() {
+        val id = send(customerPayment(accountAnswering { DebtorStanding.UNAVAILABLE })).id
+        val claimedAt = Instant.now().minusSeconds(CLAIM_AGE_SECONDS).truncatedTo(ChronoUnit.MICROS)
+        assertThat(onContext { repository.claimSchemeDispatch(id, claimedAt) }).isTrue()
+        val proposal = ProposeDispatchResolution(id, SchemeAnswer.REFUSED, "report 7", ANNA, "notice-$id")
+        val resolution = onContext { resolutions.propose(proposal) }
+        assertThat(notices(id)).isZero()
+
+        val decision = DecideDispatchResolution(id, resolution.id, true, "checked", false, BEN)
+        repeat(2) { onContext { resolutions.decide(decision) } }
+        assertThat(notices(id)).isEqualTo(1)
+        assertThat(count("select count(*) from swift_outbox where aggregate_id = ?", id)).isEqualTo(2)
+    }
+
     /** The state of every message that was not submitted by customer-edge. */
     @Test
     fun `a payment without a known customer is rejected without a notice`() {
@@ -167,6 +191,9 @@ class SwiftCustomerNoticeIT {
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
 
     private companion object {
+        val ANNA = StaffIdentity("anna", "person-anna", strongAuth = true)
+        val BEN = StaffIdentity("ben", "person-ben", strongAuth = true)
+        const val CLAIM_AGE_SECONDS = 3_600L
         const val NOTICE =
             "select count(*) from swift_outbox where aggregate_id = ? and event_type = '$CUSTOMER_NOTICE_EVENT_TYPE'"
         const val WAIT_SECONDS = 30L
@@ -192,4 +219,5 @@ internal fun customerPayment(account: UUID) = SendSwiftCommand(
     beneficiaryName = "Bob",
     remittanceInfo = null,
     customerPartyId = UUID.randomUUID(),
+    createdBy = "service-account-openbank-edge",
 )

@@ -17,6 +17,7 @@ import com.openbank.aml.domain.model.AmlRiskLevel
 import com.openbank.aml.domain.model.CaseOrigin
 import com.openbank.aml.domain.model.HoldDecisionFourEyesException
 import com.openbank.aml.domain.model.HoldDisposition
+import com.openbank.aml.domain.model.PaymentInitiator
 import com.openbank.aml.domain.model.ScreeningType
 import com.openbank.libs.governance.StaffIdentity
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -201,6 +202,22 @@ class AmlCaseServiceTest {
     }
 
     @Test
+    fun `the creation event names the origin of the hold intake's case only`(): Unit = runBlocking {
+        coEvery { amlCaseRepository.findByIdempotencyKey(any()) } returns null
+        val events = mutableListOf<OutboxMessage>()
+        coEvery { amlCaseRepository.save(any(), any()) } answers {
+            firstArg<AmlCase>().also { events += secondArg<(AmlCase) -> OutboxMessage>()(it) }
+        }
+        service.createCase(holdCommand())
+        service.createCase(createCommand().copy(origin = CaseOrigin.REST))
+
+        val (hold, other) = events.map { objectMapper.readTree(it.payload) }
+        assertThat(hold.path("origin").asText()).isEqualTo("PAYMENT_HOLD_INTAKE")
+        assertThat(hold.path("idempotencyKey").asText()).isEqualTo(holdKey)
+        assertThat(other.has("origin")).isFalse()
+    }
+
+    @Test
     fun `a redelivered hold finds the intake's own case`(): Unit = runBlocking {
         val own = amlCase().copy(idempotencyKey = holdKey, origin = CaseOrigin.PAYMENT_HOLD_INTAKE)
         coEvery { amlCaseRepository.findByIdempotencyKey(holdKey) } returns own
@@ -260,7 +277,12 @@ class AmlCaseServiceTest {
     @Test
     fun `a hold case is proposed with no event and confirmed by another analyst with origin`(): Unit = runBlocking {
         val own = amlCase(AmlCaseStatus.UNDER_REVIEW)
-            .copy(idempotencyKey = holdKey, origin = CaseOrigin.PAYMENT_HOLD_INTAKE, partyId = null)
+            .copy(
+                idempotencyKey = holdKey,
+                origin = CaseOrigin.PAYMENT_HOLD_INTAKE,
+                partyId = null,
+                paymentInitiator = PaymentInitiator("service-account-openbank-edge", null),
+            )
         val events = mutableListOf<OutboxMessage?>()
         coEvery { amlCaseRepository.findById(own.id) } returns own
         coEvery { holdDecisions.writeHoldDecision(any(), any(), any()) } answers {

@@ -201,7 +201,8 @@ private fun unusableCursor() = Psd2RequestFormatException("afterCursor is unknow
 
 private fun refused(scope: String) = ConsentUnauthorizedException("The consent does not allow $scope")
 
-private suspend fun <T> undoUnlessDelivered(undo: suspend () -> Unit, read: suspend () -> T): T {
+/** Runs [undo] when [read] does not finish, also when the caller went away. */
+internal suspend fun <T> undoUnlessDelivered(undo: suspend () -> Unit, read: suspend () -> T): T {
     var delivered = false
     try {
         return read().also { delivered = true }

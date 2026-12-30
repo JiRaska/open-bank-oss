@@ -91,13 +91,13 @@ object ApprovalCopy {
             NotificationTemplate.PAYMENT_RELEASE_FAILED -> if (cs) {
                 "Schválená platba neodešla" to
                     "<h2>Platba neodešla</h2><p>Platba ${amountAndPayee(vars, cs)} ve firmě " +
-                    "<b>${vars.v("entityName")}</b> byla podepsaná, ale banka ji neprovedla." +
-                    reason(vars, cs) + " Peníze z účtu neodešly.</p>"
+                    "<b>${vars.v("entityName")}</b> byla podepsaná, ale banka ji neprovedla. " +
+                    "Peníze z účtu neodešly.</p>"
             } else {
                 "Approved payment was not sent" to
                     "<h2>Payment not sent</h2><p>The payment ${amountAndPayee(vars, cs)} at " +
-                    "<b>${vars.v("entityName")}</b> was fully signed, but the bank could not execute it." +
-                    reason(vars, cs) + " No money has left the account.</p>"
+                    "<b>${vars.v("entityName")}</b> was fully signed, but the bank could not execute it. " +
+                    "No money has left the account.</p>"
             }
             else -> error("unreachable: guarded by TEMPLATES")
         }

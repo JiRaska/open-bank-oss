@@ -6,13 +6,18 @@
 #
 # This is its own workflow because golden-runtime.yml has a `paths:` filter: a push that takes
 # the filtered files out of the diff would skip a disarm job there.
-# `pull_request_target` runs main's copy of this file, so the pushed branch cannot change it.
-# It must never check out or run code from the PR.
+# `workflow_run` runs main's copy of this file, so the pushed branch cannot change it. GitHub
+# refuses `pull_request_target` on public repositories by default: the run ends in
+# startup_failure (#20544). CI is the source because it runs on every new PR head without a
+# path filter and reports required contexts, so a head that starts no CI run cannot merge.
+# This workflow must never check out or run code from the PR.
 name: Golden runtime snapshot disarm
 
 on:
-  pull_request_target:
-    types: [synchronize]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
+    branches: [chore/golden-runtime-snapshot]
 
 permissions: {}
 
@@ -20,9 +25,9 @@ jobs:
   disarm:
     name: disarm the snapshot refresh PR on a new head
     if: >-
-      github.event.pull_request.auto_merge != null &&
-      github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_branch == 'chore/golden-runtime-snapshot' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -36,5 +41,20 @@ jobs:
       - name: Disarm auto-merge
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
+          BRANCH: chore/golden-runtime-snapshot
+          PUSHED_AT: ${{ github.event.workflow_run.created_at }}
+        run: |
+          set -euo pipefail
+          # An arm newer than this head's CI run was made for this head, so a late run keeps it.
+          armed="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+            --json number,isCrossRepository,autoMergeRequest \
+            --jq '.[] | select((.isCrossRepository | not) and .autoMergeRequest != null
+              and .autoMergeRequest.enabledAt <= env.PUSHED_AT) | .number')"
+          if [ -z "$armed" ]; then
+            echo "No snapshot refresh PR was armed before this head."
+            exit 0
+          fi
+          for pr in $armed; do
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --disable-auto
+            echo "Disarmed PR $pr."
+          done

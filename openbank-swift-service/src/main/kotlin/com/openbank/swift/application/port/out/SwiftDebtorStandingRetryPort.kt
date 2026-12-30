@@ -35,6 +35,9 @@ interface SwiftDebtorStandingRetryPort {
      */
     suspend fun reopen(id: UUID, now: Instant, backoff: RedriveBackoff)
 
-    /** Takes the message off the schedule. */
-    suspend fun cancel(id: UUID)
+    /**
+     * Clears the scheme claim and gives the message all its retries and a new window from [now], with the
+     * next check at [nextAt]. Only for a submission that provably never left.
+     */
+    suspend fun restart(id: UUID, now: Instant, nextAt: Instant)
 }
