@@ -130,6 +130,8 @@ describe('generic BFF SBOM relay', () => {
       { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'kyc-status'] },
       { service: 'party-service', path: ['api', 'v1', 'parties', 'approvals'] },
       { service: 'campaign-service', path: ['api', 'v1', 'campaigns'] },
+      { service: 'campaign-service', path: ['api', 'v1', 'audiences'] },
+      { service: 'delegation-service', path: ['api', 'v1', 'delegations'] },
       { service: 'tax-reporting-service', path: ['api', 'v1', 'tax', 'filings'] },
       { service: 'sca-service', path: ['api', 'v1', 'sca', 'approvals'] },
     ]

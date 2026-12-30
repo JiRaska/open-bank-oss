@@ -463,6 +463,12 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   // Sanctions hits are leftover screening evidence; VIEWER without DEMO still reads them.
   if (permission === 'sanctions:view' && roles.includes(ROLES.DEMO)) return false
   if (permission === 'operational-resilience:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'campaign:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'campaign:create' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'delegations:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'communication:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'operator-approvals:decide' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'settlements:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -494,7 +500,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants', '/api/markets/grants/revoke']],
   ['markets:grant:propose', ['/markets/grants/new', '/api/markets/grants/propose']],
   ['templates:view', ['/document-templates']],
-  ['delegations:view', ['/delegations']],
+  ['delegations:view', ['/delegations', '/api/delegations']],
   ['feedback:view', ['/feedback']],
   ['operational-resilience:view', ['/operational-resilience', '/api/operational-resilience']],
   ['regulatory:view', ['/regulatory']],
@@ -543,9 +549,9 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ]],
   ['game:view', ['/loyalty/game']],
   ['loyalty:view', ['/loyalty']],
-  ['campaign:view', ['/segments']],
+  ['campaign:view', ['/segments', '/api/segments', '/api/audiences']],
   ['campaign:create', ['/segments/new']],
-  ['campaign:view', ['/campaigns']],
+  ['campaign:view', ['/campaigns', '/api/campaigns']],
   ['campaign:create', ['/campaigns/new']],
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
@@ -565,7 +571,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // bare '/approvals' guard below would wall them out of the very queue their publish
   // pauses land in. Longest-prefix wins: this OR-set only loosens /approvals/communication.
   [['approvals:view', 'communication:style:decide'], ['/approvals/communication']],
-  ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement']],
+  ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement', '/api/sca', '/api/settlements']],
   ['approvals:view', ['/approvals', '/api/approvals']],
   ['settlements:view', ['/settlements']],
   ['security:view', [
@@ -596,7 +602,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // /communication/edit/[personaKey], not /communication/[personaId]/edit.
   [['communication:style:propose', 'communication:style:decide'], ['/communication/edit']],
   ['communication:templates:view', ['/communication/notification-templates']],
-  ['communication:view', ['/communication']],
+  ['communication:view', ['/communication', '/api/communication']],
   // /api/markets: the markets guide's grounded assistant (#16327) carries the guide's audience.
   ['docs:view', ['/docs', '/services', '/api/markets']],
   ['settings:view', ['/settings']],
@@ -684,6 +690,9 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/statements')
     || relayPrefix(upstreamPath, '/api/v1/card-disputes')
     || relayPrefix(upstreamPath, '/api/v1/campaigns')
+    || relayPrefix(upstreamPath, '/api/v1/audiences')
+    || relayPrefix(upstreamPath, '/api/v1/segments')
+    || relayPrefix(upstreamPath, '/api/v1/delegations')
     || relayPrefix(upstreamPath, '/api/v1/tax')
     || relayPrefix(upstreamPath, '/api/v1/sca')
     || upstreamPath.includes('/documents')
