@@ -9,7 +9,7 @@ import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 
 const permissions = new Set<string>()
 vi.mock('@/lib/auth/useAuth', () => ({
-  useAuth: () => ({ user: { id: officer }, isAuthenticated: !!officer, hasPermission: (name: string) => permissions.has(name) }),
+  useAuth: () => ({ user: { id: officer, error: sessionError }, isAuthenticated: true, hasPermission: (name: string) => permissions.has(name) }),
 }))
 
 const buyer = { debtorIco: '00123456', creditLimit: '900.00', used: '500.00' }
@@ -20,6 +20,7 @@ const proposal = {
 }
 const queueRoute = '/debtor-limit-reviews'
 let officer: string
+let sessionError: string | undefined
 let buyerPage: Promise<Response> | null
 let pending: unknown[]
 let answers: Response[]
@@ -28,6 +29,7 @@ let reads: string[]
 
 beforeEach(() => {
   officer = 'maker'
+  sessionError = undefined
   buyerPage = null
   permissions.clear()
   pending = [proposal]
@@ -183,6 +185,19 @@ describe('buyer limit reviews', () => {
     expect(posts).toHaveLength(2)
     expect(posts[0].key).toBeTruthy()
     expect(posts[1]).toEqual(posts[0])
+  })
+
+  it.each([
+    { id: '', error: undefined },
+    { id: 'checker', error: 'RefreshAccessTokenError' },
+  ])('does not load the queue for an invalid session %o', ({ id, error }) => {
+    permissions.add('factoring:approve')
+    officer = id
+    sessionError = error
+    show()
+    expect(screen.queryByRole('button', { name: /Review proposal/ })).toBeNull()
+    expect(reads).toHaveLength(0)
+    expect(posts).toHaveLength(0)
   })
 
   it('clears the approval and the queue when another checker opens the same session view', async () => {

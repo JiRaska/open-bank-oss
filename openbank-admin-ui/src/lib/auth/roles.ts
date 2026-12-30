@@ -388,16 +388,7 @@ export const PERMISSIONS = {
   "flaky-test-hunter:view":    [ROLES.ADMIN, ROLES.VIEWER],
   "flaky-test-hunter:trigger": [ROLES.ADMIN],
   // System
-  // ROLES.DEMO added 2026-08-16 (issue #5020), verified safe two independent ways before
-  // adding: proxy.ts's routeGuards array has a pattern for /system/config (ADMIN only,
-  // the mutation path — untouched) but NONE for the general /system/* view pages, so no
-  // route-level role check exists to conflict with; and every BFF route these pages call
-  // (finops/*, devops/*, security, observability/*, temporal/status) either has no
-  // permission check of its own at all, or (api/iaops/rca) checks this exact
-  // hasPermission(roles, 'system:view') — same source of truth, so widening it here widens
-  // consistently everywhere it is read. Unlike onboarding:view above, there is no backend
-  // @RolesAllowed/rego to have verified against, because these pages proxy telemetry
-  // (Prometheus, Holmes, k8s) rather than calling a service with its own RBAC.
+  // General telemetry includes demo. Security evidence has a separate admin gate.
   "system:view":              [ROLES.ADMIN, ROLES.OPERATOR, ROLES.DEMO],
   // MCP agent-service accepts only these human roles; keep demo out of the tool cockpit and
   // expose compliance's authorized read/execute path instead.
@@ -440,19 +431,11 @@ export const PERMISSIONS = {
   // endpoints are ADMIN-only. Keep HITL decision authority explicit in the UI matrix.
   "devops:decide":             [ROLES.ADMIN],
   "system:config":            [ROLES.ADMIN],
-  // Keys & Certificates (#16292). The overview is education + evidence for EVERY department:
-  // what each key is for, what breaks when it expires, and a measured days-left status. It
-  // carries catalogue text and aggregate status only, never a certificate's identifiers, so
-  // it is deliberately wider than system:view. DEMO is excluded from both.
-  "keys:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR, ROLES.SUPERVISOR],
-  // The expert matrix lists every measured certificate by namespace, name and issuer. That
-  // is a reconnaissance map of the estate, so it stays with the roles that operate it.
-  "keys:expert":              [ROLES.ADMIN, ROLES.OPERATOR],
-  // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
-  // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
-  "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
-  // Private sandbox scan reports. Deliberately not granted to ADMIN: access comes only from the
-  // `viewer` role of the sandbox-posture-reports Keycloak client (mapped in authOptions.ts).
+  "security:view":            [ROLES.ADMIN],
+  "keys:view":                [ROLES.ADMIN],
+  "keys:expert":              [ROLES.ADMIN],
+  "vulns:detail":             [ROLES.ADMIN],
+  // Private reports additionally require the dedicated Keycloak client grant.
   "posture-reports:view":     [ROLES.POSTURE_REPORTS_VIEWER],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
@@ -463,6 +446,11 @@ export const PERMISSIONS = {
 export type Permission = keyof typeof PERMISSIONS
 
 export function hasPermission(roles: string[], permission: Permission): boolean {
+  // Demo is a deny override, including sessions with additional realm or client roles.
+  if (permission === 'security:view' || permission === 'keys:view' || permission === 'keys:expert'
+    || permission === 'vulns:detail' || permission === 'posture-reports:view') {
+    if (roles.includes(ROLES.DEMO) || !roles.includes(ROLES.ADMIN)) return false
+  }
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -568,13 +556,18 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement']],
   ['approvals:view', ['/approvals']],
   ['settlements:view', ['/settlements']],
-  // Longest-prefix-wins: beats the bare '/security' system:view entry below.
+  ['security:view', [
+    '/security', '/api/security', '/system/inventory', '/api/sbom',
+    '/docs/cluster', '/api/cluster/topology', '/docs/zero-trust', '/docs/threat-models',
+    // Control-tower joins authored controls with build-derived security posture.
+    '/docs/control-tower',
+  ]],
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/security', '/system',
+    '/system', '/api/prometheus', '/api/infra/lifecycle',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -592,6 +585,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
 ]
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
+  if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined
   for (const [permission, prefixes] of ROUTE_PREFIXES) {
     for (const prefix of prefixes) {
@@ -605,6 +599,14 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
 
 /** True when the route guard admits at least one of the route's required permissions. */
 export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
+  // Demo keeps general system telemetry, but PromQL and the observability console
+  // can read security KPI series that /api/security/kpis denies.
+  if (roles.includes(ROLES.DEMO) && (
+    pathname === '/observability' || pathname.startsWith('/observability/')
+    || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
+  )) {
+    return false
+  }
   const permission = permissionForPath(pathname)
   if (!permission) return true
   const required = Array.isArray(permission) ? permission : [permission]

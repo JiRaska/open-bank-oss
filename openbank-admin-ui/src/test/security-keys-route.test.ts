@@ -19,19 +19,15 @@ beforeEach(() => {
 })
 
 describe('GET /api/security/keys', () => {
-  it('omits the per-certificate list for a non-expert department, server-side', async () => {
+  it('denies the entire inventory to viewers before measuring', async () => {
     mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER'] } })
     const { GET } = await import('@/app/api/security/keys/route')
-    const res = await GET()
-    expect(res.status).toBe(200)
-    const text = await res.text()
-    expect(JSON.parse(text).expert).toBeUndefined()
-    expect(text).not.toContain('account-service-internal-tls')
-    expect(text).not.toContain('"accounts"')
+    expect((await GET()).status).toBe(403)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('includes it for an operator', async () => {
-    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'] } })
+  it('includes certificate details for an admin', async () => {
+    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN'] } })
     const { GET } = await import('@/app/api/security/keys/route')
     const body = await (await GET()).json()
     expect(body.expert).toEqual([expect.objectContaining({ name: 'account-service-internal-tls', status: 'ok' })])

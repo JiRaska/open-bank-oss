@@ -14,7 +14,7 @@ import { auth } from '@/auth'
 import { GET as getSecurityReport } from '@/app/api/security/route'
 import { GET as getIncidents } from '@/app/api/security/incidents/route'
 
-const OPERATOR_TOKEN = 'pact-admin-token'
+const ADMIN_TOKEN = 'pact-admin-token'
 const REPORT = {
   reportId: '4c0ee5de-5c72-4f5f-a2fc-0fd6e367a513',
   generatedAt: '2026-12-10T09:00:00Z',
@@ -107,13 +107,13 @@ function pact(): PactV3 {
 
 const authenticatedHeaders = {
   Accept: 'application/json',
-  Authorization: MatchersV3.regex(/^Bearer [A-Za-z0-9._-]+$/, `Bearer ${OPERATOR_TOKEN}`),
+  Authorization: MatchersV3.regex(/^Bearer [A-Za-z0-9._-]+$/, `Bearer ${ADMIN_TOKEN}`),
 }
 
 describe('Admin UI security-scanner consumer contract', () => {
   beforeEach(() => {
     vi.mocked(auth).mockResolvedValue({
-      user: { accessToken: OPERATOR_TOKEN, roles: ['ROLE_OPERATOR'] },
+      user: { accessToken: ADMIN_TOKEN, roles: ['ROLE_ADMIN'] },
     } as never)
     vi.stubEnv('KUBERNETES_SERVICE_HOST', '')
     vi.stubEnv('OPENBANK_SECURITY_REPORT', path.resolve(process.cwd(), 'no-security-report.json'))

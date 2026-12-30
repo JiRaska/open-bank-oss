@@ -188,12 +188,13 @@ export const PERMISSION_DESCRIPTIONS = {
   "operator-approvals:decide": {"name": {"cs": "Operátorské schválení", "en": "Decide operator approval"}, "description": {"cs": "Rozhodnutí v operátorských schvalovacích postupech.", "en": "Decide within operator approval workflows."}},
   "devops:decide": {"name": {"cs": "Schválení provozního zásahu", "en": "Approve DevOps action"}, "description": {"cs": "Rozhodnutí o navrženém zásahu do platformy.", "en": "Decide on a proposed platform intervention."}},
   "system:config": {"name": {"cs": "Konfigurace systému", "en": "Configure system"}, "description": {"cs": "Přístup k nastavení systémové konfigurace.", "en": "Access system configuration controls."}},
+  "security:view": {"name": {"cs": "Bezpečnost systému", "en": "System security"}, "description": {"cs": "Bezpečnostní kontroly, incidenty a ochrana clusteru.", "en": "Security checks, incidents and cluster hardening."}},
   "keys:view": {"name": {"cs": "Klíče a certifikáty", "en": "Keys & certificates"}, "description": {"cs": "Přehled klíčů a certifikátů banky, k čemu slouží a kolik dní jim zbývá. Bez jakéhokoli klíčového materiálu.", "en": "Overview of the bank's keys and certificates, what each is for and how many days are left. No key material."}},
   "keys:expert": {"name": {"cs": "Klíče a certifikáty — expert", "en": "Keys & certificates — expert"}, "description": {"cs": "Seznam každého změřeného certifikátu podle namespace, názvu a vydavatele.", "en": "List of every measured certificate by namespace, name and issuer."}},
   "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
-  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Přístup k privátním reportům sandboxu.", "en": "Access private sandbox reports."}},
+  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Vyžaduje roli správce i oprávnění ke čtení reportů.", "en": "Requires both admin and the private report viewer grant."}},
 } satisfies Record<Permission, AccessDescription>
 
 /** Search both languages and technical IDs, ignoring case and Czech diacritics. */

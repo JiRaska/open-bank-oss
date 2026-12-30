@@ -37,7 +37,7 @@ function PartyDetailPage() {
   const router = useRouter()
   const { t, language } = useLanguage()
   const dateLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
-  const { roles } = useAuth()
+  const { roles, user, isAuthenticated } = useAuth()
   const [maskedParty, setMaskedParty] = useState<PartyEvidence | null>(null)
   const [revealedParty, setRevealedParty] = useState<PartyEvidence | null>(null)
   const [revealReason, setRevealReason] = useState<RevealReason | ''>('')
@@ -330,9 +330,9 @@ function PartyDetailPage() {
 
           {/* Related entities (ADR-0231 D3) — the party → accounts walk is chips, not UUID copying. */}
           <RelatedAccounts key={party.id} partyId={party.id} />
-          {maskedParty?.id === id && (maskedParty.partyType === 'COMPANY' || maskedParty.partyType === 'SOLE_TRADER') &&
+          {isAuthenticated && user?.id && !user.error && maskedParty?.id === id && (maskedParty.partyType === 'COMPANY' || maskedParty.partyType === 'SOLE_TRADER') &&
             hasPermission(roles, 'parties:view-detail') && hasPermission(roles, 'factoring:company') && (
-              <CompanyFactoringCard key={`factoring-${maskedParty.id}`} partyId={maskedParty.id} />
+              <CompanyFactoringCard key={JSON.stringify([user.id, maskedParty.id])} partyId={maskedParty.id} />
             )}
         </div>
       )}

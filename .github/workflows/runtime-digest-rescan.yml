@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   exact-rescan:
-    if: github.ref == 'refs/heads/main' && vars.RUNTIME_DIGEST_RESCAN_ROLE_ARN != '' && (github.event_name != 'schedule' || vars.SCHEDULES_PAUSED != 'true') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.SCHEDULES_PAUSED != 'true') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -28,17 +28,30 @@ jobs:
       id-token: write
     env:
       AWS_REGION: eu-north-1
-      VULN_FINDINGS_BUCKET: openbank-sandbox-vuln-findings
       MAX_IMAGES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_IMAGES || '8' }}
       WORKERS: ${{ vars.RUNTIME_DIGEST_RESCAN_WORKERS || '2' }}
       MAX_BATCHES: ${{ vars.RUNTIME_DIGEST_RESCAN_MAX_BATCHES || '8' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Step headers are printed before shell code runs. Use runner-masked
+      # secrets for both identifiers and mask the account before any AWS call.
+      - name: Protect AWS identifiers
+        env:
+          RESCAN_ROLE: ${{ secrets.RUNTIME_DIGEST_RESCAN_ROLE_ARN }}
+        run: |
+          if [[ ! "$RESCAN_ROLE" =~ ^arn:aws:iam::([0-9]{12}):role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
+            echo "::error::Missing or invalid role configuration."
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
+
       - name: Assume restricted exact rescan role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        env:
+          NODE_OPTIONS: '${{ env.NODE_OPTIONS }} --require="${{ github.workspace }}/.github/scripts/private-credential-action-output.cjs"'
         with:
-          role-to-assume: ${{ vars.RUNTIME_DIGEST_RESCAN_ROLE_ARN }}
+          role-to-assume: ${{ secrets.RUNTIME_DIGEST_RESCAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-duration-seconds: 7200
           unset-current-credentials: true
@@ -46,6 +59,8 @@ jobs:
 
       - name: Download restricted evidence
         id: download
+        env:
+          VULN_FINDINGS_BUCKET: ${{ secrets.RUNTIME_DIGEST_RESCAN_BUCKET }}
         run: |
           set -euo pipefail
           umask 077
@@ -105,6 +120,8 @@ jobs:
           restore-keys: runtime-trivy-java-db-v0.77.0-${{ runner.os }}-
 
       - name: Scan and publish bounded current image digest batches
+        env:
+          VULN_FINDINGS_BUCKET: ${{ secrets.RUNTIME_DIGEST_RESCAN_BUCKET }}
         if: steps.plan.outputs.needed == 'true'
         run: |
           set -euo pipefail

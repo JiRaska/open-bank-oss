@@ -44,7 +44,7 @@ class ReferralQualifyingFactEntity : PanacheEntityBase() {
 @ApplicationScoped
 class PanacheReferralQualifyingFactRepository : ReferralQualifyingFactRepository {
     override suspend fun recordIfAbsent(fact: QualifyingFact): RecordedFact {
-        val inserted = Panache.withTransaction {
+        val inserted = storeFor(fact.partyId) {
             Panache.getSession().flatMap { session ->
                 session.createNativeQuery<Any>(
                     "INSERT INTO referral_qualifying_fact " +
