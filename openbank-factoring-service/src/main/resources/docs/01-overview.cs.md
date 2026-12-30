@@ -55,6 +55,20 @@ Před přijímáním návrhů aplikujte V9 a poté V10 a odstavte původní př�
 mapování identity, pravidel schvalování nebo spojení s KYB pozastavte dotčené příkazy či skryjte
 přehled firmy. Při návratu verze zachovejte číslování revizí, rozhodnutí i doklady o vazbách.
 
+## Uchovat rozhodnutí banky o jednom postoupení
+
+V12 ukládá jedno bankovní posouzení pro jeden uchovaný dokument, rámec, ceremonii a seřazený
+seznam podepisujících. Navrhující osoba, její další účty a uvedení podepisující totéž posouzení
+rozhodnout nesmějí. Pozdější čtení znovu ověří zastoupení a přesnou verzi dokladu. Změna vazby
+na subjekt nebo stažení ukončí způsobilost. Registr zapisuje rozhodnutí jen pro delegaci.
+Financování a podání klientem vyžadují samostatné kontroly.
+
+Tato změna nemá obsluhu požadavku ani nasazené pravidlo postoupení. Před zapnutím zápisu ověřte
+ověřené zdroje pracovníků a případů, aktuální zastoupení, čerstvost adresáře, databázová práva,
+uchování a přístup k auditu. Nejdřív aplikujte V10 a před nasazením V12 srovnejte vyhrazenou
+posloupnost migrací. Při návratu zastavte zápis a ponechte historii posouzení i stažení.
+Chybějící řádek nikdy neberte jako oprávnění.
+
 ## Čtení pro zákazníka
 
 Zákaznická brána předá ověřenou firmu v hlavičce `X-Customer-Party-Id` a člověka,
