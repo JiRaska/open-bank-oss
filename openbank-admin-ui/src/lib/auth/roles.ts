@@ -497,7 +497,11 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'accounts:create' || permission === 'accounts:freeze' || permission === 'accounts:close'
     || permission === 'referral:program:create' || permission === 'referral:program:publish'
     || permission === 'lending:compliance:view' || permission === 'lending:risk:view'
+    || permission === 'lending:compliance:propose' || permission === 'lending:compliance:decide'
     || permission === 'lending:decline-review:manage'
+    || permission === 'account:protected-status'
+    || permission === 'account:protected-client-document'
+    || permission === 'account:protected-client-document-erase'
     || permission === 'ledger-backfill:view'
     || permission === 'treasury:view' || permission === 'treasury:nostro:read'
     || permission === 'treasury:reference:read'
@@ -525,6 +529,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'ledger-backfill:execute'
     || permission === 'regulatory:submit'
     || permission === 'delegations:mcp-operate'
+    || permission === 'devops:decide'
   )) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))

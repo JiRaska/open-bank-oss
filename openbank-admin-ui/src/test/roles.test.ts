@@ -144,6 +144,18 @@ describe('hasPermission', () => {
     expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'factoring:operate')).toBe(false)
     expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'parties:reveal-pii')).toBe(false)
     expect(hasPermission([ROLES.ADMIN], 'parties:reveal-pii')).toBe(true)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'lending:compliance:propose')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'lending:compliance:propose')).toBe(true)
+    expect(hasPermission([ROLES.COMPLIANCE, ROLES.DEMO], 'lending:compliance:decide')).toBe(false)
+    expect(hasPermission([ROLES.COMPLIANCE], 'lending:compliance:decide')).toBe(true)
+    expect(hasPermission([ROLES.ADMIN, ROLES.DEMO], 'devops:decide')).toBe(false)
+    expect(hasPermission([ROLES.ADMIN], 'devops:decide')).toBe(true)
+    expect(hasPermission([ROLES.OPERATOR, ROLES.DEMO], 'account:protected-status')).toBe(false)
+    expect(hasPermission([ROLES.OPERATOR], 'account:protected-status')).toBe(true)
+    expect(hasPermission([ROLES.OPERATOR, ROLES.DEMO], 'account:protected-client-document')).toBe(false)
+    expect(hasPermission([ROLES.OPERATOR], 'account:protected-client-document')).toBe(true)
+    expect(hasPermission([ROLES.COMPLIANCE, ROLES.DEMO], 'account:protected-client-document-erase')).toBe(false)
+    expect(hasPermission([ROLES.COMPLIANCE], 'account:protected-client-document-erase')).toBe(true)
   })
 
   // Flaky Test Hunter (ADR-0168, issue #5499): 'flaky-test-hunter:trigger' mirrors
