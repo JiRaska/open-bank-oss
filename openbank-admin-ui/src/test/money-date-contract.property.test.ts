@@ -5,7 +5,7 @@
 // generate, and shrink a failure to the smallest one: the defect class is a rounding, sign or
 // calendar edge that no hand-picked example hits. Seeds are fixed so a failure reproduces.
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { formatMoneyCompact, formatMoneyExact } from '@/lib/format/money'
 import { bankToday, isIsoDate } from '@/lib/format/bankDate'

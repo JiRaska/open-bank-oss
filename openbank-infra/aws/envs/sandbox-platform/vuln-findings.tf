@@ -298,6 +298,6 @@ resource "aws_iam_role_policy" "vuln_findings_rescan" {
 }
 
 output "vuln_findings_rescan_role_arn" {
-  description = "Set as repository variable RUNTIME_DIGEST_RESCAN_ROLE_ARN for runtime-digest-rescan.yml."
+  description = "Set as repository secret RUNTIME_DIGEST_RESCAN_ROLE_ARN for runtime-digest-rescan.yml."
   value       = aws_iam_role.vuln_findings_rescan.arn
 }

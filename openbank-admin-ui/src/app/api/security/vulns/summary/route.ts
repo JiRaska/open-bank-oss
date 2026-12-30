@@ -2,8 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-// ADR-0408 D3: the top-bar vulnerability count. Any authenticated staff member may read the
-// estate-wide counts. The per-zone split and the findings need vulns:detail.
+// The header and the detail page share the same admin-only posture data.
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
@@ -15,7 +14,9 @@ export const revalidate = 0
 export const runtime = 'nodejs'
 
 export async function GET() {
-  const roles = (await auth())?.user?.roles ?? []
+  const user = (await auth())?.user
+  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if (!hasPermission(user.roles ?? [], 'security:view')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   const { summary, zones } = await readPosture()
-  return NextResponse.json(hasPermission(roles, 'vulns:detail') ? { ...summary, zones } : summary, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ ...summary, zones }, { headers: { 'Cache-Control': 'no-store' } })
 }
