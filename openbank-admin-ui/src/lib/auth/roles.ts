@@ -798,12 +798,17 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/admin-elevations')
     || relayPrefix(upstreamPath, '/api/v1/anacredit')
     || relayPrefix(upstreamPath, '/api/v1/wealth')
+    || relayPrefix(upstreamPath, '/api/v1/interest/withholding')
+    || relayPrefix(upstreamPath, '/api/v1/card-authorizations')
     || upstreamPath.includes('/tax-facts')
     || upstreamPath.includes('/approvals')
     || upstreamPath.includes('/documents')
     || upstreamPath.includes('/gdpr-export')
     || upstreamPath.includes('/payees')
     || upstreamPath.includes('/protection')
+    || upstreamPath.includes('/authorizations')
+    || upstreamPath.includes('/delegation')
+    || upstreamPath.includes('/secure-details')
 }
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
