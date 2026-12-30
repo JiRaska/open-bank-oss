@@ -236,6 +236,39 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
       ctx('grafana'),
     )).status).toBe(403)
+    const escapedKpiQuery = '{"queries":[{"expr":"openbank_security_kpi_\\u006eetpol_coverage_pct"}]}'
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', escapedKpiQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const teamQuery = JSON.stringify({
+      queries: [{ expr: '{team="security"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', teamQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const nameRegexQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~".+_netpol_coverage_pct"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', nameRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoRegexQuery = JSON.stringify({
+      queries: [{ expr: '{namespace=~"falco"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoQuery = JSON.stringify({
+      queries: [{ expr: 'sum(rate(kyverno_admission_requests_total[5m]))', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=openbank_security_kpi_netpol_coverage_pct',
     ), ctx('grafana'))).status).toBe(403)

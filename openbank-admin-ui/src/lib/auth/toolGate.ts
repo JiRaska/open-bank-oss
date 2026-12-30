@@ -103,9 +103,16 @@ const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid
 /** PromQL/LogQL the public demo account must not run through Grafana Viewer. */
 const DEMO_DENIED_GRAFANA_QUERY = [
   /openbank_security_kpi_(?!generated_timestamp_seconds\b)/,
+  /(?:netpol_coverage_pct|dependency_freshness_score|credentials_overdue|credentials_undeclared|fuzz_coverage_pct|fuzz_tested_operations|fuzz_in_scope_operations|threat_models_stale|dependabot_queue_|dependabot_oldest_open_days)/,
   /openbank_audit_chain/,
   /openbank:audit_chain/,
-  /namespace\s*=\s*["']falco["']/,
+  /kyverno_/,
+  /namespace\s*=~?\s*["'][^"']*falco/,
+  /team\s*=~?\s*["']security["']/,
+  /__name__\s*=~?\s*["'][^"']*(?:security_kpi|audit_chain|kyverno_|falco|netpol_coverage|credentials_overdue|fuzz_coverage)/,
+  /Security(?:FuzzCoverageRegression|CredentialRotationOverdue|ThreatModelStale|DependabotCriticalOpenOld)/,
+  /AuditChain(?:Broken|NeverVerified|VerificationStale)/,
+  /FalcoCriticalRuntimeDetection/,
 ]
 
 function grafanaOriginalPath(originalUri: string): string | null {
@@ -137,12 +144,43 @@ function decodeGrafanaQueryText(text: string): string {
   }
 }
 
+function decodeJsonUnicodeEscapes(text: string): string {
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) =>
+    String.fromCharCode(Number.parseInt(hex, 16)),
+  )
+}
+
+function collectJsonStrings(value: unknown, into: string[]): void {
+  if (typeof value === "string") {
+    into.push(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectJsonStrings(item, into)
+    return
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value)) collectJsonStrings(item, into)
+  }
+}
+
+function grafanaQueryHaystacks(text: string): string[] {
+  const haystacks = [text, decodeGrafanaQueryText(text), decodeJsonUnicodeEscapes(text)]
+  try {
+    collectJsonStrings(JSON.parse(text), haystacks)
+  } catch {
+    // Query text also arrives as a raw PromQL/LogQL URI, not only as JSON.
+  }
+  return haystacks
+}
+
 /** True when a Grafana URI or query body names a series ROLE_DEMO must not read. */
 export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefined>): boolean {
   return parts.some(part => {
     if (!part) return false
-    const decoded = decodeGrafanaQueryText(part)
-    return DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(part) || pattern.test(decoded))
+    return grafanaQueryHaystacks(part).some(haystack =>
+      DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)),
+    )
   })
 }
 
