@@ -504,7 +504,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'balance-sheet:view'
     || permission === 'system:config'
     || permission === 'game:view' || permission === 'game:edit' || permission === 'game:manage'
-    || permission === 'catalog:author' || permission === 'catalog:publish'
+    || permission === 'catalog:read' || permission === 'catalog:author' || permission === 'catalog:publish'
     || permission === 'payments:create' || permission === 'payments:approve'
     || permission === 'cards:issue' || permission === 'cards:manage' || permission === 'cards:block'
     || permission === 'factoring:operate' || permission === 'factoring:approve'
@@ -733,6 +733,9 @@ export function demoBlockedRelayService(service: string, upstreamPath: string): 
   // Party directory lives only on party-service. The same path on any other
   // allowlisted board would otherwise skip the nested-party deny.
   if (relayPrefix(upstreamPath, '/api/v1/parties') && service !== 'party-service') return true
+  // Product Studio v2 (offerings, revisions, passport grants, pension approvals)
+  // is catalog:read. VIEWER boards keep /api/v1/products and /api/v1/fees.
+  if (service === 'product-catalog' && (upstreamPath === '/api/v2' || upstreamPath.startsWith('/api/v2/'))) return true
   return !demoRelayOpen(service)
 }
 

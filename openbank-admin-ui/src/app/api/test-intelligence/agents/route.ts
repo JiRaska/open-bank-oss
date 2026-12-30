@@ -158,7 +158,7 @@ export async function POST(): Promise<NextResponse> {
   const session = await auth()
   const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ findings: [], available: false, reason: 'unauthorized' }, { status: 401 })
-  if (!session.user.roles?.includes('ROLE_ADMIN')) {
+  if (!session.user.roles?.includes('ROLE_ADMIN') || session.user.roles.includes('ROLE_DEMO')) {
     return NextResponse.json({ findings: [], available: false, reason: 'forbidden' }, { status: 403 })
   }
   try {
