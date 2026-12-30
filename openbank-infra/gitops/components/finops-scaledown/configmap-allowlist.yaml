@@ -10,6 +10,10 @@
 #   - admin-ui           : task requirement — the demo's own front door.
 #   - customer-edge      : task requirement — sole internet->cluster path for
 #                          the retail-app showcase (ADR-0065).
+#   - party-service      : GET /customer/v1/profile needs the signed-in person's
+#                          record immediately after login. With no wake-on-request
+#                          route, scaling it to zero returns 502 through the live
+#                          customer edge until the next weekday scale-up.
 #   - iam (Keycloak)      : both of the above do a live OIDC handshake against
 #                          it on every login; scaling it down 500s every
 #                          "browsable" claim above it.
@@ -183,7 +187,6 @@ data:
     fx/rollout/fx-service
     lending/rollout/lending-service
     onboarding/rollout/onboarding-service
-    party/rollout/party-service
     payments/rollout/sepa-payment
     payments/rollout/domestic-payment
     payments/rollout/sepa-instant
