@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attention, category, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
+import { attention, category, clipAttempt, durationMs, jobFlags, overlaps } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { GET } from '@/app/api/observability/scheduled-jobs/route'
@@ -162,5 +162,6 @@ it('projects completed reconciliation with drift separately from technical failu
   })
   const job = (await (await GET()).json()).sources[0].jobs[0]
   expect(job.attempts[0]).toMatchObject({ outcome: 'SUCCEEDED', result: { status: 'DRIFT' } })
+  expect(jobFlags(job, 0)).toMatchObject({ failed: false, drift: true })
   expect(attention(job, 0)).toBe(1)
 })

@@ -5,6 +5,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { JobTimeline } from '@/app/observability/scheduled-jobs/JobTimeline'
+import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import ScheduledJobsPage from '@/app/observability/scheduled-jobs/page'
 
 vi.mock('@/components/auth/AuthGuard', () => ({ AuthGuard: ({ children }: { children: ReactNode }) => children }))
@@ -62,4 +64,47 @@ it('freezes overdue detection when the refresh has no fresh heartbeat', async ()
   expect(screen.queryByText(/P1/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Po termínu' }))
   expect(screen.queryByRole('heading', { name: 'fresh' })).toBeNull()
+})
+
+const observedAt = Date.parse('2026-03-01T04:00:00Z')
+const iso = (ms: number) => new Date(ms).toISOString()
+
+function timelineJob(owner: string, start: number, end: number | null): ScheduledJob {
+  return {
+    key: { source: 'TEMPORAL', owner, name: 'probe' }, schedule: null, timeZone: null,
+    paused: false, nextRunAt: null, lastSuccessAt: null,
+    attempts: [{ id: owner, scheduledAt: null, startedAt: iso(start),
+      finishedAt: end === null ? null : iso(end), outcome: end === null ? 'RUNNING' : 'SUCCEEDED' }],
+  }
+}
+
+it('marks only the two overlapping rows when names repeat across owners and schedulers', () => {
+  const running = timelineJob('first', observedAt - 2, null)
+  const otherOwner = timelineJob('second', observedAt - 6, observedAt - 3)
+  const otherSource = timelineJob('first', observedAt - 8, observedAt - 7)
+  otherSource.key.source = 'KUBERNETES'
+  const peer = timelineJob('peer', observedAt - 1, observedAt)
+  peer.key.name = 'peer'
+  const { container } = render(<JobTimeline jobs={[running, otherOwner, otherSource, peer]} now={observedAt} />)
+  const marked = Array.from(container.querySelectorAll('a'))
+    .filter(link => link.nextElementSibling?.querySelector('[title="Překryv"]'))
+    .map(link => link.hash)
+  expect(marked).toEqual(['#TEMPORAL-first-probe', '#TEMPORAL-peer-peer'])
+  expect(screen.getByRole('listitem')).toHaveTextContent('TEMPORAL/first/probe × TEMPORAL/peer/peer')
+  expect(screen.getByRole('listitem')).toHaveTextContent('1 ms')
+})
+
+it('excludes a finish at the left edge but keeps very short active runs at the snapshot', () => {
+  const from = observedAt - 24 * 3600000
+  render(<JobTimeline now={observedAt} jobs={[
+    timelineJob('expired', from - 10, from),
+    timelineJob('clipped', from - 10, from + 1),
+    timelineJob('active', observedAt - 1, null),
+    timelineJob('just-started', observedAt, null),
+  ]} />)
+  expect(screen.queryByTitle(/^expired ·/)).toBeNull()
+  expect(screen.getByTitle(/^clipped ·/)).toBeVisible()
+  expect(screen.getByTitle(/^active ·/)).toBeVisible()
+  expect(screen.getByTitle(/^just-started ·/)).toBeVisible()
+  expect(screen.queryByRole('listitem')).toBeNull()
 })

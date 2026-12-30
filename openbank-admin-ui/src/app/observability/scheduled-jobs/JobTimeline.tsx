@@ -68,9 +68,11 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
                   {ticks.map(tick => <span key={tick} style={{ position: 'absolute', left: position(tick), insetBlock: 0,
                     borderLeft: tick === now ? '2px solid currentColor' : '1px solid var(--border)' }} />)}
                   {row.attempts.map(run => {
-                    const interval = clipAttempt(run, from, now)
-                    if (!interval) return null
                     const start = Date.parse(run.startedAt ?? '')
+                    // A dispatch exactly at the snapshot is visible but has no elapsed overlap yet.
+                    const interval = run.outcome === 'RUNNING' && start === now
+                      ? { start, end: now } : clipAttempt(run, from, now)
+                    if (!interval) return null
                     const color = run.outcome === 'FAILED' || run.outcome === 'PARTIAL' ? colors.failed
                       : run.outcome === 'RUNNING' ? colors.running : run.outcome === 'SUCCEEDED' ? colors.success : 'var(--text-muted)'
                     return <span key={run.id} title={run.id + ' · ' + clock(start) + ' · ' + duration(durationMs(run))}
@@ -85,7 +87,7 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
                       style={{ position: 'absolute', left: position(ms), color: colors.planned, top: 0 }}>◆</span>
                   })}
                   {collisions.filter(window => window.keys.includes(row.key)).map((window, index) => (
-                    <span key={index} style={{ position: 'absolute', bottom: 1, height: 5, minWidth: 4,
+                    <span key={index} title={labels.overlap} style={{ position: 'absolute', bottom: 1, height: 5, minWidth: 4,
                       left: position(window.start), width: width(window.end - window.start), background: colors.overlap }} />
                   ))}
                 </div>
