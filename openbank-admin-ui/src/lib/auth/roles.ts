@@ -460,6 +460,8 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   if (permission === 'compliance:view' && roles.includes(ROLES.DEMO)) return false
   // Approval queues include agent HITL proposals; keep a demo session out even with ADMIN.
   if (permission === 'approvals:view' && roles.includes(ROLES.DEMO)) return false
+  // Sanctions hits are leftover screening evidence; VIEWER without DEMO still reads them.
+  if (permission === 'sanctions:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -649,6 +651,14 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/lending/risk')
     || relayPrefix(upstreamPath, '/agent/credit-officer')
     || relayPrefix(upstreamPath, '/agent/resilience')
+    || relayPrefix(upstreamPath, '/api/v1/sanctions')
+    || relayPrefix(upstreamPath, '/api/v2/sanctions')
+    || relayPrefix(upstreamPath, '/api/v3/sanctions')
+    || relayPrefix(upstreamPath, '/api/v1/disputes')
+    || relayPrefix(upstreamPath, '/api/v1/parties/cases')
+    || upstreamPath.includes('/aml-profile')
+    || upstreamPath.includes('/pii-reveal')
+    || (relayPrefix(upstreamPath, '/api/v1/lending/applications') && upstreamPath.includes('/evidence'))
 }
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
@@ -681,6 +691,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/api/pyrra' || canonical.startsWith('/api/pyrra/')
     || canonical === '/api/tempo' || canonical.startsWith('/api/tempo/')
     || canonical === '/api/agent/credit-officer' || canonical.startsWith('/api/agent/credit-officer/')
+    || canonical === '/api/sanctions' || canonical.startsWith('/api/sanctions/')
   )) {
     return false
   }
