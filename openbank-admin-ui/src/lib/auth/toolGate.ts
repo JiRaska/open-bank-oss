@@ -353,15 +353,68 @@ function namespaceSelectorDeniedForDemo(haystack: string): boolean {
   return false
 }
 
+function splitPromMatchers(inner: string): string[] {
+  const matchers: string[] = []
+  let current = ""
+  let quote: string | null = null
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i] ?? ""
+    if (quote) {
+      current += ch
+      if (ch === "\\" && i + 1 < inner.length) {
+        current += inner[i + 1] ?? ""
+        i += 1
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === "\"" || ch === "'" || ch === "`") {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === ",") {
+      matchers.push(current)
+      current = ""
+      continue
+    }
+    current += ch
+  }
+  if (current.trim()) matchers.push(current)
+  return matchers
+}
+
+function nocAlertsSelector(match: string): boolean {
+  // The exclusion text inside another matcher's regex is not a live alertname
+  // filter. `alertstate=~'firing|alertname!~"..."'` still returns every firing alert.
+  const brace = match.indexOf("{")
+  const end = match.lastIndexOf("}")
+  if (brace < 0 || end <= brace) return false
+  let found = false
+  for (const raw of splitPromMatchers(match.slice(brace + 1, end))) {
+    const matcher = raw.trim()
+    const parsed = matcher.match(/^alertname\s*!~\s*(["'`])([\s\S]*)\1$/)
+    if (parsed?.[2] === "Security.*|AuditChain.*|Falco.*|Kyverno.*") {
+      found = true
+      continue
+    }
+    if (/alertname\s*!~/.test(matcher) || matcher.includes("Security.*|AuditChain.*|Falco.*|Kyverno.*")) {
+      return false
+    }
+  }
+  return found
+}
+
 function alertsDeniedForDemo(haystack: string): boolean {
   const text = decodedQueryHaystack(haystack)
   if (!/\bALERTS(?:_FOR_STATE)?\b/.test(text)) return false
   // A union that merely also contains the NOC exclusion still returns the
-  // unfiltered firing series. Strip only ALERTS selectors that carry that
-  // exclusion, then deny if any ALERTS token remains.
+  // unfiltered firing series. Strip only ALERTS selectors whose live
+  // alertname matcher is that exclusion, then deny if any ALERTS token remains.
   const stripped = text.replace(
     /\bALERTS(?:_FOR_STATE)?\s*(?:\{[^}]*\}|\([^)]*\))/g,
-    match => DEMO_NOC_ALERT_EXCLUSION.test(match) ? "" : match,
+    match => nocAlertsSelector(match) ? "" : match,
   )
   return /\bALERTS(?:_FOR_STATE)?\b/.test(stripped)
 }
