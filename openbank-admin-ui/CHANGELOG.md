@@ -1,5 +1,35 @@
 # Changelog
 
+## [6.15.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.1...admin-ui-v6.15.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **admin-ui:** require administrator access for security evidence ([#20810](https://github.com/JiRaska/open-bank-oss/issues/20810)) ([e46ca04](https://github.com/JiRaska/open-bank-oss/commit/e46ca0479b1e82bc07dc9e4d56fa49c7eafe265f))
+
+## [6.15.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.0...admin-ui-v6.15.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** handle empty deadline scans and bound test history memory ([#20802](https://github.com/JiRaska/open-bank-oss/issues/20802)) ([25143a3](https://github.com/JiRaska/open-bank-oss/commit/25143a3a6a718b5384f0f3a89efb429ff1185a70)), refs [#20782](https://github.com/JiRaska/open-bank-oss/issues/20782) [#20360](https://github.com/JiRaska/open-bank-oss/issues/20360)
+
+## [6.15.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.14.0...admin-ui-v6.15.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** expand sandbox posture evidence ([#20776](https://github.com/JiRaska/open-bank-oss/issues/20776)) ([cd77029](https://github.com/JiRaska/open-bank-oss/commit/cd770296bc56edb5cbf5afec1709ca210e8c0e1f))
+
+## [6.14.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.13.0...admin-ui-v6.14.0) (2026-12-28)
+
+
+### Features
+
+* **finrep:** derive F 18.00 and F 19.00 from recorded credit quality ([#20649](https://github.com/JiRaska/open-bank-oss/issues/20649)) ([80fe6c5](https://github.com/JiRaska/open-bank-oss/commit/80fe6c5bcf212d5ec66d6b53078efe0b22fd4e73))
+* **lending:** repay an amount by the loan's pinned allocation order ([#20365](https://github.com/JiRaska/open-bank-oss/issues/20365)) ([4131b71](https://github.com/JiRaska/open-bank-oss/commit/4131b71602a2c3ee4cb703d10c8a7764e7e32f25))
+* **psd2:** serve XS2A over TLS with a trust store of TPP issuers ([#20339](https://github.com/JiRaska/open-bank-oss/issues/20339)) ([8d7ca7d](https://github.com/JiRaska/open-bank-oss/commit/8d7ca7d85e4e394abcc34e593ea2099b60b75078))
+
 ## [6.13.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.12.0...admin-ui-v6.13.0) (2026-12-26)
 
 

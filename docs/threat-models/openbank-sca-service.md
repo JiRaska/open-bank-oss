@@ -105,12 +105,25 @@ is the **authentication assurance gate** for payments and consent — defeating 
   `reference`, and one that signed nothing is compared by the same rule. account-service and
   delegation-service already state the reference they expect. Rollback: redeploy the previous image; no
   data changes. Tests: `DynamicLinkingDataTest`, `ScaChallengeEntityTest`, `ScaApprovalLinkingIT`.
+- **2026-12-24** — **A challenge states what it signed.** The challenge response has a `linking` object
+  (amount, currency, creditor account, request id, payload hash) so that a service relying on a
+  consumed challenge can compare it with its own instruction. *Information disclosure:* `linking`
+  is in every answer that returns a challenge. Its readers are the services that policy admits
+  to those actions (psd2-service only for challenges in its own namespace) and, through customer-edge, the
+  person the challenge belongs to. That is three routes: initiate puts the authenticated person into the
+  challenge, `GET /customer/v1/sca/challenges/{id}` answers only the owner, and for a decision
+  sca-service checks that the device belongs to the challenge's person and verifies its signature
+  (customer-edge does not compare the caller there). Deploy the customer-edge with the owner check first.
+  `creditorIban` is the text that was signed: for a payment-session payee it is the mask, never the full
+  account. The creditor name and the document, card and device fields are not
+  included. No new route and no new database field; the initiate answer, now with `linking`, stays in the
+  idempotency cache (Redis) for 300 s. Tests: `ScaResponseMapperTest`.
 - **2026-12-24** — **psd2-service becomes a scoped SCA consumer (#15016).** New caller `service-account-openbank-psd2` (`ROLE_API`), admitted by `rules.yaml: scoped_sca_consumers` to `scaChallenge.initiate` and `scaChallenge.consume`, and exempt from four eyes on consume (a ceremony-only identity, ADR-0280).
   - **S**poofing / **E**oP: the domain confines it to `ReservedNamespace.PSD2`. At initiate the id must be well formed and match the purpose (`psd2-consent:` with `CONSENT_GRANT`, `psd2-payment:` with `APPROVAL` and an amount); at consume it may spend nothing outside the namespace. Every other caller is refused a `psd2-` challenge at both ends, so an approved consent cannot be spent as a payment.
   - **T**ampering: a consent challenge must repeat its id in `reference`, the field a `CONSENT_GRANT` signature covers.
   - **I**nfo disclosure: no `scaChallenge.read`. That action also lists the pending challenges of any party with amounts and creditors, and policy cannot tell the two routes apart. psd2-service learns the outcome from consume, which answers `SCA_CHALLENGE_PENDING` until the PSU decides.
   - **Order of rollout:** the confinement is in the sca-service and consent-service images, the grant in the policy bundles. Create the `openbank-psd2` client only after both images containing this change are live; a client that already exists stays disabled until then, or the images go live before the policy. Before returning either service to an earlier image, disable the client. A full revert removes the grant first. Steps: `docs/runbooks/0009-keycloak-realm-import-reconcile.md`.
-  - `ScaChallengeResponse` now returns `approvalRequestId`, so consent-service can check which consent was signed. It is an opaque id; amounts and creditors are still not returned.
+  - `ScaChallengeResponse` now returns `approvalRequestId`, so consent-service can check which consent was signed. It is an opaque id; the signed amount and creditor are in `linking`, see the entry above.
   - The Keycloak client does not have to exist for this change; until it does the grant has no holder. Covered by `ConsumerScopeTest`, `ConsumerScopesRulesParityTest`, `McpClientConnectScaTest` and `sca_rest_ext_test.rego`.
 - **2026-12-24** — **Input validation of a new challenge.** A challenge carries only linking fields its
   purpose signs: `approvalRequestId` and `payloadSha256` are accepted for `APPROVAL` and

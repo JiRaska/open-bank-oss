@@ -7,6 +7,7 @@
 // DERIVES the namespace set, the NetworkPolicy/ExternalSecret/ClusterPolicy counts, and the image
 // anatomy, and joins them with the curated namespace roles / security layers. Read-only consumer.
 
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -18,7 +19,10 @@ function topologyFile(): string {
   return process.env.OPENBANK_CLUSTER_TOPOLOGY ?? path.resolve(process.cwd(), 'cluster-topology.json')
 }
 
-export async function GET() {
+export async function GET(): Promise<NextResponse> {
+  const access = await requireApiPermission('security:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+
   const resolved = await resolveAdminUiContent(
     snapshot => snapshot.content.clusterTopology,
     async () => {

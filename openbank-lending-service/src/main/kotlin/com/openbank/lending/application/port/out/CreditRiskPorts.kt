@@ -9,6 +9,7 @@ import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.EclInputs
 import io.smallrye.mutiny.Uni
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -108,6 +109,10 @@ interface LedgerPostingPort {
     /** Prepare the complete immutable request before the accrual intent is committed. No network I/O. */
     fun prepareAccrual(posting: LedgerPosting): PreparedAccrualPosting =
         throw UnsupportedOperationException("Ledger backend cannot prepare confirmed accrual postings")
+
+    /** [posting] for another accounting day and otherwise unchanged, value date included. No network I/O. */
+    fun redateAccrual(posting: PreparedAccrualPosting, accountingDate: LocalDate): PreparedAccrualPosting =
+        throw UnsupportedOperationException("Ledger backend cannot re-date accrual postings")
 
     /** Post only the persisted request; unsupported backends fail before making a financial call. */
     fun postPreparedAccrual(posting: PreparedAccrualPosting): Uni<AccrualPostingReceipt> =

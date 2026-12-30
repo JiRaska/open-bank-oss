@@ -9,6 +9,7 @@ import com.openbank.libs.product.ir.BalanceSample
 import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrVersion
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -94,11 +95,20 @@ class ProductInterpreterBench {
             val root = IrJson.parse(json) as Map<String, Any?>
             val revision = ProductIrParser.fromTree(root["revision"])
             val s = root["state"] as Map<String, Any?>
+            val loanDue = (s["loanDue"] as? Map<String, Any?>)?.let { due ->
+                LoanDue(
+                    fees = dec(due["fees"]),
+                    penalty = dec(due["penalty"]),
+                    interest = dec(due["interest"]),
+                    principal = dec(due["principal"]),
+                )
+            }
             val state = ProductState(
                 currency = s["currency"] as String,
                 balance = dec(s["balance"]),
                 accruedInterest = dec(s["accruedInterest"]),
                 openedOn = LocalDate.parse(s["openedOn"] as String),
+                loanDue = loanDue,
                 balanceSamples = (s["balanceSamples"] as? List<Map<String, Any?>>).orEmpty()
                     .map { BalanceSample(LocalDate.parse(it["on"] as String), dec(it["balance"])) },
             )

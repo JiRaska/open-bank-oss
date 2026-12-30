@@ -741,7 +741,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "The Copilot proposal and Fraud Review suites run deterministic checks against versioned scenario packs. These reports measure benchmark behavior. Production task success, model and prompt quality, human corrections, and engineering impact need dedicated evidence. Use the workflow run artifacts for scenario details.\n\n[Copilot proposal evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-copilot-proposal.yml) · [Fraud Review evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-fraud-review.yml)"
+            "content": "Each suite shows its most recent versioned report from the last 30 days. The report timestamp selects the suite and rule versions across all four panels. These reports measure benchmark behavior. Production task success, model and prompt quality, human corrections, and engineering impact need dedicated evidence. Use the workflow run artifacts for scenario details.\n\n[Copilot proposal evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-copilot-proposal.yml) · [Fraud Review evaluations](https://github.com/JiRaska/open-bank-oss/actions/workflows/evals-fraud-review.yml)"
           }
         },
         {
@@ -759,7 +759,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"passed\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) > 0)",
+              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"passed\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) > 0) and on (suite, suite_version, rule_version) topk by (suite) (1, last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\", suite_version!=\"\", rule_version!=\"\"}[30d]))",
               "refId": "A",
               "instant": true,
               "range": false,
@@ -806,7 +806,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"eligible\"}[30d]) > 0)",
+              "expr": "100 * last_over_time(ci_ai_eval_evidence{metric=\"scored\"}[30d]) / on (suite, suite_version, rule_version) (last_over_time(ci_ai_eval_evidence{metric=\"eligible\"}[30d]) > 0) and on (suite, suite_version, rule_version) topk by (suite) (1, last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\", suite_version!=\"\", rule_version!=\"\"}[30d]))",
               "refId": "A",
               "instant": true,
               "range": false,
@@ -853,7 +853,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "time() - last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\"}[30d])",
+              "expr": "time() - topk by (suite) (1, last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\", suite_version!=\"\", rule_version!=\"\"}[30d]))",
               "refId": "A",
               "instant": true,
               "range": false,
@@ -889,7 +889,7 @@ data:
           "id": 27,
           "type": "table",
           "title": "Benchmark scenario counts",
-          "description": "Eligible scenarios, unavailable scenarios, scored scenarios and passes. Grouped by suite and version.",
+          "description": "Eligible scenarios, unavailable scenarios, scored scenarios and passes. Latest versioned report per suite.",
           "gridPos": {
             "x": 0,
             "y": 52,
@@ -900,7 +900,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "last_over_time(ci_ai_eval_evidence{metric!=\"reportTimestamp\"}[30d])",
+              "expr": "last_over_time(ci_ai_eval_evidence{metric!=\"reportTimestamp\"}[30d]) and on (suite, suite_version, rule_version) topk by (suite) (1, last_over_time(ci_ai_eval_evidence{metric=\"reportTimestamp\", suite_version!=\"\", rule_version!=\"\"}[30d]))",
               "refId": "A",
               "instant": true,
               "range": false,

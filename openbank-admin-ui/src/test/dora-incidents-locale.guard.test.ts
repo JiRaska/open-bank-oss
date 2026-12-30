@@ -12,6 +12,6 @@ describe('DORA incident locale contract', () => {
     expect(source).toContain("const dateLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'")
     expect(source).toContain('toLocaleString(dateLocale)')
     expect(source).not.toContain('toLocaleString()')
-    expect(source).toContain('AuthGuard permission="system:view"')
+    expect(source).toContain('AuthGuard permission="security:view"')
   })
 })

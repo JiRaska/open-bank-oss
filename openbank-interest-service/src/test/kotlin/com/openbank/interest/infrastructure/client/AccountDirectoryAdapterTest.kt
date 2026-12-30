@@ -6,7 +6,9 @@ package com.openbank.interest.infrastructure.client
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -71,6 +73,29 @@ class AccountDirectoryAdapterTest {
         every { client.getAccountBalance(any(), any()) } returns Uni.createFrom().failure(IllegalStateException("503"))
 
         assertThat(adapter.bookedBalance(UUID.randomUUID()).await().indefinitely()).isNull()
+    }
+
+    @Test
+    fun `a returned 404 means an unavailable balance, not a zero balance`() {
+        val account = UUID.randomUUID()
+        val response = mockk<Response>(relaxed = true)
+        every { response.status } returns 404
+        every { client.getAccountBalance(account, null) } returns Uni.createFrom().item(response)
+
+        assertThat(adapter.bookedBalance(account).await().indefinitely()).isNull()
+        verify(exactly = 1) { response.close() }
+    }
+
+    @Test
+    fun `a thrown 404 means an unavailable balance, not a zero balance`() {
+        val account = UUID.randomUUID()
+        val response = mockk<Response>(relaxed = true)
+        every { response.status } returns 404
+        every { client.getAccountBalance(account, null) } returns
+            Uni.createFrom().failure(WebApplicationException(response))
+
+        assertThat(adapter.bookedBalance(account).await().indefinitely()).isNull()
+        verify(exactly = 1) { response.close() }
     }
 
     /** A 2xx `Response` whose body the ADR-0319 facade reads off the stream. */

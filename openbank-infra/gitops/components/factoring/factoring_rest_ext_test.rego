@@ -59,3 +59,17 @@ test_machine_and_customer_do_not_read_the_console_lists if {
 		not rest.allow with input as {"principal": human("customer", "ROLE_CUSTOMER"), "action": action}
 	}
 }
+
+test_funding_hold_applies_even_with_other_grants if {
+	every role in {"ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_CREDIT_RISK", "ROLE_VIEWER"} {
+		input_data := {"principal": human("maker", role), "action": "factoring.fund"}
+		rest.prohibited with input as input_data
+		not rest.allow with input as input_data
+	}
+}
+
+test_funding_hold_preserves_cash_application_and_recovery if {
+	every action in {"factoring.receiveCash", "factoring.allocate", "factoring.retryAccounting", "factoring.accountingList"} {
+		rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": action}
+	}
+}

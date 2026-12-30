@@ -4,17 +4,15 @@
 
 import { readSandboxPostureArtifact } from '@/lib/discovery'
 import { PostureMatrix } from '../PostureViews'
-import { requirePostureViewer } from '../posture-access'
+import { loadOverview, requirePostureViewer } from '../posture-access'
 
 export const dynamic = 'force-dynamic'
 
 export default async function PostureMatrixPage() {
   await requirePostureViewer()
-  let matrix: string | null = null
-  try {
-    matrix = (await readSandboxPostureArtifact('MATRIX.md')).toString('utf8')
-  } catch {
-    // The view says that the matrix could not be read.
-  }
-  return <PostureMatrix matrix={matrix} reportSite={process.env.OPENBANK_SANDBOX_POSTURE_REPORTS_URL ?? null} />
+  const [snapshot, matrix] = await Promise.all([
+    loadOverview(),
+    readSandboxPostureArtifact('MATRIX.md').then(data => data.toString('utf8')).catch(() => null),
+  ])
+  return <PostureMatrix snapshot={snapshot} matrix={matrix} reportSite={process.env.OPENBANK_SANDBOX_POSTURE_REPORTS_URL ?? null} />
 }

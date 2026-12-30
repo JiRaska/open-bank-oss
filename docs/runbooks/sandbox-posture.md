@@ -20,6 +20,24 @@ apart from one that failed silently, and the scan fails closed. The namespace ha
 default-deny ingress NetworkPolicy and enforces the restricted Pod Security level. Prowler findings and scanner errors are evidence even when the Job succeeds
 or fails respectively. GitHub artifacts and job summaries carry no scan results.
 
+## Scan scope and rollout verification
+
+The AWS profile runs against the sandbox EKS cluster, database backup bucket and evidence bucket.
+Each target gets a separate check result. The Kubernetes profile checks pod privileges in the
+namespaces declared in `posture-namespaces.json`. This includes the namespaces hosting Keycloak,
+OpenBao, Kafka, Temporal, Argo CD, Kyverno and observability. The scanner can read pods in those
+namespaces. The checks measure pod configuration and the AWS controls shown in the report.
+
+After the platform apply, confirm that every configured namespace exists and that the scanner
+service account can list pods in each. Start one scan job from the deployed CronJob and wait for
+completion before starting the overview job. Open Private reports and verify the scan date, all
+eight namespace scopes and the AWS results for both S3 buckets and EKS. The first new overview
+requires a complete scan with the new target keys. The previous report remains available until
+that scan is published.
+
+For rollout rollback, revert the scan and projector together so both use the same summary keys.
+The reviewed overview and its compliance matrix remain available through both versions.
+
 ## Daily overview in the admin console
 
 The console page `/tools/posture-reports` reads one Secret with two documents. It shows the daily one
@@ -47,6 +65,66 @@ The full matrix also comes from the review and carries its own date.
 
 The Secret, its namespace and the console's read access to it are not managed by the platform stack.
 Keep them when retiring the pilot scanner in that namespace, or move all three together.
+
+## Platform checks and daily CIS evidence
+
+The projector reads four named Kubernetes objects with resource-scoped GET permission. It publishes
+status and time without copying object contents into the report.
+
+| Source | Measured evidence |
+|---|---|
+| Keycloak Deployment | HTTPS certificate and key file settings in the pod template |
+| Strimzi Kafka resource | mTLS configured on every listener and explicit default-deny simple ACL authorization |
+| OpenBao Argo CD Application | TLS required in the Helm values carried by the Application |
+| Ledger CNPG Cluster | Operator reports a completed base backup in the past 30 hours |
+
+A read failure or missing operator backup timestamp is unknown. Configuration checks do not prove
+a running TLS handshake or validate individual role assignments, KafkaUser ACLs, OpenBao audit
+devices or successful restore. The CNPG check covers only Ledger.
+
+The matrix page shows daily CIS evidence alongside the full reviewed snapshot and download. The
+projector starts with the versioned mappings in `posture-cis-mappings.json`. A full review can
+provide an explicit `cisMappings` array for its benchmark editions. Each mapping names the
+benchmark, control, required scanner checks and target scopes. It may declare `fullScope: true`
+only after review confirms these requirements cover the complete control. Any measured failure
+renders as failed. A clean subset renders as partial. No measured target renders as unknown.
+
+The pinned Prowler image publishes the AWS 7.1.0 benchmark under the filename
+[`cis_7.0_aws.json`](https://github.com/prowler-cloud/prowler/blob/5.55.0/prowler/compliance/aws/cis_7.0_aws.json).
+Control 3.1.4 remains partial. The daily profile measures the two explicit buckets. The
+account-level check and fleet-wide bucket coverage still need evidence.
+
+The daily table reads all requirement IDs and upstream check mappings from the pinned AWS,
+Kubernetes and GitHub catalogs. Missing catalogs are displayed explicitly. Unmeasured and
+unmapped rows remain without evidence. A measured subset can report partial evidence or a
+failure. Passing the entire control requires a reviewed mapping with complete target scope.
+The existing reviewed totals and downloadable evidence still describe the reviewed snapshot.
+
+## Additional runtime evidence
+
+- Keycloak uses the existing live realm drift result. Both realms must have fresh role and
+  assignment evidence. Its original scope excludes human client roles and group membership.
+- Kafka checks the reconciled Kafka UI user against its read-only ACL policy. A second check
+  lists KafkaUser resources in Messaging for the sandbox cluster, flags wildcard resource writes
+  and reports how many users passed, failed or lack fresh reconciliation. The projector does not
+  read credentials or change ACLs. ACLs created directly on brokers are outside this source.
+- OpenBao checks for enabled audit devices using the dedicated `posture-audit-reader` Kubernetes
+  role. Deploy the reviewed `sandbox-openbao` policy and auth role before expecting a result.
+  The token expires after 60 seconds and can only read the audit inventory path. The collector
+  publishes only status and observation time. An enabled device does not prove delivery or retention.
+- The Ledger restore evidence comes from the existing scheduled or owner-dispatched restore drill,
+  after verification, cleanup and artifact upload. Only the DR runner may patch the named
+  evidence ConfigMap. An absent or older-than-100-day receipt is unknown.
+
+After the platform and OpenBao applies, verify the audit collector's CronJob in `vault`. Check
+Private reports for the new platform evidence after a complete Prowler run and projection.
+Dispatch a reviewed DR drill on main if a new receipt is needed. Confirm that the restore
+performed the trial balance check and removed its temporary namespace before accepting the result.
+
+The daily Kubernetes v1.12.0 evidence for 5.2.2 remains partial. The daily scan observes running
+pods in selected namespaces. It does not exercise admission or measure the rest of the cluster.
+The requirement and audit scope are described in the
+[Prowler benchmark registry](https://registry.prowler.com/compliances/kubernetes/cis_1.12.0_kubernetes).
 
 ## EKS endpoint rollout
 

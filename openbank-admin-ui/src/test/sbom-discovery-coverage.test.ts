@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { roles: ['ROLE_ADMIN'] } }) }))
 vi.mock('@/lib/discovery', () => ({
   inCluster: vi.fn(() => true),
   resolveInClusterService: vi.fn(),
