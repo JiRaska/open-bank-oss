@@ -55,6 +55,25 @@ describe('scheduled jobs', () => {
     expect(fetchSource).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [1800, 'ok'], [1801, 'review'], [86400, 'review'], [null, 'unknown'], [-30, 'unknown'],
+  ] as const)('projects the CronJob success budget without retained runs (age %s)', async (age, state) => {
+    const cron = { namespace: 'observability', cronjob: 'journey-public-edge' }
+    vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_VIEWER'], accessToken: 'test' } } as never)
+    fetchSource.mockImplementation((url: string) => {
+      if (url.includes('/v1/data/')) return Response.json({ result: 'frontline' })
+      const query = new URL(url).searchParams.get('query')!
+      if (query.includes('kube_cronjob_info')) return vector([sample({ ...cron, schedule: '*/5 * * * *' }, 1)])
+      if (query.includes('spec_suspend')) return vector([sample(cron, 0)])
+      if (query.includes('last_successful_time') && age !== null) return vector([sample(cron, Date.now() / 1000 - age)])
+      return vector([])
+    })
+    const summary = await (await request()).json()
+    expect(summary.summaries).toContainEqual({ domain: 'channels', state })
+    expect(summary.sources).toEqual([])
+    expect(fetchSource).toHaveBeenCalledTimes(13) // Policy and the two existing batches.
+  })
+
   it('preserves a missing success and joins owned jobs by ID even when vectors differ', async () => {
     const cron = { namespace: 'observability', cronjob: 'journey-public-edge' }
     const first = { job_name: 'first' }

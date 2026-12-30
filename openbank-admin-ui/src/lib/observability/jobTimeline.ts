@@ -21,13 +21,23 @@ export function durationMs(run?: ScheduledJobAttempt) {
   return ms >= 0 ? ms : null
 }
 
+// The allowlisted CronJob's GitOps max-success-age-seconds includes retry
+// slack. Keep this distinct from its five-minute schedule and avoid extra queries.
+export function successBudgetSeconds(row: ScheduledJob) {
+  if (row.key.source === 'KUBERNETES') {
+    return row.key.owner === 'observability' && row.key.name === 'journey-public-edge' ? 1800 : null
+  }
+  return row.expectedIntervalSeconds
+}
+
 export function jobFlags(job: ScheduledJob, now: number) {
   const latest = job.attempts[0]
   const failed = latest?.outcome === 'FAILED' || latest?.outcome === 'PARTIAL'
   const running = job.attempts.some(run => run.outcome === 'RUNNING')
   const paused = job.paused === true
-  const overdue = !paused && !!job.lastSuccessAt && !!job.expectedIntervalSeconds &&
-    now - Date.parse(job.lastSuccessAt) > job.expectedIntervalSeconds * 1000
+  const budget = successBudgetSeconds(job)
+  const overdue = !paused && !!job.lastSuccessAt && !!budget &&
+    now - Date.parse(job.lastSuccessAt) > budget * 1000
   const drift = latest?.result?.status === 'DRIFT'
   return { failed, overdue, running, paused, drift }
 }

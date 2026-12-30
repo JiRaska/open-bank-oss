@@ -9,6 +9,8 @@ import { JobTimeline } from '@/app/observability/scheduled-jobs/JobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import ScheduledJobsPage from '@/app/observability/scheduled-jobs/page'
 
+const session = vi.hoisted(() => ({ user: { id: 'one', roles: ['ROLE_OPERATOR'] } }))
+vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'authenticated', data: session }) }))
 vi.mock('@/components/auth/AuthGuard', () => ({ AuthGuard: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@/lib/i18n/LanguageContext', () => ({ useLanguage: () => ({ language: 'cs', t: (cs: string) => cs }) }))
 
@@ -120,4 +122,34 @@ it('renders only the two allowed domains and the requested review signal for sup
   expect(screen.queryByRole('combobox')).toBeNull()
   expect(screen.queryByRole('table')).toBeNull()
   expect(screen.queryByText(/P1|Nesoulad|Rozdíly|Temporal|Quarkus/)).toBeNull()
+})
+
+it('drops audit evidence when the subject or roles change in a visible tab', async () => {
+  const snapshot = { view: 'audit', observedAt: '2026-03-01T04:00:00Z', sources: [], summaries: [] }
+  const get = vi.fn()
+    .mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, audit: { checked: 4051, discrepancies: 11 } }))
+    .mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, audit: { checked: 4052, discrepancies: 22 } }))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, view: 'frontline' }))
+  vi.stubGlobal('fetch', get)
+  const previous = session.user
+  try {
+    session.user = { id: 'one', roles: ['ROLE_AUDITOR'] }
+    const { rerender } = render(<ScheduledJobsPage />)
+    const evidence = /Načíst počty/
+    fireEvent.click(await screen.findByRole('button', { name: evidence }))
+    expect(await screen.findByText(/4051/)).toBeVisible()
+    session.user = { id: 'two', roles: ['ROLE_AUDITOR'] }
+    rerender(<ScheduledJobsPage />)
+    expect(screen.queryByText(/4051/)).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: evidence }))
+    expect(await screen.findByText(/4052/)).toBeVisible()
+    session.user = { id: 'two', roles: ['ROLE_VIEWER'] }
+    rerender(<ScheduledJobsPage />)
+    expect(screen.queryByText(/4052/)).toBeNull()
+    expect(get.mock.calls.map(([url]) => url.includes('?'))).toEqual([false, true, false, true, false])
+  } finally {
+    session.user = previous
+  }
 })

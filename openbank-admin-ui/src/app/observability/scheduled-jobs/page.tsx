@@ -5,6 +5,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { Clock, RefreshCw } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
@@ -17,6 +18,19 @@ import { attention, category, durationMs, jobFlags, retainSnapshots } from '@/li
 import { duration, JobTimeline } from './JobTimeline'
 
 export default function ScheduledJobsPage() {
+  const { data, status } = useSession()
+  const user = data?.user
+  // A session update can arrive while the tab remains visible. Unmount the prior
+  // projection synchronously, including any outstanding request for audit data.
+  const scope = JSON.stringify([user?.id, user?.authTime, [...(user?.roles ?? [])].sort()])
+  return (
+    <AuthGuard permission="jobs:view">
+      {status === 'authenticated' && user?.id && !user.error && <JobsView key={scope} />}
+    </AuthGuard>
+  )
+}
+
+function JobsView() {
   const { t, language } = useLanguage()
   const [snapshot, setSnapshot] = useState<ScheduledJobsSnapshot>()
   const [error, setError] = useState<UnavailableKind>()
@@ -114,7 +128,7 @@ export default function ScheduledJobsPage() {
   const current = visible.filter(item => !item.stale).map(item => item.row)
   const title = t('Plánované úlohy', 'Scheduled jobs')
   return (
-    <AuthGuard permission="jobs:view">
+    <>
       <PageHeader title={title} icon={<Clock size={20} aria-hidden="true" />}
         subtitle={t('Pilot · Časy běhů v UTC', 'Pilot · Run times in UTC')}
         actions={<button type="button" className="btn btn-secondary btn-sm" disabled={loading}
@@ -225,6 +239,6 @@ export default function ScheduledJobsPage() {
           </>}
         </div>
       )}
-    </AuthGuard>
+    </>
   )
 }

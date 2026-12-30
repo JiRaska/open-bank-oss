@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-import { category, jobFlags } from './jobTimeline'
+import { category, jobFlags, successBudgetSeconds } from './jobTimeline'
 import type { JobDomain, JobView, ScheduledJob, ScheduledJobsSnapshot } from './scheduledJobs'
 
 // Pilot domain assignments are explicit. No arbitrary service, label or expression comes
@@ -30,12 +30,12 @@ export async function jobAccess(roles: string[]): Promise<JobView | null> {
 export function jobSummaryState(row: ScheduledJob, now: number, report?: { status: string; finishedAt: number }): 'review' | 'unknown' | 'ok' {
   const flags = jobFlags(row, now)
   if (flags.failed || flags.overdue || flags.paused || flags.drift || report?.status === 'DRIFT') return 'review'
-  if (flags.running || !row.lastSuccessAt) return 'unknown'
+  const interval = successBudgetSeconds(row)
+  if (flags.running || !interval || !row.lastSuccessAt || !(Date.parse(row.lastSuccessAt) <= now)) return 'unknown'
+  if (row.key.source === 'KUBERNETES' && row.paused === null) return 'unknown'
   if (row.key.name === 'analytics-reconciliation') {
     // A clean historical report cannot establish that the schedule is current.
-    const interval = row.expectedIntervalSeconds
-    if (!interval || report?.status !== 'IN_SYNC' || Date.parse(row.lastSuccessAt) > now ||
-        now - report.finishedAt > interval * 1000) return 'unknown'
+    if (report?.status !== 'IN_SYNC' || now - report.finishedAt > interval * 1000) return 'unknown'
   }
   return 'ok'
 }
