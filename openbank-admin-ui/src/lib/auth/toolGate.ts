@@ -191,14 +191,22 @@ function grafanaQueryHaystacks(text: string): string[] {
   return haystacks
 }
 
-function namespaceRegexMatchesFalco(haystack: string): boolean {
+/** Provisioned demo boards whose LogQL/PromQL namespace regex cannot select falco. */
+const DEMO_ALLOWED_NAMESPACE_REGEX = new Set([
+  "onboarding|party|kyc|sca",
+  "onboarding|party|kyc|sca|accounts",
+  "ledger|statements|fx|balances",
+  "sanctions|aml|kyc",
+])
+
+function namespaceSelectorDeniedForDemo(haystack: string): boolean {
+  // Do not compile a caller-supplied regex: CodeQL treats that as ReDoS, and a
+  // negative or catch-all matcher can include Falco without spelling the name.
+  if (/namespace\s*!(?:=|~)/.test(haystack)) return true
+  if (/(?:pod|container|service|job|daemonset)\s*=~/.test(haystack)) return true
   const matcher = /namespace\s*=~\s*["']([^"']+)["']/g
   for (const match of haystack.matchAll(matcher)) {
-    try {
-      if (new RegExp(`^(?:${match[1]})$`).test("falco")) return true
-    } catch {
-      return true
-    }
+    if (!DEMO_ALLOWED_NAMESPACE_REGEX.has(match[1] ?? "")) return true
   }
   return false
 }
@@ -245,8 +253,8 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
     if (haystacks.some(haystack => DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)))) {
       return true
     }
-    if (haystacks.some(namespaceRegexMatchesFalco)) return true
-    return prometheusExprsDeniedForDemo(part)
+    if (haystacks.some(namespaceSelectorDeniedForDemo)) return true
+    return haystacks.some(prometheusExprsDeniedForDemo)
   })
 }
 
@@ -296,6 +304,15 @@ export async function decideToolAccess(
   if (tool === "grafana" && roles.includes("ROLE_DEMO") && (
     grafanaUriDeniedForDemo(originalUri) || grafanaQueryDeniedForDemo(originalUri, requestBody)
   )) {
+    return "forbidden"
+  }
+
+  // Envoy GET has no body. A Grafana query POST with no forwarded body cannot
+  // be inspected, so ROLE_DEMO fails closed on /api/ds/query.
+  if (
+    tool === "grafana" && roles.includes("ROLE_DEMO") &&
+    !!originalUri && originalUri.includes("/api/ds/query") && !requestBody
+  ) {
     return "forbidden"
   }
 

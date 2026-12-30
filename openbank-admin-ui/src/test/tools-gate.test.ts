@@ -89,7 +89,8 @@ describe('GET /api/gate — nginx auth_request contract', () => {
     async tool => {
       // Deliberate: the demo exists so a visitor sees a working platform. It is held
       // to least privilege INSIDE each tool instead — Grafana pins ROLE_DEMO to
-      // Viewer (no Explore, so no raw Loki/Tempo), Pyrra is read-only by construction.
+      // Viewer (no Explore). Pyrra stays reachable; its PrometheusService bodies
+      // are inspected for ROLE_DEMO.
       // If this ever flips to 403, the demo silently starts looking broken.
       vi.mocked(auth).mockResolvedValue(session(['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_DEMO']))
       expect((await (await route()).GET(req(`?tool=${tool}`))).status).toBe(204)
@@ -350,6 +351,16 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', jobOnlyQuery),
       ctx('grafana'),
     )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bjob%3D%22observability%2Fopenbank-services%22%7D',
+    ), ctx('grafana'))).status).toBe(403)
+    const daemonsetRegexQuery = JSON.stringify({
+      queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', daemonsetRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
     const falcoRegexQuery = JSON.stringify({
       queries: [{ expr: '{namespace=~"fal.+"}', datasource: { uid: 'loki' } }],
     })
@@ -381,6 +392,28 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       ctx('pyrra'),
     )).status).toBe(200)
     expect((await envoy.POST(envoyReq(pyrraPath, 'POST', ''), ctx('pyrra'))).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/QueryRange', 'POST', JSON.stringify({ query: '{job="observability/openbank-services"}' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoCatchAll = JSON.stringify({
+      queries: [{ expr: '{namespace!="kube-system"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoCatchAll),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const allowedNsRegex = JSON.stringify({
+      queries: [{ expr: '{namespace=~"sanctions|aml|kyc", level=~"(?i)(warn|warning|error)"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', allowedNsRegex),
+      ctx('grafana'),
+    )).status).toBe(200)
     expect((await envoy.GET(envoyReq('/api/gate/pyrra/tools/pyrra/'), ctx('pyrra'))).status).toBe(200)
     vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
     expect((await envoy.POST(
