@@ -108,3 +108,16 @@ it('excludes a finish at the left edge but keeps very short active runs at the s
   expect(screen.getByTitle(/^just-started ·/)).toBeVisible()
   expect(screen.queryByRole('listitem')).toBeNull()
 })
+
+it('renders only the two allowed domains and the requested review signal for support', async () => {
+  const snapshot = {
+    view: 'frontline', observedAt: '2026-03-01T04:00:00Z', sources: [],
+    summaries: [{ domain: 'interest', state: 'review' }, { domain: 'channels', state: 'unknown' }],
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(snapshot)))
+  render(<ScheduledJobsPage />)
+  expect(await screen.findByText(/Vyžaduje kontrolu/)).toBeVisible()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.queryByText(/P1|Nesoulad|Rozdíly|Temporal|Quarkus/)).toBeNull()
+})

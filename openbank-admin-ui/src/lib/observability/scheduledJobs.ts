@@ -33,7 +33,13 @@ export interface ScheduledJobSourceSnapshot {
   jobs: ScheduledJob[]
 }
 
+export type JobView = 'frontline' | 'operations' | 'platform' | 'oversight' | 'audit'
+export type JobDomain = 'interest' | 'channels' | 'analytics' | 'controls'
+
 export interface ScheduledJobsSnapshot {
+  view?: JobView
+  audit?: { checked: number; discrepancies: number }
+  summaries?: { domain: JobDomain; state: 'review' | 'unknown' | 'ok' }[]
   observedAt: string
   sources: ScheduledJobSourceSnapshot[]
 }

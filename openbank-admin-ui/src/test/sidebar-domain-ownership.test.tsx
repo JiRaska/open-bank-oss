@@ -105,7 +105,8 @@ describe('sidebar business-domain ownership', () => {
   }, 15_000)
 
   it('retains every inventoried destination for the declared role union', () => {
-    state.roles = Object.values(ROLES).filter(role => role !== ROLES.DEMO)
+    // Navigation for human operators excludes both deny overrides.
+    state.roles = Object.values(ROLES).filter(role => role !== ROLES.DEMO && role !== ROLES.API)
     mount()
     const found = new Set(destinations())
     for (const area of navigationAreas(state.roles, sourceOwnership)) {

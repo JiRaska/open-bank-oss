@@ -23,19 +23,23 @@ export default function ScheduledJobsPage() {
   const [filter, setFilter] = useState<'all' | keyof ReturnType<typeof jobFlags>>('all')
   const [domain, setDomain] = useState('all')
   const [impact, setImpact] = useState('all')
+  const [evidence, setEvidence] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!loading) return
+    if (!loading || document.hidden) return
     const controller = new AbortController()
     async function load() {
       try {
-        const response = await fetch('/api/observability/scheduled-jobs', {
+        const response = await fetch('/api/observability/scheduled-jobs' + (evidence ? '?evidence=analytics' : ''), {
           cache: 'no-store', signal: controller.signal,
         })
         if (!response.ok) {
           const kind = await classifyBffFailure(response)
-          if (!controller.signal.aborted) setError(kind)
+          if (!controller.signal.aborted) {
+            setSnapshot(undefined)
+            setError(kind)
+          }
           return
         }
         const data: ScheduledJobsSnapshot = await response.json()
@@ -44,14 +48,32 @@ export default function ScheduledJobsPage() {
           setError(undefined)
         }
       } catch {
-        if (!controller.signal.aborted) setError('unreachable')
+        if (!controller.signal.aborted) {
+          setSnapshot(undefined)
+          setError('unreachable')
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
     }
     void load()
     return () => controller.abort()
-  }, [loading])
+  }, [loading, evidence])
+
+  // Drop the previous operator's projection when the tab is hidden. Re-authorize
+  // on return. No polling, scheduler calls or network activity on filter changes.
+  useEffect(() => {
+    function refresh() {
+      if (document.hidden) {
+        setLoading(false)
+        setEvidence(false)
+        setSnapshot(undefined)
+      }
+      else setLoading(true)
+    }
+    document.addEventListener('visibilitychange', refresh)
+    return () => document.removeEventListener('visibilitychange', refresh)
+  }, [])
 
   const format = new Intl.DateTimeFormat(language === 'cs' ? 'cs-CZ' : 'en-GB', {
     dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
@@ -92,16 +114,39 @@ export default function ScheduledJobsPage() {
   const current = visible.filter(item => !item.stale).map(item => item.row)
   const title = t('Plánované úlohy', 'Scheduled jobs')
   return (
-    <AuthGuard permission="system:view">
+    <AuthGuard permission="jobs:view">
       <PageHeader title={title} icon={<Clock size={20} aria-hidden="true" />}
         subtitle={t('Pilot · Časy běhů v UTC', 'Pilot · Run times in UTC')}
         actions={<button type="button" className="btn btn-secondary btn-sm" disabled={loading}
-          aria-busy={loading} onClick={() => setLoading(true)}>
+          aria-busy={loading} onClick={() => { setEvidence(false); setLoading(true) }}>
           <RefreshCw size={14} aria-hidden="true" /> {loading ? t('Načítám…', 'Loading…') : t('Obnovit', 'Refresh')}
         </button>} />
       {error ? <DataUnavailable kind={error} feature={title} lang={language} /> : snapshot && (
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }} aria-live="polite">
           <small>{t('Aktualizováno', 'Updated')} {time(snapshot.observedAt)}</small>
+          {snapshot.summaries ? (
+            <section className="card" style={{ padding: 20 }}>
+              <h2>{t('Stav podle domény', 'Status by domain')}</h2>
+              {snapshot.summaries.map(item => (
+                <p key={item.domain}><strong>{domains[item.domain]}</strong> · {item.state === 'review'
+                  ? t('Vyžaduje kontrolu', 'Needs review')
+                  : item.state === 'ok' ? t('Bez varování', 'No alert') : t('Chybí potvrzení', 'Unconfirmed')}</p>
+              ))}
+              {snapshot.view === 'audit' && !evidence && (
+                <button type="button" className="btn btn-secondary btn-sm" disabled={loading}
+                  onClick={() => { setEvidence(true); setLoading(true) }}>
+                  {t('Načíst počty z párování', 'Load reconciliation counts')}
+                </button>
+              )}
+              {snapshot.view === 'audit' && evidence && !snapshot.audit && (
+                <p>{t('Vlastník neposkytl ověřený souhrn.', 'The owner did not supply a verified summary.')}</p>
+              )}
+              {snapshot.audit && <p>
+                {t('Párování · Zkontrolováno', 'Reconciliation · Checked')} {snapshot.audit.checked}
+                {' · '}{t('Rozdíly', 'Discrepancies')} {snapshot.audit.discrepancies}
+              </p>}
+            </section>
+          ) : <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <label>{t('Doména', 'Domain')}{' '}
               <select value={domain} onChange={event => setDomain(event.target.value)} className="form-select">
@@ -140,12 +185,12 @@ export default function ScheduledJobsPage() {
               <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16 }}>
                 <div><dt>{t('Délka posledního běhu', 'Last duration')}</dt><dd>{duration(durationMs(row.attempts[0]))}</dd></div>
                 <div><dt>{t('Plán', 'Schedule')}</dt><dd>{row.schedule ?? (row.expectedIntervalSeconds ? t('Interval', 'Interval') + ' ' + duration(row.expectedIntervalSeconds * 1000) : '—')} {row.timeZone}</dd></div>
-                <div><dt>{row.key.source === 'QUARKUS' ? t('Poslední signál úspěchu', 'Last success signal') : t('Poslední úspěch', 'Last success')}</dt><dd>{time(row.lastSuccessAt)}</dd></div>
+                <div><dt>{row.key.source !== 'KUBERNETES' ? t('Poslední signál úspěchu', 'Last success signal') : t('Poslední úspěch', 'Last success')}</dt><dd>{time(row.lastSuccessAt)}</dd></div>
                 <div><dt>{t('Další běh', 'Next run')}</dt><dd>{row.paused ? t('Pozastaveno', 'Paused') : time(row.nextRunAt)}</dd></div>
               </dl>
-              {row.attempts[0]?.result && <p>
-                {row.attempts[0].result.status} · {t('Zkontrolováno', 'Checked')} {row.attempts[0].result.checked}
-                {' · '}{t('Rozdíly', 'Discrepancies')} {row.attempts[0].result.discrepancies}
+              {row.key.source === 'TEMPORAL' && <p>
+                {t('Vlastník potvrzuje poslední dokončenou kontrolu. Podrobnou historii vede tým služby.',
+                  'The owner reports the last conclusive check. The service team holds the detailed history.')}
               </p>}
               {row.attempts.length === 0
                 ? <small>{t('Historie jednotlivých běhů není k dispozici.', 'Individual run history is unavailable.')}</small>
@@ -177,6 +222,7 @@ export default function ScheduledJobsPage() {
                 </details>}
             </article>
           ))}
+          </>}
         </div>
       )}
     </AuthGuard>

@@ -66,6 +66,7 @@ export function overlaps(jobs: ScheduledJob[], from: number, now: number) {
 
 export function retainSnapshots(next: ScheduledJobsSnapshot,
   previous?: ScheduledJobsSnapshot) {
+  if (next.view !== previous?.view || next.view === 'audit') return next
   return { ...next, sources: next.sources.map(source => {
     const prior = previous?.sources.find(item => item.source === source.source)
     if (source.state !== 'unavailable' || !prior?.jobs.length) return source

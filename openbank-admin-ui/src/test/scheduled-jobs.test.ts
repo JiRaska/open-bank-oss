@@ -7,7 +7,7 @@ import { attention, category, clipAttempt, durationMs, jobFlags, overlaps } from
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { GET } from '@/app/api/observability/scheduled-jobs/route'
-import { readScheduledJobSources } from '@/lib/observability/scheduledJobReaders'
+import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 
 vi.mock('@/lib/discovery', () => ({ resolveInClusterService: async () => ({
@@ -15,50 +15,47 @@ vi.mock('@/lib/discovery', () => ({ resolveInClusterService: async () => ({
 }) }))
 vi.mock('@/auth', () => ({ auth: vi.fn() }))
 
+const request = (query = '') => GET(new Request('https://example.test/api/observability/scheduled-jobs' + query))
 const fetchSource = vi.fn()
-const read = () => readScheduledJobSources(AbortSignal.timeout(6000))
+const read = async () => (await readJobSnapshot()).sources
 const vector = (result: unknown[]) => Response.json({ status: 'success', data: { result } })
 const start = '2026-03-01T04:00:00.000Z'
 const end = '2026-03-01T04:01:00.000Z'
 const sample = (metric: Record<string, string>, value: number) => ({ metric, value: [1, String(value)] })
 
+let epoch = Date.now()
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  epoch += 120000
+  vi.setSystemTime(epoch)
   vi.stubGlobal('fetch', fetchSource.mockReset().mockImplementation(() => vector([])))
-  vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_URL', 'https://example.test')
-  vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_NAMESPACE', 'checks')
-  vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_SCHEDULE', undefined)
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
 describe('scheduled jobs', () => {
   it.each([
-    [null, 401], [[], 403], [['ROLE_DEMO', 'ROLE_ADMIN'], 403], [['ROLE_VIEWER'], 403],
+    [['ROLE_DEMO', 'ROLE_OPERATOR'], 403], [['ROLE_API', 'ROLE_OPERATOR'], 403], [null, 401], [[], 403], [['ROLE_DEMO', 'ROLE_ADMIN'], 403], [['ROLE_PAYMENTS'], 403],
   ] as const)('rejects %j before querying sources', async (roles, status) => {
-    vi.mocked(auth).mockResolvedValue((roles ? { user: { roles } } : null) as never)
-    expect((await GET()).status).toBe(status)
+    vi.mocked(auth).mockResolvedValue((roles ? { user: { roles, accessToken: 'test' } } : null) as never)
+    expect((await request()).status).toBe(status)
     expect(fetchSource).not.toHaveBeenCalled()
   })
 
-  it('isolates an outage and disables caching', async () => {
-    expect(pathAllowedByRoles('/observability/scheduled-jobs', ['ROLE_DEMO'])).toBe(false)
-    vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'] } } as never)
-    fetchSource.mockImplementation((url: string) => url.includes('/workflows?')
-      ? new Response('upstream detail', { status: 503 }) : vector([]))
-    const response = await GET()
+  it('denies access before fetching telemetry when the policy is unavailable or malformed', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
+    fetchSource.mockResolvedValue(Response.json({ result: 'constructor' }))
+    const response = await request()
+    expect(response.status).toBe(503)
     expect(response.headers.get('Cache-Control')).toContain('no-store')
-    expect((await response.json()).sources).toEqual([
-      { source: 'QUARKUS', state: 'empty', jobs: [] },
-      { source: 'KUBERNETES', state: 'empty', jobs: [] },
-      { source: 'TEMPORAL', state: 'unavailable', jobs: [] },
-    ])
+    expect(fetchSource).toHaveBeenCalledTimes(1)
   })
 
   it('preserves a missing success and joins owned jobs by ID even when vectors differ', async () => {
-    vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_URL', undefined)
     const cron = { namespace: 'observability', cronjob: 'journey-public-edge' }
     const first = { job_name: 'first' }
     const second = { job_name: 'second' }
@@ -81,32 +78,30 @@ describe('scheduled jobs', () => {
     expect(kubernetes.jobs[0]).toMatchObject({ paused: true, nextRunAt: null, attempts: [
       { id: 'second', outcome: 'FAILED', finishedAt: null }, { id: 'first', outcome: 'SUCCEEDED' },
     ] })
-    expect(temporal.state).toBe('unconfigured')
+    expect(temporal.state).toBe('empty')
   })
 
-  it('excludes manual executions and keeps a running check distinct from the previous success', async () => {
-    const run = (id: string, status: string) => ({
-      execution: { workflowId: id, runId: id }, type: { name: 'LivenessCheckWorkflow' },
-      startTime: status === 'RUNNING' ? end : start, closeTime: status === 'RUNNING' ? undefined : end,
-      status: 'WORKFLOW_EXECUTION_STATUS_' + status,
+  it('coalesces reads and never contacts the Temporal API, even with legacy configuration', async () => {
+    vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_URL', 'https://example.test')
+    fetchSource.mockImplementation((url: string) => {
+      const query = new URL(url).searchParams.get('query')!
+      if (query.includes('success_recorded') && !query.includes('timestamp')) return vector([
+        sample({ service: 'control-liveness-sentinel', workflow: 'liveness-sentinel-check' }, 1),
+        sample({ service: 'other', workflow: 'liveness-sentinel-check' }, 1),
+      ])
+      return vector([])
     })
-    fetchSource.mockImplementation((url: string) => url.includes('/workflows?') ? Response.json({ executions: [
-      run('liveness-check-123', 'FAILED'), run('liveness-check-scheduled-2026-03-01', 'COMPLETED'),
-      run('liveness-check-scheduled-2026-03-02', 'RUNNING'),
-    ] }) : vector([]))
-    expect((await read())[2].jobs[0]).toMatchObject({ lastSuccessAt: end, attempts: [
-      { outcome: 'RUNNING', finishedAt: null }, { outcome: 'SUCCEEDED', finishedAt: end },
-    ] })
-  })
-
-  it('does not infer completion from a native schedule dispatch', async () => {
-    vi.stubEnv('OPENBANK_SCHEDULED_JOBS_TEMPORAL_SCHEDULE', 'daily')
-    fetchSource.mockImplementation((url: string) => url.includes('/schedules/') ? Response.json({
-      schedule: { spec: {}, state: { paused: true } },
-      info: { futureActionTimes: [end], recentActions: [{ startWorkflowResult: { runId: 'native' }, actualTime: start }] },
-    }) : vector([]))
-    expect((await read())[2].jobs[0]).toMatchObject({ nextRunAt: null, lastSuccessAt: null,
-      attempts: [{ id: 'native', outcome: 'UNKNOWN' }] })
+    const responses = await Promise.all(Array.from({ length: 60 }, read))
+    expect(responses[0][2].jobs).toMatchObject([{ attempts: [], key: { source: 'TEMPORAL' } }])
+    const count = fetchSource.mock.calls.length
+    expect(count).toBe(12)
+    expect(fetchSource.mock.calls.every(([url]) => url.includes('/api/v1/query?'))).toBe(true)
+    vi.setSystemTime(Date.now() + 59999)
+    await read()
+    expect(fetchSource).toHaveBeenCalledTimes(count)
+    vi.setSystemTime(Date.now() + 1)
+    await read()
+    expect(fetchSource).toHaveBeenCalledTimes(count * 2)
   })
 })
 
@@ -149,19 +144,64 @@ it('keeps half-open timeline marks and distinguishes matching names across owner
   expect(overlaps([first, other, adjacent], 0, 300)[0].keys).not.toContain(adjacent.key)
 })
 
-it('projects completed reconciliation with drift separately from technical failure', async () => {
-  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
+it('never reuses audit data for the first line or sends their token to the owner', async () => {
+  let decision = 'audit'
+  let calls = 0
   fetchSource.mockImplementation((url: string) => {
-    if (url.endsWith('/reconciliation/last')) return Response.json({
-      trigger: 'scheduled', startedAt: start, finishedAt: end, aggregatesChecked: 20, driftCount: 2, status: 'DRIFT',
-    })
+    if (url.includes('/v1/data/')) return Response.json({ result: decision })
+    if (url.endsWith('/reconciliation/last')) {
+      calls++
+      return Response.json({
+        trigger: 'scheduled', startedAt: start, finishedAt: end, aggregatesChecked: 20,
+        driftCount: 2, status: 'DRIFT', privateEvidence: 'withhold',
+      })
+    }
     if (url.includes('success_recorded')) return vector([
       sample({ service: 'analytics-sink', workflow: 'analytics-reconciliation' }, 1),
+      sample({ service: 'interest-service', workflow: 'interest-accrual' }, 1),
     ])
     return vector([])
   })
-  const job = (await (await GET()).json()).sources[0].jobs[0]
-  expect(job.attempts[0]).toMatchObject({ outcome: 'SUCCEEDED', result: { status: 'DRIFT' } })
-  expect(jobFlags(job, 0)).toMatchObject({ failed: false, drift: true })
-  expect(attention(job, 0)).toBe(1)
+  const readAs = async (role: string, view: string) => {
+    decision = view
+    vi.mocked(auth).mockResolvedValue({ user: { roles: [role], accessToken: 'test' } } as never)
+    return (await request(view === 'audit' ? '?evidence=analytics' : '')).json()
+  }
+  const audit = await readAs('ROLE_AUDITOR', 'audit')
+  expect(audit.audit).toEqual({ checked: 20, discrepancies: 2 })
+  expect(audit.summaries).toContainEqual({ domain: 'analytics', state: 'review' })
+  expect(audit.sources).toEqual([])
+  expect(JSON.stringify(audit)).not.toContain('withhold')
+  const front = await readAs('ROLE_VIEWER', 'frontline')
+  expect(front.sources).toEqual([])
+  expect(front.summaries.map((item: {domain: string}) => item.domain)).toEqual(['interest', 'channels'])
+  expect(JSON.stringify(front)).not.toMatch(/analytics|audit|controls|DRIFT|discrepancies|\.test|attempts|checked|owner/)
+  const operator = await readAs('ROLE_OPERATOR', 'operations')
+  expect(operator.sources[0].jobs[0].attempts).toEqual([])
+  expect(operator.audit).toBeUndefined()
+  expect(calls).toBe(1)
+})
+
+it('requires a current session and authorizes the evidence read separately from the page', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test', error: 'expired' } } as never)
+  expect((await request()).status).toBe(401)
+  expect(fetchSource).not.toHaveBeenCalled()
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
+  fetchSource.mockResolvedValue(Response.json({ result: 'operations' }))
+  expect((await request('?evidence=analytics')).status).toBe(403)
+  expect(fetchSource).toHaveBeenCalledTimes(1)
+})
+
+it('rechecks the policy for every request, even on a warm snapshot', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'test', roles: ['ROLE_OPERATOR'] } } as never)
+  let decisions = 0
+  fetchSource.mockImplementation((url: string) => {
+    if (url.includes('/v1/data/')) return Response.json({ result: ++decisions === 1 ? 'operations' : 'deny' })
+    return vector([])
+  })
+  expect((await request()).status).toBe(200)
+  const denied = await request('?role=ROLE_ADMIN')
+  expect(denied.status).toBe(403)
+  expect(await denied.json()).toEqual({ error: 'forbidden' })
+  expect(decisions).toBe(2)
 })

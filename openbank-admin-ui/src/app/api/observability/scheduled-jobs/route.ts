@@ -7,7 +7,8 @@ import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { NextResponse } from 'next/server'
-import { readScheduledJobSources } from '@/lib/observability/scheduledJobReaders'
+import { jobAccess, projectJobs } from '@/lib/observability/jobAccess'
+import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,8 +24,8 @@ async function reconciliation(row: ScheduledJob, token: string, signal: AbortSig
   const { trigger, startedAt, finishedAt, aggregatesChecked, driftCount, status } = await response.json()
   const start = Date.parse(startedAt)
   const end = Date.parse(finishedAt)
-  if (trigger !== 'scheduled' || !Number.isFinite(start) || !(end >= start) ||
-      !Number.isSafeInteger(aggregatesChecked) || !Number.isSafeInteger(driftCount) ||
+  if (trigger !== 'scheduled' || !Number.isFinite(start) || !(end >= start) || end > Date.now() ||
+      aggregatesChecked < 0 || driftCount < 0 || !Number.isSafeInteger(aggregatesChecked) || !Number.isSafeInteger(driftCount) ||
       !['IN_SYNC', 'DRIFT'].includes(status)) return
   row.attempts = [{
     result: { checked: aggregatesChecked, discrepancies: driftCount, status },
@@ -34,21 +35,37 @@ async function reconciliation(row: ScheduledJob, token: string, signal: AbortSig
   }]
 }
 
-export async function GET() {
+function reply(data: unknown, status = 200) {
+  return NextResponse.json(data, { status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } })
+}
+
+export async function GET(request: Request) {
   const session = await auth()
-  if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  if (!pathAllowedByRoles('/api/observability/scheduled-jobs', session.user.roles ?? [])) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  if (!session?.user?.accessToken || session.user.error) return reply({ error: 'unauthorized' }, 401)
+  const roles = session.user.roles ?? []
+  if (!pathAllowedByRoles('/api/observability/scheduled-jobs', roles)) return reply({ error: 'forbidden' }, 403)
+  const view = await jobAccess(roles).catch(() => undefined)
+  if (view === undefined) return reply({ error: 'policy_unavailable' }, 503)
+  if (!view) return reply({ error: 'forbidden' }, 403)
+
+  const evidence = new URL(request.url).searchParams.has('evidence')
+  if (evidence && view !== 'audit') return reply({ error: 'forbidden' }, 403)
+  const snapshot = await readJobSnapshot()
+  const response = projectJobs(snapshot, view)
+  if (evidence) {
+    // No operator response, delegated identity or owner report is ever in the shared snapshot.
+    const row = snapshot.sources.flatMap(item => item.jobs).find(job =>
+      job.key.owner === 'analytics-sink' && job.key.name === 'analytics-reconciliation')
+    if (row) {
+      const owned: ScheduledJob = { ...row, attempts: [] }
+      await reconciliation(owned, session.user.accessToken, AbortSignal.timeout(1200)).catch(() => undefined)
+      const report = owned.attempts.at(0)?.result
+      if (report) {
+        response.audit = { checked: report.checked, discrepancies: report.discrepancies }
+        const summary = response.summaries?.find(item => item.domain === 'analytics')
+        if (summary) summary.state = report.status === 'DRIFT' ? 'review' : 'ok'
+      }
+    }
   }
-  const signal = AbortSignal.timeout(6000)
-  const sources = await readScheduledJobSources(signal)
-  const row = sources.find(item => item.source === 'QUARKUS')?.jobs.find(job =>
-    job.key.owner === 'analytics-sink' && job.key.name === 'analytics-reconciliation')
-  if (row && session.user.accessToken && !session.user.error) {
-    // An absent or restricted audit result must not discard the liveness sample.
-    await reconciliation(row, session.user.accessToken, signal).catch(() => undefined)
-  }
-  return NextResponse.json({ observedAt: new Date().toISOString(), sources }, {
-    headers: { 'Cache-Control': 'private, no-store' },
-  })
+  return reply(response)
 }
