@@ -121,7 +121,7 @@ async function proxy(
     const access = await requireApiPermission(relayPermission)
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   }
-  if (demoBlockedRelay(upstreamPath)) {
+  if (demoBlockedRelay(upstreamPath) || service === 'pid-service') {
     const session = await auth()
     if ((session?.user?.roles ?? []).includes(ROLES.DEMO)) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })

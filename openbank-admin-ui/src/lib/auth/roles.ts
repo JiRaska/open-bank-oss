@@ -644,6 +644,19 @@ function relayPrefix(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
 }
 
+/** Party directory stays readable; nested KYC bytes, exports and approvals do not. */
+function demoBlockedPartyRelay(upstreamPath: string): boolean {
+  if (!relayPrefix(upstreamPath, '/api/v1/parties')) return false
+  if (upstreamPath === '/api/v1/parties' || upstreamPath === '/api/v1/parties/search') return false
+  if (/^\/api\/v1\/parties\/[^/]+$/.test(upstreamPath)
+    && upstreamPath !== '/api/v1/parties/cases'
+    && upstreamPath !== '/api/v1/parties/approvals'
+    && upstreamPath !== '/api/v1/parties/search') {
+    return false
+  }
+  return true
+}
+
 /** Evidence relays that stay open to staff roles the page permissions do not cover. */
 export function demoBlockedRelay(upstreamPath: string): boolean {
   return relayPrefix(upstreamPath, '/api/v1/aml')
@@ -657,7 +670,7 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v3/sanctions')
     || relayPrefix(upstreamPath, '/api/v1/disputes')
     || relayPrefix(upstreamPath, '/api/v1/complaints')
-    || relayPrefix(upstreamPath, '/api/v1/parties/cases')
+    || demoBlockedPartyRelay(upstreamPath)
     || upstreamPath.includes('/aml-profile')
     || upstreamPath.includes('/pii-reveal')
     || relayPrefix(upstreamPath, '/api/v1/lending/applications')
@@ -665,6 +678,17 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/consents')
     || relayPrefix(upstreamPath, '/api/v1/context')
     || relayPrefix(upstreamPath, '/api/v1/entities')
+    || relayPrefix(upstreamPath, '/api/v1/kyb')
+    || relayPrefix(upstreamPath, '/api/v1/notifications')
+    || relayPrefix(upstreamPath, '/api/v1/devices')
+    || relayPrefix(upstreamPath, '/api/v1/statements')
+    || relayPrefix(upstreamPath, '/api/v1/card-disputes')
+    || relayPrefix(upstreamPath, '/api/v1/campaigns')
+    || relayPrefix(upstreamPath, '/api/v1/tax')
+    || relayPrefix(upstreamPath, '/api/v1/sca')
+    || upstreamPath.includes('/documents')
+    || upstreamPath.includes('/gdpr-export')
+    || upstreamPath.includes('/payees')
 }
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
@@ -709,7 +733,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     return false
   }
   const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
-  if (roles.includes(ROLES.DEMO) && relay && demoBlockedRelay(relay[2] || '/')) {
+  if (roles.includes(ROLES.DEMO) && relay && (relay[1] === 'pid-service' || demoBlockedRelay(relay[2] || '/'))) {
     return false
   }
   const permission = permissionForPath(pathname)

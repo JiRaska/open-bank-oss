@@ -117,6 +117,21 @@ describe('generic BFF SBOM relay', () => {
       { service: 'context-service', path: ['api', 'v1', 'context', 'aml-cases', 'c1'] },
       { service: 'operational-resilience-service', path: ['api', 'v1', 'entities'] },
       { service: 'dispute-service', path: ['api', 'v1', 'complaints'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'documents'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'documents', 'f1', 'content'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'gdpr-export'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'payees'] },
+      { service: 'pid-service', path: ['api', 'v1', 'parties'] },
+      { service: 'kyb-service', path: ['api', 'v1', 'kyb', 'cases'] },
+      { service: 'notification-service', path: ['api', 'v1', 'notifications'] },
+      { service: 'notification-service', path: ['api', 'v1', 'devices'] },
+      { service: 'statement-service', path: ['api', 'v1', 'statements'] },
+      { service: 'card-issuance-service', path: ['api', 'v1', 'card-disputes'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'p1', 'kyc-status'] },
+      { service: 'party-service', path: ['api', 'v1', 'parties', 'approvals'] },
+      { service: 'campaign-service', path: ['api', 'v1', 'campaigns'] },
+      { service: 'tax-reporting-service', path: ['api', 'v1', 'tax', 'filings'] },
+      { service: 'sca-service', path: ['api', 'v1', 'sca', 'approvals'] },
     ]
     for (const item of cases) {
       const req = new NextRequest(`http://localhost/api/svc/${item.service}/${item.path.join('/')}`)
