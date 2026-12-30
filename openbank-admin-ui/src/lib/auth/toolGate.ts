@@ -120,10 +120,10 @@ const GRAFANA_DEMO_DENIED_ALERT_PATH =
   /\/(?:alerting|api\/alertmanager|api\/ruler)(?:\/|$)|\/api\/v1\/(?:alerts|rules)(?:\/|$)|\/api\/prometheus\/grafana\/api\/v1\/(?:alerts|rules)|\/provisioning\/alert-rules/
 /** Tempo is reachable by numeric datasource id as well as uid. Prometheus uses /api/v1. */
 const GRAFANA_TEMPO_PROXY_PATH =
-  /\/datasources\/proxy\/(?:uid\/)?[^/]+\/(?:tempo\/)?api\/(?:v2\/)?(?:search|traces|echo|metrics)(?:\/|$)/
+  /\/datasources\/proxy\/(?:uid\/)?[^/]+\/(?:tempo\/)?(?:querier\/)?api\/(?:v2\/)?(?:search|traces|echo|metrics)(?:\/|$)/
 /** A snapshot or public dashboard can republish a denied security board's JSON. */
 const GRAFANA_DEMO_DENIED_SNAPSHOT_PATH =
-  /\/(?:api\/)?(?:dashboard\/)?snapshots(?:\/|$)|\/dashboard\/snapshot(?:\/|$)|\/api\/dashboards\/public-dashboards(?:\/|$)/
+  /\/(?:api\/)?(?:dashboard\/)?snapshots(?:\/|$)|\/dashboard\/snapshot(?:\/|$)|\/(?:api\/)?(?:dashboards\/)?public-dashboards(?:\/|$)|\/api\/public\/dashboards(?:\/|$)/
 /** NOC may still count platform alerts after security, SOC, Falco, and Kyverno names are excluded. */
 const DEMO_NOC_ALERT_EXCLUSION =
   /alertname\s*!~\s*["']Security\.\*\|AuditChain\.\*\|Falco\.\*\|Kyverno\.\*["']/
@@ -186,6 +186,10 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   if (GRAFANA_DASHBOARD_LIST.test(pathname) || GRAFANA_DASHBOARD_BY_ID.test(pathname)) return true
   if (GRAFANA_DEMO_DENIED_ALERT_PATH.test(pathname)) return true
   if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
+  // Metric names and metadata enumerate the same security series the query deny hides.
+  // Label values for a named label, such as postgres `cluster`, stay reachable.
+  if (/\/datasources\/proxy\/.+\/api\/v1\/(?:metadata|labels)(?:\/|$)/.test(pathname)) return true
+  if (/\/datasources\/proxy\/.+\/api\/v1\/label\/__name__\/values(?:\/|$)/.test(pathname)) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
@@ -276,6 +280,12 @@ function alertsDeniedForDemo(haystack: string): boolean {
   return !DEMO_NOC_ALERT_EXCLUSION.test(text)
 }
 
+/** Exact LogQL namespaces used by provisioned demo boards. */
+const DEMO_ALLOWED_NAMESPACE_EXACT = new Set([
+  "pension",
+  "pension-fund",
+])
+
 function logqlSelectorDeniedForDemo(haystack: string): boolean {
   // A LogQL stream selector is `{labels}` with no metric name in front. Any label
   // other than an allowlisted namespace can select Falco or Kyverno streams.
@@ -296,6 +306,11 @@ function logqlSelectorDeniedForDemo(haystack: string): boolean {
     const inner = (match[1] ?? "").trim()
     if (!inner) return true
     if (!/\bnamespace\s*(?:=|=~)/.test(inner)) return true
+    const exact = /namespace\s*=\s*(?:["']([^"']+)["']|`([^`]+)`)/g
+    for (const ns of inner.matchAll(exact)) {
+      const value = ns[1] ?? ns[2] ?? ""
+      if (!DEMO_ALLOWED_NAMESPACE_EXACT.has(value)) return true
+    }
   }
   return false
 }
@@ -330,14 +345,15 @@ function grafanaRequestPath(text: string): string | null {
 
 function grafanaLokiProxy(text: string): boolean {
   const path = grafanaRequestPath(text)
-  return !!path && /\/datasources\/proxy\/(?:uid\/)?loki(?:\/|$)/.test(path)
+  // Grafana can proxy Loki by uid or by numeric datasource id. Both paths include `/loki/api/`.
+  return !!path && /\/datasources\/proxy\//.test(path) && /\/loki\/api\//.test(path)
 }
 
 function grafanaPrometheusQueryProxy(text: string): boolean {
   const path = grafanaRequestPath(text)
   return !!path && /\/datasources\/proxy\//.test(path)
-    && !/\/datasources\/proxy\/(?:uid\/)?loki(?:\/|$)/.test(path)
-    && /\/api\/v1\/(?:query|query_range|series)(?:\/|$)/.test(path)
+    && !grafanaLokiProxy(text)
+    && /\/api\/v1\/(?:query|query_range|series|query_exemplars)(?:\/|$)/.test(path)
 }
 
 function grafanaQueryCarriesExpr(originalUri: string | null | undefined, requestBody?: string | null): boolean {
