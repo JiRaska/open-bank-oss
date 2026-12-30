@@ -376,8 +376,23 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       ctx('grafana'),
     )).status).toBe(403)
     const lokiBoardQuery = JSON.stringify({
-      queries: [{ expr: '{namespace="pension"} |~ "(?i)error|exception"', datasource: { uid: 'loki' } }],
+      queries: [{
+        expr: '{namespace="pension"} |~ "(?i)error|exception"',
+        legendFormat: '{{pod}}',
+        datasource: { uid: 'loki' },
+      }],
     })
+    const pensionHeapQuery = JSON.stringify({
+      queries: [{
+        expr: 'sum by (pod) (jvm_memory_used_bytes{namespace="pension",area="heap"})',
+        legendFormat: '{{pod}}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', pensionHeapQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
     expect((await envoy.POST(
       envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', lokiBoardQuery),
       ctx('grafana'),
@@ -450,6 +465,7 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     const rumServiceQuery = JSON.stringify({
       queries: [{
         expr: 'sum by (span_name) (rate(traces_spanmetrics_calls_total{service=~"$app.*"}[5m]))',
+        legendFormat: '{{span_name}}',
         datasource: { uid: 'prometheus' },
       }],
     })

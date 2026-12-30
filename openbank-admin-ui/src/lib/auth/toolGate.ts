@@ -240,16 +240,22 @@ function alertsDeniedForDemo(haystack: string): boolean {
 function logqlSelectorDeniedForDemo(haystack: string): boolean {
   // A LogQL stream selector is `{labels}` with no metric name in front. Any label
   // other than an allowlisted namespace can select Falco or Kyverno streams.
-  const text = haystack.replace(/\\"/g, "\"")
+  const text = stripGrafanaLegendTemplates(haystack.replace(/\\"/g, "\""))
   try {
     const parsed = JSON.parse(text) as unknown
-    if (parsed && typeof parsed === "object") return false
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const payload = parsed as { queries?: unknown; query?: unknown; expr?: unknown }
+      if (payload.queries !== undefined || payload.query !== undefined || payload.expr !== undefined) {
+        return false
+      }
+    }
   } catch {
     // Query text also arrives as a raw PromQL/LogQL URI, not only as JSON.
   }
-  const selector = /(?:^|[^a-zA-Z0-9_:])\{([^{}]+)\}/g
+  const selector = /(?:^|[^a-zA-Z0-9_:])\{([^{}]*)\}/g
   for (const match of text.matchAll(selector)) {
-    const inner = match[1] ?? ""
+    const inner = (match[1] ?? "").trim()
+    if (!inner) return true
     if (!/\bnamespace\s*(?:=|=~)/.test(inner)) return true
   }
   return false
@@ -261,10 +267,16 @@ function isLokiDatasource(datasource: unknown): boolean {
   return value.type === "loki" || value.uid === "loki"
 }
 
+function stripGrafanaLegendTemplates(text: string): string {
+  return text.replace(/\{\{[^{}]+\}\}/g, "")
+}
+
 function prometheusLabelOnlySelector(expr: string): boolean {
   // `{job="…"}` has no metric name, so Prometheus returns every matching series,
   // including audit-chain. LogQL uses the same braces and is excluded by caller.
-  return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(expr) && !expr.includes("|")
+  // Grafana legend templates such as `{{pod}}` are not selectors.
+  const text = stripGrafanaLegendTemplates(expr)
+  return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(text) && !text.includes("|")
 }
 
 function prometheusExprsDeniedForDemo(text: string): boolean {
