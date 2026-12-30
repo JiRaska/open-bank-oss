@@ -7,7 +7,7 @@ import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
 import { requireApiPermission } from '@/lib/auth/api-permission'
 import { canonicalUpstreamPath, stillPercentEncoded } from '@/lib/auth/canonicalPath'
-import { permissionForRelay } from '@/lib/auth/roles'
+import { demoBlockedRelay, permissionForRelay, ROLES } from '@/lib/auth/roles'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -120,6 +120,12 @@ async function proxy(
   if (relayPermission) {
     const access = await requireApiPermission(relayPermission)
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  }
+  if (demoBlockedRelay(upstreamPath)) {
+    const session = await auth()
+    if ((session?.user?.roles ?? []).includes(ROLES.DEMO)) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
   }
   const search = req.nextUrl.search
   const upstreamUrl = `${resolved.url}${upstreamPath}${search}`

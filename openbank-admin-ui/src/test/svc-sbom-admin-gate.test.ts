@@ -100,6 +100,12 @@ describe('generic BFF SBOM relay', () => {
       { service: 'agent-service', path: ['mcp'] },
       { service: 'agent-service', path: ['api', 'v1', 'proposals'] },
       { service: 'agent-service', path: ['api', 'v1', 'redteam-findings'] },
+      { service: 'aml-service', path: ['api', 'v1', 'aml', 'cases'] },
+      { service: 'kyc-service', path: ['api', 'v1', 'kyc', 'cases'] },
+      { service: 'fraud-service', path: ['api', 'v1', 'fraud', 'review-queue'] },
+      { service: 'lending-service', path: ['api', 'v1', 'lending', 'risk', 'decisions'] },
+      { service: 'agent-service', path: ['agent', 'credit-officer', 'capability'] },
+      { service: 'agent-service', path: ['agent', 'resilience', 'capability'] },
     ]
     for (const item of cases) {
       const req = new NextRequest(`http://localhost/api/svc/${item.service}/${item.path.join('/')}`)

@@ -637,6 +637,20 @@ export function permissionForRelay(upstreamPath: string): Permission | undefined
   return undefined
 }
 
+function relayPrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`)
+}
+
+/** Evidence relays that stay open to staff roles the page permissions do not cover. */
+export function demoBlockedRelay(upstreamPath: string): boolean {
+  return relayPrefix(upstreamPath, '/api/v1/aml')
+    || relayPrefix(upstreamPath, '/api/v1/kyc')
+    || relayPrefix(upstreamPath, '/api/v1/fraud')
+    || relayPrefix(upstreamPath, '/api/v1/lending/risk')
+    || relayPrefix(upstreamPath, '/agent/credit-officer')
+    || relayPrefix(upstreamPath, '/agent/resilience')
+}
+
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
   const canonical = canonicalPathname(pathname)
   if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(canonical)) return 'security:view'
@@ -666,7 +680,12 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/api/prometheus' || canonical.startsWith('/api/prometheus/')
     || canonical === '/api/pyrra' || canonical.startsWith('/api/pyrra/')
     || canonical === '/api/tempo' || canonical.startsWith('/api/tempo/')
+    || canonical === '/api/agent/credit-officer' || canonical.startsWith('/api/agent/credit-officer/')
   )) {
+    return false
+  }
+  const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
+  if (roles.includes(ROLES.DEMO) && relay && demoBlockedRelay(relay[2] || '/')) {
     return false
   }
   const permission = permissionForPath(pathname)
