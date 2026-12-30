@@ -95,8 +95,12 @@ export default auth((req) => {
     return nextWithNonce()
   }
 
-  // Not authenticated → send to login.
+  // API callers must receive an auth failure, not follow a login redirect as a mutation.
+  const unauthenticated = () => withCsp(NextResponse.json({ error: "unauthorized" }, { status: 401 }))
+
+  // Not authenticated → send pages to login.
   if (!session?.user) {
+    if (pathname.startsWith("/api/")) return unauthenticated()
     const loginUrl = new URL("/auth/login", req.url)
     loginUrl.searchParams.set("callbackUrl", pathname)
     return withCsp(NextResponse.redirect(loginUrl))
@@ -104,6 +108,7 @@ export default auth((req) => {
 
   // Token error (e.g. refresh failed) → force re-login.
   if (session.user.error === "RefreshAccessTokenError") {
+    if (pathname.startsWith("/api/")) return unauthenticated()
     const loginUrl = new URL("/auth/login", req.url)
     loginUrl.searchParams.set("error", "SessionExpired")
     return withCsp(NextResponse.redirect(loginUrl))
