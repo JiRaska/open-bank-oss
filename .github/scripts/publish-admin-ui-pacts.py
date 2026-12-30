@@ -95,25 +95,37 @@ def contract_readback(received):
     return received
 
 
+GENERATOR_METADATA_KEYS = ("pact-jvm", "pact-js")
+
+
+def _generator_version_ok(generator):
+    if not isinstance(generator, dict) or set(generator) != {"version"}:
+        return False
+    version = generator["version"]
+    return isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+
+
 def same_contract(expected, received):
     if expected == received:
         return True
     expected_metadata = expected.get("metadata")
     received_metadata = received.get("metadata")
     # Broker 2.119.0 can reuse an older stored document for the same Pact identity.
-    # Generator version is excluded from that identity. Require both generator
-    # records to have the known shape and compare every other value exactly.
-    for metadata in (expected_metadata, received_metadata):
-        if not isinstance(metadata, dict):
+    # Generator version is excluded from that identity. Admin UI contracts record
+    # pact-js rather than pact-jvm; both generator versions may therefore be stale.
+    # Require the same generator keys with the known shape and compare every other
+    # value exactly, including pactSpecification and pactRust.
+    if not isinstance(expected_metadata, dict) or not isinstance(received_metadata, dict):
+        return False
+    expected_generators = {key for key in GENERATOR_METADATA_KEYS if key in expected_metadata}
+    received_generators = {key for key in GENERATOR_METADATA_KEYS if key in received_metadata}
+    if not expected_generators or expected_generators != received_generators:
+        return False
+    for key in expected_generators:
+        if not _generator_version_ok(expected_metadata[key]) or not _generator_version_ok(received_metadata[key]):
             return False
-        generator = metadata.get("pact-jvm")
-        if not isinstance(generator, dict) or set(generator) != {"version"}:
-            return False
-        version = generator["version"]
-        if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            return False
-    expected_metadata = {key: value for key, value in expected_metadata.items() if key != "pact-jvm"}
-    received_metadata = {key: value for key, value in received_metadata.items() if key != "pact-jvm"}
+    expected_metadata = {key: value for key, value in expected_metadata.items() if key not in GENERATOR_METADATA_KEYS}
+    received_metadata = {key: value for key, value in received_metadata.items() if key not in GENERATOR_METADATA_KEYS}
     return (expected | {"metadata": expected_metadata}) == (received | {"metadata": received_metadata})
 
 

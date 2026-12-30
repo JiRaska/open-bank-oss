@@ -18,6 +18,7 @@ import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -70,13 +71,8 @@ class CardIssuanceAdapter(
         // The token is minted before the request leaves. An unreachable token issuer is not a
         // ProcessingException, so without this the lookup answers 500 instead of failing closed.
         throw unreachable(cardId, e)
-    } catch (e: ConnectException) {
-        // The reactive client raises a refused connection as ConnectException, not
-        // ProcessingException. AnnotatedConnectException is a ConnectException.
-        throw unreachable(cardId, e)
-    } catch (e: UnknownHostException) {
-        throw unreachable(cardId, e)
-    } catch (e: SocketTimeoutException) {
+    } catch (e: IOException) {
+        if (!e.isTransportFailure()) throw e
         throw unreachable(cardId, e)
     }
 
@@ -109,13 +105,17 @@ class CardIssuanceAdapter(
         declineUnavailable(cardId, e)
     } catch (e: OidcClientException) {
         declineUnavailable(cardId, e)
-    } catch (e: ConnectException) {
-        declineUnavailable(cardId, e)
-    } catch (e: UnknownHostException) {
-        declineUnavailable(cardId, e)
-    } catch (e: SocketTimeoutException) {
+    } catch (e: IOException) {
+        if (!e.isTransportFailure()) throw e
         declineUnavailable(cardId, e)
     }
+
+    // Vert.x reports a peer closing before headers as a plain IOException. Do not turn unrelated
+    // I/O failures (including malformed responses) into business declines.
+    private fun IOException.isTransportFailure(): Boolean = this is ConnectException ||
+        this is SocketTimeoutException ||
+        this is UnknownHostException ||
+        (javaClass == IOException::class.java && message == "Connection was closed")
 
     private fun unreachable(cardId: UUID, cause: Exception): CardIssuerUnavailableException {
         log.warnf(cause, "card-issuance unreachable for card %s", cardId)

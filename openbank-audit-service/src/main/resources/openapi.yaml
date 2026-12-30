@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Audit Service API
-  version: 1.11.0
+  version: 1.12.0
   description: Immutable audit trail — retrieve event history per aggregate; verify hash-chain integrity (ADR-0086) and externally-signed anchors (ADR-0031 D5).
   license:
     name: Apache-2.0
@@ -33,7 +33,7 @@ paths:
             default: 100
       responses:
         '200':
-          description: Access-log entries for the party (event metadata only, no payloads)
+          description: The party's own actions and product events by neutral category, newest first
           content:
             application/json:
               schema:
@@ -554,11 +554,12 @@ components:
 
     AccessLogEntryResponse:
       type: object
-      description: Customer-facing privacy projection of an audit entry — event metadata
-        only, deliberately without the payload (AuditResource#getCustomerAccessLog).
+      description: Customer-facing view of an audit entry. The rows come from an allowlist of event
+        types (CustomerAccessLogView); only the category and the time vary between rows.
       properties:
         eventType:
           type: string
+          enum: [PROFILE, CONSENT, PRIVACY_REQUEST, ACCOUNT, PAYMENT, LOAN, DEVICE]
         aggregateType:
           type: string
         actorType:

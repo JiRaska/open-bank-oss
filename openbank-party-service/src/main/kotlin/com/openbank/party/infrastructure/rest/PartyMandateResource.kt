@@ -12,6 +12,7 @@ import com.openbank.party.domain.model.MandateAuthority
 import com.openbank.party.domain.model.MandateRole
 import com.openbank.party.domain.model.MandateSource
 import com.openbank.party.domain.model.PartyMandate
+import com.openbank.party.domain.model.customerKycStatus
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
@@ -117,7 +118,7 @@ class PartyMandateResource {
                 "legalName" to p.party.legalName,
                 "tradingName" to p.party.tradingName,
                 "status" to p.party.status,
-                "kycStatus" to p.party.kycStatus,
+                "kycStatus" to p.party.customerKycStatus,
                 "registrationNumber" to p.party.registrationNumber,
                 "registrationCountry" to p.party.registrationCountry,
                 "legalForm" to p.party.legalForm,

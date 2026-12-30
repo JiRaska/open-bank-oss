@@ -6,6 +6,7 @@ package com.openbank.party.infrastructure.gdpr
 
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.port.out.GdprAggregationPort
+import com.openbank.party.domain.model.KycSection
 import com.openbank.party.infrastructure.client.CardServiceRestClient
 import com.openbank.party.infrastructure.client.KycServiceRestClient
 import io.smallrye.mutiny.Uni
@@ -43,12 +44,14 @@ class GdprAggregationAdapter(
 
     private val log = Logger.getLogger(GdprAggregationAdapter::class.java)
 
-    override suspend fun fetchKycData(partyId: UUID): Map<String, Any?>? = kycClient.getCaseByParty(partyId)
-        .onFailure().recoverWithUni(recover<Map<String, Any?>>(KYC, partyId, null))
+    override suspend fun fetchKycData(partyId: UUID): KycSection = kycClient.getCaseByParty(partyId)
+        .map { KycSection(case = it, readable = true) }
+        .onFailure(::isNotFound).recoverWithItem(KycSection(case = null, readable = true))
+        .onFailure().recoverWithUni(recover(KYC, partyId, KycSection(case = null, readable = false)))
         .awaitSuspending()
 
-    override suspend fun fetchCardData(partyId: UUID): List<Map<String, Any?>> = cardClient.listByParty(partyId)
-        .onFailure().recoverWithUni(recover(CARDS, partyId, emptyList()))
+    override suspend fun fetchCardData(partyId: UUID): List<Map<String, Any?>>? = cardClient.listByParty(partyId)
+        .onFailure().recoverWithUni(recover<List<Map<String, Any?>>>(CARDS, partyId, null))
         .awaitSuspending()
 
     /**
@@ -72,9 +75,12 @@ class GdprAggregationAdapter(
         }
     }
 
+    private fun isNotFound(t: Throwable) = (t as? WebApplicationException)?.response?.status == NOT_FOUND
+
     companion object {
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403
+        private const val NOT_FOUND = 404
         private const val KYC = "kyc-service"
         private const val CARDS = "card-issuance-service"
     }
