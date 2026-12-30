@@ -29,7 +29,8 @@ async function reconciliation(row: ScheduledJob, token: string, signal: AbortSig
   row.attempts = [{
     result: { checked: aggregatesChecked, discrepancies: driftCount, status },
     id: `recon-${start}`, startedAt: new Date(start).toISOString(), finishedAt: new Date(end).toISOString(),
-    scheduledAt: null, outcome: status === 'DRIFT' ? 'FAILED' : 'SUCCEEDED',
+    // A scheduled comparison returned its final report. DRIFT is a business finding.
+    scheduledAt: null, outcome: 'SUCCEEDED',
   }]
 }
 

@@ -69,7 +69,7 @@ export default function ScheduledJobsPage() {
   }
   const now = Date.parse(snapshot?.observedAt ?? '')
   const filters = {
-    all: t('Vše', 'All'), overdue: t('Po termínu', 'Overdue'), failed: t('Selhalo', 'Failed'),
+    all: t('Vše', 'All'), drift: t('Nesoulad', 'Drift'), overdue: t('Po termínu', 'Overdue'), failed: t('Selhalo', 'Failed'),
     running: t('Právě běží', 'Running'), paused: t('Pozastaveno', 'Paused'),
   }
   const unknown = t('Neurčeno', 'Unclassified')
@@ -81,12 +81,15 @@ export default function ScheduledJobsPage() {
     direct: t('Přímý', 'Direct'), indirect: t('Nepřímý', 'Indirect'),
     internal: t('Bez přímého dopadu', 'Internal only'), unknown,
   }
-  const visible = (snapshot?.sources ?? []).flatMap(source =>
-    source.lastObservedAt && filter !== 'all' ? [] : source.jobs)
-    .filter(row => filter === 'all' || jobFlags(row, now)[filter])
-    .filter(row => domain === 'all' || domain === category(row.key).domain)
-    .filter(row => impact === 'all' || impact === category(row.key).impact)
-    .sort((a, b) => attention(a, now) - attention(b, now))
+  const rows = (snapshot?.sources ?? []).flatMap(source => source.jobs.map(row => ({
+    row, stale: !!source.lastObservedAt,
+  })))
+  const visible = rows
+    .filter(({ row, stale }) => filter === 'all' || (!stale && jobFlags(row, now)[filter]))
+    .filter(({ row }) => domain === 'all' || domain === category(row.key).domain)
+    .filter(({ row }) => impact === 'all' || impact === category(row.key).impact)
+    .sort((a, b) => (a.stale ? 4 : attention(a.row, now)) - (b.stale ? 4 : attention(b.row, now)))
+  const current = visible.filter(item => !item.stale).map(item => item.row)
   const title = t('Plánované úlohy', 'Scheduled jobs')
   return (
     <AuthGuard permission="system:view">
@@ -122,59 +125,57 @@ export default function ScheduledJobsPage() {
               {lastObservedAt && <span> · {t('Poslední data', 'Last data')} {time(lastObservedAt)}</span>}
             </div>
           ))}
-          {visible.length > 0 ? <JobTimeline jobs={visible.filter(row => !snapshot.sources.find(src => src.source === row.key.source)?.lastObservedAt)} now={now} />
-            : <p>{t('Výběru neodpovídá žádná úloha.', 'No matching jobs.')}</p>}
-          {visible.map(row => (
-                <article key={JSON.stringify(row.key)} className="card" style={{ padding: 20, minWidth: 0 }}
-                  id={[row.key.source, row.key.owner, row.key.name].join('-')}>
-                  {snapshot.sources.find(item => item.source === row.key.source)?.lastObservedAt &&
-                    <strong>{t('Starší data', 'Stale data')} · </strong>}
-                  <small>{domains[category(row.key).domain]} · {t('Dopad na klienta', 'Customer impact')}: {impacts[category(row.key).impact]}</small>
-                  <br />
-                  <small>{row.key.source} · P{attention(row, now)}
-                    {jobFlags(row, now).overdue && <> · {filters.overdue}</>}
-                  </small>
-                  <h3 style={{ overflowWrap: 'anywhere' }}>{row.key.name}</h3>
-                  <span style={{ color: 'var(--text-muted)' }}>{row.key.owner}</span>
-                  <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16 }}>
-                    <div><dt>{t('Délka posledního běhu', 'Last duration')}</dt><dd>{duration(durationMs(row.attempts[0]))}</dd></div>
-                    <div><dt>{t('Plán', 'Schedule')}</dt><dd>{row.schedule ?? (row.expectedIntervalSeconds ? t('Interval', 'Interval') + ' ' + duration(row.expectedIntervalSeconds * 1000) : '—')} {row.timeZone}</dd></div>
-                    <div><dt>{row.key.source === 'QUARKUS' ? t('Poslední signál úspěchu', 'Last success signal') : t('Poslední úspěch', 'Last success')}</dt><dd>{time(row.lastSuccessAt)}</dd></div>
-                    <div><dt>{t('Další běh', 'Next run')}</dt><dd>{row.paused ? t('Pozastaveno', 'Paused') : time(row.nextRunAt)}</dd></div>
-                  </dl>
-                  {row.attempts[0]?.result && <p>
-                    {row.attempts[0].result.status} · {t('Zkontrolováno', 'Checked')} {row.attempts[0].result.checked}
-                    {' · '}{t('Rozdíly', 'Discrepancies')} {row.attempts[0].result.discrepancies}
-                  </p>}
-                  {row.attempts.length === 0
-                    ? <small>{t('Historie jednotlivých běhů není k dispozici.', 'Individual run history is unavailable.')}</small>
-                    : <details>
-                      <summary style={{ cursor: 'pointer' }}>
-                        {t('Poslední běh', 'Latest run')} · {outcomes[row.attempts[0].outcome]} · {time(row.attempts[0].startedAt)}
-                      </summary>
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="data-table">
-                          <caption>{t('Nedávné běhy', 'Recent runs')}</caption>
-                          <thead><tr>
-                            <th>{t('Výsledek', 'Outcome')}</th><th>{t('Plánovaný čas', 'Scheduled')}</th>
-                            <th>{t('Začátek', 'Start')}</th><th>{t('Konec', 'End')}</th>
-                            <th>{t('Délka', 'Duration')}</th><th>{t('Odchylka startu', 'Start delay')}</th>
-                            <th>{t('Účetní datum', 'Business date')}</th><th>ID</th>
-                          </tr></thead>
-                          <tbody>{row.attempts.map(run => (
-                            <tr key={run.id}>
-                              <td>{outcomes[run.outcome]}</td><td>{time(run.scheduledAt)}</td>
-                              <td>{time(run.startedAt)}</td><td>{time(run.finishedAt)}</td>
-                              <td>{duration(durationMs(run))}</td>
-                              <td>{run.startedAt && run.scheduledAt
-                                ? (Date.parse(run.startedAt) - Date.parse(run.scheduledAt)) / 1000 + ' s' : '—'}</td>
-                              <td>{run.businessDate ?? '—'}</td><td><code>{run.id}</code></td>
-                            </tr>
-                          ))}</tbody>
-                        </table>
-                      </div>
-                    </details>}
-                </article>
+          {current.length > 0 && <JobTimeline jobs={current} now={now} />}
+          {visible.length === 0 && <p>{t('Výběru neodpovídá žádná úloha.', 'No matching jobs.')}</p>}
+          {visible.map(({ row, stale }) => (
+            <article key={JSON.stringify(row.key)} className="card" style={{ padding: 20, minWidth: 0 }}
+              id={[row.key.source, row.key.owner, row.key.name].join('-')}>
+              <small>{domains[category(row.key).domain]} · {t('Dopad na klienta', 'Customer impact')}: {impacts[category(row.key).impact]}</small>
+              <br />
+              <small>{row.key.source} · {stale ? <strong>{t('Starší data', 'Stale data')}</strong> : (
+                <>P{attention(row, now)}{jobFlags(row, now).overdue && <> · {filters.overdue}</>}</>
+              )}</small>
+              <h3 style={{ overflowWrap: 'anywhere' }}>{row.key.name}</h3>
+              <span style={{ color: 'var(--text-muted)' }}>{row.key.owner}</span>
+              <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16 }}>
+                <div><dt>{t('Délka posledního běhu', 'Last duration')}</dt><dd>{duration(durationMs(row.attempts[0]))}</dd></div>
+                <div><dt>{t('Plán', 'Schedule')}</dt><dd>{row.schedule ?? (row.expectedIntervalSeconds ? t('Interval', 'Interval') + ' ' + duration(row.expectedIntervalSeconds * 1000) : '—')} {row.timeZone}</dd></div>
+                <div><dt>{row.key.source === 'QUARKUS' ? t('Poslední signál úspěchu', 'Last success signal') : t('Poslední úspěch', 'Last success')}</dt><dd>{time(row.lastSuccessAt)}</dd></div>
+                <div><dt>{t('Další běh', 'Next run')}</dt><dd>{row.paused ? t('Pozastaveno', 'Paused') : time(row.nextRunAt)}</dd></div>
+              </dl>
+              {row.attempts[0]?.result && <p>
+                {row.attempts[0].result.status} · {t('Zkontrolováno', 'Checked')} {row.attempts[0].result.checked}
+                {' · '}{t('Rozdíly', 'Discrepancies')} {row.attempts[0].result.discrepancies}
+              </p>}
+              {row.attempts.length === 0
+                ? <small>{t('Historie jednotlivých běhů není k dispozici.', 'Individual run history is unavailable.')}</small>
+                : <details>
+                  <summary style={{ cursor: 'pointer' }}>
+                    {t('Poslední běh', 'Latest run')} · {outcomes[row.attempts[0].outcome]} · {time(row.attempts[0].startedAt)}
+                  </summary>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="data-table">
+                      <caption>{t('Nedávné běhy', 'Recent runs')}</caption>
+                      <thead><tr>
+                        <th>{t('Výsledek', 'Outcome')}</th><th>{t('Plánovaný čas', 'Scheduled')}</th>
+                        <th>{t('Začátek', 'Start')}</th><th>{t('Konec', 'End')}</th>
+                        <th>{t('Délka', 'Duration')}</th><th>{t('Odchylka startu', 'Start delay')}</th>
+                        <th>{t('Účetní datum', 'Business date')}</th><th>ID</th>
+                      </tr></thead>
+                      <tbody>{row.attempts.map(run => (
+                        <tr key={run.id}>
+                          <td>{outcomes[run.outcome]}</td><td>{time(run.scheduledAt)}</td>
+                          <td>{time(run.startedAt)}</td><td>{time(run.finishedAt)}</td>
+                          <td>{duration(durationMs(run))}</td>
+                          <td>{run.startedAt && run.scheduledAt
+                            ? (Date.parse(run.startedAt) - Date.parse(run.scheduledAt)) / 1000 + ' s' : '—'}</td>
+                          <td>{run.businessDate ?? '—'}</td><td><code>{run.id}</code></td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </details>}
+            </article>
           ))}
         </div>
       )}

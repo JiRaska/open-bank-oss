@@ -3,13 +3,16 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attention, category, durationMs, overlaps } from '@/lib/observability/jobTimeline'
+import { attention, category, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { GET } from '@/app/api/observability/scheduled-jobs/route'
 import { readScheduledJobSources } from '@/lib/observability/scheduledJobReaders'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 
+vi.mock('@/lib/discovery', () => ({ resolveInClusterService: async () => ({
+  state: 'found', service: { scaledToZero: false }, baseUrl: 'https://example.test',
+}) }))
 vi.mock('@/auth', () => ({ auth: vi.fn() }))
 
 const fetchSource = vi.fn()
@@ -123,7 +126,7 @@ it('uses actual intervals, excluding touching boundaries and incomplete history'
   const unknown = fixture('unknown', 145, null)
   expect(durationMs(a.attempts[0])).toBe(60)
   expect(durationMs(unknown.attempts[0])).toBeNull()
-  expect(overlaps([a, b, c, unknown], 0, 300)).toEqual([{ start: 140, end: 160, names: ['a', 'b'] }])
+  expect(overlaps([a, b, c, unknown], 0, 300)).toEqual([{ start: 140, end: 160, keys: [a.key, b.key] }])
 })
 
 it('classifies by scheduler and name and escalates failed work above routine tasks', () => {
@@ -133,4 +136,31 @@ it('classifies by scheduler and name and escalates failed work above routine tas
   expect(attention(accrual, 300)).toBe(2)
   accrual.attempts[0].outcome = 'FAILED'
   expect(attention(accrual, 300)).toBe(1)
+})
+
+it('keeps half-open timeline marks and distinguishes matching names across owners', () => {
+  const first = fixture('probe', 1, 150)
+  const other = fixture('probe', 1, 150)
+  other.key = { source: 'TEMPORAL', owner: 'operator', name: 'probe' }
+  const adjacent = fixture('probe', 150, 200)
+  adjacent.key = { source: 'KUBERNETES', owner: 'observability', name: 'probe' }
+  expect(clipAttempt(first.attempts[0], 150, 200)).toBeNull()
+  expect(clipAttempt(first.attempts[0], 100, 200)).toEqual({ start: 100, end: 150 })
+  expect(overlaps([first, other, adjacent], 0, 300)[0].keys).not.toContain(adjacent.key)
+})
+
+it('projects completed reconciliation with drift separately from technical failure', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
+  fetchSource.mockImplementation((url: string) => {
+    if (url.endsWith('/reconciliation/last')) return Response.json({
+      trigger: 'scheduled', startedAt: start, finishedAt: end, aggregatesChecked: 20, driftCount: 2, status: 'DRIFT',
+    })
+    if (url.includes('success_recorded')) return vector([
+      sample({ service: 'analytics-sink', workflow: 'analytics-reconciliation' }, 1),
+    ])
+    return vector([])
+  })
+  const job = (await (await GET()).json()).sources[0].jobs[0]
+  expect(job.attempts[0]).toMatchObject({ outcome: 'SUCCEEDED', result: { status: 'DRIFT' } })
+  expect(attention(job, 0)).toBe(1)
 })

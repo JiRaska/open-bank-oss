@@ -4,7 +4,7 @@
 
 import { useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { attention, durationMs, overlaps } from '@/lib/observability/jobTimeline'
+import { attention, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19)
@@ -68,14 +68,14 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
                   {ticks.map(tick => <span key={tick} style={{ position: 'absolute', left: position(tick), insetBlock: 0,
                     borderLeft: tick === now ? '2px solid currentColor' : '1px solid var(--border)' }} />)}
                   {row.attempts.map(run => {
+                    const interval = clipAttempt(run, from, now)
+                    if (!interval) return null
                     const start = Date.parse(run.startedAt ?? '')
-                    const end = run.outcome === 'RUNNING' ? now : Date.parse(run.finishedAt ?? '')
-                    if (!(start <= now && end >= from && start <= end)) return null
                     const color = run.outcome === 'FAILED' || run.outcome === 'PARTIAL' ? colors.failed
                       : run.outcome === 'RUNNING' ? colors.running : run.outcome === 'SUCCEEDED' ? colors.success : 'var(--text-muted)'
                     return <span key={run.id} title={run.id + ' · ' + clock(start) + ' · ' + duration(durationMs(run))}
-                      style={{ position: 'absolute', left: position(Math.max(start, from)), top: 10, height: 16,
-                        width: width(Math.min(now, end) - Math.max(start, from)), minWidth: 4, background: color, borderRadius: 3 }} />
+                      style={{ position: 'absolute', left: position(interval.start), top: 10, height: 16,
+                        width: width(interval.end - interval.start), minWidth: 4, background: color, borderRadius: 3 }} />
                   })}
                   {last >= from && last <= now && <span title={labels.success + ' · ' + clock(last)}
                     style={{ position: 'absolute', top: 10, left: position(last), width: 4, height: 16, background: colors.success }} />}
@@ -84,7 +84,7 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
                     return ms >= from && ms < until && <span key={value} title={labels.planned + ' · ' + clock(ms)}
                       style={{ position: 'absolute', left: position(ms), color: colors.planned, top: 0 }}>◆</span>
                   })}
-                  {collisions.filter(window => window.names.includes(name)).map((window, index) => (
+                  {collisions.filter(window => window.keys.includes(row.key)).map((window, index) => (
                     <span key={index} style={{ position: 'absolute', bottom: 1, height: 5, minWidth: 4,
                       left: position(window.start), width: width(window.end - window.start), background: colors.overlap }} />
                   ))}
@@ -95,8 +95,8 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
           })}
         </div>
       </div>
-      {collisions.length > 0 && <ul>{collisions.map(({ names, start, end }, i) => (
-        <li key={i}>{names.join(' × ')} · {clock(start)}–{clock(end)} · {duration(end - start)}</li>
+      {collisions.length > 0 && <ul>{collisions.map(({ keys, start, end }, i) => (
+        <li key={i}>{keys.map(key => [key.source, key.owner, key.name].join('/')).join(' × ')} · {clock(start)}–{clock(end)} · {duration(end - start)}</li>
       ))}</ul>}
       <small>{t('P1 vyžaduje zásah, P2 kontrolu, P3 běžný dohled. Překryvy počítáme jen z doložených intervalů. Značka má minimální šířku 4 px.',
         'P1 needs action, P2 needs review, P3 is routine. Overlaps use observed intervals only. Marks are at least 4 px wide.')}</small>

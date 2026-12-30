@@ -28,31 +28,37 @@ export function jobFlags(job: ScheduledJob, now: number) {
   const paused = job.paused === true
   const overdue = !paused && !!job.lastSuccessAt && !!job.expectedIntervalSeconds &&
     now - Date.parse(job.lastSuccessAt) > job.expectedIntervalSeconds * 1000
-  return { failed, overdue, running, paused }
+  const drift = latest?.result?.status === 'DRIFT'
+  return { failed, overdue, running, paused, drift }
 }
 
 export function attention(job: ScheduledJob, now: number) {
   const flags = jobFlags(job, now)
-  if (flags.failed || flags.overdue) return 1
+  if (flags.failed || flags.overdue || flags.drift) return 1
   if (category(job.key).impact === 'direct') return 2
   if (flags.paused || flags.running || !job.lastSuccessAt) return 2
   return 3
+}
+
+export function clipAttempt(run: ScheduledJobAttempt, from: number, now: number) {
+  const start = Math.max(from, Date.parse(run.startedAt ?? ''))
+  const end = run.outcome === 'RUNNING' ? now : Math.min(now, Date.parse(run.finishedAt ?? ''))
+  return start < end ? { start, end } : null
 }
 
 // Compare actual, half-open intervals only. Neither display width nor a success
 // timestamp with no start can establish that two jobs ran together.
 export function overlaps(jobs: ScheduledJob[], from: number, now: number) {
   const spans = jobs.flatMap(job => job.attempts.flatMap(run => {
-    const start = Math.max(from, Date.parse(run.startedAt ?? ''))
-    const end = run.outcome === 'RUNNING' ? now : Math.min(now, Date.parse(run.finishedAt ?? ''))
-    return start < end ? [{ job, start, end }] : []
+    const interval = clipAttempt(run, from, now)
+    return interval ? [{ job, ...interval }] : []
   }))
-  const windows: { start: number; end: number; names: string[] }[] = []
+  const windows: { start: number; end: number; keys: ScheduledJob['key'][] }[] = []
   for (const [index, a] of spans.entries()) {
     for (const b of spans.slice(index + 1)) {
       const start = Math.max(a.start, b.start)
       const end = Math.min(a.end, b.end)
-      if (start < end) windows.push({ start, end, names: [a.job.key.name, b.job.key.name] })
+      if (start < end) windows.push({ start, end, keys: [a.job.key, b.job.key] })
     }
   }
   return windows.sort((a, b) => b.start - a.start)

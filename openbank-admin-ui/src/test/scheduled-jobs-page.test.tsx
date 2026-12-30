@@ -25,7 +25,7 @@ it('keeps available jobs visible, discloses attempts and refreshes the snapshot'
     ],
   }
   const get = vi.fn().mockResolvedValueOnce(Response.json(snapshot))
-    .mockResolvedValueOnce(Response.json({ ...snapshot, sources: [
+    .mockResolvedValueOnce(Response.json({ ...snapshot, observedAt: '2026-03-03T04:00:00Z', sources: [
       { source: 'KUBERNETES', state: 'unavailable', jobs: [] },
     ] }))
   vi.stubGlobal('fetch', get)
@@ -38,7 +38,28 @@ it('keeps available jobs visible, discloses attempts and refreshes the snapshot'
   fireEvent.click(screen.getByRole('button', { name: /Obnovit/ }))
   expect(await screen.findByText('Zdroj je nedostupný')).toBeVisible()
   expect(screen.getByRole('heading', { name: 'probe' })).toBeVisible()
+  expect(screen.queryByText(/P1/)).toBeNull()
+  expect(screen.queryByText(/Po termínu/, { selector: 'small' })).toBeNull()
   fireEvent.change(screen.getByRole('combobox', { name: 'Doména' }), { target: { value: 'interest' } })
   expect(screen.queryByRole('heading', { name: 'probe' })).toBeNull()
   expect(get).toHaveBeenCalledTimes(2)
+})
+
+it('freezes overdue detection when the refresh has no fresh heartbeat', async () => {
+  const section = { source: 'QUARKUS', state: 'available', jobs: [{
+    key: { source: 'QUARKUS', name: 'fresh', owner: 'operator' },
+    lastSuccessAt: '2026-03-01T04:00:00Z', expectedIntervalSeconds: 60, attempts: [],
+  }] }
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ observedAt: '2026-03-01T04:00:01Z', sources: [section] }))
+    .mockResolvedValueOnce(Response.json({ observedAt: '2026-03-01T12:00:00Z', sources: [
+      { source: 'QUARKUS', state: 'unavailable', jobs: [] },
+    ] })))
+  render(<ScheduledJobsPage />)
+  expect(await screen.findByRole('heading', { name: 'fresh' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /Obnovit/ }))
+  expect(await screen.findByText('Zdroj je nedostupný')).toBeVisible()
+  expect(screen.queryByText(/P1/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Po termínu' }))
+  expect(screen.queryByRole('heading', { name: 'fresh' })).toBeNull()
 })
