@@ -11,6 +11,8 @@ import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
+from sandbox_e2e import establish_limit, require_distinct_staff
+
 BASE = os.environ.get("FACTORING_URL", "http://127.0.0.1:18160/api/v1/factoring").rstrip("/")
 MAKER = os.environ["MAKER_TOKEN"]
 CHECKER = os.environ["CHECKER_TOKEN"]
@@ -140,6 +142,9 @@ def wait_operation(operation_id, status):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run this evidence script with Python assertions enabled")
+    require_distinct_staff(MAKER, CHECKER)
     original, denied = ledger_policy(True)
     restored = False
     invoice = None
@@ -149,7 +154,7 @@ def main():
             "sellerId": f"recovery-seller-{RUN}", "creditLimit": "200000", "advanceRate": "0.8", "feeRate": "0.01",
         }, key=f"{RUN}-facility")
         ico = str(int(RUN[:8], 16) % 100000000).zfill(8)
-        expect("POST", "/debtor-limits", 200, body={"debtorIco": ico, "creditLimit": "150000"}, key=f"{RUN}-limit")
+        establish_limit(expect, MAKER, CHECKER, RUN, ico)
         invoice = expect("POST", "/receivables", 200, body={
             "facilityId": facility["id"], "debtorIco": ico, "invoiceNumber": f"RECOVERY-{RUN}",
             "amount": "100000", "dueDate": str(date.today() + timedelta(days=30)),
