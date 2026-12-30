@@ -147,6 +147,39 @@ it('keeps half-open timeline marks and distinguishes matching names across owner
   expect(overlaps([first, other, adjacent], 0, 300)[0].keys).not.toContain(adjacent.key)
 })
 
+it.each([
+  { age: 43200, interval: 3600, reportAge: 43200, expected: 'review' },
+  { age: 43200, interval: 3600, reportAge: 30, expected: 'review' },
+  { age: null, interval: 3600, reportAge: 30, expected: 'unknown' },
+  { age: 30, interval: null, reportAge: 30, expected: 'unknown' },
+  { age: 30, interval: 3600, reportAge: 43200, expected: 'unknown' },
+  { age: 30, interval: 3600, reportAge: 30, expected: 'ok' },
+])('keeps schedule freshness independent of IN_SYNC evidence ($age, $interval, $reportAge)', async ({
+  age, interval, reportAge, expected,
+}) => {
+  const labels = { service: 'analytics-sink', workflow: 'analytics-reconciliation' }
+  const now = Date.now()
+  const finish = now - reportAge * 1000
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_AUDITOR'], accessToken: 'test' } } as never)
+  fetchSource.mockImplementation((url: string) => {
+    if (url.includes('/v1/data/')) return Response.json({ result: 'audit' })
+    if (url.endsWith('/reconciliation/last')) return Response.json({
+      trigger: 'scheduled', startedAt: new Date(finish - 1000), finishedAt: new Date(finish),
+      aggregatesChecked: 20, driftCount: 0, status: 'IN_SYNC',
+    })
+    if (url.includes('expected_interval_seconds')) return vector(interval ? [sample(labels, interval)] : [])
+    if (url.includes('timestamp')) return vector(age === null ? [] : [sample(labels, now / 1000 - age)])
+    if (url.includes('success_recorded')) return vector([sample(labels, 1)])
+    return vector([])
+  })
+  const before = await (await request()).json()
+  const audit = await (await request('?evidence=analytics')).json()
+  expect(before.summaries).toContainEqual({ domain: 'analytics', state: age === 43200 ? 'review' : 'unknown' })
+  expect(audit.audit).toEqual({ checked: 20, discrepancies: 0 })
+  expect(audit.summaries).toContainEqual({ domain: 'analytics', state: expected })
+  expect((await (await request()).json()).summaries).toEqual(before.summaries)
+})
+
 it('never reuses audit data for the first line or sends their token to the owner', async () => {
   let decision = 'audit'
   let calls = 0

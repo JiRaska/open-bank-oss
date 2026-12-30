@@ -27,10 +27,16 @@ export async function jobAccess(roles: string[]): Promise<JobView | null> {
   return result as JobView
 }
 
-function status(row: ScheduledJob, now: number): 'review' | 'unknown' | 'ok' {
+export function jobSummaryState(row: ScheduledJob, now: number, report?: { status: string; finishedAt: number }): 'review' | 'unknown' | 'ok' {
   const flags = jobFlags(row, now)
-  if (flags.failed || flags.overdue || flags.paused || flags.drift) return 'review'
-  if (flags.running || !row.lastSuccessAt || row.key.name === 'analytics-reconciliation') return 'unknown'
+  if (flags.failed || flags.overdue || flags.paused || flags.drift || report?.status === 'DRIFT') return 'review'
+  if (flags.running || !row.lastSuccessAt) return 'unknown'
+  if (row.key.name === 'analytics-reconciliation') {
+    // A clean historical report cannot establish that the schedule is current.
+    const interval = row.expectedIntervalSeconds
+    if (!interval || report?.status !== 'IN_SYNC' || Date.parse(row.lastSuccessAt) > now ||
+        now - report.finishedAt > interval * 1000) return 'unknown'
+  }
   return 'ok'
 }
 
@@ -48,7 +54,7 @@ export function projectJobs(snapshot: ScheduledJobsSnapshot, view: JobView): Sch
   const rows = snapshot.sources.flatMap(item => item.jobs)
   const summaries = domains.map(domain => {
     const row = rows.find(item => category(item.key).domain === domain)
-    return { domain, state: row ? status(row, Date.parse(snapshot.observedAt)) : 'unknown' as const }
+    return { domain, state: row ? jobSummaryState(row, Date.parse(snapshot.observedAt)) : 'unknown' as const }
   })
   return { observedAt: snapshot.observedAt, view, sources: [], summaries }
 }

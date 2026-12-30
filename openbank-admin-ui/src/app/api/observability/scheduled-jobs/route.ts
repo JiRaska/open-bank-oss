@@ -3,18 +3,17 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { resolveInClusterService } from '@/lib/discovery'
-import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { NextResponse } from 'next/server'
-import { jobAccess, projectJobs } from '@/lib/observability/jobAccess'
+import { jobAccess, jobSummaryState, projectJobs } from '@/lib/observability/jobAccess'
 import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 
 export const dynamic = 'force-dynamic'
 
 // The recorder counts a completed comparison even on DRIFT. Only relay the operator's
 // identity to the owning service, and project aggregate results without record identifiers.
-async function reconciliation(row: ScheduledJob, token: string, signal: AbortSignal) {
+async function reconciliation(token: string, signal: AbortSignal) {
   const target = await resolveInClusterService('analytics-sink')
   if (target.state !== 'found' || target.service.scaledToZero) return
   const response = await fetch(`${target.baseUrl}/api/v1/analytics/reconciliation/last`, {
@@ -27,12 +26,7 @@ async function reconciliation(row: ScheduledJob, token: string, signal: AbortSig
   if (trigger !== 'scheduled' || !Number.isFinite(start) || !(end >= start) || end > Date.now() ||
       aggregatesChecked < 0 || driftCount < 0 || !Number.isSafeInteger(aggregatesChecked) || !Number.isSafeInteger(driftCount) ||
       !['IN_SYNC', 'DRIFT'].includes(status)) return
-  row.attempts = [{
-    result: { checked: aggregatesChecked, discrepancies: driftCount, status },
-    id: `recon-${start}`, startedAt: new Date(start).toISOString(), finishedAt: new Date(end).toISOString(),
-    // A scheduled comparison returned its final report. DRIFT is a business finding.
-    scheduledAt: null, outcome: 'SUCCEEDED',
-  }]
+  return { checked: aggregatesChecked, discrepancies: driftCount, status, finishedAt: end }
 }
 
 function reply(data: unknown, status = 200) {
@@ -57,13 +51,11 @@ export async function GET(request: Request) {
     const row = snapshot.sources.flatMap(item => item.jobs).find(job =>
       job.key.owner === 'analytics-sink' && job.key.name === 'analytics-reconciliation')
     if (row) {
-      const owned: ScheduledJob = { ...row, attempts: [] }
-      await reconciliation(owned, session.user.accessToken, AbortSignal.timeout(1200)).catch(() => undefined)
-      const report = owned.attempts.at(0)?.result
+      const report = await reconciliation(session.user.accessToken, AbortSignal.timeout(1200)).catch(() => undefined)
       if (report) {
         response.audit = { checked: report.checked, discrepancies: report.discrepancies }
         const summary = response.summaries?.find(item => item.domain === 'analytics')
-        if (summary) summary.state = report.status === 'DRIFT' ? 'review' : 'ok'
+        if (summary) summary.state = jobSummaryState(row, Date.now(), report)
       }
     }
   }
