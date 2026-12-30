@@ -89,6 +89,17 @@ object Settlement {
     }
 
     /**
+     * The compensation [quote] would ask for if only [principal] were repaid early. For a caller that knows
+     * part of the principal after the last fully paid installment is already repaid: the legal cap is a
+     * fraction of what is really repaid early, so that part must not be charged for.
+     */
+    fun earlyRepaymentCompensation(
+        principal: Money,
+        contractualCompensationRate: BigDecimal,
+        legalCompensationCap: BigDecimal?,
+    ): Money = compensation(principal, contractualCompensationRate, legalCompensationCap).amount
+
+    /**
      * Statutory day-interest owed on a statutory withdrawal (ADR-0215 D4): the customer
      * returns the principal and pays interest only for the days the money was actually
      * drawn — the contract is voided, not enforced.

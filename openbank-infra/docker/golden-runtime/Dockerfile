@@ -41,7 +41,7 @@ RUN mods="$(/tmp/temurin-jre/bin/java --list-modules | sed 's/@.*//' | paste -sd
 # Both APT stages consume the same three archived, signature-verified package
 # indexes. The signed release hashes pin the exact archive contents; disable
 # Valid-Until only for these immutable sources so historical builds still work.
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS debian-build-base
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS debian-build-base
 # Debian slim need not include CA certificates. Use the CA bundle already in
 # the pinned Temurin input for HTTPS before installing any packages.
 COPY --from=temurin-jre /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

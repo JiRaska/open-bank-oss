@@ -8,6 +8,7 @@
 // scan run (schema unknown, not an error) — the route returns 503 and the UI
 // shows "not yet scanned", same convention as /api/infra/lifecycle.
 
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -36,6 +37,9 @@ async function readSnapshot(): Promise<DriftSnapshot | null> {
 }
 
 export async function GET() {
+  const access = await requireApiPermission('security:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+
   const snap = await readSnapshot()
   if (!snap?.services) {
     return NextResponse.json({ error: 'not yet scanned' }, { status: 503 })

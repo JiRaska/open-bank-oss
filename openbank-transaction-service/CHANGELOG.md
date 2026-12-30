@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.6.1...transaction-service-v2.7.0) (2026-12-28)
+
+
+### Features
+
+* **swift:** let two people resolve held MT103 messages ([#20678](https://github.com/JiRaska/open-bank-oss/issues/20678)) ([80d7881](https://github.com/JiRaska/open-bank-oss/commit/80d788108eece7715b9aa661fd9fd95d238798d2))
+
 ## [2.6.1](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.6.0...transaction-service-v2.6.1) (2026-12-27)
 
 

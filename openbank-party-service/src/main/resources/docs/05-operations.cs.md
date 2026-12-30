@@ -93,6 +93,15 @@ E-mail je unikátní. 409 znamená, že e-mail už existuje — dohledej ho pře
 ### Flyway checksum mismatch při startu
 Způsobeno přepsanou aplikovanou migrací. Nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech usadit, pak odstraň. Nikdy needituj aplikovanou migraci — oprav dopředu (srov. V5→V6).
 
+### Doplňování šifrovaných daňových identifikátorů se zastaví před prvním zápisem
+
+Před zápisem služba ověří, že původní straně zkušební hodnotu otevře a u jiné strany ji výslovně
+odmítne kvůli neplatnému ověření. Když chybí klíč nebo služba vrátí nejednoznačnou odpověď HTTP 400,
+běh skončí před prvním zápisem. Před opakováním zkontrolujte dostupnost služby, nastavení klíče a
+oprávnění. Řádky nikdy ručně neoznačujte jako ověřené. Pět selhání služby za sebou během zpracování
+zastaví dávku a čas posledního úspěchu se nezmění. Před změnou režimu ukládání ověřte zbývající
+řádky podle provozního postupu 0038.
+
 ## Deploy / release
 
 - Per-service path-scoped CI (buildne jen při změnách v `openbank-party-service/**`).
