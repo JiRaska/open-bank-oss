@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.delegation.infrastructure.persistence.repository
 
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.delegation.application.port.out.StatutoryDelegationRuleReader
 import com.openbank.delegation.application.usecase.AssignmentStep
@@ -35,7 +36,11 @@ import javax.sql.DataSource
 
 /** PostgreSQL returns JSONB keys in a different order than an object mapper does. Exercise the exact projection. */
 class AssignmentMandateMigrationIT {
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    // PostgreSQL jsonb stores Jackson epoch timestamps as numbers and drops Instant nanoseconds.
+    // Quarkus writes dates as ISO-8601, so the retained snapshot must use that same encoding.
+    private val mapper = jacksonObjectMapper()
+        .findAndRegisterModules()
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
     private val business = UUID.randomUUID()
     private val ceremony = UUID.randomUUID()
     private val revision = UUID.randomUUID()
