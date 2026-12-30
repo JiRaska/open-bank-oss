@@ -16,7 +16,14 @@ for major in 21 25; do
         [[ -r $release ]] || continue
         grep -Fxq 'IMPLEMENTOR="Eclipse Adoptium"' "$release" || continue
         grep -Fxq 'OS_ARCH="aarch64"' "$release" || continue
-        grep -Fxq "JAVA_VERSION=\"${version%-*}\"" "$release" || continue
+        # runner-images drops the fourth component when indexing a CPU update.
+        # Compare the full package identity before accepting the shortened key.
+        java_version=$(sed -n 's/^JAVA_VERSION="\([^"]*\)"$/\1/p' "$release")
+        if [[ $java_version != "${version%-*}" ]]; then
+            [[ $java_version =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]] || continue
+            [[ ${BASH_REMATCH[1]} == "${version%-*}" ]] || continue
+            grep -Fxq "SEMANTIC_VERSION=\"$java_version+${version#*-}\"" "$release" || continue
+        fi
 
         if [[ $entry == */x64 ]]; then
             # A different native entry, even an incomplete one, belongs to the image.
