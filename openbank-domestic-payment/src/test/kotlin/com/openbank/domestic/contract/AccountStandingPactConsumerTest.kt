@@ -202,6 +202,23 @@ class AccountStandingPactConsumerTest {
     fun limitReleasedPact(builder: PactDslWithProvider): RequestResponsePact =
         settlement(builder, "release", "RELEASED")
 
+    /**
+     * The refusal half (ADR-0279): with no M2M identity the reservation POST must answer 401
+     * before a hold is created. The standing GET 401 does not cover this money-path call.
+     * Replayed by `AccountNegativeAuthProviderVerificationTest`.
+     */
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun limitUnauthenticatedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(NEGATIVE_AUTH_STATE)
+        .uponReceiving("POST a domestic payment limit reservation with no M2M identity is refused")
+        .path(RESERVATIONS_PATH)
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json", "Idempotency-Key" to NEW_PAYMENT_ID))
+        .body(reservationRequest("100.00"))
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun limitNotReservedPact(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("an account owned by a known party exists")
@@ -317,6 +334,23 @@ class AccountStandingPactConsumerTest {
     fun `a payment that did not happen releases its reservation`(mockServer: MockServer): Unit = runBlocking {
         assertThat(limitClient(mockServer).release(domesticPayment(RESERVED_PAYMENT_ID)))
             .isEqualTo(PaymentLimitSettlement.DONE)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "limitUnauthenticatedPact")
+    fun `a reservation with no identity is refused with 401, never reserved`(mockServer: MockServer) {
+        given().baseUri(mockServer.getUrl())
+            .contentType("application/json")
+            .header("Idempotency-Key", NEW_PAYMENT_ID)
+            .body(
+                PaymentLimitReservationRequestDto(
+                    UUID.fromString(NEW_PAYMENT_ID),
+                    BigDecimal("100.00"),
+                    "CZK",
+                ),
+            )
+            .post(limitPathOnClient("reserve", UUID.fromString(ACCOUNT_ID)))
+            .then().statusCode(401)
     }
 
     @Test
