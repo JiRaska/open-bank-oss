@@ -18,6 +18,7 @@ import com.openbank.legalprocess.reply.DueDateSource
 import com.openbank.legalprocess.reply.LegalBasis
 import com.openbank.legalprocess.reply.PostgresReplyOutbox
 import com.openbank.legalprocess.reply.PostgresReplyStore
+import com.openbank.legalprocess.reply.ReceiptCaseFixture
 import com.openbank.legalprocess.reply.RecipientSource
 import com.openbank.legalprocess.reply.ReplyActor
 import com.openbank.legalprocess.reply.ReplyAttachment
@@ -279,6 +280,25 @@ class CourtNotificationWorkflowTest {
         assertTrue(sla.overdue >= 1 && sla.oldestOverdueSeconds > 0)
         metrics.measured(sla)
         assertEquals(sla.overdue.toDouble(), metrics.value(CourtNotificationMetrics.OVERDUE))
+    }
+
+    @Test
+    fun `a court receipt alone cannot establish case ownership of the account event or statutory reply`() {
+        val party = UUID.randomUUID()
+        val notice = courtNotice(party, senderBox = "nnn6767")
+        val event = UUID.randomUUID()
+        consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
+        val id = obligationsFor(event).single().first
+        val draft = store.draft(id, officer, input())
+        val case = ReceiptCaseFixture(db.dataSource, officer.operator.mailboxes).create(notice)
+        val scoped = ReplyActor(officer.operator.copy(restrictedCaseId = case.caseId), false, false)
+        assertEquals(id, store.detail(id, officer).notificationId)
+        assertEquals(draft.replyId, replies.detail(draft.replyId, officer).replyId)
+        assertTrue(store.open(scoped, 0).isEmpty())
+        assertThrows<ReplyMissing> { store.detail(id, scoped) }
+        assertThrows<ReplyMissing> { replies.detail(draft.replyId, scoped) }
+        assertTrue(replies.forReceipt(notice, scoped).isEmpty())
+        assertTrue(replies.openQueue(scoped, 0).isEmpty())
     }
 
     @Test

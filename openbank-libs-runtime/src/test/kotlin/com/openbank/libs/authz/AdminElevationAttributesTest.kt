@@ -61,6 +61,53 @@ class AdminElevationAttributesTest {
     }
 
     @Test
+    fun `a restricted elevation forwards its restricted, approved and granted_at facts`() {
+        val attrs = adminElevationAttributes(
+            identity(
+                mapOf(
+                    "id" to "e-1",
+                    "expires_at" to 1_900_001_800L,
+                    "roles" to listOf("ROLE_LEGAL_SUPERVISOR"),
+                    "access" to "READ",
+                    "restricted" to true,
+                    "restricted_case_id" to "11111111-2222-4333-8444-555555555555",
+                    "approved" to true,
+                    "granted_at" to 1_900_000_000L,
+                ),
+            ),
+        )
+        assertEquals(true, attrs["admin_elevation_restricted"])
+        assertEquals("11111111-2222-4333-8444-555555555555", attrs["admin_elevation_restricted_case_id"])
+        assertEquals(true, attrs["admin_elevation_approved"])
+        assertEquals(1_900_000_000L, attrs["admin_elevation_granted_at"])
+    }
+
+    @Test
+    fun `a missing malformed or contradictory case scope invalidates the elevation`() {
+        val caseId = "11111111-2222-4333-8444-555555555555"
+        for (scope in listOf(
+            mapOf("restricted" to true),
+            mapOf("restricted" to true, "restricted_case_id" to "invalid"),
+            mapOf("restricted" to false, "restricted_case_id" to caseId),
+        )) {
+            val attrs = adminElevationAttributes(
+                identity(scope + mapOf("id" to "e-1", "expires_at" to 1_900_000_000L)),
+            )
+            assertEquals(mapOf("admin_elevation_id" to null), attrs)
+        }
+    }
+
+    @Test
+    fun `malformed restricted facts are dropped, never coerced to true`() {
+        val attrs = adminElevationAttributes(
+            identity(mapOf("id" to "e-1", "restricted" to "true", "approved" to 1, "granted_at" to "now")),
+        )
+        assertFalse(attrs.containsKey("admin_elevation_restricted"))
+        assertFalse(attrs.containsKey("admin_elevation_approved"))
+        assertFalse(attrs.containsKey("admin_elevation_granted_at"))
+    }
+
+    @Test
     fun `an identity that cannot answer getAttribute is treated as not elevated`() {
         val strict = io.mockk.mockk<io.quarkus.security.identity.SecurityIdentity>()
         assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(strict))
