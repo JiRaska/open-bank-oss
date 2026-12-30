@@ -200,9 +200,12 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   if (GRAFANA_TEMPO_PROXY_PATH.test(pathname) || GRAFANA_DEMO_DENIED_SNAPSHOT_PATH.test(pathname)) return true
   // Metric names and metadata enumerate the same security series the query deny hides.
   // Label values for a named label, such as postgres `cluster`, stay reachable.
+  // TSDB status and scrape targets list those same metric names without a PromQL query.
   if (grafanaProxyPathHasApi(pathname, "/api/v1/metadata")) return true
   if (grafanaProxyPathHasApi(pathname, "/api/v1/labels")) return true
   if (grafanaProxyPathHasApi(pathname, "/api/v1/label/__name__/values")) return true
+  if (grafanaProxyPathHasApi(pathname, "/api/v1/status/tsdb")) return true
+  if (grafanaProxyPathHasApi(pathname, "/api/v1/targets")) return true
   const match = pathname.match(GRAFANA_UID_PATH)
   const uid = match?.[1]
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
