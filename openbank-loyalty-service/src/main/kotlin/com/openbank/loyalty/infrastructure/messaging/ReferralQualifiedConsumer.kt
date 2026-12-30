@@ -6,6 +6,7 @@ package com.openbank.loyalty.infrastructure.messaging
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.gdpr.PartyErasedException
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.loyalty.application.usecase.EarnLeavesUseCase
 import com.openbank.loyalty.domain.EarnOutcome
@@ -62,7 +63,7 @@ class ReferralQualifiedConsumer(private val earn: EarnLeavesUseCase, private val
                 log,
                 "Lístky earn for qualified referral invite $inviteId",
                 referrer,
-                isRetryable = EventRetry.RETRY_UNLESS_DETERMINISTIC,
+                isRetryable = { EventRetry.RETRY_UNLESS_DETERMINISTIC(it) && it !is PartyErasedException },
             ) {
                 earn.earn(referrer, LeafEarnSource.QualifiedReferral, inviteId)
             }
@@ -73,6 +74,8 @@ class ReferralQualifiedConsumer(private val earn: EarnLeavesUseCase, private val
                     outcome.remaining.value,
                 )
             }
+        } catch (e: PartyErasedException) {
+            log.infof("Qualified referral %s not awarded: %s", inviteId, e.message)
         } catch (e: IllegalStateException) {
             ackDeterministic(e, inviteId)
         } catch (e: IllegalArgumentException) {
