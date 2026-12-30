@@ -439,6 +439,12 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/targets/metadata',
     ), ctx('grafana'))).status).toBe(403)
     expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/metadataX/%252e%252e/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadataX/%252e%252e/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadata',
     ), ctx('grafana'))).status).toBe(403)
     expect((await envoy.GET(envoyReq(

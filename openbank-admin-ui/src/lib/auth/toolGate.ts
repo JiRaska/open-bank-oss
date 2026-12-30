@@ -161,6 +161,22 @@ function grafanaOriginalPath(originalUri: string): string | null {
   }
 }
 
+function collapseGrafanaDotSegments(pathname: string): string {
+  // Decode can reveal `..` after URL normalization already ran. Collapse those
+  // segments so `metadataX/%2e%2e/metadata` is inspected as `/metadata`.
+  const parts = pathname.split("/")
+  const out: string[] = []
+  for (const part of parts) {
+    if (part === "" || part === ".") continue
+    if (part === "..") {
+      out.pop()
+      continue
+    }
+    out.push(part)
+  }
+  return `/${out.join("/")}`
+}
+
 function decodeGrafanaPathname(pathname: string): string {
   // Envoy can forward a percent-encoded dashboard UID. Grafana then decodes it
   // and serves the denied board, so the gate must decode before matching.
@@ -168,13 +184,13 @@ function decodeGrafanaPathname(pathname: string): string {
   for (let i = 0; i < 5; i++) {
     try {
       const next = decodeURIComponent(current)
-      if (next === current) return current
+      if (next === current) return collapseGrafanaDotSegments(current)
       current = next
     } catch {
-      return current
+      return collapseGrafanaDotSegments(current)
     }
   }
-  return current
+  return collapseGrafanaDotSegments(current)
 }
 
 function grafanaDatasourceForwardedPath(pathname: string): string | null {
@@ -217,10 +233,16 @@ function grafanaProxyPathHasApi(pathname: string, apiPath: string): boolean {
   if (rest == null) return false
   // Plugin resources paths start at `api/v1/...`; proxy paths keep a `/api/v1/...` suffix.
   const forwarded = rest.startsWith("/") ? rest : `/${rest}`
-  const apiAt = forwarded.indexOf(apiPath)
-  if (apiAt < 0) return false
-  const after = forwarded.slice(apiAt + apiPath.length)
-  return after === "" || after.startsWith("/")
+  let from = 0
+  while (from <= forwarded.length) {
+    const apiAt = forwarded.indexOf(apiPath, from)
+    if (apiAt < 0) return false
+    const after = forwarded.slice(apiAt + apiPath.length)
+    // `/api/v1/metadata` must not match the prefix of `/api/v1/metadataX`.
+    if (after === "" || after.startsWith("/")) return true
+    from = apiAt + 1
+  }
+  return false
 }
 
 function grafanaTempoForwardedDenied(pathname: string): boolean {
@@ -404,7 +426,7 @@ function grafanaRequestPath(text: string): string | null {
   // Only a real request URI is a path. JSON bodies and query strings can embed
   // `/tools/grafana/` or `/loki/api/` without being a Loki datasource proxy.
   if (!decoded.startsWith("/")) return null
-  return decoded.split("?")[0] ?? decoded
+  return collapseGrafanaDotSegments(decoded.split("?")[0] ?? decoded)
 }
 
 function grafanaLokiProxy(text: string): boolean {
