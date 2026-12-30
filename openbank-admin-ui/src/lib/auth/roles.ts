@@ -567,7 +567,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system', '/api/prometheus', '/api/infra/lifecycle',
+    '/system', '/api/observability', '/api/prometheus', '/api/infra/lifecycle',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -603,6 +603,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
   // can read security KPI series that /api/security/kpis denies.
   if (roles.includes(ROLES.DEMO) && (
     pathname === '/observability' || pathname.startsWith('/observability/')
+    || pathname === '/api/observability' || pathname.startsWith('/api/observability/')
     || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
   )) {
     return false
