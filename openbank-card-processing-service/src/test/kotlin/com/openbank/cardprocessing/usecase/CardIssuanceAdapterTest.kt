@@ -4,6 +4,7 @@
 
 package com.openbank.cardprocessing.usecase
 
+import com.fasterxml.jackson.core.JsonParseException
 import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
 import com.openbank.cardprocessing.domain.model.CountedSpend
 import com.openbank.cardprocessing.domain.model.PresentmentChannel
@@ -134,6 +135,27 @@ class CardIssuanceAdapterTest {
         assertThatThrownBy { runBlocking { adapter().lookup(cardId) } }
             .isInstanceOf(CardIssuerUnavailableException::class.java)
         Unit
+    }
+
+    @Test
+    fun `a response decoding error is never reported as an issuer outage`() {
+        val malformed = JsonParseException(null, "malformed issuer response")
+        coEvery { client.getCard(cardId) } throws malformed
+        coEvery { client.authorize(any(), any()) } throws malformed
+
+        assertThatThrownBy { runBlocking { adapter().lookup(cardId) } }.isSameAs(malformed)
+        assertThatThrownBy {
+            runBlocking {
+                adapter().decide(
+                    cardId = cardId,
+                    amountMinorUnits = 5_000,
+                    channel = PresentmentChannel.ONLINE,
+                    mcc = "5411",
+                    countryCode = "CZ",
+                    counted = CountedSpend(0, 0, 0),
+                )
+            }
+        }.isSameAs(malformed)
     }
 
     @Test
