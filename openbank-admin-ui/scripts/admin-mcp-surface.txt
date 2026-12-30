@@ -1,0 +1,514 @@
+../openbank-agent-service/src/main/kotlin/com/openbank/agent/application/McpToolRegistry.kt	aml_get_case aml_list_cases aml_propose_case_decision clearing_get_batch clearing_get_batch_items clearing_list_batches dispute_get dispute_get_timeline dispute_list dispute_list_by_account draft_ticket flip_feature_flag fx_get_rate fx_list_rates get_account get_account_balance get_account_by_iban get_balance_holds get_catalog_revision get_product get_product_fees get_transaction get_trial_balance interest_accrual_summary interest_get_accruals interest_list_accruals list_alerts list_ledger_journals list_products list_transactions product_compile product_explain product_lint product_propose product_simulate query_loki_logs query_metrics sanctions_get_check sanctions_list_checks sanctions_list_pending sanctions_review_check sepa_instant_get sepa_instant_list sepa_instant_list_by_debtor
+../openbank-mcp-service/src/main/kotlin/com/openbank/mcp/application/McpToolRegistry.kt	count_marketing_consents get_balance get_payment_confirmation get_statement list_accounts list_consents list_transactions markets.get_grant markets.list_grants markets.simulate_admission propose_payment
+src/app/.well-known/openbank-build-attestation/route.ts	GET /.well-known/openbank-build-attestation
+src/app/accounts/[id]/page.tsx	/accounts/[id] button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/accounts/new/page.tsx	/accounts/new PartySearch.onSelect.selectParty form form.onSubmit.submit
+src/app/accounts/page.tsx	/accounts PartySearch.onSelect.inline button.onClick.inline button.onClick.resetFilters
+src/app/aml/[id]/page.tsx	/aml/[id] button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/aml/page.tsx	/aml button.onClick.inline button.onClick.reload tr.onClick.inline
+src/app/api/admin-elevation/[[...segments]]/route.ts	GET /api/admin-elevation/[[...segments]] POST /api/admin-elevation/[[...segments]]
+src/app/api/agent/admin-mcp/route.ts	POST /api/agent/admin-mcp
+src/app/api/agent/catalog-reviews/route.ts	GET /api/agent/catalog-reviews POST /api/agent/catalog-reviews
+src/app/api/agent/chat/route.ts	GET /api/agent/chat POST /api/agent/chat
+src/app/api/agent/credit-officer/route.ts	GET /api/agent/credit-officer POST /api/agent/credit-officer
+src/app/api/agent/mcp/route.ts	POST /api/agent/mcp
+src/app/api/agent/merge-records/route.ts	GET /api/agent/merge-records
+src/app/api/agent/obo-mcp/route.ts	POST /api/agent/obo-mcp
+src/app/api/agent/proposals/route.ts	GET /api/agent/proposals POST /api/agent/proposals
+src/app/api/app-status/route.ts	GET /api/app-status
+src/app/api/approvals/pending/route.ts	GET /api/approvals/pending
+src/app/api/audiences/[name]/[version]/[action]/route.ts	GET /api/audiences/[name]/[version]/[action] POST /api/audiences/[name]/[version]/[action]
+src/app/api/audiences/route.ts	GET /api/audiences POST /api/audiences
+src/app/api/auth/[...nextauth]/route.ts	GET /api/auth/[...nextauth] POST /api/auth/[...nextauth]
+src/app/api/auth/federated-logout/route.ts	GET /api/auth/federated-logout
+src/app/api/bcp/health/route.ts	GET /api/bcp/health
+src/app/api/bcp/policy/route.ts	GET /api/bcp/policy
+src/app/api/build-info/route.ts	GET /api/build-info
+src/app/api/campaigns/[id]/actions/route.ts	POST /api/campaigns/[id]/actions
+src/app/api/campaigns/[id]/bulk-runs/[runId]/resume/route.ts	POST /api/campaigns/[id]/bulk-runs/[runId]/resume
+src/app/api/campaigns/[id]/bulk-runs/route.ts	GET /api/campaigns/[id]/bulk-runs
+src/app/api/campaigns/[id]/duplicate/route.ts	POST /api/campaigns/[id]/duplicate
+src/app/api/campaigns/[id]/journey/route.ts	GET /api/campaigns/[id]/journey
+src/app/api/campaigns/[id]/route.ts	GET /api/campaigns/[id] PUT /api/campaigns/[id]
+src/app/api/campaigns/[id]/sends/route.ts	GET /api/campaigns/[id]/sends
+src/app/api/campaigns/cadences/route.ts	GET /api/campaigns/cadences
+src/app/api/campaigns/guardrails/route.ts	GET /api/campaigns/guardrails
+src/app/api/campaigns/planning/route.ts	GET /api/campaigns/planning
+src/app/api/campaigns/route.ts	GET /api/campaigns POST /api/campaigns
+src/app/api/campaigns/templates/route.ts	GET /api/campaigns/templates
+src/app/api/campaigns/triggers/route.ts	GET /api/campaigns/triggers
+src/app/api/catalog/governance/route.ts	GET /api/catalog/governance
+src/app/api/catalog/graph/route.ts	GET /api/catalog/graph
+src/app/api/catalog/health/route.ts	GET /api/catalog/health
+src/app/api/catalog/openapi/[service]/route.ts	GET /api/catalog/openapi/[service]
+src/app/api/catalog/services/route.ts	GET /api/catalog/services
+src/app/api/closings/runs/[runId]/failures/route.ts	GET /api/closings/runs/[runId]/failures
+src/app/api/closings/runs/latest/route.ts	GET /api/closings/runs/latest
+src/app/api/closings/runs/route.ts	GET /api/closings/runs POST /api/closings/runs
+src/app/api/cluster/topology/route.ts	GET /api/cluster/topology
+src/app/api/communication/personas/[personaId]/route.ts	GET /api/communication/personas/[personaId]
+src/app/api/communication/personas/route.ts	GET /api/communication/personas
+src/app/api/compliance/ask/route.ts	POST /api/compliance/ask
+src/app/api/compliance/controls/route.ts	GET /api/compliance/controls
+src/app/api/compliance/mcp/route.ts	POST /api/compliance/mcp
+src/app/api/compliance/trace/route.ts	GET /api/compliance/trace
+src/app/api/context/aml-cases/[id]/route.ts	GET /api/context/aml-cases/[id]
+src/app/api/context/assignments/[id]/route.ts	DELETE /api/context/assignments/[id] PATCH /api/context/assignments/[id]
+src/app/api/context/assignments/pending/route.ts	GET /api/context/assignments/pending
+src/app/api/context/assignments/route.ts	GET /api/context/assignments POST /api/context/assignments
+src/app/api/context/authorizations/[id]/route.ts	GET /api/context/authorizations/[id]
+src/app/api/context/complaints/[reference]/route.ts	GET /api/context/complaints/[reference]
+src/app/api/context/incidents/[reference]/impact/route.ts	GET /api/context/incidents/[reference]/impact
+src/app/api/customer-360/[partyId]/graph/route.ts	GET /api/customer-360/[partyId]/graph
+src/app/api/customer-360/[partyId]/route.ts	GET /api/customer-360/[partyId]
+src/app/api/delegation-role-presets/[id]/route.ts	DELETE /api/delegation-role-presets/[id] PUT /api/delegation-role-presets/[id]
+src/app/api/delegation-role-presets/route.ts	GET /api/delegation-role-presets POST /api/delegation-role-presets
+src/app/api/delegations/[id]/audit/route.ts	GET /api/delegations/[id]/audit
+src/app/api/delegations/[id]/route.ts	GET /api/delegations/[id]
+src/app/api/delegations/approvals/[id]/route.ts	GET /api/delegations/approvals/[id]
+src/app/api/delegations/check/route.ts	POST /api/delegations/check
+src/app/api/delegations/effective-access/[partyId]/route.ts	GET /api/delegations/effective-access/[partyId]
+src/app/api/delegations/mcp-channel/operator/[...path]/route.ts	GET /api/delegations/mcp-channel/operator/[...path] POST /api/delegations/mcp-channel/operator/[...path]
+src/app/api/delegations/mcp-channel/route.ts	GET /api/delegations/mcp-channel
+src/app/api/delegations/mcp-channel/verification/route.ts	GET /api/delegations/mcp-channel/verification
+src/app/api/delegations/party/[partyId]/route.ts	GET /api/delegations/party/[partyId]
+src/app/api/delegations/projection-health/route.ts	GET /api/delegations/projection-health
+src/app/api/devops/decide/route.ts	POST /api/devops/decide
+src/app/api/devops/dora/route.ts	GET /api/devops/dora
+src/app/api/devops/gate-catalog/route.ts	GET /api/devops/gate-catalog
+src/app/api/devops/gate-health/route.ts	GET /api/devops/gate-health
+src/app/api/devops/insights/route.ts	GET /api/devops/insights
+src/app/api/disputes/route.ts	GET /api/disputes
+src/app/api/docs/[kind]/[service]/route.ts	GET /api/docs/[kind]/[service]
+src/app/api/domestic-payments/route.ts	GET /api/domestic-payments POST /api/domestic-payments
+src/app/api/entities/resolve/route.ts	GET /api/entities/resolve
+src/app/api/events/route.ts	GET /api/events
+src/app/api/factoring/companies/[partyId]/route.ts	GET /api/factoring/companies/[partyId]
+src/app/api/feedback/screen-feedback/route.ts	GET /api/feedback/screen-feedback
+src/app/api/finops/ai-costs/route.ts	GET /api/finops/ai-costs
+src/app/api/finops/allocation/route.ts	GET /api/finops/allocation
+src/app/api/finops/anomalies/route.ts	GET /api/finops/anomalies
+src/app/api/finops/costs/route.ts	GET /api/finops/costs
+src/app/api/finops/lifecycle/route.ts	GET /api/finops/lifecycle
+src/app/api/finops/resources/route.ts	GET /api/finops/resources
+src/app/api/finops/right-sizing/route.ts	GET /api/finops/right-sizing
+src/app/api/finops/tier-classifier/route.ts	GET /api/finops/tier-classifier
+src/app/api/flaky-test-hunter/findings/[id]/route.ts	GET /api/flaky-test-hunter/findings/[id]
+src/app/api/flaky-test-hunter/findings/route.ts	GET /api/flaky-test-hunter/findings
+src/app/api/flaky-test-hunter/trigger/route.ts	POST /api/flaky-test-hunter/trigger
+src/app/api/fx/history/[base]/[quote]/route.ts	GET /api/fx/history/[base]/[quote]
+src/app/api/fx/history/route.ts	GET /api/fx/history
+src/app/api/fx/rates/route.ts	GET /api/fx/rates
+src/app/api/fx/refresh/route.ts	POST /api/fx/refresh
+src/app/api/game/catalog/route.ts	GET /api/game/catalog PUT /api/game/catalog
+src/app/api/gate/[tool]/[[...uri]]/route.ts	DELETE /api/gate/[tool]/[[...uri]] GET /api/gate/[tool]/[[...uri]] HEAD /api/gate/[tool]/[[...uri]] OPTIONS /api/gate/[tool]/[[...uri]] PATCH /api/gate/[tool]/[[...uri]] POST /api/gate/[tool]/[[...uri]] PUT /api/gate/[tool]/[[...uri]]
+src/app/api/gate/route.ts	GET /api/gate
+src/app/api/governance/agent-identities/route.ts	GET /api/governance/agent-identities
+src/app/api/iaops/agents/[agentId]/route.ts	GET /api/iaops/agents/[agentId]
+src/app/api/iaops/cases/[caseId]/route.ts	GET /api/iaops/cases/[caseId]
+src/app/api/iaops/cases/route.ts	GET /api/iaops/cases
+src/app/api/iaops/flaky-test-hunter/trigger/route.ts	POST /api/iaops/flaky-test-hunter/trigger
+src/app/api/iaops/flaky-test-hunter/workflows/[workflowId]/route.ts	GET /api/iaops/flaky-test-hunter/workflows/[workflowId]
+src/app/api/iaops/governance/route.ts	GET /api/iaops/governance
+src/app/api/iaops/kill-switch/route.ts	GET /api/iaops/kill-switch
+src/app/api/iaops/rca/route.ts	POST /api/iaops/rca
+src/app/api/incentives/route.ts	GET /api/incentives
+src/app/api/infra/kafka-topics/route.ts	GET /api/infra/kafka-topics
+src/app/api/infra/lifecycle/route.ts	GET /api/infra/lifecycle
+src/app/api/infra/status/route.ts	GET /api/infra/status
+src/app/api/legal-funds/[[...segments]]/route.ts	POST /api/legal-funds/[[...segments]]
+src/app/api/legal-inbox/[[...segments]]/route.ts	GET /api/legal-inbox/[[...segments]] POST /api/legal-inbox/[[...segments]]
+src/app/api/legal-process/[[...segments]]/route.ts	GET /api/legal-process/[[...segments]] POST /api/legal-process/[[...segments]]
+src/app/api/legal-protected-accounts/[[...segments]]/route.ts	GET /api/legal-protected-accounts/[[...segments]] POST /api/legal-protected-accounts/[[...segments]]
+src/app/api/loyalty/party/[partyId]/route.ts	GET /api/loyalty/party/[partyId]
+src/app/api/loyalty/route.ts	GET /api/loyalty
+src/app/api/markets/ask/route.ts	POST /api/markets/ask
+src/app/api/markets/grants/propose/route.ts	POST /api/markets/grants/propose
+src/app/api/markets/grants/revoke/[grantId]/route.ts	POST /api/markets/grants/revoke/[grantId]
+src/app/api/onboarding/funnel-analytics/route.ts	GET /api/onboarding/funnel-analytics
+src/app/api/operational-resilience/evaluations/route.ts	GET /api/operational-resilience/evaluations POST /api/operational-resilience/evaluations
+src/app/api/parties/[id]/mcp-native-passkey-age-exception/route.ts	DELETE /api/parties/[id]/mcp-native-passkey-age-exception GET /api/parties/[id]/mcp-native-passkey-age-exception PUT /api/parties/[id]/mcp-native-passkey-age-exception
+src/app/api/parties/mcp-passkey-age-policy/route.ts	DELETE /api/parties/mcp-passkey-age-policy GET /api/parties/mcp-passkey-age-policy PUT /api/parties/mcp-passkey-age-policy
+src/app/api/platform-versions/route.ts	GET /api/platform-versions
+src/app/api/prod-readiness/route.ts	GET /api/prod-readiness
+src/app/api/product-catalog/[id]/activate/route.ts	POST /api/product-catalog/[id]/activate
+src/app/api/product-catalog/[id]/deactivate/route.ts	POST /api/product-catalog/[id]/deactivate
+src/app/api/product-catalog/[id]/route.ts	GET /api/product-catalog/[id] PUT /api/product-catalog/[id]
+src/app/api/product-catalog/fees/route.ts	GET /api/product-catalog/fees
+src/app/api/product-catalog/route.ts	GET /api/product-catalog POST /api/product-catalog
+src/app/api/prometheus/[...path]/route.ts	GET /api/prometheus/[...path]
+src/app/api/pyrra/summary/route.ts	GET /api/pyrra/summary
+src/app/api/quality-report/route.ts	GET /api/quality-report
+src/app/api/referral-programs/[id]/publish/route.ts	POST /api/referral-programs/[id]/publish
+src/app/api/referral-programs/drafts/route.ts	GET /api/referral-programs/drafts
+src/app/api/referral-programs/route.ts	GET /api/referral-programs POST /api/referral-programs
+src/app/api/regulatory/returns/[reportId]/route.ts	GET /api/regulatory/returns/[reportId]
+src/app/api/reporting/[queryId]/route.ts	GET /api/reporting/[queryId]
+src/app/api/reporting/route.ts	GET /api/reporting
+src/app/api/sanctions/approvals/[id]/route.ts	PATCH /api/sanctions/approvals/[id]
+src/app/api/sanctions/approvals/route.ts	GET /api/sanctions/approvals
+src/app/api/sanctions/checks/route.ts	GET /api/sanctions/checks
+src/app/api/sanctions/lists/[id]/refresh/route.ts	POST /api/sanctions/lists/[id]/refresh
+src/app/api/sanctions/lists/[id]/route.ts	PUT /api/sanctions/lists/[id]
+src/app/api/sanctions/lists/route.ts	GET /api/sanctions/lists POST /api/sanctions/lists
+src/app/api/sanctions/review/route.ts	POST /api/sanctions/review
+src/app/api/sanctions/screen/route.ts	POST /api/sanctions/screen
+src/app/api/sbom/cve/route.ts	GET /api/sbom/cve
+src/app/api/sbom/drift/route.ts	GET /api/sbom/drift
+src/app/api/sca/approvals/[id]/route.ts	GET /api/sca/approvals/[id] PATCH /api/sca/approvals/[id]
+src/app/api/security/incidents/route.ts	GET /api/security/incidents
+src/app/api/security/keys/algorithms/route.ts	GET /api/security/keys/algorithms
+src/app/api/security/keys/crypto/route.ts	GET /api/security/keys/crypto
+src/app/api/security/keys/explain/route.ts	POST /api/security/keys/explain
+src/app/api/security/keys/route.ts	GET /api/security/keys
+src/app/api/security/kpis/metrics/route.ts	GET /api/security/kpis/metrics
+src/app/api/security/kpis/route.ts	GET /api/security/kpis
+src/app/api/security/route.ts	GET /api/security
+src/app/api/security/vulns/findings/route.ts	GET /api/security/vulns/findings
+src/app/api/security/vulns/notes/route.ts	GET /api/security/vulns/notes
+src/app/api/security/vulns/summary/route.ts	GET /api/security/vulns/summary
+src/app/api/segments/[name]/[version]/preview/route.ts	GET /api/segments/[name]/[version]/preview
+src/app/api/segments/route.ts	GET /api/segments
+src/app/api/sepa-payments/route.ts	GET /api/sepa-payments POST /api/sepa-payments
+src/app/api/services/[name]/docs/[slug]/route.ts	GET /api/services/[name]/docs/[slug]
+src/app/api/services/[name]/docs/route.ts	GET /api/services/[name]/docs
+src/app/api/services/[name]/sbom/route.ts	GET /api/services/[name]/sbom
+src/app/api/services/config/route.ts	GET /api/services/config
+src/app/api/services/discovery/route.ts	GET /api/services/discovery
+src/app/api/services/governance/route.ts	GET /api/services/governance
+src/app/api/services/health/route.ts	GET /api/services/health
+src/app/api/settlements/[id]/route.ts	GET /api/settlements/[id]
+src/app/api/settlements/approvals/[id]/route.ts	GET /api/settlements/approvals/[id] PATCH /api/settlements/approvals/[id]
+src/app/api/svc/[service]/[...path]/route.ts	DELETE /api/svc/[service]/[...path] GET /api/svc/[service]/[...path] PATCH /api/svc/[service]/[...path] POST /api/svc/[service]/[...path] PUT /api/svc/[service]/[...path]
+src/app/api/telemetry/traces/route.ts	POST /api/telemetry/traces
+src/app/api/tempo/[...path]/route.ts	GET /api/tempo/[...path]
+src/app/api/temporal/status/route.ts	GET /api/temporal/status
+src/app/api/test-intelligence/agents/route.ts	GET /api/test-intelligence/agents POST /api/test-intelligence/agents
+src/app/api/test-intelligence/explain/route.ts	POST /api/test-intelligence/explain
+src/app/api/test-intelligence/route.ts	GET /api/test-intelligence
+src/app/api/test-results/route.ts	GET /api/test-results
+src/app/approvals/communication/page.tsx	/approvals/communication button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/approvals/delegation/[id]/page.tsx	/approvals/delegation/[id] button.onClick.inline
+src/app/approvals/page.tsx	/approvals ApprovalDecisionDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.load button.onClick.onCancel
+src/app/approvals/sca/[id]/page.tsx	/approvals/sca/[id]
+src/app/approvals/settlement/[id]/page.tsx	/approvals/settlement/[id]
+src/app/audit/page.tsx	/audit PartySearch.onSelect.inline button.onClick.inline button.onClick.inline button.onClick.inline tr.onClick.inline
+src/app/auth/error/page.tsx	/auth/error button.onClick.inline button.onClick.retry
+src/app/auth/forbidden/page.tsx	/auth/forbidden button.onClick.inline button.onClick.inline
+src/app/auth/login/page.tsx	/auth/login button.onClick.handleSignIn button.onClick.inline button.onClick.inline
+src/app/balance-sheet/curve-sets/[id]/page.tsx	/balance-sheet/curve-sets/[id]
+src/app/balance-sheet/curve-sets/page.tsx	/balance-sheet/curve-sets CurveUploadForm.onSubmit.upload button.onClick.inline
+src/app/balance-sheet/ledger-backfill/page.tsx	/balance-sheet/ledger-backfill button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/balance-sheet/ledger-backfill/voids/page.tsx	/balance-sheet/ledger-backfill/voids button.onClick.copy button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/balance-sheet/page.tsx	/balance-sheet
+src/app/balance-sheet/snapshots/[id]/capital/page.tsx	/balance-sheet/snapshots/[id]/capital
+src/app/balance-sheet/snapshots/[id]/irrbb/page.tsx	/balance-sheet/snapshots/[id]/irrbb button.onClick.inline form form.onSubmit.inline
+src/app/balance-sheet/snapshots/[id]/liquidity-forecast/page.tsx	/balance-sheet/snapshots/[id]/liquidity-forecast
+src/app/balance-sheet/snapshots/[id]/liquidity/page.tsx	/balance-sheet/snapshots/[id]/liquidity
+src/app/balance-sheet/snapshots/[id]/min-reserves/page.tsx	/balance-sheet/snapshots/[id]/min-reserves
+src/app/balance-sheet/snapshots/[id]/page.tsx	/balance-sheet/snapshots/[id]
+src/app/balance-sheet/snapshots/page.tsx	/balance-sheet/snapshots button.onClick.inline button.onClick.inline
+src/app/business-onboarding/page.tsx	/business-onboarding button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.loadHistory button.onClick.publish button.onClick.submit
+src/app/campaigns/[id]/page.tsx	/campaigns/[id] CampaignActionReviewDialog.onConfirm.inline button.onClick.duplicateAsDraft button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onCancel
+src/app/campaigns/new/page.tsx	/campaigns/new JourneyEditor.onSelect.setSelected button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.submit
+src/app/campaigns/page.tsx	/campaigns StageBoard.onSelect.setStateFilter button.onClick.inline
+src/app/campaigns/referrals/new/page.tsx	/campaigns/referrals/new form form.onSubmit.inline
+src/app/campaigns/referrals/page.tsx	/campaigns/referrals button.onClick.inline
+src/app/cards/[id]/page.tsx	/cards/[id] CardTransitionButtons.onSelect.onSelectTransition ConfirmTransitionDialog.onConfirm.inline button.onClick.reload
+src/app/cards/capabilities/page.tsx	/cards/capabilities
+src/app/cards/disputes/page.tsx	/cards/disputes CardPicker.onSelect.inline EvidenceButton.onSubmit.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/cards/page.tsx	/cards CardTransitionButtons.onSelect.inline ConfirmTransitionDialog.onConfirm.inline Link.onClick.inline button.onClick.clearFilters button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.reload td.onClick.inline tr.onClick.inline
+src/app/cards/tokens/page.tsx	/cards/tokens ActionButton.onClick.inline ActionButton.onClick.inline ActionButton.onClick.inline CardPicker.onSelect.inline button.onClick.onClick button.onClick.reload
+src/app/clearing/page.tsx	/clearing button.onClick.reload
+src/app/communication/[personaId]/page.tsx	/communication/[personaId] button.onClick.inline button.onClick.inline
+src/app/communication/edit/[personaKey]/page.tsx	/communication/edit/[personaKey] button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.saveDraft button.onClick.submitForReview
+src/app/communication/notification-templates/page.tsx	/communication/notification-templates button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/communication/page.tsx	/communication button.onClick.inline
+src/app/consents/page.tsx	/consents PartySearch.onSelect.onPartySelected button.onClick.inline button.onClick.inline
+src/app/customer-360/page.tsx	/customer-360 PartySearch.onSelect.load360
+src/app/dashboard/page.tsx	/dashboard button.onClick.load button.onClick.load
+src/app/day-end/page.tsx	/day-end ClosingTriggerReviewDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onCancel button.onClick.onToggle
+src/app/delegations/[id]/page.tsx	/delegations/[id]
+src/app/delegations/mcp-channel/page.tsx	/delegations/mcp-channel
+src/app/delegations/page.tsx	/delegations button.onClick.inline button.onClick.inline button.onClick.search
+src/app/devops/page.tsx	/devops RemediationReviewDialog.onConfirm.inline button.onClick.load
+src/app/devops/sdlc/cd/page.tsx	/devops/sdlc/cd
+src/app/devops/sdlc/ci/page.tsx	/devops/sdlc/ci
+src/app/devops/sdlc/page.tsx	/devops/sdlc button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/disputes/page.tsx	/disputes button.onClick.reload
+src/app/docs/adr/[slug]/page.tsx	/docs/adr/[slug]
+src/app/docs/adr/page.tsx	/docs/adr
+src/app/docs/api/page.tsx	/docs/api a.onClick.inline a.onClick.inline a.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline div.onClick.inline
+src/app/docs/auth-flow/page.tsx	/docs/auth-flow
+src/app/docs/bcp/page.tsx	/docs/bcp button.onClick.fetchHealth button.onClick.inline
+src/app/docs/bpmn/page.tsx	/docs/bpmn
+src/app/docs/changelog/[service]/page.tsx	/docs/changelog/[service]
+src/app/docs/cloud-architecture/page.tsx	/docs/cloud-architecture CloudNodeBox.onSelect.selectNode CloudNodeBox.onSelect.selectNode CloudNodeBox.onSelect.selectNode CloudNodeBox.onSelect.selectNode CloudNodeBox.onSelect.selectNode button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/docs/cluster/page.tsx	/docs/cluster button.onClick.inline button.onClick.inline button.onClick.load div.onClick.inline g.onClick.inline
+src/app/docs/compliance/page.tsx	/docs/compliance button.onClick.inline button.onClick.inline
+src/app/docs/control-tower/page.tsx	/docs/control-tower
+src/app/docs/customer-app/page.tsx	/docs/customer-app LensChip.onClick.inline LensChip.onClick.inline button.onClick.onClick
+src/app/docs/document-management/page.tsx	/docs/document-management
+src/app/docs/flags/page.tsx	/docs/flags
+src/app/docs/identity-dedup/page.tsx	/docs/identity-dedup
+src/app/docs/lineage/page.tsx	/docs/lineage button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load g.onClick.inline
+src/app/docs/markets/page.tsx	/docs/markets
+src/app/docs/mcp-channel/page.tsx	/docs/mcp-channel
+src/app/docs/page.tsx	/docs
+src/app/docs/qrlesspay-readiness/page.tsx	/docs/qrlesspay-readiness
+src/app/docs/qrlesspay/page.tsx	/docs/qrlesspay button.onClick.inline
+src/app/docs/release-notes/[service]/page.tsx	/docs/release-notes/[service]
+src/app/docs/sensors/environment/page.tsx	/docs/sensors/environment
+src/app/docs/sensors/motion/page.tsx	/docs/sensors/motion
+src/app/docs/sensors/page.tsx	/docs/sensors
+src/app/docs/sensors/privacy/page.tsx	/docs/sensors/privacy
+src/app/docs/sensors/proximity/page.tsx	/docs/sensors/proximity
+src/app/docs/sensors/shortcuts/page.tsx	/docs/sensors/shortcuts
+src/app/docs/service-map/page.tsx	/docs/service-map TierChip.onClick.inline button.onClick.c.toggle button.onClick.checkHealth button.onClick.inline g.onClick.inline g.onClick.onClick
+src/app/docs/spayd-uri/page.tsx	/docs/spayd-uri button.onClick.inline
+src/app/docs/threat-models/[service]/page.tsx	/docs/threat-models/[service]
+src/app/docs/threat-models/page.tsx	/docs/threat-models
+src/app/docs/zero-trust/page.tsx	/docs/zero-trust
+src/app/document-templates/page.tsx	/document-templates PartySearch.onSelect.inline button.onClick.discardEditor button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.lookup button.onClick.openCreateModal button.onClick.openPreviewInNewWindow button.onClick.requestEditorClose button.onClick.requestEditorClose form form.onSubmit.handleSave
+src/app/error.tsx	button.onClick.inline
+src/app/factoring/invoices/[id]/page.tsx	/factoring/invoices/[id] button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.refreshNow form form.onSubmit.submit
+src/app/factoring/page.tsx	/factoring button.onClick.inline button.onClick.inline
+src/app/feedback/page.tsx	/feedback button.onClick.inline
+src/app/fees/page.tsx	/fees button.onClick.inline
+src/app/finops/allocation/page.tsx	/finops/allocation button.onClick.load
+src/app/finops/page.tsx	/finops button.onClick.load button.onClick.resource.reload
+src/app/fraud/page.tsx	/fraud button.onClick.load
+src/app/fx/page.tsx	/fx button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.loadData button.onClick.saveMargin
+src/app/global-error.tsx	button.onClick.reset
+src/app/iaops/IAOpsDashboard.tsx	button.onClick.inline button.onClick.load button.onClick.submitRca details.onClick.inline
+src/app/iaops/agents/[agentId]/page.tsx	/iaops/agents/[agentId]
+src/app/iaops/cases/[caseId]/page.tsx	/iaops/cases/[caseId] button.onClick.inline
+src/app/iaops/cases/page.tsx	/iaops/cases button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/iaops/costs/page.tsx	/iaops/costs
+src/app/iaops/flaky-test-hunter/[id]/page.tsx	/iaops/flaky-test-hunter/[id]
+src/app/iaops/flaky-test-hunter/page.tsx	/iaops/flaky-test-hunter button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/iaops/governance/page.tsx	/iaops/governance
+src/app/iaops/investigation/page.tsx	/iaops/investigation
+src/app/iaops/merge-history/page.tsx	/iaops/merge-history
+src/app/iaops/page.tsx	/iaops
+src/app/identity-cases/page.tsx	/identity-cases IdentityDecisionReviewDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.onCancel
+src/app/infrastructure/page.tsx	/infrastructure button.onClick.load
+src/app/infrastructure/topology/page.tsx	/infrastructure/topology button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load g.onClick.inline
+src/app/interest/page.tsx	/interest button.onClick.requestReload
+src/app/kyc/page.tsx	/kyc PartySearch.onSelect.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/ledger/page.tsx	/ledger button.onClick.inline button.onClick.loadMore button.onClick.search
+src/app/legal-process/cases/page.tsx	/legal-process/cases LegalCaseInstrumentForm.onSubmit.inline LegalCaseInstrumentForm.onSubmit.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.inline
+src/app/legal-process/connectors/page.tsx	/legal-process/connectors button.onClick.inline
+src/app/legal-process/funds-release/page.tsx	/legal-process/funds-release button.onClick.inline button.onClick.inline
+src/app/legal-process/inbox/page.tsx	/legal-process/inbox button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.inline
+src/app/legal-process/page.tsx	/legal-process
+src/app/legal-process/protected-accounts/page.tsx	/legal-process/protected-accounts button.onClick.inline button.onClick.inline form form form form.onSubmit.inline form.onSubmit.inline form.onSubmit.inline
+src/app/legal-process/replies/page.tsx	/legal-process/replies button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.inline
+src/app/lending/applications/[id]/page.tsx	/lending/applications/[id] button.onClick.inline
+src/app/lending/compliance-packs/page.tsx	/lending/compliance-packs button.onClick.closeReview button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/lending/decline-reviews/page.tsx	/lending/decline-reviews button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/lending/page.tsx	/lending button.onClick.inline button.onClick.inline button.onClick.load
+src/app/lending/risk/page.tsx	/lending/risk button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load
+src/app/loyalty/game/CourseContents.tsx	button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/loyalty/game/ScenePreview.tsx	SpriteTag.onClick.inline button.onClick.inline
+src/app/loyalty/game/page.tsx	/loyalty/game CourseContents.onSelect.inline ScenePreview.onSelect.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/loyalty/page.tsx	/loyalty PartySearch.onSelect.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/markets/grants/[grantId]/page.tsx	/markets/grants/[grantId]
+src/app/markets/grants/new/page.tsx	/markets/grants/new
+src/app/markets/grants/page.tsx	/markets/grants form form.onSubmit.inline
+src/app/merchants/page.tsx	/merchants MerchantRemovalDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onCancel button.onClick.onConfirm button.onClick.onSave button.onClick.save
+src/app/notifications/page.tsx	/notifications
+src/app/observability/page.tsx	/observability button.onClick.load
+src/app/observability/stack/page.tsx	/observability/stack
+src/app/observability/traces/page.tsx	/observability/traces button.onClick.inline button.onClick.loadTraces
+src/app/onboarding/analytics/page.tsx	/onboarding/analytics button.onClick.load button.onClick.load button.onClick.load
+src/app/onboarding/page.tsx	/onboarding button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onClose button.onClick.refresh tr.onClick.inline
+src/app/operational-resilience/page.tsx	/operational-resilience button.onClick.inline form form form.onSubmit.evaluate form.onSubmit.submit
+src/app/page.tsx	/
+src/app/parties/[id]/page.tsx	/parties/[id] button.onClick.clearReveal button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.retry button.onClick.retrySubmit button.onClick.sendMessage form form.onSubmit.inline
+src/app/parties/new/page.tsx	/parties/new form form.onSubmit.submit
+src/app/parties/page.tsx	/parties button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/payments/[id]/page.tsx	/payments/[id] button.onClick.inline button.onClick.inline
+src/app/payments/page.tsx	/payments button.onClick.handleLoadMorePayments button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.loadSct button.onClick.loadSct button.onClick.returnToPaymentForm form form form.onSubmit.handleDomesticCreate form.onSubmit.handleSepaCreate tr.onClick.inline
+src/app/pension/annuity/page.tsx	/pension/annuity button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.register
+src/app/pension/applications/[id]/page.tsx	/pension/applications/[id]
+src/app/pension/contracts/[id]/page.tsx	/pension/contracts/[id] button.onClick.inline
+src/app/pension/contributions/page.tsx	/pension/contributions
+src/app/pension/funds/page.tsx	/pension/funds button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.calculate
+src/app/pension/holdings/page.tsx	/pension/holdings PartySearch.onSelect.inline button.onClick.inline
+src/app/pension/incentives/page.tsx	/pension/incentives PartySearch.onSelect.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form form.onSubmit.submit form.onSubmit.submit
+src/app/pension/mandates/page.tsx	/pension/mandates
+src/app/pension/page.tsx	/pension PartySearch.onSelect.inline button.onClick.inline button.onClick.inline form form.onSubmit.open
+src/app/pension/payouts/page.tsx	/pension/payouts
+src/app/pension/queues/page.tsx	/pension/queues
+src/app/pension/strategies/page.tsx	/pension/strategies button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.propose
+src/app/pid/page.tsx	/pid button.onClick.inline button.onClick.inline button.onClick.inline form form form.onSubmit.handleSubmit form.onSubmit.submitLookup
+src/app/privacy/PrivacyContent.tsx	button.onClick.inline
+src/app/privacy/page.tsx	/privacy
+src/app/product-catalog/page.tsx	/product-catalog button.onClick.confirmLifecycleChange button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load button.onClick.onClose button.onClick.onToggleStatus form form.onSubmit.handleSave td.onClick.inline tr.onClick.inline
+src/app/product-studio/page.tsx	/product-studio button.onClick.addRelationship button.onClick.createDraft button.onClick.createOffering button.onClick.createSpecification button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.publish button.onClick.reloadDraftFromServer button.onClick.saveDraft
+src/app/product-studio/passport-grants/page.tsx	/product-studio/passport-grants
+src/app/r/[token]/page.tsx	/r/[token]
+src/app/regulatory/obligations/page.tsx	/regulatory/obligations
+src/app/regulatory/page.tsx	/regulatory button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/regulatory/statutory-returns/page.tsx	/regulatory/statutory-returns button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
+src/app/regulatory/submissions/page.tsx	/regulatory/submissions RegisterTable.onSelect.setSelected button.onClick.exportCsv button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onClose form form.onSubmit.inline
+src/app/reporting/page.tsx	/reporting button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/sanctions/page.tsx	/sanctions SanctionsApprovalDecisionDialog.onConfirm.inline SanctionsListChangeDialog.onConfirm.inline button.onClick.handleRefresh button.onClick.handleRefreshAll button.onClick.handleScreen button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.loadChecks button.onClick.save
+src/app/sdd/page.tsx	/sdd button.onClick.load
+src/app/security/excellence/page.tsx	/security/excellence button.onClick.inline
+src/app/security/incidents/page.tsx	/security/incidents button.onClick.clearFilters button.onClick.clearFilters button.onClick.inline
+src/app/security/keys/page.tsx	/security/keys button.onClick.inline button.onClick.inline
+src/app/security/page.tsx	/security button.onClick.inline button.onClick.load tr.onClick.inline
+src/app/security/vulnerabilities/page.tsx	/security/vulnerabilities VulnZoneMap.onSelect.setZone
+src/app/segments/new/page.tsx	/segments/new form form.onSubmit.inline
+src/app/segments/page.tsx	/segments AudienceApprovalDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onCancel
+src/app/sepa-instant/page.tsx	/sepa-instant
+src/app/services/[name]/docs/[[...slug]]/page.tsx	/services/[name]/docs/[[...slug]]
+src/app/services/page.tsx	/services
+src/app/settings/page.tsx	/settings
+src/app/settlements/[id]/page.tsx	/settlements/[id]
+src/app/settlements/page.tsx	/settlements form form.onSubmit.inline
+src/app/standing-orders/page.tsx	/standing-orders button.onClick.reload
+src/app/swift/[id]/page.tsx	/swift/[id] button.onClick.inline button.onClick.inline
+src/app/swift/page.tsx	/swift button.onClick.reload tr.onClick.inline
+src/app/system/agent/page.tsx	/system/agent button.onClick.loadTools button.onClick.loadTools button.onClick.onToggle button.onClick.run
+src/app/system/config/page.tsx	/system/config button.onClick.inline button.onClick.inline
+src/app/system/health/page.tsx	/system/health button.onClick.inline
+src/app/system/inventory/page.tsx	/system/inventory button.onClick.inline button.onClick.inline
+src/app/system/legal-elevation/page.tsx	/system/legal-elevation AdminElevationRequest.onSubmit.submit
+src/app/system/readiness/page.tsx	/system/readiness button.onClick.inline button.onClick.inline
+src/app/system/tests/mobile/page.tsx	/system/tests/mobile
+src/app/system/tests/page.tsx	/system/tests button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load
+src/app/system/tests/web/page.tsx	/system/tests/web
+src/app/temporal/flow/page.tsx	/temporal/flow button.onClick.inline button.onClick.load
+src/app/temporal/page.tsx	/temporal button.onClick.inline button.onClick.load
+src/app/tools/posture-reports/findings/[id]/page.tsx	/tools/posture-reports/findings/[id]
+src/app/tools/posture-reports/findings/page.tsx	/tools/posture-reports/findings
+src/app/tools/posture-reports/matrix/download/route.ts	GET /tools/posture-reports/matrix/download
+src/app/tools/posture-reports/matrix/page.tsx	/tools/posture-reports/matrix
+src/app/tools/posture-reports/page.tsx	/tools/posture-reports
+src/app/transactions/page.tsx	/transactions PartySearch.onSelect.inline button.onClick.clearFilters button.onClick.clearSearchCriteria button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/treasury/approvals/page.tsx	/treasury/approvals button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/treasury/counterparties/page.tsx	/treasury/counterparties button.onClick.inline
+src/app/treasury/deals/[id]/page.tsx	/treasury/deals/[id] button.onClick.inline button.onClick.inline
+src/app/treasury/deals/new/page.tsx	/treasury/deals/new button.onClick.inline button.onClick.inline
+src/app/treasury/deals/page.tsx	/treasury/deals button.onClick.inline button.onClick.inline
+src/app/treasury/limits/page.tsx	/treasury/limits button.onClick.inline
+src/app/treasury/nostro/page.tsx	/treasury/nostro button.onClick.inline button.onClick.inline button.onClick.inline
+src/app/treasury/page.tsx	/treasury
+src/app/treasury/positions/page.tsx	/treasury/positions button.onClick.inline button.onClick.inline
+src/components/agent/AgentDock.tsx	button.onClick.inline button.onClick.inline button.onClick.send
+src/components/agent/AgentInsightsPanel.tsx	button.onClick.inline button.onClick.inline
+src/components/agent/OperatorNavigation.tsx	button.onClick.inline form form.onSubmit.submit
+src/components/agent/OperatorQuery.tsx	form form.onSubmit.run
+src/components/agent/OperatorToolCatalog.tsx	button.onClick.discover button.onClick.inline
+src/components/aml/AmlFourEyesPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/approvals/OperatorApprovalWorkbench.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.reload
+src/components/auth/StepUpPrompt.tsx	button.onClick.onCancel button.onClick.onConfirm
+src/components/balance-sheet/CategoryTable.tsx	button.onClick.inline
+src/components/balance-sheet/CurveUploadForm.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/balance-sheet/InstrumentsPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/balance-sheet/RunContext.tsx	button.onClick.copy
+src/components/campaigns/JourneyEditor.tsx	button.onClick.onAddDecision g.onClick.inline g.onClick.inline g.onClick.onAdd
+src/components/campaigns/JourneyRecipePicker.tsx	button.onClick.inline
+src/components/campaigns/StepEditor.tsx	button.onClick.inline button.onClick.inline button.onClick.onClose
+src/components/cards/CardControlsPanel.tsx	button.onClick.inline button.onClick.inline
+src/components/cards/CardLimitsPanel.tsx	button.onClick.inline
+src/components/cards/CardOperationFeedback.tsx	button.onClick.onDismiss
+src/components/cards/CardPicker.tsx	button.onClick.inline
+src/components/cards/CardTransitionButtons.tsx	button.onClick.inline
+src/components/cards/ConfirmTransitionDialog.tsx	button.onClick.inline button.onClick.onCancel
+src/components/cards/IssueCardDialog.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onClose
+src/components/closings/CloseReadinessPanel.tsx	button.onClick.inline
+src/components/closings/DayCloseParticipantsPanel.tsx	button.onClick.inline
+src/components/closings/RegulatoryPeriodPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/communication/UiMessageEditor.tsx	button.onClick.inline
+src/components/context/AmlCaseInvestigation.tsx	button.onClick.inline form form.onSubmit.inline
+src/components/context/AuthorityHistoryInvestigation.tsx	button.onClick.inline form form.onSubmit.load
+src/components/context/ComplaintContextInvestigation.tsx	form form.onSubmit.investigate g.onClick.inline
+src/components/context/ContextAssignmentAdministration.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.propose
+src/components/context/IncidentImpactInvestigation.tsx	form form.onSubmit.load
+src/components/delegations/CoverageProbe.tsx	button.onClick.run
+src/components/delegations/DelegationAuditTimeline.tsx	button.onClick.inline button.onClick.retry
+src/components/delegations/McpOperatorConsole.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form form form.onSubmit.find form.onSubmit.revoke form.onSubmit.submit
+src/components/delegations/RoleCatalog.tsx	DeleteRoleDialog.onConfirm.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onConfirm
+src/components/devops/GateCatalogExplorer.tsx	button.onClick.inline button.onClick.inline
+src/components/devops/MergeTrainJourney.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/devops/QualityGateHealthPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/devops/RemediationReviewDialog.tsx	button.onClick.onConfirm
+src/components/devops/TrainScene.tsx	button.onClick.inline
+src/components/docs/BpmnView.tsx	button.onClick.checkServices button.onClick.inline
+src/components/docs/MarketsAsk.tsx	button.onClick.inline
+src/components/docs/McpChannelExplainer.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/docs/PrintDocumentButton.tsx	button.onClick.inline
+src/components/docs/ProcessView.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/docs/SketchButton.tsx	button.onClick.inline
+src/components/docs/SketchEditor.tsx	button.onClick.close
+src/components/factoring/InvoiceList.tsx	button.onClick.inline form form.onSubmit.submit
+src/components/factoring/Limits.tsx	button.onClick.inline
+src/components/factoring/MatchDrawer.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onTake
+src/components/factoring/NewInvoice.tsx	button.onClick.inline form form.onSubmit.inline
+src/components/factoring/Payments.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
+src/components/factoring/PortfolioOverview.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onPayments
+src/components/factoring/reviews/LimitReviews.tsx	button.onClick.inline button.onClick.inline button.onClick.refresh
+src/components/factoring/reviews/ReviewDrawer.tsx	form form.onSubmit.inline
+src/components/factoring/shared.tsx	button.onClick.onClose button.onClick.onRetry
+src/components/finops/ServerlessLegend.tsx	button.onClick.inline
+src/components/flow/StageBoard.tsx	button.onClick.inline g.onClick.inline
+src/components/fx/FxTrendChart.tsx	button.onClick.inline
+src/components/infra/LifecycleStrip.tsx	button.onClick.planUpgrade
+src/components/insights/ContextualInsights.tsx	button.onClick.inline button.onClick.inline
+src/components/kyc/PartyLookup.tsx	button.onClick.inline button.onClick.inline
+src/components/layout/AppShell.tsx	button.onClick.inline
+src/components/layout/Header.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onMenuToggle button.onClick.pinCurrentView button.onClick.toggleTheme form form.onSubmit.inline
+src/components/layout/Sidebar.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.preferences.toggleCompact
+src/components/legal/AdminElevationApprovals.tsx	button.onClick.inline button.onClick.inline
+src/components/legal/AdminElevationBanner.tsx	button.onClick.inline
+src/components/legal/AdminElevationRequest.tsx	form form.onSubmit.inline
+src/components/legal/ClientDocumentHandOver.tsx	form form.onSubmit.inline
+src/components/legal/ClientDocuments.tsx	button.onClick.inline button.onClick.inline button.onClick.onClose form form.onSubmit.inline
+src/components/legal/LegalCaseEvidencePicker.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/legal/LegalCaseInstrumentForm.tsx	LegalCaseEvidencePicker.onSelect.setReceipt button.onClick.inline button.onClick.inline form form.onSubmit.submit
+src/components/legal/LegalDetailDrawer.tsx	button.onClick.onClose
+src/components/legal/ReceiptTriage.tsx	form form form.onSubmit.inline form.onSubmit.inline
+src/components/lending/CreditOfficerCopilot.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/lending/OriginationPipeline.tsx	button.onClick.inline g.onClick.inline
+src/components/lending/risk/PolicyRevisions.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.inline
+src/components/markets/GrantForms.tsx	form form form.onSubmit.inline form.onSubmit.inline
+src/components/notifications/NotificationsPage.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.refresh
+src/components/observability/OperationalEvidence.tsx	button.onClick.load
+src/components/parties/McpPasskeyAgeException.tsx	button.onClick.inline form form.onSubmit.save
+src/components/party/CustomerContextGraph.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline g.onClick.inline g.onClick.inline
+src/components/party/PartySearch.tsx	button.onClick.inline button.onClick.run
+src/components/passport-admission/SimulationExplanation.tsx	button.onClick.inline
+src/components/passport-grants/PassportGrantList.tsx	button.onClick.inline button.onClick.inline button.onClick.inline form form form form.onSubmit.inline form.onSubmit.inline form.onSubmit.inline
+src/components/passport-grants/PassportSimulator.tsx	form form.onSubmit.inline
+src/components/pension/PensionQueue.tsx	button.onClick.inline button.onClick.inline
+src/components/product-studio/BehaviouralDiffPanel.tsx	button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/product-studio/ProductIrEditor.tsx	button.onClick.inline button.onClick.inline
+src/components/product-studio/SignedPublishPanel.tsx	StepUpPrompt.onConfirm.inline button.onClick.inline button.onClick.inline
+src/components/regulatory/RegulatoryObligations.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.resetFilters
+src/components/regulatory/ReportFormView.tsx	button.onClick.inline button.onClick.inline
+src/components/reporting/WarehouseDashboard.tsx	button.onClick.inline
+src/components/sanctions/SanctionsApprovalDecisionDialog.tsx	button.onClick.inline button.onClick.onCancel
+src/components/sanctions/SanctionsListChangeDialog.tsx	button.onClick.onCancel button.onClick.onConfirm
+src/components/sbom/SbomViewer.tsx	a.onClick.inline button.onClick.inline
+src/components/search/CommandPalette.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onClose div.onClick.inline
+src/components/security/KeyCustodianExplain.tsx	button.onClick.inline
+src/components/security/VulnZones.tsx	UnplacedRoom.onSelect.inline button.onClick.inline g.onClick.inline g.onClick.onSelect
+src/components/settings/AccessPreview.tsx	button.onClick.inline button.onClick.inline
+src/components/settlement/SettlementStatusPanel.tsx	button.onClick.reload
+src/components/testing/TestAgentPanel.tsx	button.onClick.inline
+src/components/testing/TestIntelligenceFlow.tsx	button.onClick.inline
+src/components/testing/workspace/ExpertEvidenceMatrix.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.onClose
+src/components/testing/workspace/FullTestReportPanel.tsx	button.onClick.inline
+src/components/testing/workspace/TestAttentionList.tsx	button.onClick.inline button.onClick.inline
+src/components/testing/workspace/TestCaseDetail.tsx	button.onClick.inline button.onClick.onBack
+src/components/testing/workspace/TestIntelligenceWorkspace.tsx	button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline
+src/components/ui/HumanReference.tsx	button.onClick.inline
+src/components/ui/LoadMoreControl.tsx	button.onClick.onLoadMore
+src/components/ui/Tabs.tsx	button.onClick.inline
+src/components/workqueue/AssignmentControl.tsx	form form.onSubmit.inline
+src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.review.open admin.transactions.queue
+src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.record admin.ui.search

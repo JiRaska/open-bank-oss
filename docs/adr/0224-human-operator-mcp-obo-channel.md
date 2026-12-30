@@ -170,14 +170,53 @@ edits. No arbitrary URL, DOM command or generic proxy. D3 dispositions bind to
 the reviewed version and expire on change. Reconcile ambiguous outcomes by
 idempotency key before retry. Correlate actual outcomes under ADR-0226.
 
+### Embedded operator contract
+
+System → Agent hosts the operator panel when the embedded OBO channel is
+enabled. The same-origin JSON-RPC endpoint `/api/agent/admin-mcp` reserves
+`admin.*` for local presentation. It authenticates the UI session, checks
+the operator permission and resolves the catalog again on selection. A local
+result prepares a link. The operator clicks in this tab and the target page
+loads through its normal access checks. These steps do not read case data on
+behalf of a model. A filter applies to the loaded table, with a visible reset.
+The AML register and dispute portfolio keep their original snapshot totals.
+
+| Tool | Operator outcome |
+| --- | --- |
+| `admin.ui.search` | Search Czech or English navigation within the caller's visible destinations |
+| `admin.ui.navigate` | Resolve an internal catalog destination for review |
+| `admin.ui.record` | Select a reviewed record kind and a UUID within the operator's destinations |
+| `admin.accounts.queue` | Prepare account status and type in the saved view |
+| `admin.transactions.queue` | Prepare transaction status and type in the saved view |
+| `admin.aml.queue` | Select status, risk, assignment and ordering in the register |
+| `admin.aml.case` | Open one case by validated UUID |
+| `admin.disputes.queue` | Filter the disputes portfolio by status and service deadline |
+
+Service tool requests continue through the existing OBO relay. Discover
+under the current operator and execute reviewed reads explicitly. A change
+of operator or roles discards the catalog, form and results. The authority
+for downstream calls remains with the service. Existing approval pages
+own the final human disposition. Track runtime evidence and the remaining
+workflow mappings in #20857.
+
 ### Delivery check
 
-Run `npm test -- src/test/operator-tool-catalog.test.tsx` in openbank-admin-ui.
-Expect no request on mount, one OBO list on demand, local search and no
-fallback on failure. This tests discovery only. Before expanding, measure
-cold and warm list p95/p99, PDP calls per request, cache size, response bytes
-and throttling at target concurrency. PolicyFilteredToolCatalog evaluates
-each candidate on a miss. Require bounded fan-out or batch evaluation before
-fleet expansion. Do not cache authorization for execution. Roll back the
-panel independently of the agent console. Runtime parity and load evidence
-remain outstanding.
+In openbank-admin-ui run `npm test -- src/test/operator-tool-catalog.test.tsx
+src/test/operator-navigation.test.tsx src/test/obo-mcp-relay.test.ts
+src/test/admin-mcp-route.test.ts src/test/operator-workflows.test.ts`.
+Expect discovery on demand, typed calls, cancellation on identity change,
+denied navigation outside the catalog and independent workflow validation.
+
+Run `node scripts/admin-mcp-coverage.mjs --csv` to enumerate static evidence.
+The pretest hook checks the reviewed surface against the source tree. Review
+changes to pages, handlers, controls and registry declarations before running
+`node scripts/admin-mcp-coverage.mjs --update`. Static markers can represent
+several workflows or miss an indirect call. They require separate role parity
+evidence. The hook checks drift, while runtime verification tracks delivery.
+
+Before fleet rollout, measure cold and warm list p95/p99, PDP calls per
+request, cache size, response bytes and throttling at target concurrency.
+PolicyFilteredToolCatalog evaluates each candidate on a miss. Require bounded
+fan-out or batch evaluation before fleet expansion. Roll back by disabling
+the embedded profile and reverting the panels. Runtime parity and load
+evidence remain outstanding.

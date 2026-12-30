@@ -147,3 +147,51 @@ describe('obo-mcp relay (ADR-0224 D4 + D2)', () => {
     expect(res.status).toBe(502)
   })
 })
+
+describe('operator relay resource limits', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.stubEnv('OBO_MCP_ENABLED', 'true')
+    vi.mocked(auth).mockResolvedValue(SESSION as never)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('uses a single deadline across exchange, binding and relay', async () => {
+    const { POST } = await route()
+    const fetches = fetchMockSequence()
+    vi.stubGlobal('fetch', fetches)
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    expect((await POST(req())).status).toBe(200)
+    expect(timeout).toHaveBeenCalledWith(10_000)
+    const signals = fetches.mock.calls.map(([, options]) => options.signal)
+    expect(signals).toHaveLength(4)
+    expect(signals[0]).toBeDefined()
+    expect(new Set(signals).size).toBe(1)
+  })
+
+  it('evicts the oldest live entry when the cache is full', async () => {
+    const { POST } = await route()
+    const token = fakeOboToken()
+    let exchanges = 0
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/token')) {
+        exchanges++
+        return Response.json({ access_token: token })
+      }
+      return Response.json({ id: 'sess' })
+    })
+    async function relay(id: number) {
+      vi.mocked(auth).mockResolvedValue({ user: { ...SESSION.user, accessToken: 'subject-' + id } } as never)
+      expect((await POST(req())).status).toBe(200)
+    }
+    for (let i = 0; i <= 1000; i++) await relay(i)
+    await relay(1000)
+    expect(exchanges).toBe(1001)
+    await relay(0)
+    expect(exchanges).toBe(1002)
+  }, 30000)
+})

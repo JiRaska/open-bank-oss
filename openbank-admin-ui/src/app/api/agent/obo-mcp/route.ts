@@ -29,6 +29,7 @@ const MCP_AUDIENCE = process.env.OBO_MCP_AUDIENCE || 'openbank-mcp-service'
 const ENABLED = process.env.OBO_MCP_ENABLED === 'true'
 const EXPIRY_SKEW_MS = 30_000
 const CACHE_MAX_ENTRIES = 1000
+const UPSTREAM_DEADLINE_MS = 10_000
 
 function mcpUrl(): string {
   if (process.env.SERVICES_HOST === 'container') {
@@ -59,11 +60,12 @@ function tokenJti(token: string): string {
 // ADR-0224 D2 wiring: a fresh OBO token always comes with a fresh session row — created by the
 // operator's own bearer (ceiling = the operator's roles), then bound to the exchanged token's
 // jti so mcp-service can validate it live on every call.
-async function createSession(bearer: string, roles: string[]): Promise<string> {
+async function createSession(bearer: string, roles: string[], signal: AbortSignal): Promise<string> {
   const res = await fetch(mcpSessionUrl(''), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', authorization: `Bearer ${bearer}` },
     body: JSON.stringify({ clientId: 'admin-ui', roleCeiling: roles, purpose: 'operator console' }),
+    signal,
     cache: 'no-store',
   })
   if (!res.ok) throw new Error(`session create failed: ${res.status}`)
@@ -71,24 +73,25 @@ async function createSession(bearer: string, roles: string[]): Promise<string> {
   return data.id
 }
 
-async function bindSession(bearer: string, sessionId: string, jti: string): Promise<void> {
+async function bindSession(bearer: string, sessionId: string, jti: string, signal: AbortSignal): Promise<void> {
   const res = await fetch(mcpSessionUrl(`/${sessionId}/bind`), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', authorization: `Bearer ${bearer}` },
     body: JSON.stringify({ jti }),
+    signal,
     cache: 'no-store',
   })
   if (!res.ok) throw new Error(`session bind failed: ${res.status}`)
 }
 
-async function oboToken(subjectToken: string, roles: string[]): Promise<string> {
+async function oboToken(subjectToken: string, roles: string[], signal: AbortSignal): Promise<string> {
   const key = createHash('sha256').update(subjectToken).digest('hex')
   const cached = oboCache.get(key)
   if (cached && cached.expiresAt - EXPIRY_SKEW_MS > Date.now()) return cached.token
 
   // Fresh token ⇒ fresh session: the row lives exactly one token-lifetime, so the one-time
   // bind never races a re-exchange.
-  const sessionId = await createSession(subjectToken, roles)
+  const sessionId = await createSession(subjectToken, roles, signal)
   const res = await fetch(`${KC_INTERNAL}/realms/${KC_REALM}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -101,16 +104,22 @@ async function oboToken(subjectToken: string, roles: string[]): Promise<string> 
       requested_token_type: 'urn:ietf:params:oauth:token-type:access_token',
       audience: MCP_AUDIENCE,
     }),
+    signal,
     cache: 'no-store',
   })
   if (!res.ok) throw new Error(`token exchange failed: ${res.status}`)
   const data = (await res.json()) as { access_token: string }
-  await bindSession(subjectToken, sessionId, tokenJti(data.access_token))
+  await bindSession(subjectToken, sessionId, tokenJti(data.access_token), signal)
+  const expiresAt = tokenExpMs(data.access_token)
+  oboCache.delete(key)
   if (oboCache.size >= CACHE_MAX_ENTRIES) {
     const now = Date.now()
-    for (const [k, v] of oboCache) if (v.expiresAt <= now) oboCache.delete(k)
+    for (const [k, v] of oboCache) if (v.expiresAt - EXPIRY_SKEW_MS <= now) oboCache.delete(k)
+    // All entries can still be live when a new operator arrives.
+    const oldest = oboCache.keys().next()
+    if (oboCache.size >= CACHE_MAX_ENTRIES && !oldest.done) oboCache.delete(oldest.value)
   }
-  oboCache.set(key, { token: data.access_token, expiresAt: tokenExpMs(data.access_token) })
+  oboCache.set(key, { token: data.access_token, expiresAt })
   return data.access_token
 }
 
@@ -129,17 +138,16 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       )
     }
-    const obo = await oboToken(accessToken, session?.user?.roles ?? [])
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 10000)
+    // One deadline across session creation, exchange, bind, relay and response body reads.
+    const signal = AbortSignal.timeout(UPSTREAM_DEADLINE_MS)
+    const obo = await oboToken(accessToken, session?.user?.roles ?? [], signal)
     const res = await fetch(mcpUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${obo}` },
       body: JSON.stringify(body),
-      signal: ctrl.signal,
+      signal,
       cache: 'no-store',
     })
-    clearTimeout(timer)
     if (!res.ok) {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'mcp_unreachable' } },

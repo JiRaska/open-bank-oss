@@ -3,9 +3,11 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 'use client'
-import { useState } from 'react'
+import Link from 'next/link'
+import { Suspense, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { MessageSquareWarning, Search, CheckCircle2, Clock, RefreshCw, AlertTriangle, Timer } from 'lucide-react'
+import { useQueueView } from '@/lib/agent/useQueueView'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useServiceResource } from '@/lib/services/useServiceResource'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
@@ -22,8 +24,13 @@ import { ComplaintContextInvestigation } from '@/components/context/ComplaintCon
 import { ContextAssignmentAdministration } from '@/components/context/ContextAssignmentAdministration'
 
 export default function DisputesPage() {
+  return <Suspense fallback={<div role="status" aria-busy="true" />}><DisputesRegister /></Suspense>
+}
+
+function DisputesRegister() {
   const { t, language } = useLanguage()
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
+  const view = useQueueView('disputes')
   const [search, setSearch] = useState('')
   const { data, loading, unavailable, waking, reload } = useServiceResource<DisputeRecord[]>(
     '/api/disputes',
@@ -33,7 +40,11 @@ export default function DisputesPage() {
   const hasSnapshot = data !== null
   const showingRetainedSnapshot = unavailable !== null && hasSnapshot
 
-  const filtered = disputes.filter(d =>
+  const now = new Date()
+  const scoped = disputes.filter(d =>
+    (!view.status || d.status === view.status) && (!view.breached || isDisputeSlaBreached(d, now))
+  )
+  const filtered = scoped.filter(d =>
     d.reference.toLowerCase().includes(search.toLowerCase()) ||
     d.disputeType.toLowerCase().includes(search.toLowerCase()) ||
     d.status.toLowerCase().includes(search.toLowerCase())
@@ -41,7 +52,6 @@ export default function DisputesPage() {
 
   const open = disputes.filter(d => !isTerminalDispute(d.status))
   const resolved = disputes.filter(d => isTerminalDispute(d.status))
-  const now = new Date()
   const slaBreached = disputes.filter(d => isDisputeSlaBreached(d, now))
 
   const slaStatus = (deadline: string | null, status: DisputeRecord['status']) => {
@@ -79,6 +89,11 @@ export default function DisputesPage() {
             </button>
           </div>}
         />
+
+        {view.active && <div role="status">
+          {t('Filtr tabulky', 'Table filter')} {view.status} {view.breached && t('Překročené SLA', 'SLA breached')}
+          {' '}<Link href="/disputes" prefetch={false}>{t('Zrušit filtr', 'Clear filter')}</Link>
+        </div>}
 
         {showingRetainedSnapshot && <div role="status" aria-live="polite" style={{ marginBottom: 20 }}>
           <DataUnavailable kind={unavailable.kind} service={t('Dispute-service', 'Dispute-service')} feature={t('Aktualizace sporů', 'Dispute refresh')} lang={language} dense />
