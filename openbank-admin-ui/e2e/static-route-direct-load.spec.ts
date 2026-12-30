@@ -32,6 +32,10 @@ test.describe('read-only direct loads for static pages outside the sidebar', () 
       const pageErrors: string[] = []
       const writeRequests: string[] = []
       const feedbackRequests: string[] = []
+      // RUM flushes after 5 s on slow loads. Stub only the same-origin trace exporter,
+      // as in sidebar-navigation-smoke. All business writes still fail the test.
+      const traceExport = (url: URL, method: string) =>
+        url.origin === new URL(baseURL!).origin && url.pathname === '/api/telemetry/traces' && method === 'POST'
       page.on('pageerror', error => pageErrors.push(error.message))
       page.on('request', request => {
         const url = new URL(request.url())
@@ -39,6 +43,7 @@ test.describe('read-only direct loads for static pages outside the sidebar', () 
           feedbackRequests.push(`${request.method()} ${url.pathname}`)
         }
         if (url.origin === new URL(baseURL!).origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+          if (traceExport(url, request.method())) return
           writeRequests.push(`${request.method()} ${url.pathname}`)
         }
       })
@@ -48,6 +53,7 @@ test.describe('read-only direct loads for static pages outside the sidebar', () 
         const request = route.request()
         const url = new URL(request.url())
         if (url.origin === new URL(baseURL!).origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+          if (traceExport(url, request.method())) return route.fulfill({ status: 204 })
           return route.fulfill({ status: 405, contentType: 'application/json', body: '{"error":"read_only_direct_load_smoke"}' })
         }
         return route.continue()
