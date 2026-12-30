@@ -656,6 +656,7 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v2/sanctions')
     || relayPrefix(upstreamPath, '/api/v3/sanctions')
     || relayPrefix(upstreamPath, '/api/v1/disputes')
+    || relayPrefix(upstreamPath, '/api/v1/complaints')
     || relayPrefix(upstreamPath, '/api/v1/parties/cases')
     || upstreamPath.includes('/aml-profile')
     || upstreamPath.includes('/pii-reveal')
@@ -697,6 +698,13 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/api/tempo' || canonical.startsWith('/api/tempo/')
     || canonical === '/api/agent/credit-officer' || canonical.startsWith('/api/agent/credit-officer/')
     || canonical === '/api/sanctions' || canonical.startsWith('/api/sanctions/')
+    || canonical === '/api/iaops/cases' || canonical.startsWith('/api/iaops/cases/')
+    || canonical === '/api/iaops/kill-switch'
+    || canonical === '/api/iaops/flaky-test-hunter' || canonical.startsWith('/api/iaops/flaky-test-hunter/')
+    || canonical === '/api/devops' || canonical.startsWith('/api/devops/')
+    || canonical === '/api/flaky-test-hunter' || canonical.startsWith('/api/flaky-test-hunter/')
+    || canonical === '/api/test-intelligence/agents'
+    || canonical.startsWith('/api/context/incidents/')
   )) {
     return false
   }

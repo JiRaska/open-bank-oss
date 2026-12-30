@@ -116,6 +116,7 @@ describe('generic BFF SBOM relay', () => {
       { service: 'consent-service', path: ['api', 'v1', 'consents'] },
       { service: 'context-service', path: ['api', 'v1', 'context', 'aml-cases', 'c1'] },
       { service: 'operational-resilience-service', path: ['api', 'v1', 'entities'] },
+      { service: 'dispute-service', path: ['api', 'v1', 'complaints'] },
     ]
     for (const item of cases) {
       const req = new NextRequest(`http://localhost/api/svc/${item.service}/${item.path.join('/')}`)
