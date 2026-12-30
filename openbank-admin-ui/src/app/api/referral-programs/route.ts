@@ -39,7 +39,7 @@ function isPublishedCatalogue(body: unknown): body is ReferralProgramReference[]
 const CREATE_FIELDS = ['name', 'version', 'rewardAmount', 'currency', 'qualifyingEvent', 'attributionWindowEndsAt'] as const
 
 export async function POST(req: Request) {
-  const access = await requireApiPermission('campaign:create')
+  const access = await requireApiPermission('referral:program:create')
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {

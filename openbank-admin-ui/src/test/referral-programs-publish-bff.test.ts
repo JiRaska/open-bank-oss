@@ -39,6 +39,24 @@ describe('referral program publish BFF', () => {
     expect(upstream).not.toHaveBeenCalled()
   })
 
+  it('refuses a marketing author and a demo session before calling the service', async () => {
+    const { POST } = await import('@/app/api/referral-programs/[id]/publish/route')
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_MARKETING'] } } as never)
+    const marketingUpstream = vi.fn()
+    vi.stubGlobal('fetch', marketingUpstream)
+    const marketing = await POST(new Request('http://localhost/api/referral-programs/x/publish', { method: 'POST' }), publishParams(PROGRAM_ID))
+    expect(marketing.status).toBe(403)
+    expect(marketingUpstream).not.toHaveBeenCalled()
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const demoUpstream = vi.fn()
+    vi.stubGlobal('fetch', demoUpstream)
+    const demo = await POST(new Request('http://localhost/api/referral-programs/x/publish', { method: 'POST' }), publishParams(PROGRAM_ID))
+    expect(demo.status).toBe(403)
+    expect(demoUpstream).not.toHaveBeenCalled()
+  })
+
   it('forwards the publish with the operator bearer and passes the published program through', async () => {
     const upstream = vi.fn(async () => Response.json({ id: PROGRAM_ID, status: 'PUBLISHED' }))
     vi.stubGlobal('fetch', upstream)
