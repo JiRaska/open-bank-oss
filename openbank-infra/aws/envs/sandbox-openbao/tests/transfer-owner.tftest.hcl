@@ -42,4 +42,39 @@ run "synthetic_transfer_owner" {
     )
     error_message = "Require the sandbox operator, MFA, approved OIDC client and only the 15-minute transfer owner grant."
   }
+
+  assert {
+    condition = strcontains(vault_policy.config_admin.policy, trimspace(<<-EXPECTED
+      path "sys/policies/acl/openbank-sandbox-transfer-owner" {
+        capabilities = ["read"]
+      }
+
+      path "auth/oidc/role/openbank-sandbox-transfer-owner" {
+        capabilities = ["read"]
+      }
+    EXPECTED
+    ))
+    error_message = "Routine plans must be able to refresh both transfer owner definitions with read-only access."
+  }
+
+  # Pin the consumers independently of the ACL. Moving a consumer must prompt review.
+  assert {
+    condition = (
+      yamldecode(file("${path.module}/../../../gitops/components/external-secrets/clustersecretstore.yaml")).spec.provider.vault.path == "openbank" &&
+      yamldecode(file("${path.module}/../../../gitops/components/external-secrets/clustersecretstore.yaml")).spec.provider.vault.version == "v2" &&
+      yamldecode(file("${path.module}/../../../gitops/components/external-secrets/clustersecretstore.yaml")).metadata.name == "vault-kv" &&
+      toset([
+        for doc in split("\n---", file("${path.module}/../../../gitops/components/sandbox-synthetic-transfer/service-bindings-externalsecrets.yaml")) :
+        yamldecode(doc).metadata.namespace
+      ]) == toset(["customer-edge", "ledger", "accounts"]) &&
+      alltrue([
+        for doc in split("\n---", file("${path.module}/../../../gitops/components/sandbox-synthetic-transfer/service-bindings-externalsecrets.yaml")) :
+        yamldecode(doc).spec.secretStoreRef.name == "vault-kv" &&
+        toset([for row in yamldecode(doc).spec.data : row.remoteRef.key]) == toset(["synthetic-transfer/service-binding"])
+      ]) &&
+      yamldecode(file("${path.module}/../../../gitops/components/sandbox-synthetic-transfer/externalsecret.yaml")).spec.secretStoreRef.name == "vault-kv" &&
+      toset([for row in yamldecode(file("${path.module}/../../../gitops/components/sandbox-synthetic-transfer/externalsecret.yaml")).spec.data : row.remoteRef.key]) == toset(["keycloak/synthetic-transfer", "synthetic-transfer/journey"])
+    )
+    error_message = "Check the KV v2 mount and transfer consumers. The identity entry belongs to a separate owner."
+  }
 }
