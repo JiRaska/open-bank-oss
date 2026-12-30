@@ -3,12 +3,11 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attention, category, clipAttempt, durationMs, jobFlags, overlaps } from '@/lib/observability/jobTimeline'
+import { attention, category, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
 import { GET } from '@/app/api/observability/scheduled-jobs/route'
 import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
-import { pathAllowedByRoles } from '@/lib/auth/roles'
 
 vi.mock('@/lib/discovery', () => ({ resolveInClusterService: async () => ({
   state: 'found', service: { scaledToZero: false }, baseUrl: 'https://example.test',
@@ -95,6 +94,10 @@ describe('scheduled jobs', () => {
     expect(responses[0][2].jobs).toMatchObject([{ attempts: [], key: { source: 'TEMPORAL' } }])
     const count = fetchSource.mock.calls.length
     expect(count).toBe(12)
+    const queries = fetchSource.mock.calls.map(([url]) => new URL(url).searchParams.get('query'))
+    for (const metric of ['kube_job_failed', 'kube_job_complete']) {
+      expect(queries.some(query => query?.includes(`${metric}{namespace="observability",condition="true"}`))).toBe(true)
+    }
     expect(fetchSource.mock.calls.every(([url]) => url.includes('/api/v1/query?'))).toBe(true)
     vi.setSystemTime(Date.now() + 59999)
     await read()

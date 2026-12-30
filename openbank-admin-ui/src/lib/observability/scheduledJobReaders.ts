@@ -68,11 +68,11 @@ async function kubernetes(signal: AbortSignal): Promise<ScheduledJob[]> {
   const [inventory, paused, next, success, start, end, failed, complete, active] = await Promise.all([
     ...['kube_cronjob_info', 'kube_cronjob_spec_suspend', 'kube_cronjob_next_schedule_time',
       'kube_cronjob_status_last_successful_time'].map(metric => prometheus(metric + selector, signal)),
-    ...['kube_job_status_start_time', 'kube_job_status_completion_time', 'kube_job_failed{condition="true"}',
-      'kube_job_complete{condition="true"}', 'kube_job_status_active'].map(metric =>
-      prometheus(`max by(namespace, job_name) (${metric.endsWith('}')
-        ? metric.replace('{', '{namespace="observability",')
-        : metric + '{namespace="observability"}'})${owned}`, signal)),
+    ...['kube_job_status_start_time', 'kube_job_status_completion_time', 'kube_job_failed',
+      'kube_job_complete', 'kube_job_status_active'].map(metric => {
+      const condition = metric === 'kube_job_failed' || metric === 'kube_job_complete' ? ',condition="true"' : ''
+      return prometheus(`max by(namespace, job_name) (${metric}{namespace="observability"${condition}})${owned}`, signal)
+    }),
   ])
   // Multiple kube-state-metrics replicas can report the same allowlisted CronJob.
   return inventory.filter(({ metric }) =>
