@@ -14,7 +14,7 @@ function routes(root: string, file: string) {
     .map(name => ('/' + root + '/' + name.slice(0, -file.length)).replace(/\/$/, ''))
 }
 
-const pages = [...routes('security', 'page.tsx'), '/docs/cluster', '/docs/zero-trust', '/docs/threat-models', '/system/inventory']
+const pages = [...routes('security', 'page.tsx'), '/docs/cluster', '/docs/zero-trust', '/docs/threat-models', '/system/inventory', '/docs/control-tower']
 const apis = [...routes('api/security', 'route.ts'), ...routes('api/sbom', 'route.ts'), '/api/cluster/topology', '/api/services/[name]/sbom']
 const denied = [
   [], [ROLES.DEMO], [ROLES.VIEWER, ROLES.DEMO], [ROLES.OPERATOR], [ROLES.VIEWER],
@@ -46,6 +46,29 @@ describe('security evidence requires an administrator', () => {
       expect(visibleNavigation(roles).filter(item => pages.includes(item.href))).toEqual([])
     }
     expect(pathAllowedByRoles('/system/health', [ROLES.DEMO])).toBe(true)
+    expect(pathAllowedByRoles('/observability', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/prometheus/api/v1/query', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/observability', [ROLES.OPERATOR])).toBe(true)
+  })
+
+  it('denies demo PromQL even when the observability page stays on system:view for operators', async () => {
+    const { NextRequest } = await import('next/server')
+    const { GET } = await import('../app/api/prometheus/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: [ROLES.VIEWER, ROLES.DEMO] } })
+    const deniedResponse = await GET(
+      new NextRequest('https://example.test/api/prometheus/api/v1/query?query=up'),
+      { params: Promise.resolve({ path: ['api', 'v1', 'query'] }) },
+    )
+    expect(deniedResponse.status).toBe(403)
+    auth.mockResolvedValue({ user: { roles: [ROLES.OPERATOR] } })
+    const fetchMock = vi.fn(async () => new Response('{"status":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const allowed = await GET(
+      new NextRequest('https://example.test/api/prometheus/api/v1/query?query=up'),
+      { params: Promise.resolve({ path: ['api', 'v1', 'query'] }) },
+    )
+    expect(allowed.status).toBe(200)
+    vi.unstubAllGlobals()
   })
 
   // The metrics handler checks the ServiceMonitor credential in its own suite.
