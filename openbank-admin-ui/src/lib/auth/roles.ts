@@ -484,6 +484,9 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'business-onboarding:view'
     || permission === 'statutory-returns:view' || permission === 'statutory-returns:operate'
     || permission === 'submission-register:view'
+    || permission === 'pension:view' || permission === 'pension:operate'
+    || permission === 'communication:style:propose' || permission === 'communication:style:decide'
+    || permission === 'settings:view'
     || permission === 'notifications:view'
     || permission === 'templates:view' || permission === 'templates:edit'
     || permission === 'communication:templates:view'
@@ -824,6 +827,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/iaops/agents' || canonical.startsWith('/iaops/agents/')
     || canonical === '/iaops/flaky-test-hunter' || canonical.startsWith('/iaops/flaky-test-hunter/')
     || canonical === '/legal-process' || canonical.startsWith('/legal-process/')
+    || canonical === '/pension' || canonical.startsWith('/pension/')
     || canonical.startsWith('/lending/applications')
   )) {
     return false
