@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { roles: ['ROLE_ADMIN'] } }) }))
 import { promises as fs } from 'fs'
 import os from 'os'
 import path from 'path'

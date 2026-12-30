@@ -163,7 +163,9 @@ vypočtený počet položek, součet v nejmenších jednotkách, revizi a časov
 
 ## Důvody omezení
 
-Účet, karta nebo sdílený přístup ukazují důvod jen tehdy, když jde o vlastní krok zákazníka nebo o běžný stav životního cyklu. `standing.reason` je `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` nebo `ACCOUNT_FROZEN`. `blockedReason` je `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` nebo null. `closedReason` je `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` nebo null. Když důvod chybí, klient zákazníka vyzve, aby kontaktoval banku.
+Účet, karta nebo sdílený přístup ukazují důvod jen tehdy, když jde o vlastní krok zákazníka nebo o běžný stav životního cyklu. `standing.reason` je `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` nebo `ACCOUNT_FROZEN`. `blockedReason` je `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` nebo null. `closedReason` je `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` nebo null. Když důvod chybí, klient zákazníka vyzve, aby kontaktoval banku. Karta nese jen pole uvedená ve schématu `Card`; `blockedAt` je vyplněné jen spolu s `blockedReason`.
+
+Když odpověď o omezení nejde přečíst nebo obsahuje jedinou skalární hodnotu, brána vrátí `{}` a zachová původní stavový kód HTTP.
 
 ## Chybový model
 
@@ -307,6 +309,10 @@ Volat smí jen vlastní aplikační relace zákazníka.
 příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
+
+### Firemní platba příjemci poblízku nebo kontaktu
+
+Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).
 
 ## Pohledávky firmy ve faktoringu
 

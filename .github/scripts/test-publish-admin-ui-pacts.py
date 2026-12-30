@@ -483,6 +483,33 @@ class PublicationTest(unittest.TestCase):
         received["interactions"][0]["unexpected"] = "broker-added"
         self.assertNotEqual(publisher.contract_readback(received), expected)
 
+    def test_readback_allows_only_stale_pact_js_generator_version(self):
+        expected = {
+            "interactions": [{"description": "bill", "response": {"status": 200}}],
+            "metadata": {
+                "pact-js": {"version": "17.1.5"},
+                "pactRust": {"ffi": "0.5.7", "models": "1.3.15"},
+                "pactSpecification": {"version": "3.0.0"},
+            },
+        }
+        received = copy.deepcopy(expected)
+        received["metadata"]["pact-js"]["version"] = "17.1.4"
+        self.assertTrue(publisher.same_contract(expected, received))
+
+        for change in (
+            lambda pact: pact["metadata"].pop("pact-js"),
+            lambda pact: pact["metadata"]["pact-js"].update(version="invalid"),
+            lambda pact: pact["metadata"]["pact-js"].update(plugin="unexpected"),
+            lambda pact: pact["metadata"]["pactRust"].update(ffi="0.5.6"),
+            lambda pact: pact["metadata"]["pactSpecification"].update(version="4.0.0"),
+            lambda pact: pact["metadata"].update(other={"version": "17.1.4"}),
+            lambda pact: pact["interactions"][0]["response"].update(status=500),
+        ):
+            with self.subTest(change=change):
+                changed = copy.deepcopy(received)
+                change(changed)
+                self.assertFalse(publisher.same_contract(expected, changed))
+
     def test_readback_allows_only_stale_pact_jvm_generator_version(self):
         expected = {
             "interactions": [{"description": "read", "response": {"status": 200}}],

@@ -4,7 +4,8 @@
 
 // Request form for an admin just-in-time legal elevation. Reason and ticket are mandatory; the
 // admin names the legal roles and READ or WRITE. TTL is fixed by the service. Tipping-off / AML
-// restricted visibility (legal:restricted) is never offered: it is excluded from elevation.
+// restricted visibility is a SEPARATE explicit checkbox (ADR-0406 D7), off by default, never
+// implied by WRITE or by a role; it always needs a second admin's approval and lasts at most 30 min.
 
 import { useState, type FormEvent } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -28,6 +29,8 @@ export function AdminElevationRequest({
   const [ticketRef, setTicketRef] = useState('')
   const [roles, setRoles] = useState<string[]>([])
   const [access, setAccess] = useState<'READ' | 'WRITE'>('READ')
+  const [restricted, setRestricted] = useState(false)
+  const [caseId, setCaseId] = useState('')
   const [errors, setErrors] = useState<ElevationRequestError[]>([])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,7 +38,10 @@ export function AdminElevationRequest({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const request = { reason: reason.trim(), ticketRef: ticketRef.trim(), roles, access }
+    const request: ElevationRequest = {
+      reason: reason.trim(), ticketRef: ticketRef.trim(), roles, access, restricted,
+      ...(restricted ? { caseId: caseId.trim() } : {}),
+    }
     const found = validateElevationRequest(request)
     setErrors(found)
     if (found.length) return
@@ -75,8 +81,47 @@ export function AdminElevationRequest({
       <fieldset>
         <legend>{t('Rozsah', 'Access')}</legend>
         <label className="flex gap-2 items-center"><input type="radio" name="elev-access" checked={access === 'READ'} onChange={() => setAccess('READ')} />{t('Jen čtení', 'Read only')}</label>
-        <label className="flex gap-2 items-center"><input type="radio" name="elev-access" checked={access === 'WRITE'} onChange={() => setAccess('WRITE')} />{t('Čtení i zápis', 'Read and write')}</label>
+        <label className="flex gap-2 items-center"><input type="radio" name="elev-access" disabled={restricted} checked={access === 'WRITE'} onChange={() => setAccess('WRITE')} />{t('Čtení i zápis', 'Read and write')}</label>
       </fieldset>
+      <label className="flex gap-2 items-center">
+        <input
+          type="checkbox"
+          data-testid="elev-restricted"
+          checked={restricted}
+          onChange={e => {
+            setRestricted(e.target.checked)
+            if (e.target.checked) {
+              setAccess('READ')
+            } else {
+              setCaseId('')
+              setErrors(current => current.filter(error => error !== 'caseId'))
+            }
+          }}
+        />
+        {t('Omezený přístup k jednomu spisu', 'Restricted access to one case')}
+      </label>
+      {restricted && (
+        <>
+          <label htmlFor="elev-case">{t('ID spisu (UUID, povinné)', 'Case ID (UUID, required)')}</label>
+          <input
+            id="elev-case"
+            autoComplete="off"
+            required
+            spellCheck={false}
+            value={caseId}
+            onChange={e => setCaseId(e.target.value)}
+            aria-invalid={errors.includes('caseId')}
+            aria-describedby="elev-case-note"
+          />
+          {errors.includes('caseId') && <p role="alert">{t('Zadejte platné UUID jednoho spisu.', 'Enter a valid UUID for one case.')}</p>}
+          <p id="elev-case-note" role="note" data-testid="elev-restricted-note">
+            {t(
+              `Omezený přístup povoluje pouze čtení uvedeného spisu. Zápis není povolen. Druhý administrátor musí potvrdit jeho ID. Přístup platí nejvýše ${config.restrictedTtlMinutes ?? 30} minut a každé použití spouští kritické upozornění. Důvod a tiket vidí všichni administrátoři: neuvádějte případ, osobu ani úřad.`,
+              `Restricted access is read only for this case. Writing is disabled. A second admin must confirm its ID. Access lasts at most ${config.restrictedTtlMinutes ?? 30} minutes and every use raises a critical alert. Every admin can see the reason and ticket: do not name a case, person or authority.`,
+            )}
+          </p>
+        </>
+      )}
       <button className="btn btn-primary" type="submit" disabled={busy}>{t('Převzít právní oprávnění', 'Take over legal rights')}</button>
       {message && <p role="status">{message}</p>}
     </form>

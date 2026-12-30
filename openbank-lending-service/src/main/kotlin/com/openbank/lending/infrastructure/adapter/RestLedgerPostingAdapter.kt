@@ -68,6 +68,15 @@ class RestLedgerPostingAdapter(
         )
     }
 
+    override fun redateAccrual(posting: PreparedAccrualPosting, accountingDate: LocalDate): PreparedAccrualPosting {
+        val request = objectMapper.readValue(posting.requestJson, PostJournalRequest::class.java)
+            .copy(entryDate = accountingDate.toString())
+        return posting.copy(
+            accountingDate = accountingDate,
+            requestJson = objectMapper.writeValueAsString(request),
+        )
+    }
+
     override fun postPreparedAccrual(posting: PreparedAccrualPosting): Uni<AccrualPostingReceipt> {
         val request = objectMapper.readValue(posting.requestJson, PostJournalRequest::class.java)
         require(objectMapper.writeValueAsString(request) == posting.requestJson) {
@@ -84,7 +93,8 @@ class RestLedgerPostingAdapter(
                 "Ledger transaction does not match accrual intent"
             }
             val actualDate = LocalDate.parse(requireNotNull(response.entryDate) { "Ledger receipt has no entry date" })
-            require(actualDate == posting.accountingDate) {
+            // After a re-date the ledger may still answer with a journal an earlier request booked late.
+            require(actualDate in posting.firstAccountingDate..posting.accountingDate) {
                 "Ledger entry date does not match persisted accrual intent"
             }
             AccrualPostingReceipt(response.id, response.transactionId, actualDate)

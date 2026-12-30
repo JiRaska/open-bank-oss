@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "a9094611ab654d0b"
+        openbank.tech/policy-checksum: "e9e3ad641d014f3f"
       labels:
         app.kubernetes.io/name: factoring-service
         app.kubernetes.io/part-of: factoring
@@ -38,7 +38,7 @@ spec:
       containers:
         - name: factoring-service
           # Placeholder: no image exists for this commit. The running pods use a hand-made image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-eef874dc@sha256:a62c08566e58e6a8fa2e738c504912e6cd35ccde0cf6df1279dda2d91c43d2ae
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-3f31304b@sha256:8938bff1dd8edcad9a3c8f9d63507c49a9ba5476080593695f73b230ba5c4dcb
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -76,6 +76,8 @@ spec:
               value: openbank-factoring-receivable
             # Private-CA mTLS listeners; client certificate factoring-internal-tls, %prod TLS bucket
             # accounting-authority.
+            - name: KYB_SERVICE_URL
+              value: https://kyb-service.kyb.svc:8443
             - name: LEDGER_SERVICE_URL
               value: https://ledger-service.ledger.svc:8443
             - name: TRANSACTION_SERVICE_URL

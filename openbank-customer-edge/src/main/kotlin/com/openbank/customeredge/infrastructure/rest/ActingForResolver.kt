@@ -85,13 +85,17 @@ class ActingForResolver(
         return node.filterNot(::isClosed).mapNotNull { p ->
             val id = runCatching { UUID.fromString(p.path("partyId").asText()) }.getOrNull() ?: return@mapNotNull null
             cache[agent to id] = Verdict(true, now.plus(positiveTtl))
+            val kyc = CustomerVerificationView.kycStatus(
+                p.path("status").asText(null),
+                p.path("kycStatus").asText(null),
+            )
             mapOf(
                 "partyId" to id,
                 "partyType" to p.path("partyType").asText(null),
                 "legalName" to p.path("legalName").asText(null),
                 "tradingName" to p.path("tradingName").takeIf { !it.isNull }?.asText(),
                 "status" to p.path("status").asText(null),
-                "kycStatus" to p.path("kycStatus").asText(null),
+                "kycStatus" to kyc,
                 "registrationNumber" to p.path("registrationNumber").takeIf { !it.isNull }?.asText(),
                 "registrationCountry" to p.path("registrationCountry").takeIf { !it.isNull }?.asText(),
                 "legalForm" to p.path("legalForm").takeIf { !it.isNull }?.asText(),

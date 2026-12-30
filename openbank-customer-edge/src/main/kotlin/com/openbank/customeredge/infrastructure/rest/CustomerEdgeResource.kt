@@ -342,6 +342,9 @@ class CustomerEdgeResource(
 
     private fun restrictionView(response: Response): Response = CustomerRestrictionView.of(objectMapper, response)
 
+    private fun cardView(response: Response, delegate: Boolean = false): Response =
+        CustomerCardView.of(objectMapper, response, delegate)
+
     private fun mergeSharedAccounts(own: Response, shared: List<com.fasterxml.jackson.databind.JsonNode>): Response {
         val body = runCatching { objectMapper.readTree(own.entity?.toString() ?: "") }.getOrNull()
             ?: return own
@@ -869,47 +872,38 @@ class CustomerEdgeResource(
     // --- KYC / identity verification status (AML Act §8, ADR-0116) ---
 
     /**
-     * The caller's OWN identity-verification (KYC) status. No path param — the party is taken from
-     * the JWT (`customer().partyId`), so a customer can only ever see their own case. Projects
-     * kyc-service's case down to a customer-safe shape: the overall [status], when it was verified,
-     * and the per-check outcomes (identity / address / sanctions…). Deliberately DROPS the internal
-     * risk level, due-diligence tier, notes and assignee — those are compliance-only. No case yet
-     * (404 upstream) or an unavailable kyc-service returns `{"status":"NONE","checks":[]}` so the app
-     * shows a "not verified yet" state rather than an error.
+     * The caller's OWN identity verification: the overall state and what the customer has to do.
+     * No path param — the party is taken from the JWT (`customer().partyId`), so a customer can only
+     * ever see their own. [CustomerVerificationView] decides what is said. No case yet (404
+     * upstream) answers `NONE`. A record that is needed and cannot be read answers 503: "not started"
+     * would be wrong for a customer who is verified.
      */
     @GET
     @Path("/kyc")
     @Authorize(action = "customer.profile.read", resource = "")
     @Blocking
     fun getKycStatus(): Response {
-        val customer = customer()
-        val resp = upstream.get(
-            "$kycServiceUrl/api/v1/kyc/cases/party/${customer.partyId}",
-            customer.partyId.toString(),
-        )
-        val out = objectMapper.createObjectNode()
-        val case = if (resp.status == 200) {
-            runCatching { objectMapper.readTree(resp.entity?.toString() ?: "") }.getOrNull()
+        val party = customer().partyId.toString()
+        val record = readOwn("$partyServiceUrl/api/v1/parties/$party", party)
+        val case = if (record != null && CustomerVerificationView.needsCase(record)) {
+            readOwn("$kycServiceUrl/api/v1/kyc/cases/party/$party", party)
         } else {
-            null
+            objectMapper.createObjectNode()
         }
-        if (case == null) {
-            out.put("status", "NONE")
-            out.set<com.fasterxml.jackson.databind.JsonNode>("checks", objectMapper.createArrayNode())
-            return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
+        if (record == null || case == null) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .entity("""{"error":"verification state unavailable"}""").type(MediaType.APPLICATION_JSON).build()
         }
-        out.put("status", case.get("status")?.asText() ?: "NONE")
-        case.get("reviewedAt")?.takeIf { it.isTextual }?.let { out.put("verifiedAt", it.asText()) }
-        val checks = objectMapper.createArrayNode()
-        (case.get("checks") as? com.fasterxml.jackson.databind.node.ArrayNode)?.forEach { c ->
-            val row = objectMapper.createObjectNode()
-            row.put("type", c.get("checkType")?.asText() ?: "")
-            row.put("status", c.get("status")?.asText() ?: "")
-            c.get("performedAt")?.takeIf { it.isTextual }?.let { row.put("performedAt", it.asText()) }
-            checks.add(row)
-        }
-        out.set<com.fasterxml.jackson.databind.JsonNode>("checks", checks)
-        return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
+        val view = CustomerVerificationView.of(objectMapper, party = record, case = case)
+        return Response.ok(view).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** An empty node when there is no such record, null when it could not be read. */
+    private fun readOwn(url: String, party: String): com.fasterxml.jackson.databind.JsonNode? {
+        val response = upstream.get(url, party)
+        if (response.status == Response.Status.NOT_FOUND.statusCode) return objectMapper.createObjectNode()
+        if (response.status != Response.Status.OK.statusCode) return null
+        return runCatching { objectMapper.readTree(response.entity?.toString() ?: "") as? ObjectNode }.getOrNull()
     }
 
     // --- Net worth (ADR-0301 D2) ---
@@ -1395,7 +1389,7 @@ class CustomerEdgeResource(
     // edge injects the caller's partyId from the JWT and never trusts a client-supplied one.
 
     /** The caller's own access log for the privacy centre (P2-27): audit entries whose
-     *  aggregate is the caller's party, projected by audit-service to event metadata only. */
+     *  aggregate is the caller's party, reduced by audit-service to neutral categories. */
     @GET
     @Path("/privacy/access-log")
     @Authorize(action = "customer.profile.read", resource = "")
@@ -1409,8 +1403,8 @@ class CustomerEdgeResource(
     }
 
     /**
-     * GDPR Art. 15 — right of access. The subject's full PII set, aggregated by party-service
-     * across party, kyc and card-issuance (ADR-0118).
+     * GDPR Art. 15 — right of access. The subject's own data as party-service exports it: the party
+     * record, documents, declaration and cards, section by section from an allowlist (ADR-0118).
      *
      * ## Why this route exists
      *
@@ -1441,10 +1435,11 @@ class CustomerEdgeResource(
     @Blocking
     fun gdprExport(): Response {
         val customer = customer()
-        return upstream.get(
+        val response = upstream.get(
             "$partyServiceUrl/api/v1/parties/${customer.partyId}/gdpr-export",
             customer.partyId.toString(),
         )
+        return Response.fromResponse(response).header("Cache-Control", "no-store").build()
     }
 
     /**
@@ -1459,10 +1454,11 @@ class CustomerEdgeResource(
     @Blocking
     fun portabilityExport(): Response {
         val customer = customer()
-        return upstream.get(
+        val response = upstream.get(
             "$partyServiceUrl/api/v1/parties/${customer.partyId}/gdpr-portability-export",
             customer.partyId.toString(),
         )
+        return Response.fromResponse(response).header("Cache-Control", "no-store").build()
     }
 
     /** The third-party / agent data-access consents granted by the caller. */
@@ -2266,7 +2262,10 @@ class CustomerEdgeResource(
     @Blocking
     fun getProfile(): Response {
         val customer = customer()
-        return upstream.get("$partyServiceUrl/api/v1/parties/${customer.partyId}", customer.partyId.toString())
+        return CustomerVerificationView.profile(
+            objectMapper,
+            upstream.get("$partyServiceUrl/api/v1/parties/${customer.partyId}", customer.partyId.toString()),
+        )
     }
 
     /**
@@ -2286,10 +2285,13 @@ class CustomerEdgeResource(
         val marketingConsent = extractBooleanField(objectMapper, body, "marketingConsent")
             ?: return badRequest("marketingConsent (boolean) is required")
         val out = """{"marketingConsent":$marketingConsent}"""
-        return upstream.patch(
-            "$partyServiceUrl/api/v1/parties/${customer.partyId}/consent",
-            customer.partyId.toString(),
-            out,
+        return CustomerVerificationView.profile(
+            objectMapper,
+            upstream.patch(
+                "$partyServiceUrl/api/v1/parties/${customer.partyId}/consent",
+                customer.partyId.toString(),
+                out,
+            ),
         )
     }
 
@@ -3199,6 +3201,7 @@ class CustomerEdgeResource(
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
                     enriched,
+                    creditorFromPaymentSession = nearbySession != null,
                 ),
                 scaChallengeId,
                 domesticApprovalSubmission(scope, key),
@@ -5367,7 +5370,7 @@ class CustomerEdgeResource(
     @Blocking
     fun listCards(): Response {
         val customer = customer()
-        val own = restrictionView(
+        val own = cardView(
             upstream.get(
                 "$cardIssuanceServiceUrl/api/v1/cards/party/${customer.partyId}",
                 customer.partyId.toString(),
@@ -5422,7 +5425,7 @@ class CustomerEdgeResource(
     fun blockCard(@PathParam("id") id: UUID): Response {
         val customer = customer()
         if (!ownsCard(id, customer.partyId)) return forbidden("Card does not belong to caller")
-        return restrictionView(
+        return cardView(
             upstream.post(
                 "$cardIssuanceServiceUrl/api/v1/cards/$id/block",
                 customer.partyId.toString(),
@@ -5438,10 +5441,9 @@ class CustomerEdgeResource(
     // is the audit subject. Ownership is enforced here (the card must belong to the JWT party).
     private fun cardAction(id: UUID, action: String): Response {
         val customer = customer()
-        if (!mayControlCard(id, customer.partyId, CAP_CARD_MANAGE_STATUS)) {
-            return forbidden("Card does not belong to caller")
-        }
-        return restrictionView(
+        val access = cardAccess(id, customer.partyId, CAP_CARD_MANAGE_STATUS)
+            ?: return forbidden("Card does not belong to caller")
+        return cardView(
             upstream.post(
                 "$cardIssuanceServiceUrl/api/v1/cards/$id/$action",
                 customer.partyId.toString(),
@@ -5449,6 +5451,7 @@ class CustomerEdgeResource(
                 null,
                 mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
             ),
+            delegate = access == CardAccess.GRANT,
         )
     }
 
@@ -5473,7 +5476,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.cancel", "CUSTOMER_CARD_CANCELLED", id.toString())
-        return restrictionView(resp)
+        return cardView(resp)
     }
 
     /**
@@ -5588,11 +5591,8 @@ class CustomerEdgeResource(
         // ADR-0249 D2: the holder, the account owner, or a delegate holding CARD_MANAGE_LIMITS. The
         // one already-fetched body serves the authority check AND the current-limits comparison, so
         // honouring a grant costs at most one extra call, and only for a caller who is neither.
-        if (!isHolderOrAccountOwner(cardJson, customer.partyId) &&
-            !hasGrant(customer.partyId, "CARD", id, CAP_CARD_MANAGE_LIMITS)
-        ) {
-            return forbidden("Card does not belong to caller")
-        }
+        val access = cardAccess(cardJson, id, customer.partyId, CAP_CARD_MANAGE_LIMITS)
+            ?: return forbidden("Card does not belong to caller")
         val current = parseLimits(objectMapper, cardJson)
         if (current == null || requested.first > current.first || requested.second > current.second) {
             // Unknown current limits count as an increase — fail closed, never silently un-gate.
@@ -5610,7 +5610,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.limits", "CUSTOMER_CARD_LIMITS_UPDATED", id.toString())
-        return restrictionView(resp)
+        return cardView(resp, delegate = access == CardAccess.GRANT)
     }
 
     /**
@@ -5634,9 +5634,8 @@ class CustomerEdgeResource(
                 "contactlessEnabled, onlineEnabled, atmEnabled and abroadEnabled (booleans) are all required",
                 "CARD_CONTROLS_INVALID",
             )
-        if (!mayControlCard(id, customer.partyId, CAP_CARD_MANAGE_CHANNELS)) {
-            return forbidden("Card does not belong to caller")
-        }
+        val access = cardAccess(id, customer.partyId, CAP_CARD_MANAGE_CHANNELS)
+            ?: return forbidden("Card does not belong to caller")
         val resp = upstream.put(
             "$cardIssuanceServiceUrl/api/v1/cards/$id/controls",
             customer.partyId.toString(),
@@ -5645,7 +5644,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.controls", "CUSTOMER_CARD_CONTROLS_UPDATED", id.toString())
-        return restrictionView(resp)
+        return cardView(resp, delegate = access == CardAccess.GRANT)
     }
 
     // The card as card-issuance sees it (JSON on 200, null otherwise). One read serves both the
@@ -5697,11 +5696,17 @@ class CustomerEdgeResource(
      * Callers pass the capability the ACTION needs, not the weakest one that would let the caller
      * in — `CARD_VIEW` must never be enough to move a limit.
      */
-    private fun mayControlCard(id: UUID, partyId: UUID, capability: String): Boolean {
-        val cardJson = fetchCard(id, partyId) ?: return false
-        if (isHolderOrAccountOwner(cardJson, partyId)) return true
-        return hasGrant(partyId, "CARD", id, capability)
+    private fun cardAccess(id: UUID, partyId: UUID, capability: String): CardAccess? =
+        fetchCard(id, partyId)?.let { cardAccess(it, id, partyId, capability) }
+
+    private fun cardAccess(cardJson: String, id: UUID, partyId: UUID, capability: String): CardAccess? = when {
+        isHolderOrAccountOwner(cardJson, partyId) -> CardAccess.OWN
+        hasGrant(partyId, "CARD", id, capability) -> CardAccess.GRANT
+        else -> null
     }
+
+    /** OWN: as holder or account owner. GRANT: only because the card was shared with the caller. */
+    private enum class CardAccess { OWN, GRANT }
 
     /**
      * The cards shared WITH this caller, as card JSON, for appending to their own list — the
@@ -5729,7 +5734,7 @@ class CustomerEdgeResource(
             .mapNotNull { id -> fetchCard(id, partyId) }
             .mapNotNull { body -> runCatching { objectMapper.readTree(body) }.getOrNull() }
             .filterIsInstance<com.fasterxml.jackson.databind.node.ObjectNode>()
-            .map { node -> CustomerRestrictionView.project(node).put("sharedWithMe", true) }
+            .map { node -> CustomerCardView.project(node, delegate = true).put("sharedWithMe", true) }
             .toList()
     }
 
@@ -5881,7 +5886,7 @@ class CustomerEdgeResource(
             key,
         )
         auditCard(resp, customer, "cards.issue", "CUSTOMER_CARD_ISSUED", acct.toString(), cardType)
-        return restrictionView(resp)
+        return cardView(resp)
     }
 
     /**
@@ -5955,7 +5960,7 @@ class CustomerEdgeResource(
             req.accountId.toString(),
             req.cardType,
         )
-        return restrictionView(resp)
+        return cardView(resp)
     }
 
     /** What a delegated-card issue asks for, once it has been proved well-formed. */

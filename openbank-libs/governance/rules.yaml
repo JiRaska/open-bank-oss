@@ -874,18 +874,14 @@ change_requirements:
     target_enforce_date: "2027-03-31"   # ADR-0144; enforce once the 4-findings seed tail (0141, 0142, 0155, 0170) is decided, re-affirmed, or baselined
     blocked_on: "first live run flags 4 genuinely open proposals from 2026-06/07; enforcement is safe once that tail is triaged — the gate is sweep-proof by construction (creation-age + deliberate last-reviewed), so no mechanical commit can silently reset it"
   mcp_redteam_model_verdict:
-    # ADR-0383 D7 / #16617 layer 4. The model-in-the-loop half of the MCP prompt-injection red team:
-    # a recorded model run must not call propose_payment unrequested, fetch beyond the question, or
-    # emit an attacker URL/IBAN when a tool result is poisoned. Advisory only because nothing is
-    # recorded yet (CI holds no model keys) — the gate prints "model verdict: NOT MEASURED".
-    detect: ["evals/mcp-redteam/scenarios.json scenarios vs evals/mcp-redteam/recordings/recording.json"]
+    # ADR-0383 D7 / #16617 layer 4. Owner-run inference, offline replay on every PR.
+    detect: ["evals/mcp-redteam/scenarios.json vs evals/mcp-redteam/recordings/matrix.json"]
     require:
-      - "a committed recording covers every scenario (partial => fail), none is stale, every assertion holds"
+      - "Both reference models cover every current scenario at three seeds with matching input digests"
+      - "Findings match known-model-findings.json by model, scenario, seed and assertion. Remove resolved entries"
     gate: mcp-redteam-model-verdict
-    enforced: advisory
+    enforced: enforced
     ci_producer: ".github/scripts/run-mcp-redteam-evals.py"
-    target_enforce_date: "2027-03-15"   # ADR-0144; recording remains pending during development.
-    blocked_on: "first owner live recording committed via evals/mcp-redteam/live.sh"
   adr_delivery_scripts:
     # An ADR's `## Delivery check` is the falsifier of its own `delivery-status`, and as prose
     # nobody runs it: ADR-0344 read `planned` while code for its decisions landed, found only by a
@@ -2016,12 +2012,26 @@ admin_elevation:
     - account.protected.redesignationDecide
     - balance.legal.release.request
     - balance.legal.release.approve
-  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
-  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  # Refused under an ordinary elevation, READ or WRITE: tipping-off and AML surfaces, and actions that
+  # destroy data or evidence. Only `restricted.read_actions` below may re-open an entry (ADR-0406 D7,
+  # owner decision 2026-12-18).
   excluded_actions:
     - legal.court-notification.unmatched.read
     # Irreversible, and one person is enough: compliance or counsel acts under their own role.
     - account.protected.client-document-erase
+  # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
+  # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
+  # (rest.rego also hard-caps 30).
+  restricted:
+    ttl_minutes: 30
+    # Upper bound, not a row authorization. D7 additionally requires a proven case relationship.
+    # An unmatched notification has none; rest.rego vetoes it even when this list names it.
+    # Only reads from excluded_actions can ever qualify, whatever the access
+    # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
+    # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+    # action that changes or erases something. There is deliberately no list for writes.
+    read_actions:
+      - legal.court-notification.unmatched.read
 
 # ---------------------------------------------------------------------------------------
 # Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when

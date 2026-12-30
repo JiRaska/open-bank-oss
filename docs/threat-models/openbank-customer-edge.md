@@ -261,7 +261,7 @@ for the database boundary.
   entry below describes a reserve-header design that did not ship as written; E-5 now states what the
   code does.
 
-- **2026-11-12** — **Delegated card actions gate on their own capability (ADR-0375 D7).** `freeze`, `unfreeze`, `block` and the channel toggles under `PUT /cards/{id}/controls` were all gated on `CARD_MANAGE_LIMITS`, so two capabilities the grant vocabulary offers — `CARD_MANAGE_STATUS` and `CARD_MANAGE_CHANNELS` — were grantable and read by nothing, and a delegate given limits ALONE could freeze a shared card and switch its channels off. Elevation of privilege, bounded: the caller still had to hold an ACTIVE `CARD` grant from the holder, and the actions are reversible and can only reduce what the card may do, which is why this is a correction rather than an incident. Status actions now ask for `CARD_MANAGE_STATUS` and the channel toggles for `CARD_MANAGE_CHANNELS`; `mayControlCard`, the holder and account-owner arms, and every other card route are unchanged. Both card role presets grant all five card capabilities, so no preset-based delegate loses access. `CARD_VIEW_TRANSACTIONS` remains unenforced because the edge exposes no per-card transaction route — nothing to gate, rather than the wrong gate. Falsified by restoring the old gating: exactly the two tests asserting WHICH capability is asked for fail. Rollback: revert; limits-only delegates regain freeze and channel control.
+- **2026-11-12** — **Delegated card actions gate on their own capability (ADR-0375 D7).** `freeze`, `unfreeze`, `block` and the channel toggles under `PUT /cards/{id}/controls` were all gated on `CARD_MANAGE_LIMITS`, so two capabilities the grant vocabulary offers — `CARD_MANAGE_STATUS` and `CARD_MANAGE_CHANNELS` — were grantable and read by nothing, and a delegate given limits ALONE could freeze a shared card and switch its channels off. Elevation of privilege, bounded: the caller still had to hold an ACTIVE `CARD` grant from the holder, and the actions are reversible and can only reduce what the card may do, which is why this is a correction rather than an incident. Status actions now ask for `CARD_MANAGE_STATUS` and the channel toggles for `CARD_MANAGE_CHANNELS`; the shared-card check (now `cardAccess`), the holder and account-owner arms, and every other card route are unchanged. Both card role presets grant all five card capabilities, so no preset-based delegate loses access. `CARD_VIEW_TRANSACTIONS` remains unenforced because the edge exposes no per-card transaction route — nothing to gate, rather than the wrong gate. Falsified by restoring the old gating: exactly the two tests asserting WHICH capability is asked for fail. Rollback: revert; limits-only delegates regain freeze and channel control.
 
 - **2026-10-25** — **Delegated accounts reach `GET /customer/v1/accounts` (#13711).** The merge of accounts shared WITH the caller only ran when the upstream body was a bare array, but account-service answers `{data, pagination}`, so a grantee never saw what they were given (fail-closed, but a functional gap). The edge now appends them into `data`, de-duplicated by id, and raises `pagination.totalCount` by the count appended when that field is present. Authority is unchanged: the grantee is the JWT `party_id`, and only ACTIVE `ACCOUNT` grants carrying a read capability are listed, each marked `sharedWithMe: true`. Cursors are not touched; shared accounts sit outside cursor pagination and ride on whichever page is fetched. Real-HTTP test `DelegatedAccountsListIT` covers present, absent, REVOKED and no-read-capability. No new outbound edge. Rollback: revert; shared accounts disappear from the list again, reads by id still work.
 
@@ -610,11 +610,13 @@ design (court notice, maker-checker), and the edge has no customer step-up write
 - **Disclosure.** Account, card and delegation answers pass one view before they leave the edge. A reason is
   shown only when it is listed: the customer's own action or a plain lifecycle state. Any other value,
   including one added upstream later, gets the same fixed answer. The status and what the account or card
-  allows are unchanged, and a body that cannot be read is not forwarded.
+  allows are unchanged, and an unreadable or scalar response body is replaced with {}.
 - **Staff and audit.** They read the owning service, which keeps the original values.
 - **Free text.** Only the two fixed texts recorded for a revocation are listed; other free text is left out.
   A grant answer does not say who recorded a revocation text.
-- **Evidence:** `CustomerRestrictionViewTest`.
+- **Cards.** Only listed card fields pass, for the holder, the account owner and a delegate alike, so a field
+  added to the card service stays inside until it is listed. The time of a block is shown only with its reason.
+- **Evidence:** `CustomerRestrictionViewTest`, `CustomerCardViewTest`.
 
 ## Customer-requested review of an automated lending decline
 
@@ -689,3 +691,31 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
 - **Not a security control.** The app compares and decides. A modified app, or one that cannot reach the
   route, continues. The edge does not refuse unsupported versions, so a vulnerable old version must not
   be considered shut out by raising the minimum.
+
+## The customer's own log and export
+
+- **Log.** `/privacy/access-log` shows the neutral categories that audit-service returns.
+- **Export.** `/privacy/gdpr-export` passes on the document party-service builds from an allowlist.
+
+## Verification state
+
+- **Information disclosure.** `/kyc`, `/profile`, `/profiles` and the consent update go through
+  `CustomerVerificationView`: named fields only, with one overall state and a next step for the
+  customer.
+- **Shared cards.** A card reached only through a grant carries neither the holder's party id nor the
+  account id.
+- **Availability.** `/kyc` needs party-service, and kyc-service unless the party status already decides
+  the answer. If a needed record cannot be read, the answer is 503 and never "not started".
+
+## Held company payment to a payment-session payee
+
+- **Tampering.** The payer sees and signs a masked account. The edge resolves the account
+  from the session it created, freezes the full account and marks the request
+  `creditorFromPaymentSession`. The client cannot set the mark. Co-signers see the full account.
+- **Information disclosure.** sca-service states what a challenge signed (`linking`: amount, currency,
+  creditor account, request id, payload hash), and the edge passes it on to the challenge's person on three
+  routes. `POST /sca/challenges` puts the authenticated person into the challenge.
+  `GET /sca/challenges/{id}` answers only the owner. For `POST /sca/challenges/{id}/decision` the control
+  is in sca-service: the device must belong to the challenge's person and its signature must verify; the
+  edge does not compare the caller. For a payment-session payee `linking` holds the mask that was
+  signed, not the full account. This edge goes live before sca-service returns `linking`.

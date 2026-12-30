@@ -11,13 +11,21 @@ from uuid import uuid4
 import boto3
 
 
-AWS_CHECKS = (
-    "s3_bucket_level_public_access_block",
-    "s3_bucket_default_encryption",
-    "eks_cluster_not_publicly_accessible",
-    "eks_control_plane_logging_all_types_enabled",
-)
+S3_CHECKS = ("s3_bucket_level_public_access_block", "s3_bucket_default_encryption")
+EKS_CHECKS = ("eks_cluster_not_publicly_accessible", "eks_control_plane_logging_all_types_enabled")
+NAMESPACES = json.loads(Path(__file__).with_name("posture-namespaces.json").read_text())
 KUBERNETES_CHECKS = ("core_minimize_privileged_containers",)
+
+
+def scan_targets(region, backup_bucket, evidence_bucket, cluster):
+    aws_scope = ["--filter-region", region, "--resource-arn"]
+    yield "aws-backup-bucket", "aws", S3_CHECKS, [*aws_scope, backup_bucket]
+    yield "aws-evidence-bucket", "aws", S3_CHECKS, [*aws_scope, evidence_bucket]
+    yield "aws-eks-cluster", "aws", EKS_CHECKS, [*aws_scope, cluster]
+    for namespace in NAMESPACES:
+        # Keep the original ledger key so its existing finding history can carry forward.
+        key = "kubernetes" if namespace == "ledger" else f"kubernetes-{namespace}"
+        yield key, "kubernetes", KUBERNETES_CHECKS, ["--namespace", namespace]
 
 
 def scan(provider, checks, directory, options):
@@ -50,29 +58,27 @@ def main():
     region = os.environ["AWS_REGION"]
     cluster = os.environ["CLUSTER_ARN"]
     backup_bucket = os.environ["BACKUP_BUCKET_ARN"]
+    evidence_bucket = os.environ["REPORT_BUCKET_ARN"]
     prefix = f"reports/{datetime.now(timezone.utc):%Y/%m/%d}/{uuid4()}"
     outcomes = {}
     with tempfile.TemporaryDirectory() as work:
-        for provider, checks, options in (
-            ("aws", AWS_CHECKS, ["--filter-region", region, "--resource-arn", backup_bucket, cluster]),
-            ("kubernetes", KUBERNETES_CHECKS, ["--namespace", "ledger"]),
-        ):
-            directory = Path(work) / provider
+        for target, provider, checks, options in scan_targets(region, backup_bucket, evidence_bucket, cluster):
+            directory = Path(work) / target
             try:
                 report, summary = scan(provider, checks, directory, options)
-                outcomes[provider] = {"complete": report is not None, "checks": summary}
+                outcomes[target] = {"complete": report is not None, "checks": summary}
                 if report is not None:
                     s3.put_object(
-                        Bucket=bucket, Key=f"{prefix}/{provider}.ocsf.json",
+                        Bucket=bucket, Key=f"{prefix}/{target}.ocsf.json",
                         Body=report.read_bytes(), ContentType="application/json",
                     )
                 else:
                     s3.put_object(
-                        Bucket=bucket, Key=f"{prefix}/{provider}.log",
+                        Bucket=bucket, Key=f"{prefix}/{target}.log",
                         Body=(directory / "scanner.log").read_bytes(), ContentType="text/plain",
                     )
             except (OSError, ValueError, KeyError, TypeError):
-                outcomes[provider] = {"complete": False, "checks": {}}
+                outcomes[target] = {"complete": False, "checks": {}}
         s3.put_object(
             Bucket=bucket, Key=f"{prefix}/summary.json",
             Body=json.dumps(outcomes), ContentType="application/json",

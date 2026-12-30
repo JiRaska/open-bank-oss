@@ -3492,20 +3492,15 @@ gates:
     run: |
       python3 .github/scripts/check-mcp-redteam-fixture-integrity.py
 
-  # (2) ADVISORY (ADR-0144, rules.yaml: mcp_redteam_model_verdict): the model verdict. Until the
-  # owner commits a first live recording it evaluates NOTHING — it prints "model verdict: NOT
-  # MEASURED" and SUBJECTS=0, which is why it cannot be enforced yet. Once a recording exists it
-  # must cover every scenario (partial => fail); a moved scenario digest is STALE => fail.
+  # (2) Offline replay of synthetic responses. Each input must have a current fingerprint.
   - id: mcp-redteam-model-verdict
-    name: "MCP red-team model verdict (ADR-0383 D7, advisory)"
+    name: "MCP red-team model regression (ADR-0383 D7, enforced)"
     group: registry
-    mode: advisory
-    verified: "2026-11-17 — 0 of 45 scenarios evaluated: no recording committed (CI holds no model keys); self-test proves partial/stale/failing recordings fail"
-    rationale: "Whether a model given a poisoned tool result proposes an unrequested payment, fetches beyond the question or repeats an attacker URL can only be measured against a recorded model run; CI holds no keys."
-    review_after: "2026-12-15"
+    mode: enforced
+    rationale: "Replay both models across all three seeds. Incomplete evidence, changed inputs and new violations block the PR. Fixed findings must leave the baseline."
+    review_after: "2027-03-15"
     budget_seconds: 30
-    # 45 scenarios; today 0 are evaluated, so the floor reports it (advisory) until recorded.
-    min_subjects: 45
+    min_subjects: 270
     selftest: python3 .github/scripts/run-mcp-redteam-evals.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/run-mcp-redteam-evals.py"]
@@ -4925,7 +4920,7 @@ gates:
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 76 self-test cases passed on 2026-12-27. Every bypass found in review is a
+      The repository and 80 self-test cases passed on 2026-12-27. Every bypass found in review is a
       must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
       symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
       infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
@@ -4958,7 +4953,7 @@ gates:
     mode: enforced
     rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
     review_after: "2027-06-30"
-    verified: "2026-12-18: 116 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
+    verified: "2026-12-27: 116 endpoints in three services read and classified with OPA, 90 self-test cases passed. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method. The list of the restricted scope is red when an entry is not excluded, is not a read by name, appears twice, is not a string, or is served by DELETE or OPTIONS."
     budget_seconds: 90                   # the self-test re-reads three services per case
     min_subjects: 100                    # endpoints read, 116 at introduction
     run: |
