@@ -363,6 +363,28 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     expect((await envoy.GET(envoyReq(
       '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bnamespace%3D%22falco%22%7D',
     ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bnamespace%3D%22audit%22%7D&note=%2Floki%2Fapi%2F',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=' +
+        encodeURIComponent('count(ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}) or vector(0)'),
+    ), ctx('grafana'))).status).toBe(200)
+    const lokiPadQuery = JSON.stringify({
+      queries: [{
+        expr: '{namespace="observability",job="observability/openbank-services"}',
+        legendFormat: '/loki/api/',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', lokiPadQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
     const daemonsetRegexQuery = JSON.stringify({
       queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
     })
@@ -418,6 +440,10 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     expect((await envoy.POST(envoyReq(pyrraPath, 'POST', ''), ctx('pyrra'))).status).toBe(403)
     expect((await envoy.POST(
       envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/QueryRange', 'POST', JSON.stringify({ query: '{job="observability/openbank-services"}' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.prometheusservice/Query', 'POST', JSON.stringify({ query: 'openbank_audit_chain_intact' })),
       ctx('pyrra'),
     )).status).toBe(403)
     const falcoPipeline = JSON.stringify({

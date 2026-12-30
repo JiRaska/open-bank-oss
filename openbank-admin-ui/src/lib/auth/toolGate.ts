@@ -287,8 +287,30 @@ function prometheusLabelOnlySelector(expr: string): boolean {
   return /(?:^|[^a-zA-Z0-9_:])\{[^{}]+\}/.test(text) && !text.includes("|")
 }
 
+function grafanaRequestPath(text: string): string | null {
+  const decoded = decodedQueryHaystack(text)
+  // Query strings and JSON bodies are not paths. A Loki marker in `note=` or
+  // `legendFormat` must not turn a Prometheus label-only read into a Loki skip.
+  if (!(decoded.startsWith("/") || decoded.includes("/tools/grafana/"))) return null
+  return decoded.split("?")[0] ?? decoded
+}
+
 function grafanaLokiProxy(text: string): boolean {
-  return /datasources\/proxy\/(?:uid\/)?loki\b|\/loki\/api\//.test(decodedQueryHaystack(text))
+  const path = grafanaRequestPath(text)
+  return !!path && /\/datasources\/proxy\/(?:uid\/)?loki(?:\/|$)/.test(path)
+}
+
+function grafanaPrometheusQueryProxy(text: string): boolean {
+  const path = grafanaRequestPath(text)
+  return !!path && /\/datasources\/proxy\/(?:uid\/)?prometheus(?:\/|$)/.test(path)
+    && /\/api\/v1\/(?:query|query_range)(?:\/|$)/.test(path)
+}
+
+function grafanaQueryCarriesExpr(originalUri: string | null | undefined, requestBody?: string | null): boolean {
+  if (requestBody) return true
+  if (!originalUri) return false
+  const decoded = decodedQueryHaystack(originalUri)
+  return /(?:^|[?&])(?:query|expr)=/.test(decoded)
 }
 
 function prometheusExprsDeniedForDemo(text: string): boolean {
@@ -320,12 +342,10 @@ function prometheusExprsDeniedForDemo(text: string): boolean {
 export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefined>): boolean {
   return parts.some(part => {
     if (!part) return false
-    const haystacks = grafanaQueryHaystacks(part)
+    const haystacks = grafanaQueryHaystacks(part).map(decodedQueryHaystack)
     if (haystacks.some(alertsDeniedForDemo)) return true
     // The NOC exclusion itself spells Falco; strip it before the Falco substring deny.
-    const inspected = haystacks.map(haystack =>
-      haystack.replace(/\\"/g, "\"").replace(DEMO_NOC_ALERT_EXCLUSION, ""),
-    )
+    const inspected = haystacks.map(haystack => haystack.replace(DEMO_NOC_ALERT_EXCLUSION, ""))
     if (inspected.some(haystack => DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(haystack)))) {
       return true
     }
@@ -337,7 +357,7 @@ export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefi
 }
 
 function pyrraPrometheusQuery(originalUri: string | null | undefined): boolean {
-  return !!originalUri && originalUri.includes("PrometheusService")
+  return !!originalUri && /prometheus\.v1\.PrometheusService/i.test(originalUri)
 }
 
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
@@ -386,10 +406,13 @@ export async function decideToolAccess(
   }
 
   // Envoy GET has no body. A Grafana query POST with no forwarded body cannot
-  // be inspected, so ROLE_DEMO fails closed on /api/ds/query.
+  // be inspected, so ROLE_DEMO fails closed on /api/ds/query and on a
+  // Prometheus datasource-proxy query whose expression is not in the URI.
   if (
-    tool === "grafana" && roles.includes("ROLE_DEMO") &&
-    !!originalUri && originalUri.includes("/api/ds/query") && !requestBody
+    tool === "grafana" && roles.includes("ROLE_DEMO") && !!originalUri && !requestBody && (
+      originalUri.includes("/api/ds/query") ||
+      (grafanaPrometheusQueryProxy(originalUri) && !grafanaQueryCarriesExpr(originalUri, requestBody))
+    )
   ) {
     return "forbidden"
   }
