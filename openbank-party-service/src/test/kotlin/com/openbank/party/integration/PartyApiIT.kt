@@ -17,6 +17,8 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.hasKey
+import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -429,7 +431,9 @@ class PartyApiIT {
             body("subject.email", equalTo(uniqueEmail))
             body("documents[0].documentType", notNullValue())
             body("exportedAt", notNullValue())
-            body("scope", notNullValue())
+            body("notice.cs", notNullValue())
+            body("subject", not(hasKey("amlStatus")))
+            body("$", not(hasKey("kyc")))
         }
     }
 
