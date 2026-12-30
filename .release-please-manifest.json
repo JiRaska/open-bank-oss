@@ -1,6 +1,6 @@
 {
   "openbank-account-service": "0.51.1",
-  "openbank-admin-ui": "6.15.2",
+  "openbank-admin-ui": "6.15.3",
   "openbank-agent-service": "1.39.2",
   "openbank-aml-service": "0.24.0",
   "openbank-anacredit-service": "0.11.3",
@@ -12,7 +12,7 @@
   "openbank-card-issuance-service": "0.29.2",
   "openbank-clearing-service": "0.13.1",
   "openbank-clearing-simulator": "0.7.1",
-  "openbank-communication-service": "1.1.0",
+  "openbank-communication-service": "1.1.1",
   "openbank-consent-service": "0.29.0",
   "openbank-control-liveness-sentinel": "0.9.3",
   "openbank-copilot-service": "0.18.5",
