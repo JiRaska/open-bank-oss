@@ -92,3 +92,14 @@ it.each([
   expect(request).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('checkbox')).toBeNull()
 })
+
+it('keeps the original request reference for reconciliation after a lost response and never retries', async () => {
+  const { request } = await preview()
+  request.mockRejectedValueOnce(new Error('no response'))
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByText('Record my decision'))
+  await screen.findByText(/Outcome unknown/)
+  expect(screen.getByText('ref').tagName).toBe('CODE')
+  expect(request).toHaveBeenCalledTimes(4)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})

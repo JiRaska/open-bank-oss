@@ -7,7 +7,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useOperatorScope } from '@/lib/agent/useOperatorScope'
 import { STEP_UP_ACR, DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
-import { isSameOriginPath } from '@/lib/auth/stepUp'
 import { approvalWorkbenchHref, type DomainApprovalItem } from '@/lib/approvals/triage'
 import type { ActionField, OperatorAction } from '@/lib/agent/actions/contract'
 
@@ -147,6 +146,7 @@ function ReviewedAction({ action }: { action: Operation }) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [draft, setDraft] = useState<Preview | null>(null)
   const [checked, setChecked] = useState(false)
+  const [reference, setReference] = useState<string | null>(null)
   const [output, setOutput] = useState<unknown>(null)
   const pending = useRef<AbortController | null>(null)
   const original = useRef<Args | null>(null)
@@ -163,6 +163,7 @@ function ReviewedAction({ action }: { action: Operation }) {
     original.current = null
     setDraft(null)
     setOutput(null)
+    setReference(null)
     setPhase('idle')
   }
 
@@ -182,6 +183,7 @@ function ReviewedAction({ action }: { action: Operation }) {
     setPhase('busy')
     try {
       if (commit && draft) {
+        setReference(draft.requestId)
         const response = await fetch('/api/agent/operator-review', {
           method: 'POST', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json', 'X-OpenBank-Review': 'human' },
@@ -233,6 +235,7 @@ function ReviewedAction({ action }: { action: Operation }) {
         </button>
       </fieldset>
     </form>
+    {reference && <p>{t('Identifikátor požadavku', 'Request reference')} <code>{reference}</code></p>}
     {phase === 'busy' && <p role="status">{t('Zpracovávám…', 'Processing…')}</p>}
     {phase === 'stepup' && <button type="button" className="btn btn-primary" onClick={() =>
       signIn('keycloak', { callbackUrl: '/system/agent' }, { acr_values: STEP_UP_ACR, max_age: String(DEFAULT_STEP_UP_MAX_AGE_SECONDS) })}>

@@ -58,7 +58,7 @@ class McpSessionResourceTest {
     private val session = AgentSessionEntity().apply {
         id = UUID.randomUUID()
         subject = "staff-id"
-        roleCeiling = """["ROLE_OPERATOR","ROLE_ADMIN","ROLE_COMPLIANCE"]"""
+        roleCeiling = """["ROLE_OPERATOR","ROLE_COMPLIANCE"]"""
         clientId = "admin-ui"
         jti = "bound-key"
         expiresAt = Instant.now(clock).plusSeconds(120)
