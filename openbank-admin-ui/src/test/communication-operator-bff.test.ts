@@ -83,6 +83,13 @@ it.each([
   { name: 'save encoded backslash', path: [...saves.slice(0, -1), 'x\\..\\style-versions'] },
   { name: 'submit NUL suffix', path: [...submits.slice(0, -1), 'submit\0'] },
   { name: 'save NUL suffix', path: [...saves.slice(0, -1), 'style-versions\0'] },
+  { name: 'submit trailing space', path: [...submits.slice(0, -1), 'submit '] },
+  { name: 'save trailing space', path: [...saves.slice(0, -1), 'style-versions '] },
+  { name: 'submit form feed', path: [...submits.slice(0, -1), 'submit\u000c'] },
+  { name: 'save form feed', path: [...saves.slice(0, -1), 'style-versions\u000c'] },
+  { name: 'submit vertical tab', path: [...submits.slice(0, -1), 'submit\u000b'] },
+  { name: 'submit C0 start', path: [...submits.slice(0, -1), 'submit\u0001'] },
+  { name: 'submit C0 end', path: [...submits.slice(0, -1), 'submit\u001f'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()

@@ -96,11 +96,9 @@ function canonicalProxyPath(pathSegments: string[]): string {
     } catch {
       decoded = segment
     }
-    decoded = decoded.replace(/[\t\n\r]/g, '')
-    const nul = decoded.indexOf('\0')
-    if (nul !== -1) decoded = decoded.slice(0, nul)
+    decoded = decoded.replace(/[\u0000-\u001F]/g, '')
     for (const part of decoded.replaceAll('\\', '/').split('/')) {
-      const bare = part.split(';', 1)[0]
+      const bare = part.split(';', 1)[0].replace(/ +$/g, '')
       if (!bare || bare === '.') continue
       if (bare === '..') {
         stack.pop()
