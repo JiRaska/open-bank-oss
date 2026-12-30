@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank MCP Server
-  version: 1.6.0
+  version: 1.7.0
   description: >
     Model Context Protocol (JSON-RPC 2.0 over HTTP POST) exposing curated consent-scoped read tools
     and a HITL payment proposal to governed AI agents (ADR-0181). Every tools/call is authorized by
@@ -60,6 +60,35 @@ paths:
         "200": { description: Session bound }
         "404": { description: Not found }
         "409": { description: Already bound or jti taken }
+  /api/v1/mcp/sessions/current:
+    get:
+      operationId: currentOperatorSession
+      summary: Read the live admin console OBO session and its bounded staff roles
+      description: >-
+        Requires an exchanged staff bearer for this server, a matching live session
+        and ROLE_OPERATOR or ROLE_ADMIN within its ceiling (mcp.session.read).
+        Each domain service separately authorizes its own operation.
+      responses:
+        "200":
+          description: The authenticated operator's session and effective roles
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, clientId, roles]
+                properties:
+                  id: { type: string, format: uuid }
+                  clientId: { type: string, enum: [admin-ui] }
+                  roles:
+                    type: array
+                    minItems: 1
+                    uniqueItems: true
+                    items: { type: string }
+        "401": { description: Authentication required }
+        "403": { description: No live admin console session with effective operator access }
   /api/v1/mcp/sessions/{id}:
     get:
       summary: Session status

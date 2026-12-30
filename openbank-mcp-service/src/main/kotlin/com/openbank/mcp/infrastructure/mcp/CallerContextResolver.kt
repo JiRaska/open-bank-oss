@@ -7,6 +7,7 @@ package com.openbank.mcp.infrastructure.mcp
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.McpMetricsPort
+import com.openbank.mcp.infrastructure.persistence.AgentSessionEntity
 import com.openbank.mcp.infrastructure.persistence.AgentSessionRepository
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -87,8 +88,7 @@ class CallerContextResolver @Inject constructor(
                 channel = McpMetricsPort.McpChannel.AGENT,
             )
         }
-        if (!oboEnabled) return null
-        return resolveOboHuman(subject)
+        return resolveOperatorSession()?.caller
     }
 
     /**
@@ -108,7 +108,7 @@ class CallerContextResolver @Inject constructor(
     /**
      * ADR-0224 phase 1b: a staff token minted by RFC 8693 exchange at Keycloak. Recognized by four
      * marks, ALL required (any missing → anonymous, fail-closed): the actor (`azp` = requesting
-     * client, standing in for the `act` chain until KC emits it), a session id (`sid`, the D2
+     * client, standing in for the `act` chain until KC emits it), a token id (`jti`, the D2
      * session-binding anchor), the MCP audience client in `aud`, and at least one bounded realm
      * role. The token carries no consent — consent-scoped tools fail closed downstream; the PDP
      * decides by realm roles exactly as for a REST call (ADR-0034).
@@ -116,7 +116,9 @@ class CallerContextResolver @Inject constructor(
      * Suspend (never wrapped in runBlocking here): the endpoint awaits it inside its own flat
      * runBlocking on the JAX-RS worker thread — no nested blocking bridge on the auth path.
      */
-    private suspend fun resolveOboHuman(subject: String): ConsentContext? {
+    internal suspend fun resolveOperatorSession(): OperatorSession? {
+        if (!oboEnabled || isCustomerRealmToken()) return null
+        val subject = jwt.subject?.takeIf { it.isNotBlank() && !it.startsWith(AGENT_PREFIX) } ?: return null
         if (!ServiceAccountIdentity.isInteractiveHumanToken(jwt)) return null
         val azp = jwt.getClaim<String?>(CLAIM_AZP)?.takeIf { it.isNotBlank() } ?: return null
         val jti = jwt.getClaim<String?>(CLAIM_JTI)?.takeIf { it.isNotBlank() } ?: return null
@@ -148,7 +150,7 @@ class CallerContextResolver @Inject constructor(
         val bounded = roles.filter { it in ceiling }
         if (bounded.isEmpty()) return null
 
-        return ConsentContext(
+        val caller = ConsentContext(
             agentId = principalName,
             consentId = "",
             grantedAccounts = emptyList(),
@@ -159,7 +161,11 @@ class CallerContextResolver @Inject constructor(
             serviceAccount = false,
             channel = McpMetricsPort.McpChannel.OPERATOR,
         )
+        return OperatorSession(caller, session)
     }
+
+    /** Keep the live row and the bounded caller together. Never serialize this internal pair. */
+    internal class OperatorSession(val caller: ConsentContext, val session: AgentSessionEntity)
 
     private fun parseCeiling(roleCeiling: String): Set<String> = roleCeiling.removePrefix("[").removeSuffix("]")
         .split(",")

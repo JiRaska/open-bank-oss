@@ -6,6 +6,7 @@ package com.openbank.mcp.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.persistence.AgentSessionEntity
 import com.openbank.mcp.infrastructure.persistence.AgentSessionRepository
 import io.quarkus.security.identity.SecurityIdentity
@@ -52,12 +53,15 @@ class McpSessionResource(
     @Inject
     lateinit var jwt: JsonWebToken
 
+    @Inject
+    lateinit var callerResolver: CallerContextResolver
+
     /**
      * The key a session is stored and matched under: Keycloak's `sub`, the one identifier it
      * guarantees is immutable.
      *
      * NOT `identity.principal.name` — Quarkus resolves that to `preferred_username`, which an
-     * admin can change. A rename then made the live session unmatchable: `resolveOboHuman`
+     * admin can change. A rename then made the live session unmatchable: `resolveOperatorSession`
      * returned null, the call fell through to anonymous, and under `mcp.obo.enabled` that fails
      * closed with "Authorization unavailable" while the row still reads as live in the store
      * (#3182). Writer, reader ([owns]) and CallerContextResolver must agree on this — moving one
@@ -93,6 +97,30 @@ class McpSessionResource(
         }
         sessions.save(session)
         return Response.status(Response.Status.CREATED).entity(session.toResponse()).build()
+    }
+
+    /**
+     * A session UUID alone is never evidence of a live exchange. Resolve this
+     * request's bearer against the same TTL, revocation and ceiling as /mcp.
+     * An admin has no owner override here. Domain APIs still authorize each operation.
+     */
+    @GET
+    @Path("/current")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
+    @Authorize(action = "mcp.session.read", resource = "")
+    @Operation(summary = "Read the current operator's effective staff OBO roles")
+    suspend fun current(): Response {
+        val response = Response.status(Response.Status.FORBIDDEN).header("Cache-Control", "no-store")
+        val active = callerResolver.resolveOperatorSession() ?: return response.build()
+        val roles = active.caller.roles.filter { it in identity.roles }.distinct().sorted()
+        if (
+            active.session.clientId != "admin-ui" || active.caller.actChain.firstOrNull() != "openbank-admin-ui" ||
+            roles.none { it == "ROLE_OPERATOR" || it == "ROLE_ADMIN" }
+        ) {
+            return response.build()
+        }
+        val view = CurrentOperatorSession(active.session.id, active.session.clientId, roles)
+        return response.status(Response.Status.OK).entity(view).build()
     }
 
     @GET
@@ -159,6 +187,8 @@ class McpSessionResource(
     private fun forbidden(): Response =
         Response.status(Response.Status.FORBIDDEN).entity(mapOf("error" to "not your session")).build()
 }
+
+data class CurrentOperatorSession(val id: UUID, val clientId: String, val roles: List<String>)
 
 data class CreateSessionRequest(
     val clientId: String = "admin-ui",

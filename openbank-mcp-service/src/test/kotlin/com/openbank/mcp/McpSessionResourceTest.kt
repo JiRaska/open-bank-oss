@@ -4,9 +4,11 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp
 
+import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.persistence.AgentSessionEntity
 import com.openbank.mcp.infrastructure.persistence.AgentSessionRepository
 import com.openbank.mcp.infrastructure.rest.CreateSessionRequest
+import com.openbank.mcp.infrastructure.rest.CurrentOperatorSession
 import com.openbank.mcp.infrastructure.rest.McpSessionResource
 import io.quarkus.security.identity.SecurityIdentity
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
@@ -16,6 +18,8 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Optional
+import java.util.UUID
 
 /**
  * Plain-unit coverage of the session issuance contract (ADR-0224 D2): the role ceiling is
@@ -49,6 +53,87 @@ class McpSessionResourceTest {
             .apply { roles.forEach { addRole(it) } }
             .build() as SecurityIdentity
         jwt = TestJsonWebToken(mapOf("sub" to sub, "preferred_username" to operator))
+    }
+
+    private val session = AgentSessionEntity().apply {
+        id = UUID.randomUUID()
+        subject = "staff-id"
+        roleCeiling = """["ROLE_OPERATOR","ROLE_ADMIN","ROLE_COMPLIANCE"]"""
+        clientId = "admin-ui"
+        jti = "bound-key"
+        expiresAt = Instant.now(clock).plusSeconds(120)
+    }
+
+    private val staff = mapOf(
+        "sub" to "staff-id",
+        "preferred_username" to "operator",
+        "azp" to "openbank-admin-ui",
+        "aud" to CallerContextResolver.MCP_AUDIENCE,
+        "jti" to "bound-key",
+        "realm_access" to mapOf("roles" to listOf("ROLE_OPERATOR", "ROLE_COMPLIANCE", "ROLE_AUDITOR")),
+    )
+
+    private fun currentResource(
+        claims: Map<String, Any?> = staff,
+        enabled: Boolean = true,
+        roles: Set<String> = setOf("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR"),
+    ): McpSessionResource {
+        val store = object : AgentSessionRepository() {
+            override suspend fun findActiveByJti(jti: String, asOf: Instant): AgentSessionEntity? =
+                session.takeIf { it.jti == jti && it.revokedAt == null && it.expiresAt > asOf }
+        }
+        return resource("operator", roles, repository = store).apply {
+            jwt = TestJsonWebToken(claims)
+            callerResolver = CallerContextResolver(jwt, enabled, store, clock, Optional.of("customer-issuer"))
+        }
+    }
+
+    @Test
+    fun `current returns only the exchanged operator's id client and live intersected roles`(): Unit = runBlocking {
+        val response = currentResource().current()
+        assertThat(response.status).isEqualTo(200)
+        assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store")
+        assertThat(response.entity).isEqualTo(CurrentOperatorSession(session.id, "admin-ui", listOf("ROLE_OPERATOR")))
+    }
+
+    @Test
+    fun `current admits neither a session identifier nor an unbound or foreign bearer`(): Unit = runBlocking {
+        val variants = listOf(
+            staff - "jti",
+            staff - "preferred_username",
+            staff + ("preferred_username" to "service-account-openbank-admin-ui"),
+            staff + ("jti" to "unbound-key"),
+            staff + ("azp" to "openbank-ops-cli"),
+            staff + ("aud" to "another-service"),
+            staff + ("iss" to "customer-issuer"),
+            staff + ("sub" to "different-staff"),
+            staff + ("sub" to "agent:test"),
+            staff + ("realm_access" to mapOf("roles" to listOf("ROLE_ADMIN"))),
+        )
+        for (claims in variants) {
+            val result = currentResource(claims).current()
+            assertThat(result.status).isEqualTo(403)
+            assertThat(result.hasEntity()).isFalse()
+        }
+        assertThat(currentResource(enabled = false).current().status).isEqualTo(403)
+        assertThat(currentResource(roles = setOf("ROLE_ADMIN")).current().status).isEqualTo(403)
+    }
+
+    @Test
+    fun `current evaluates ceiling revocation and expiry afresh even for admins`(): Unit = runBlocking {
+        val endpoint = currentResource()
+        assertThat(endpoint.current().status).isEqualTo(200)
+        session.roleCeiling = """["ROLE_COMPLIANCE"]"""
+        assertThat(endpoint.current().status).isEqualTo(403)
+        session.roleCeiling = """["ROLE_OPERATOR"]"""
+        session.clientId = "different-client"
+        assertThat(endpoint.current().status).isEqualTo(403)
+        session.clientId = "admin-ui"
+        session.revokedAt = Instant.now(clock)
+        assertThat(endpoint.current().status).isEqualTo(403)
+        session.revokedAt = null
+        session.expiresAt = Instant.now(clock)
+        assertThat(endpoint.current().status).isEqualTo(403)
     }
 
     @Test
