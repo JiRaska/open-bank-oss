@@ -38,16 +38,18 @@ export const dynamic = "force-dynamic"
  */
 async function gate(req: NextRequest, ctx: { params: Promise<{ tool: string; uri?: string[] }> }): Promise<NextResponse> {
   const { tool } = await ctx.params
-  const decision = await decideToolAccess(tool)
+  // Strip `/api/gate/<tool>` to recover the URI the browser asked for. Decide with
+  // that URI so a ROLE_DEMO Grafana allow can still refuse a security dashboard.
+  const prefix = `/api/gate/${encodeURIComponent(tool)}`
+  const path = req.nextUrl.pathname.startsWith(prefix) ? req.nextUrl.pathname.slice(prefix.length) : ""
+  const originalUri = `${path}${req.nextUrl.search}`
+  const decision = await decideToolAccess(tool, originalUri)
   const headers = { "Cache-Control": "no-store" }
 
   if (decision === "allow") return new NextResponse(null, { status: 200, headers })
   if (decision === "forbidden") return new NextResponse(null, { status: 403, headers })
 
-  // Strip `/api/gate/<tool>` to recover the URI the browser asked for.
-  const prefix = `/api/gate/${encodeURIComponent(tool)}`
-  const path = req.nextUrl.pathname.startsWith(prefix) ? req.nextUrl.pathname.slice(prefix.length) : ""
-  const callback = toolCallbackPath(tool, `${path}${req.nextUrl.search}`)
+  const callback = toolCallbackPath(tool, originalUri)
   const location = callback
     ? `/auth/login?callbackUrl=${encodeURIComponent(callback)}`
     : "/auth/login"

@@ -96,6 +96,18 @@ describe('GET /api/gate — nginx auth_request contract', () => {
     },
   )
 
+  it('403s the demo account on Grafana security dashboards when nginx forwards the original URI', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const denied = new NextRequest('http://localhost/api/gate?tool=grafana', {
+      headers: { 'x-original-uri': '/tools/grafana/d/openbank-security-kpis' },
+    })
+    expect((await (await route()).GET(denied)).status).toBe(403)
+    const allowed = new NextRequest('http://localhost/api/gate?tool=grafana', {
+      headers: { 'x-original-uri': '/tools/grafana/d/openbank-slo' },
+    })
+    expect((await (await route()).GET(allowed)).status).toBe(204)
+  })
+
   it('403s an unknown tool even for an admin', async () => {
     // The allow-list is what makes an Ingress path added without a gate entry
     // fail closed. If this ever returns 204 the allow-list is decorative.
@@ -179,6 +191,25 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     const res = await (await envoyRoute()).GET(envoyReq(path), ctx('grafana'))
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/auth/login')
+  })
+
+  it('403s the demo account on Grafana security KPI and SOC dashboards, and still admits other boards', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/'), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-slo'), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis'), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d-solo/openbank-soc'), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/dashboards/uid/openbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis-evil'),
+      ctx('grafana'),
+    )).status).toBe(200)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis'), ctx('grafana'))).status).toBe(200)
   })
 
   it('403s the demo account on alertmanager and an unknown tool — never a login loop', async () => {
@@ -316,6 +347,22 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
     expect(args.some(argument => argument.startsWith('--prometheus-external-url='))).toBe(false)
     // Changing the browser destination must not send server queries through the session gate.
     expect(new URL(option('prometheus-url')).hostname.endsWith('.svc')).toBe(true)
+  })
+
+  it('every dashboard that publishes security KPI values is on the demo Grafana deny list', () => {
+    const dashDir = '../openbank-infra/gitops/components/observability'
+    const denied = [...routeSrc.matchAll(/"openbank-[a-z0-9-]+"/g)].map(m => m[0].slice(1, -1))
+    const files = readdirSync(dashDir).filter(name => name.startsWith('dashboard-') && name.endsWith('.yaml'))
+    const valueSeries = /openbank_security_kpi_(?!generated_timestamp_seconds)/
+    for (const file of files) {
+      const src = readFileSync(join(dashDir, file), 'utf8')
+      if (!valueSeries.test(src)) continue
+      const uid = src.match(/"uid":\s*"([^"]+)"/)?.[1]
+      expect(uid, `${file} missing dashboard uid`).toBeDefined()
+      expect(denied, `${file} uid ${uid} must be denied to ROLE_DEMO`).toContain(uid)
+    }
+    expect(denied).toContain('openbank-security-kpis')
+    expect(denied).toContain('openbank-soc')
   })
 
   it('Grafana pins ROLE_DEMO to Viewer, and tests it BEFORE the admin role', () => {

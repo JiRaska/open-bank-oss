@@ -60,6 +60,10 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *   - Grafana: `role_attribute_path` (kube-prometheus-stack) tests ROLE_DEMO FIRST
  *     and maps it to Viewer. Viewer sees dashboards; it does not get Explore, which
  *     is what would otherwise expose the raw Prometheus/Loki/Tempo streams.
+ *     Two provisioned boards still publish the security evidence `/api/security`
+ *     denies the public account — Security KPIs (`openbank_security_kpi_*`) and
+ *     SOC (`openbank_audit_chain_*`, Falco). Those UIDs are refused for ROLE_DEMO
+ *     when the edge forwards the original URI. Grafana itself stays reachable.
  *   - Pyrra: read-only by construction — there is nothing to restrict.
  *   - Alertmanager: DENIED, and it is the exception because it has no role model at
  *     all. Its UI is its API: anything that can load the page can silence or expire
@@ -82,9 +86,41 @@ const TOOL_DENIED_ROLES: Record<string, readonly string[]> = {
   "posture-reports": ["ROLE_DEMO"],
 }
 
+/**
+ * Grafana dashboard UIDs whose panels read the same security evidence the console
+ * already denies ROLE_DEMO. Keep Grafana Viewer open for every other board.
+ */
+export const DEMO_DENIED_GRAFANA_UIDS = [
+  "openbank-security-kpis",
+  "openbank-soc",
+] as const
+
+const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid)\/([^/?#]+)/
+
+function grafanaOriginalPath(originalUri: string): string | null {
+  if (originalUri.startsWith("/")) return sameOriginPath(originalUri)
+  try {
+    const parsed = new URL(originalUri)
+    return sameOriginPath(`${parsed.pathname}${parsed.search}`)
+  } catch {
+    return sameOriginPath(`/${originalUri}`)
+  }
+}
+
+/** True when a Grafana original URI names a dashboard ROLE_DEMO must not open. */
+export function grafanaUriDeniedForDemo(originalUri: string | null | undefined): boolean {
+  if (!originalUri) return false
+  const path = grafanaOriginalPath(originalUri)
+  if (!path) return false
+  const pathname = path.split("?")[0] ?? path
+  const match = pathname.match(GRAFANA_UID_PATH)
+  const uid = match?.[1]
+  return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
+}
+
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
 
-export async function decideToolAccess(tool: string): Promise<GateDecision> {
+export async function decideToolAccess(tool: string, originalUri?: string | null): Promise<GateDecision> {
   const required = Object.prototype.hasOwnProperty.call(TOOL_PERMISSIONS, tool) ? TOOL_PERMISSIONS[tool] : undefined
 
   // Unknown or missing tool: forbidden, not unauthenticated — re-authenticating cannot
@@ -112,7 +148,16 @@ export async function decideToolAccess(tool: string): Promise<GateDecision> {
   const denied = TOOL_DENIED_ROLES[tool] ?? []
   if (roles.some(r => denied.includes(r))) return "forbidden"
 
-  return hasPermission(roles, required) ? "allow" : "forbidden"
+  if (!hasPermission(roles, required)) return "forbidden"
+
+  // Path deny after the tool allow: Grafana stays reachable, the security boards do not.
+  // A missing URI (nginx rollback without X-Original-URI) cannot name a board, so the
+  // tool-level decision stands. Live traffic is Envoy, which appends the original path.
+  if (tool === "grafana" && roles.includes("ROLE_DEMO") && grafanaUriDeniedForDemo(originalUri)) {
+    return "forbidden"
+  }
+
+  return "allow"
 }
 
 /**
