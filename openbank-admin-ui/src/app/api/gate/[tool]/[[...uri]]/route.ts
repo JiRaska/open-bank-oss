@@ -43,7 +43,18 @@ async function gate(req: NextRequest, ctx: { params: Promise<{ tool: string; uri
   const prefix = `/api/gate/${encodeURIComponent(tool)}`
   const path = req.nextUrl.pathname.startsWith(prefix) ? req.nextUrl.pathname.slice(prefix.length) : ""
   const originalUri = `${path}${req.nextUrl.search}`
-  const decision = await decideToolAccess(tool, originalUri)
+  // Envoy forwards the original body only when the Grafana SecurityPolicy sets
+  // bodyToExtAuth. ROLE_DEMO query inspection needs that body for POST /api/ds/query.
+  let requestBody: string | null = null
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    try {
+      requestBody = await req.text()
+    } catch {
+      // Fail closed: a body the gate cannot read cannot be inspected for a demo deny.
+      return new NextResponse(null, { status: 403, headers: { "Cache-Control": "no-store" } })
+    }
+  }
+  const decision = await decideToolAccess(tool, originalUri, requestBody)
   const headers = { "Cache-Control": "no-store" }
 
   if (decision === "allow") return new NextResponse(null, { status: 200, headers })

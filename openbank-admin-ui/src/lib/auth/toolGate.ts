@@ -63,7 +63,10 @@ export const TOOL_PERMISSIONS: Record<string, Permission> = {
  *     Two provisioned boards still publish the security evidence `/api/security`
  *     denies the public account — Security KPIs (`openbank_security_kpi_*`) and
  *     SOC (`openbank_audit_chain_*`, Falco). Those UIDs are refused for ROLE_DEMO
- *     when the edge forwards the original URI. Grafana itself stays reachable.
+ *     when the edge forwards the original URI. Grafana Viewer can also POST
+ *     arbitrary PromQL to `/api/ds/query`, so the same series are refused in
+ *     the query text. Grafana itself stays reachable. Engineering Pulse may
+ *     still read snapshot age (`openbank_security_kpi_generated_timestamp_seconds`).
  *   - Pyrra: read-only by construction — there is nothing to restrict.
  *   - Alertmanager: DENIED, and it is the exception because it has no role model at
  *     all. Its UI is its API: anything that can load the page can silence or expire
@@ -95,7 +98,15 @@ export const DEMO_DENIED_GRAFANA_UIDS = [
   "openbank-soc",
 ] as const
 
-const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid)\/([^/?#]+)/
+const GRAFANA_UID_PATH = /(?:^|\/)(?:d|d-solo|dashboard\/db|api\/dashboards\/uid|dashboards)\/([^/?#]+)/
+
+/** PromQL/LogQL the public demo account must not run through Grafana Viewer. */
+const DEMO_DENIED_GRAFANA_QUERY = [
+  /openbank_security_kpi_(?!generated_timestamp_seconds\b)/,
+  /openbank_audit_chain/,
+  /openbank:audit_chain/,
+  /namespace\s*=\s*["']falco["']/,
+]
 
 function grafanaOriginalPath(originalUri: string): string | null {
   if (originalUri.startsWith("/")) return sameOriginPath(originalUri)
@@ -118,9 +129,30 @@ export function grafanaUriDeniedForDemo(originalUri: string | null | undefined):
   return !!uid && (DEMO_DENIED_GRAFANA_UIDS as readonly string[]).includes(uid)
 }
 
+function decodeGrafanaQueryText(text: string): string {
+  try {
+    return decodeURIComponent(text.replace(/\+/g, " "))
+  } catch {
+    return text
+  }
+}
+
+/** True when a Grafana URI or query body names a series ROLE_DEMO must not read. */
+export function grafanaQueryDeniedForDemo(...parts: Array<string | null | undefined>): boolean {
+  return parts.some(part => {
+    if (!part) return false
+    const decoded = decodeGrafanaQueryText(part)
+    return DEMO_DENIED_GRAFANA_QUERY.some(pattern => pattern.test(part) || pattern.test(decoded))
+  })
+}
+
 export type GateDecision = "allow" | "unauthenticated" | "forbidden"
 
-export async function decideToolAccess(tool: string, originalUri?: string | null): Promise<GateDecision> {
+export async function decideToolAccess(
+  tool: string,
+  originalUri?: string | null,
+  requestBody?: string | null,
+): Promise<GateDecision> {
   const required = Object.prototype.hasOwnProperty.call(TOOL_PERMISSIONS, tool) ? TOOL_PERMISSIONS[tool] : undefined
 
   // Unknown or missing tool: forbidden, not unauthenticated — re-authenticating cannot
@@ -153,7 +185,9 @@ export async function decideToolAccess(tool: string, originalUri?: string | null
   // Path deny after the tool allow: Grafana stays reachable, the security boards do not.
   // A missing URI (nginx rollback without X-Original-URI) cannot name a board, so the
   // tool-level decision stands. Live traffic is Envoy, which appends the original path.
-  if (tool === "grafana" && roles.includes("ROLE_DEMO") && grafanaUriDeniedForDemo(originalUri)) {
+  if (tool === "grafana" && roles.includes("ROLE_DEMO") && (
+    grafanaUriDeniedForDemo(originalUri) || grafanaQueryDeniedForDemo(originalUri, requestBody)
+  )) {
     return "forbidden"
   }
 

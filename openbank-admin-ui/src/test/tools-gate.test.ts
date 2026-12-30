@@ -143,8 +143,8 @@ describe('GET /api/gate — nginx auth_request contract', () => {
 async function envoyRoute() {
   return import('@/app/api/gate/[tool]/[[...uri]]/route')
 }
-const envoyReq = (path: string, method = 'GET') =>
-  new NextRequest(`http://admin.open-bank.tech${path}`, { method })
+const envoyReq = (path: string, method = 'GET', body?: string) =>
+  new NextRequest(`http://admin.open-bank.tech${path}`, body ? { method, body } : { method })
 const ctx = (tool: string) => ({ params: Promise.resolve({ tool }) })
 
 describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
@@ -210,6 +210,43 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     )).status).toBe(200)
     vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
     expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis'), ctx('grafana'))).status).toBe(200)
+  })
+
+  it('403s the demo account when Grafana query APIs ask for security KPI or SOC series', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    const sloQuery = JSON.stringify({
+      queries: [{ expr: 'sum(rate(http_server_requests_seconds_count[5m]))', datasource: { uid: 'prometheus' } }],
+    })
+    const kpiQuery = JSON.stringify({
+      queries: [{ expr: 'openbank_security_kpi_dependabot_queue_total', datasource: { uid: 'prometheus' } }],
+    })
+    const ageQuery = JSON.stringify({
+      queries: [{ expr: 'time() - max(openbank_security_kpi_generated_timestamp_seconds)', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', sloQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ageQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=openbank_security_kpi_netpol_coverage_pct',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards/openbank-soc',
+    ), ctx('grafana'))).status).toBe(403)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
   })
 
   it('403s the demo account on alertmanager and an unknown tool — never a login loop', async () => {
@@ -404,6 +441,11 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
       expect(policy, `no SecurityPolicy targets ${route.metadata.name}`).toBeDefined()
       expect(policy.spec.extAuth.http.path).toBe(`/api/gate/${tool}`)
       expect(gateTools).toContain(tool)
+      if (tool === 'grafana') {
+        expect(policy.spec.extAuth.bodyToExtAuth?.maxRequestBytes).toBe(1048576)
+      } else {
+        expect(policy.spec.extAuth.bodyToExtAuth).toBeUndefined()
+      }
     })
 
     it.each(policies.map(p => [p.metadata.name, p]))(
