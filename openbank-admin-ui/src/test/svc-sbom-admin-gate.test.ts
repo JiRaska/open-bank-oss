@@ -29,4 +29,45 @@ describe('generic BFF SBOM relay', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
+
+  it('denies demo traversal and encoded SBOM segments before the relay fetch', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/svc/[service]/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER', 'ROLE_DEMO'], accessToken: 'tok' } })
+
+    const paths = [
+      ['q', 'openbank', '%2e%2e', 'openbank', 'sbom'],
+      ['q', 'openbank', '..', 'openbank', 'sbom'],
+      ['q', 'openbank', '%252e%252e', 'openbank', 'sbom'],
+      ['q', 'openbank', '%73bom'],
+      ['q', 'openbank', '%2573bom'],
+    ]
+    for (const path of paths) {
+      const req = new NextRequest(`http://localhost/api/svc/ledger-service/${path.join('/')}`)
+      const ctx = { params: Promise.resolve({ service: 'ledger-service', path }) }
+      expect((await GET(req, ctx)).status).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('fetches the canonical SBOM path for an administrator after collapsing traversal', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"bomFormat":"CycloneDX"}', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/svc/[service]/[...path]/route')
+    auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'tok' } })
+    const path = ['q', 'openbank', '%2e%2e', 'openbank', 'sbom']
+    const req = new NextRequest('http://localhost/api/svc/ledger-service/q/openbank/%252e%252e/openbank/sbom')
+    const ctx = { params: Promise.resolve({ service: 'ledger-service', path }) }
+    expect((await GET(req, ctx)).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8101/q/openbank/sbom',
+      expect.anything(),
+    )
+    vi.unstubAllGlobals()
+  })
 })

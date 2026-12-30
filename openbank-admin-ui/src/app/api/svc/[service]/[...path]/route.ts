@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
 import { requireApiPermission } from '@/lib/auth/api-permission'
+import { canonicalUpstreamPath } from '@/lib/auth/canonicalPath'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -105,7 +106,9 @@ async function proxy(
     return NextResponse.json({ error: 'scaled_to_zero' }, { status: 503 })
   }
 
-  const upstreamPath = '/' + pathSegments.join('/')
+  // Decode and collapse first: Next leaves `%252e%252e` as `%2e%2e`, and fetch then
+  // normalizes that parent segment onto `/q/openbank/sbom`.
+  const upstreamPath = canonicalUpstreamPath(pathSegments)
   // Dedicated /api/services/*/sbom is admin-only; this relay used to bypass that gate.
   if (upstreamPath === '/q/openbank/sbom' || upstreamPath.startsWith('/q/openbank/sbom/')) {
     const access = await requireApiPermission('security:view')

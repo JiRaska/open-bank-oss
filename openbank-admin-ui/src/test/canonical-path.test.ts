@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest'
+import { canonicalPathname, canonicalUpstreamPath } from '@/lib/auth/canonicalPath'
+
+describe('canonical BFF paths', () => {
+  it('collapses encoded parents onto the SBOM document', () => {
+    expect(canonicalUpstreamPath(['q', 'openbank', '%2e%2e', 'openbank', 'sbom'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', '..', 'openbank', 'sbom'])).toBe('/q/openbank/sbom')
+    expect(canonicalUpstreamPath(['q', 'openbank', '%73bom'])).toBe('/q/openbank/sbom')
+    expect(canonicalPathname('/api/svc/ledger-service/q/openbank/%252e%252e/openbank/sbom'))
+      .toBe('/api/svc/ledger-service/q/openbank/sbom')
+  })
+
+  it('leaves an ordinary service path unchanged', () => {
+    expect(canonicalUpstreamPath(['api', 'v1', 'accounts'])).toBe('/api/v1/accounts')
+  })
+})

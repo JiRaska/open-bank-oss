@@ -5,6 +5,8 @@
 // OpenBank RBAC — role definitions and permission matrix
 // Aligned with EBA ICT Risk, PSD2, AML 5AMLD, CNB requirements
 
+import { canonicalPathname } from '@/lib/auth/canonicalPath'
+
 export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
   OPERATOR:   "ROLE_OPERATOR",
@@ -585,9 +587,10 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
 ]
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
-  if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
+  const canonical = canonicalPathname(pathname)
+  if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(canonical)) return 'security:view'
   // The generic BFF would otherwise relay PermitAll CycloneDX documents to any session.
-  if (/^\/api\/svc\/[^/]+\/q\/openbank\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
+  if (/^\/api\/svc\/[^/]+\/q\/openbank\/sbom(?:\/|$)/.test(canonical)) return 'security:view'
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined
   for (const [permission, prefixes] of ROUTE_PREFIXES) {
     for (const prefix of prefixes) {
