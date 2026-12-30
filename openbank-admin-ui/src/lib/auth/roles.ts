@@ -469,6 +469,10 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
   if (permission === 'communication:view' && roles.includes(ROLES.DEMO)) return false
   if (permission === 'operator-approvals:decide' && roles.includes(ROLES.DEMO)) return false
   if (permission === 'settlements:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'mcp-native-passkey-age-exception:manage' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'feedback:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'legal:elevate' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'regulatory:view' && roles.includes(ROLES.DEMO)) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -500,13 +504,14 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants', '/api/markets/grants/revoke']],
   ['markets:grant:propose', ['/markets/grants/new', '/api/markets/grants/propose']],
   ['templates:view', ['/document-templates']],
-  ['delegations:view', ['/delegations', '/api/delegations']],
-  ['feedback:view', ['/feedback']],
+  ['delegations:view', ['/delegations', '/api/delegations', '/api/delegation-role-presets']],
+  ['feedback:view', ['/feedback', '/api/feedback']],
   ['operational-resilience:view', ['/operational-resilience', '/api/operational-resilience']],
-  ['regulatory:view', ['/regulatory']],
+  ['regulatory:view', ['/regulatory', '/api/regulatory']],
   // Longest prefix wins: the statutory-returns workbench is the operator's (ADR-0336), and the
   // bare '/regulatory' guard (ADMIN, COMPLIANCE) would wall out the only role allowed to act.
   ['statutory-returns:view', ['/regulatory/statutory-returns']],
+  ['accounts:view', ['/api/closings']],
   ['submission-register:view', ['/regulatory/submissions']],
   ['audit:view', ['/audit']],
   ['kyc:view', ['/kyc']],
@@ -515,6 +520,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['business-onboarding:view', ['/business-onboarding']],
   ['pid:view', ['/pid']],
   ['parties:create', ['/parties/new']],
+  ['mcp-native-passkey-age-exception:manage', ['/api/parties']],
   ['parties:view', ['/parties']],
   ['transactions:view', ['/transactions', '/merchants']],
   ['payment-rails:view', ['/swift', '/clearing', '/sdd']],
@@ -543,16 +549,18 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
     '/docs/compliance', '/docs/bcp',
     // ADR-0379: the compliance trace and its auditor export carry the same audience as the page.
     '/api/compliance',
+    '/api/disputes', '/api/context', '/api/customer-360', '/api/reporting',
     // ADR-0286: the warehouse-backed risk reporting surface. Each registry entry also carries
     // its own permission at the BFF boundary — this prefix only gates the page shell.
     '/reporting',
   ]],
-  ['game:view', ['/loyalty/game']],
-  ['loyalty:view', ['/loyalty']],
+  ['game:view', ['/loyalty/game', '/api/game']],
+  ['loyalty:view', ['/loyalty', '/api/loyalty']],
   ['campaign:view', ['/segments', '/api/segments', '/api/audiences']],
   ['campaign:create', ['/segments/new']],
   ['campaign:view', ['/campaigns', '/api/campaigns']],
   ['campaign:create', ['/campaigns/new']],
+  ['campaign:view', ['/api/referral-programs', '/api/incentives']],
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
@@ -693,8 +701,26 @@ export function demoBlockedRelay(upstreamPath: string): boolean {
     || relayPrefix(upstreamPath, '/api/v1/audiences')
     || relayPrefix(upstreamPath, '/api/v1/segments')
     || relayPrefix(upstreamPath, '/api/v1/delegations')
+    || relayPrefix(upstreamPath, '/api/v1/referrals')
+    || relayPrefix(upstreamPath, '/api/v1/incentives')
     || relayPrefix(upstreamPath, '/api/v1/tax')
     || relayPrefix(upstreamPath, '/api/v1/sca')
+    || relayPrefix(upstreamPath, '/api/v1/approvals')
+    || relayPrefix(upstreamPath, '/api/v1/treasury')
+    || relayPrefix(upstreamPath, '/api/v1/risk')
+    || relayPrefix(upstreamPath, '/api/v1/billing')
+    || relayPrefix(upstreamPath, '/api/v1/loyalty/parties')
+    || relayPrefix(upstreamPath, '/api/v1/reporting')
+    || relayPrefix(upstreamPath, '/api/v1/notification-templates')
+    || relayPrefix(upstreamPath, '/api/v1/delegation-role-presets')
+    || relayPrefix(upstreamPath, '/api/v1/delegation-portfolios')
+    || relayPrefix(upstreamPath, '/api/v1/payment-proposals')
+    || relayPrefix(upstreamPath, '/api/v1/statutory-returns')
+    || relayPrefix(upstreamPath, '/api/v1/corporate-register')
+    || relayPrefix(upstreamPath, '/api/v1/personas')
+    || relayPrefix(upstreamPath, '/api/v1/eligibility')
+    || upstreamPath.includes('/tax-facts')
+    || upstreamPath.includes('/approvals')
     || upstreamPath.includes('/documents')
     || upstreamPath.includes('/gdpr-export')
     || upstreamPath.includes('/payees')
@@ -738,11 +764,16 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
     || canonical === '/api/flaky-test-hunter' || canonical.startsWith('/api/flaky-test-hunter/')
     || canonical === '/api/test-intelligence/agents'
     || canonical.startsWith('/api/context/incidents/')
+    || canonical === '/api/iaops/agents' || canonical.startsWith('/api/iaops/agents/')
+    || canonical === '/api/closings' || canonical.startsWith('/api/closings/')
+    || canonical.startsWith('/api/loyalty/party/')
   )) {
     return false
   }
   const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
-  if (roles.includes(ROLES.DEMO) && relay && (relay[1] === 'pid-service' || demoBlockedRelay(relay[2] || '/'))) {
+  if (roles.includes(ROLES.DEMO) && relay && (
+    relay[1] === 'pid-service' || relay[1] === 'customer-edge' || demoBlockedRelay(relay[2] || '/')
+  )) {
     return false
   }
   const permission = permissionForPath(pathname)

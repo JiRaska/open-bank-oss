@@ -9,12 +9,15 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 
 const EMPTY = { items: [], total: 0, page: 0, size: 0 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const access = await requireApiPermission('campaign:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
