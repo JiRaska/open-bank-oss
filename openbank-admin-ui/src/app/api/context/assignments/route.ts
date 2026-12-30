@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 async function adminToken(): Promise<string | null> {
   const session = await auth()
   const roles = session?.user?.roles ?? []
-  return roles.includes('ROLE_ADMIN') && !roles.includes('ROLE_DEMO') ? session.user.accessToken : null
+  return roles.includes('ROLE_ADMIN') && !roles.includes('ROLE_DEMO') ? session?.user?.accessToken ?? null : null
 }
 
 export async function GET() {

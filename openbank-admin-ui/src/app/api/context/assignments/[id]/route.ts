@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 async function adminToken(): Promise<string | null> {
   const session = await auth()
   const roles = session?.user?.roles ?? []
-  return roles.includes('ROLE_ADMIN') && !roles.includes('ROLE_DEMO') ? session.user.accessToken : null
+  return roles.includes('ROLE_ADMIN') && !roles.includes('ROLE_DEMO') ? session?.user?.accessToken ?? null : null
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {

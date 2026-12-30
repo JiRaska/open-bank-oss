@@ -39,7 +39,7 @@ interface ProposalSummary {
 async function fetchProposals(agentId: string): Promise<{ available: boolean; proposals: ProposalSummary[] }> {
   const session = await auth()
   const accessToken = session?.user?.accessToken ?? null
-  if (!accessToken || !hasPermission(session.user?.roles ?? [], 'agent:view')) {
+  if (!accessToken || !hasPermission(session?.user?.roles ?? [], 'agent:view')) {
     return { available: false, proposals: [] }
   }
   try {

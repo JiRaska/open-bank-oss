@@ -516,7 +516,6 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'flaky-test-hunter:trigger'
     || permission === 'agent:execute' || permission === 'agent:decide'
     || permission === 'communication:golden-set:manage'
-    || permission === 'kyc:approve'
     || permission === 'identity-cases:decide'
     || permission === 'business-onboarding:attest' || permission === 'business-onboarding:publish'
     || permission === 'technical-accounts:view' || permission === 'technical-accounts:edit'
@@ -600,7 +599,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',
-    '/docs/compliance', '/docs/bcp',
+    '/docs/compliance', '/docs/bcp', '/api/bcp',
     // ADR-0379: the compliance trace and its auditor export carry the same audience as the page.
     '/api/compliance',
     '/api/disputes', '/api/context', '/api/customer-360', '/api/reporting',
