@@ -171,9 +171,63 @@ class IsolatedPilot(unittest.TestCase):
     def test_expired_invitation(self):
         self.send()
         self.db.execute("UPDATE invitations SET deadline=unixepoch()")
-        self.client.request.side_effect = [self.response(200, self.profile())]
-        with self.assertRaises(ValueError):
+        self.client.request.side_effect = [self.response(204)]
+        with self.assertRaisesRegex(ValueError, "invitation expired"):
             self.lab.confirm(self.subject)
+        self.assertEqual(
+            self.db.execute("SELECT state,recipient FROM invitations").fetchone(),
+            ("CANCELLED", "cancelled-" + self.person + "@invalid.invalid"),
+        )
+        self.assertEqual(
+            self.client.request.call_args.kwargs["json"]["email"],
+            "cancelled-" + self.subject + "@invalid.invalid",
+        )
+
+    def test_cancel_erases_invitation_email_and_allows_the_same_address_again(self):
+        self.send()
+        self.client.request.side_effect = [self.response(204)]
+        self.lab.cancel(self.person)
+        self.assertEqual(
+            self.db.execute("SELECT recipient FROM invitations").fetchone()[0],
+            "cancelled-" + self.person + "@invalid.invalid",
+        )
+        again, _firm = self.lab.reserve("tester@example.invalid")
+        self.assertNotEqual(again, self.person)
+
+    def test_enrolled_invitation_can_be_cancelled_and_loses_the_customer_role(self):
+        self.enroll()
+        role_id = str(uuid.uuid4())
+        self.client.request.side_effect = [
+            self.response(
+                200,
+                {
+                    "name": "ROLE_CUSTOMER",
+                    "id": role_id,
+                    "composite": False,
+                    "clientRole": False,
+                },
+            ),
+            self.response(204),
+            self.response(204),
+        ]
+        self.lab.cancel(self.person)
+        methods = [call.args[0] for call in self.client.request.call_args_list[-3:]]
+        self.assertEqual(methods, ["GET", "DELETE", "PUT"])
+        self.assertEqual(
+            self.db.execute("SELECT state FROM invitations").fetchone(), ("CANCELLED",)
+        )
+        self.assertEqual(
+            self.db.execute("SELECT state FROM model_company").fetchone(), ("CLOSED",)
+        )
+
+    def test_reconcile_expired_closes_open_invitations(self):
+        self.send()
+        self.db.execute("UPDATE invitations SET deadline=unixepoch()")
+        self.client.request.side_effect = [self.response(204)]
+        self.assertEqual(self.lab.reconcile_expired(), 1)
+        self.assertEqual(
+            self.db.execute("SELECT state FROM invitations").fetchone(), ("CANCELLED",)
+        )
 
     def activate_model(self):
         independent = Mock()
@@ -193,10 +247,17 @@ class IsolatedPilot(unittest.TestCase):
         self.assertEqual(self.client.request.call_count, 2)
         last = self.client.request.call_args
         self.assertEqual(last.args, ("PUT", "/users/" + self.subject))
-        self.assertEqual(last.kwargs["json"], {"enabled": False})
         self.assertEqual(
-            self.db.execute("SELECT state,subject FROM invitations").fetchone(),
-            ("CANCELLED", self.subject),
+            last.kwargs["json"],
+            {
+                "enabled": False,
+                "email": "cancelled-" + self.subject + "@invalid.invalid",
+                "emailVerified": False,
+            },
+        )
+        self.assertEqual(
+            self.db.execute("SELECT state,subject,recipient FROM invitations").fetchone(),
+            ("CANCELLED", self.subject, "cancelled-" + self.person + "@invalid.invalid"),
         )
 
     def test_expiry_during_creation_closes_provider_even_if_first_cleanup_fails(self):
@@ -212,7 +273,12 @@ class IsolatedPilot(unittest.TestCase):
         self.client.request.side_effect = [self.response(204)]
         self.lab.cancel(self.person)
         self.assertEqual(
-            self.client.request.call_args.kwargs["json"], {"enabled": False}
+            self.client.request.call_args.kwargs["json"],
+            {
+                "enabled": False,
+                "email": "cancelled-" + self.subject + "@invalid.invalid",
+                "emailVerified": False,
+            },
         )
         self.assertEqual(self.client.request.call_count, 3)
 

@@ -77,3 +77,32 @@ class RealmAdmin:
 
     def disable_user(self, subject):
         self.request("PUT", "/users/" + canonical_id(subject), 204, {"enabled": False})
+
+    def erase_user(self, subject):
+        """Disable the identity and replace the invitation email with a tombstone."""
+        subject = canonical_id(subject)
+        self.request(
+            "PUT",
+            "/users/" + subject,
+            204,
+            {
+                "enabled": False,
+                "email": "cancelled-" + subject + "@invalid.invalid",
+                "emailVerified": False,
+            },
+        )
+
+    def unassign_customer(self, subject):
+        role = self.request("GET", "/roles/ROLE_CUSTOMER", 200).json()
+        if (
+            role["name"] != "ROLE_CUSTOMER"
+            or role.get("composite") is not False
+            or role.get("clientRole") is not False
+        ):
+            raise ValueError("invalid customer role")
+        self.request(
+            "DELETE",
+            "/users/" + canonical_id(subject) + "/role-mappings/realm",
+            204,
+            [{"id": role["id"], "name": role["name"]}],
+        )

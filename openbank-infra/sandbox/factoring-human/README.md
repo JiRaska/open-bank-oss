@@ -59,11 +59,15 @@ clock describes elapsed age in this pilot. It does not impose policy on a shared
    delivery address. Connect the isolated mail provider before invoking Enrollment.reserve and
    send. Confirm from bank-side account data after email verification and personal passkey setup.
    Test delivery failure, expiry, cancellation and repeated use against a real provider before
-   inviting a human. Reconcile ambiguous provider errors before any further action. Disable
-   incomplete expired registrations and remove residual personal data under the retention policy.
-   If cancellation or expiry races with identity creation, keep the resulting subject
-   for reconciliation. Retry cancellation after a failed provider disable. Never re-send
-   a reservation with an ambiguous provider result.
+   inviting a human. Reconcile ambiguous provider errors before any further action.
+   Invitation email and the Keycloak email are erased on cancel or expiry: the invitation
+   row keeps a unique tombstone, and `erase_user` disables the identity and replaces its
+   email. Enrolled invitations can be cancelled; that path also removes `ROLE_CUSTOMER`.
+   `Enrollment.reconcile_expired` closes every past-deadline open invitation. A queued
+   action email cannot complete against an erased, disabled identity. Do not keep cancelled
+   invitation PII after that erase. If cancellation or expiry races with identity creation,
+   keep the resulting subject for reconciliation. Retry cancellation after a failed provider
+   erase. Never re-send a reservation with an ambiguous provider result.
 3. Use a fresh staging database. Existing pre-review schemas cannot mark a company verified.
    Keep previously prepared companies pending until fresh verification. Operator-side
    Enrollment.reconcile_company requires an enrolled invitation and an active company from

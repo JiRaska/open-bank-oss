@@ -323,7 +323,7 @@ class Enrollment:
                 (subject, person),
             ).fetchone()
         if not left or left[0] <= 0:
-            self.iam.disable_user(subject)
+            self.iam.erase_user(subject)
             raise ValueError("reservation closed")
         self.iam.execute_actions_email(
             subject, ["VERIFY_EMAIL", PASSKEY], lifespan=left[0]
@@ -335,7 +335,7 @@ class Enrollment:
                 (person,),
             ).rowcount
         if delivered != 1:
-            self.iam.disable_user(subject)
+            self.iam.erase_user(subject)
             raise ValueError("delivery uncertain")
 
     def reconcile_company(self, company, authority):
@@ -360,7 +360,16 @@ class Enrollment:
 
     def confirm(self, subject):
         """Confirm using the provider's authoritative record, never the invitation URL."""
-        user = self.iam.get_user(canonical_id(subject))
+        subject = canonical_id(subject)
+        expired = self.db.execute(
+            """SELECT person FROM invitations
+                WHERE subject=? AND state='SENT' AND deadline<=unixepoch()""",
+            (subject,),
+        ).fetchone()
+        if expired:
+            self.cancel(expired[0])
+            raise ValueError("invitation expired")
+        user = self.iam.get_user(subject)
         with self.db:
             row = self.db.execute(
                 """SELECT person,company,recipient FROM invitations
@@ -391,18 +400,39 @@ class Enrollment:
             self.iam.assign_customer(subject)
             return row[:2]
 
+    def reconcile_expired(self):
+        """Close every invitation whose deadline has passed and erase leftover identity."""
+        people = [
+            row[0]
+            for row in self.db.execute(
+                """SELECT person FROM invitations
+                    WHERE state IN ('RESERVED','ISSUING','SENT') AND deadline<=unixepoch()"""
+            )
+        ]
+        for person in people:
+            self.cancel(person)
+        return len(people)
+
     def cancel(self, person):
+        person = canonical_id(person)
+        tombstone = "cancelled-" + person + "@invalid.invalid"
         with self.db:
             row = self.db.execute(
-                """UPDATE invitations SET state='CANCELLED'
-              WHERE person=? AND state IN ('RESERVED','ISSUING','SENT','CANCELLED')
-              RETURNING subject,company""",
-                (canonical_id(person),),
+                """SELECT subject,company,state FROM invitations
+              WHERE person=? AND state IN ('RESERVED','ISSUING','SENT','ENROLLED','CANCELLED')""",
+                (person,),
             ).fetchone()
             if not row:
                 raise ValueError("not an open invitation")
             self.db.execute(
+                """UPDATE invitations SET state='CANCELLED', recipient=?
+              WHERE person=?""",
+                (tombstone, person),
+            )
+            self.db.execute(
                 "UPDATE model_company SET state='CLOSED' WHERE id=?", (row[1],)
             )
         if row[0]:
-            self.iam.disable_user(row[0])
+            if row[2] == "ENROLLED":
+                self.iam.unassign_customer(row[0])
+            self.iam.erase_user(row[0])
