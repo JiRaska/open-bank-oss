@@ -82,6 +82,7 @@ spec:
           annotations:
             subject_period: 24h
             summary: "Interest accrual skipped accounts whose balance could not be read"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#accrual-and-capitalization-liveness
             absence: "not-applicable:the balance_unavailable unit counter is created only on a first failed read, so absence means no unavailable balances"
             description: >-
               interest-service could not read the booked balance of at least one ACTIVE account
