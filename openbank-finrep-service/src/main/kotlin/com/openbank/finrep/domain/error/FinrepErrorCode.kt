@@ -13,8 +13,11 @@ import com.openbank.libs.domain.error.ErrorCode
  * `READ_UNAVAILABLE`: no answer at all, so the same request may succeed later.
  */
 enum class FinrepErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
-    /** A state of the period, not a fault of ledger: the month is not closed with attested lines. */
-    LEDGER_PERIOD_NOT_ATTESTED(ErrorCategory.CONFLICT, "Ledger holds no attested evidence for the reporting period"),
+    /** A state of the period, not an outage: the month is not closed, or its evidence failed ledger's checks. */
+    LEDGER_PERIOD_NOT_ATTESTED(
+        ErrorCategory.CONFLICT,
+        "Ledger has no valid attested evidence for the reporting period",
+    ),
     LEDGER_ANSWER_UNUSABLE(ErrorCategory.UPSTREAM_FAILURE, "Ledger's answer cannot be used for the report"),
     LEDGER_READ_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Ledger cannot be read right now"),
     LENDING_ANSWER_UNUSABLE(ErrorCategory.UPSTREAM_FAILURE, "Lending's answer cannot be used for the report"),

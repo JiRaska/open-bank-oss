@@ -67,6 +67,8 @@ class UpstreamFailureStatusTest {
             "unknown stage" to EXPOSURES.replace("STAGE_2", "STAGE_4"),
             "another date" to EXPOSURES.replace("2026-06-30", "2026-05-31"),
             "not JSON" to "<html>",
+            "JSON null" to "null",
+            "empty" to "",
         )
         unusable.forEach { (case, body) ->
             assertThat(body).describedAs(case).isNotEqualTo(EXPOSURES)
@@ -87,6 +89,9 @@ class UpstreamFailureStatusTest {
         )
         answers(LEDGER, """{"period":"MONTH:2026-06","balanced":true}""")
         assertFailure("no lines", F01, BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE")
+        answers(LEDGER, "")
+        assertFailure("empty", F01, BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE")
+        assertFailure("empty list", "/api/v1/finrep/periods", BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE")
         answers(LEDGER, "<html>")
         assertFailure("not JSON", "/api/v1/finrep/periods", BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE")
     }
@@ -127,8 +132,37 @@ class UpstreamFailureStatusTest {
     fun `a period without attested evidence stays a conflict`() = softly {
         answers(LEDGER, DETAIL, CONFLICT)
 
-        for (path in listOf(F01, F02, "/api/v1/corep/templates/C_01.00?asOf=2026-06-30")) {
+        for (path in listOf(F01, F02, "/api/v1/corep/templates/C_01.00?asOf=2026-06-30", PREFLIGHT)) {
             assertFailure("ledger refused $path", path, CONFLICT, "LEDGER_PERIOD_NOT_ATTESTED")
+        }
+    }
+
+    @Test
+    fun `an answer that is not JSON at all is a bad gateway`() = softly {
+        for ((service, path, code) in services) {
+            answers(service, "<html>", HTML)
+            assertFailure("$service answered with a page", path, BAD_GATEWAY, "${code}_ANSWER_UNUSABLE")
+            `every service answers completely`()
+        }
+    }
+
+    @Test
+    fun `a failed read leaves a submission a draft`() = softly {
+        val submissions = "/api/v1/finrep/submissions"
+        val id = given().contentType("application/json")
+            .body("""{"templateId":"F01.01","referencePeriod":"2024-06-30","revision":1}""")
+            .post(submissions).path<String>("id")
+        val failures = listOf(
+            Triple(CONFLICT, CONFLICT, "LEDGER_PERIOD_NOT_ATTESTED"),
+            Triple(INTERNAL_ERROR, BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE"),
+            Triple(NO_ANSWER, UNAVAILABLE, "LEDGER_READ_UNAVAILABLE"),
+        )
+        for ((ledgerStatus, status, code) in failures) {
+            answers(LEDGER, DETAIL, ledgerStatus)
+            val response = given().post("$submissions/$id/package")
+            assertThat(response.statusCode).describedAs(code).isEqualTo(status)
+            assertThat(response.asString()).contains("\"$code\"")
+            assertThat(given().get("$submissions/$id").path<String>("state")).describedAs(code).isEqualTo("DRAFT")
         }
     }
 
@@ -196,7 +230,11 @@ class UpstreamFailureStatusTest {
 
         private fun HttpExchange.respondAs(service: String) {
             val (status, body) = answers[service] ?: (NO_ANSWER to "")
-            if (status == NO_ANSWER) close() else respond(body, status)
+            when (status) {
+                NO_ANSWER -> close()
+                HTML -> respond(body, OK, "text/html")
+                else -> respond(body, status)
+            }
         }
     }
 
@@ -205,7 +243,9 @@ class UpstreamFailureStatusTest {
         const val CONFLICT = 409
         const val BAD_GATEWAY = 502
         const val UNAVAILABLE = 503
+        const val INTERNAL_ERROR = 500
         const val NO_ANSWER = 0
+        const val HTML = 1 // status 200 with a page instead of JSON
 
         const val LEDGER = "ledger"
         const val LENDING = "lending"
@@ -214,6 +254,7 @@ class UpstreamFailureStatusTest {
         const val LIQUIDITY = "risk-liquidity"
 
         const val F01 = "/api/v1/finrep/templates/F01.01?asOf=2026-06-30"
+        const val PREFLIGHT = "/api/v1/finrep/templates/F01.01/xbrl-csv/preflight?asOf=2026-06-30"
         const val F02 = "/api/v1/finrep/templates/F02.00?asOf=2026-06-30"
         const val F18 = "/api/v1/finrep/templates/F18.00?asOf=2026-06-30"
         const val C02 = "/api/v1/corep/templates/C_02.00?asOf=2026-06-30"
@@ -245,11 +286,11 @@ class UpstreamFailureStatusTest {
             "level1":0,"level2a":0,"level2b":0}}}"""
         const val LIQUIDITY_RESULT = """{$RESULT,"currencies":[$LCR_CZK],"total":$LCR_CZK}"""
 
-        fun HttpExchange.respond(json: String, status: Int = OK) {
+        fun HttpExchange.respond(json: String, status: Int = OK, type: String = "application/json") {
             requestBody.use { it.readAllBytes() }
             val body = json.toByteArray()
-            responseHeaders.set("Content-Type", "application/json")
-            sendResponseHeaders(status, body.size.toLong())
+            responseHeaders.set("Content-Type", type)
+            sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())
             responseBody.use { it.write(body) }
         }
     }

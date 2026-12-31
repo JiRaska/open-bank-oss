@@ -32,7 +32,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
 | `LEDGER_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | Ledger's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
-| `LEDGER_PERIOD_NOT_ATTESTED` | `CONFLICT` | false | Ledger holds no attested evidence for the reporting period | openbank-finrep-service.FinrepErrorCode |
+| `LEDGER_PERIOD_NOT_ATTESTED` | `CONFLICT` | false | Ledger has no valid attested evidence for the reporting period | openbank-finrep-service.FinrepErrorCode |
 | `LEDGER_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Ledger cannot be read right now | openbank-finrep-service.FinrepErrorCode |
 | `LENDING_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | Lending's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
 | `LENDING_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Lending cannot be read right now | openbank-finrep-service.FinrepErrorCode |

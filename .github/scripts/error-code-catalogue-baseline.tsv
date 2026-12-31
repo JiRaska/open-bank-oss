@@ -26,7 +26,7 @@ INCENTIVE_CONFLICT	CONFLICT	false	The incentive request conflicts with the curre
 INCENTIVE_NOT_FOUND	NOT_FOUND	false	The incentive resource does not exist
 INTERNAL_ERROR	INTERNAL	false	An unexpected error occurred
 LEDGER_ANSWER_UNUSABLE	UPSTREAM_FAILURE	false	Ledger's answer cannot be used for the report
-LEDGER_PERIOD_NOT_ATTESTED	CONFLICT	false	Ledger holds no attested evidence for the reporting period
+LEDGER_PERIOD_NOT_ATTESTED	CONFLICT	false	Ledger has no valid attested evidence for the reporting period
 LEDGER_READ_UNAVAILABLE	UNAVAILABLE	true	Ledger cannot be read right now
 LENDING_ANSWER_UNUSABLE	UPSTREAM_FAILURE	false	Lending's answer cannot be used for the report
 LENDING_READ_UNAVAILABLE	UNAVAILABLE	true	Lending cannot be read right now

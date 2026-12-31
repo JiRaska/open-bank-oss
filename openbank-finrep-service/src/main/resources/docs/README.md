@@ -93,9 +93,9 @@ Finrep reads figures from ledger, lending and the risk engine. A fault there is 
 
 | Status | Code | Meaning |
 |---|---|---|
-| 409 | `LEDGER_PERIOD_NOT_ATTESTED` | The month is not closed with attested ledger evidence. This is a state of the period, not an outage. |
+| 409 | `LEDGER_PERIOD_NOT_ATTESTED` | The month is not closed with attested ledger evidence, or its frozen evidence failed one of ledger's own checks. This is a state of the period, not an outage. Ledger's closed-period endpoint names the reason. |
 | 502 | `LEDGER_ANSWER_UNUSABLE`, `LENDING_ANSWER_UNUSABLE`, `RISK_ENGINE_ANSWER_UNUSABLE` | The service refused or failed the read, or its answer lacks or contradicts a required fact. The finrep log names the reason. |
-| 503 | `LEDGER_READ_UNAVAILABLE`, `LENDING_READ_UNAVAILABLE`, `RISK_ENGINE_READ_UNAVAILABLE` | The service gave no answer. The same request may succeed later. |
+| 503 | `LEDGER_READ_UNAVAILABLE`, `LENDING_READ_UNAVAILABLE`, `RISK_ENGINE_READ_UNAVAILABLE` | The service gave no answer, or finrep could not get a token to call it. The same request may succeed later. |
 
 ## COREP liquidity coverage previews
 
