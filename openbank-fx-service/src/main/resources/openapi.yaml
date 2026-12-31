@@ -97,10 +97,19 @@ paths:
 
   /api/v1/fx/convert:
     post:
+      x-four-eyes-action: "fx.convert"
       tags: [FX]
       summary: Convert amount between currencies
       operationId: convertCurrency
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - name: Idempotency-Key
           in: header
           required: true
@@ -113,6 +122,19 @@ paths:
             schema:
               $ref: '#/components/schemas/ConvertRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Conversion result
           content:

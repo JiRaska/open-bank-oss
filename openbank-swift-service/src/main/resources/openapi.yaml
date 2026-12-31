@@ -43,6 +43,7 @@ tags:
 paths:
   /api/v1/swift:
     post:
+      x-four-eyes-action: "swift.send"
       tags: [swift]
       operationId: sendSwiftMessage
       summary: Send a SWIFT message
@@ -50,6 +51,14 @@ paths:
         Submits a new SWIFT message for dispatch. Idempotent — repeated calls with the same
         `idempotencyKey` return the existing message without re-sending.
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - name: X-Customer-Party-Id
           in: header
           required: false
@@ -86,6 +95,19 @@ paths:
                   chargeCode: "SHA"
                   priority: "NORMAL"
       responses:
+        "202":
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         "201":
           description: Message accepted and queued for dispatch
           content:

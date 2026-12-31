@@ -1241,6 +1241,7 @@ paths:
         '422': { description: Application is not awaiting signature }
   /api/v1/lending/applications/{id}/disburse:
     post:
+      x-four-eyes-action: "lending.disburse"
       tags: [Lending]
       operationId: disburseLoan
       summary: Disburse an approved application, booking the loan and its schedule
@@ -1249,8 +1250,29 @@ paths:
         no recorded four-eyes decision (`error` FOUR_EYES_DECISION_MISSING) or when the disburser
         proposed or approved it (`error` SEGREGATION_OF_DUTIES).
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/IdPath'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '201':
           description: Loan disbursed and booked
           content:
@@ -1487,6 +1509,7 @@ paths:
           $ref: '#/components/responses/Conflict'
   /api/v1/lending/loans/{id}/collateral:
     post:
+      x-four-eyes-action: "lending.collateralRegister"
       tags: [Lending]
       operationId: registerCollateral
       summary: Register collateral against a loan (maker; PENDING until a checker approves it)
@@ -1499,6 +1522,14 @@ paths:
         collateral instead of stacking a duplicate a checker could approve twice. Once the
         original is decided, an identical new registration is legitimate and persists.
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/IdPath'
       requestBody:
         required: true
@@ -1507,6 +1538,19 @@ paths:
             schema:
               $ref: '#/components/schemas/CollateralRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '201':
           description: Collateral registered (PENDING)
           content:
