@@ -79,3 +79,13 @@ Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in c
 | The complete record reaches a customer | It is on a separate route for ROLE_ADMIN and ROLE_DPO in an interactive session, without a branch for the customer channel or a machine identity. The policy grants `party.gdprExport.full` to a person with one of the two roles and to nobody else. | Staff may still forward it. `GdprSubjectAccessViaEdgeIT` covers the refusal of the edge. |
 | Staff read a complete record without need | Each read states a purpose from a closed list and a case reference, and needs the approval of a second person, again ROLE_ADMIN or ROLE_DPO in an interactive session, that covers one read of that party, purpose and case. Operators neither see nor decide these requests, and a machine identity is refused at the decision. Requester and approver are compared by account and by verified person; a token without one is refused. This holds whatever `authz.four-eyes.enforce` says. | Redis must be reachable, otherwise the read is refused. |
 | A read of the complete record leaves no trace | `PARTY_FULL_RECORD_EXPORTED` is written with broker acknowledgement before the response; a failure ends the call without data. | A recorded read may still not have reached the requester. `PartyStaffExportResourceTest` covers the order and the failure. |
+
+## Payer name for third-party payments (#15016)
+
+`GET /api/v1/parties/{id}/payer-name` lets psd2-service name the payer of a payment that a third party initiates.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| psd2-service, or whoever holds its credential, reads party records | The endpoint returns the legal name only. The policy admits this one action for `service-account-openbank-psd2`; no other party action is granted. | The holder of that credential can resolve a known party id to a name. `PartyPayerNameApiIT` and the rego tests cover refusal of other callers. |
+| Another service account uses the endpoint | The verified client binding is checked in code and in the policy. | None known. |
+| A party that may not pay is named as a payer | Only an ACTIVE individual has a payer name; any other status, and a business, which may need several signatures, answers 404. | psd2-service checks whether the account may be debited. |
