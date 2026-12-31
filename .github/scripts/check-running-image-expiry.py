@@ -54,6 +54,15 @@ ACCEPT = ", ".join([
     "application/vnd.docker.distribution.manifest.v2+json",
 ])
 
+# Workloads whose image is ALREADY missing and that wait for a decision, so that a known case does not
+# keep the job red and hide the next one. (workload, repository) -> (last day it holds, reason).
+# It covers that workload and repository only, never an image that is still due to expire, and after
+# the date the finding fails the job again.
+KNOWN_MISSING = {
+    ("mcp-synthetic-sandbox/customer-edge-sandbox", "openbank-customer-edge"):
+        (dt.date(2027, 1, 31), "environment has placeholder settings; its owner completes or retires it"),
+}
+
 
 class CheckFailed(Exception):
     """The check could not do its work."""
@@ -95,11 +104,12 @@ def expiry_date(policy: dict | None, tags: list[str], pushed: dt.datetime) -> dt
     return None
 
 
-def evaluate(images, details, policies, upstream_has, now, days):
+def evaluate(images, details, policies, upstream_has, now, days, known=None):
     """images: parse_images(). details: key -> {tags, pushed, digest} or None when absent from ECR.
     policies: repo -> policy or None. upstream_has(repo, digest_or_tag) -> True/False, or None when
-    the repository is not a cache or upstream could not be asked. Returns (findings, refetchable)."""
-    findings, refetchable = [], []
+    the repository is not a cache or upstream could not be asked. known: see KNOWN_MISSING.
+    Returns ({"missing": [...], "expiring": [...], "excepted": [...]}, refetchable)."""
+    findings, refetchable = {"missing": [], "expiring": [], "excepted": []}, []
     for key in sorted(images):
         repo, ident = key
         detail = details[key]
@@ -117,9 +127,18 @@ def evaluate(images, details, policies, upstream_has, now, days):
             refetchable.append(name)
             continue
         why = "upstream does not have it" if answer is False else "no upstream copy could be confirmed"
-        users = sorted(images[key])
+        users = set(images[key])
+        if detail is None:
+            for user in sorted(users):
+                until, reason = (known or {}).get((user, repo), (dt.date.min, ""))
+                if now.date() <= until:
+                    findings["excepted"].append(f"{name}; used by {user}; until {until}: {reason}")
+                    users.discard(user)
+            if not users:
+                continue
+        users = sorted(users)
         more = f" and {len(users) - 3} more" if len(users) > 3 else ""
-        findings.append(f"{name} {when}; {why}; used by {', '.join(users[:3])}{more}")
+        findings["missing" if detail is None else "expiring"].append(f"{name} {when}; {why}; used by {', '.join(users[:3])}{more}")
     return findings, refetchable
 
 
@@ -206,15 +225,19 @@ def run(path: str, days: int) -> int:
         policies = dict(zip(repos, pool.map(read_policy, repos)))
         details = dict(zip(images, pool.map(read_detail, images)))
     findings, refetchable = evaluate(images, details, policies, upstream_probe(rules),
-                                     dt.datetime.now(dt.timezone.utc), days)
+                                     dt.datetime.now(dt.timezone.utc), days, KNOWN_MISSING)
     print(f"{len(images)} images in use from {len(repos)} repositories; window {days} days.")
     print(f"{len(refetchable)} due or gone, but upstream still serves them.")
-    if not findings:
-        print("OK: no image in use is about to become impossible to pull.")
+    for kind, title in (("excepted", "already missing, known, with a dated exception"),
+                        ("missing", "ALREADY MISSING, the next pull fails"),
+                        ("expiring", f"IN USE and cannot be pulled again after expiry within {days} days")):
+        if findings[kind]:
+            print(f"{len(findings[kind])} image(s) {title}:")
+            for f in findings[kind]:
+                print(f"  - {f}")
+    if not (findings["missing"] or findings["expiring"]):
+        print("OK: no other image in use is missing or about to become impossible to pull.")
         return 0
-    print(f"{len(findings)} image(s) in use cannot be pulled again after expiry:")
-    for f in findings:
-        print(f"  - {f}")
     print("Fix: rebuild the image with a new build date in its tag and roll the workload.")
     return 1
 
@@ -313,7 +336,16 @@ def self_test() -> int:
     have = {b: True, "v2": True}
 
     def ev(policy, upstream=lambda _r, i: have.get(i, False), det=details, days=14):
-        return evaluate(images, det, {r: policy for r, _ in images}, upstream, now, days)
+        found, again = evaluate(images, det, {r: policy for r, _ in images}, upstream, now, days)
+        return found["missing"] + found["expiring"], again
+
+    def ev_known(users: dict, at=now, missing=True, policy=old):
+        """Findings for images of openbank-x (digest -> users) with an exception for ns/idle."""
+        imgs = {("openbank-x", i): set(u) for i, u in users.items()}
+        det = {k: None if missing else {"tags": [], "digest": k[1], "pushed": pushed} for k in imgs}
+        known = {("ns/idle", "openbank-x"): (now.date(), "why")}
+        found = evaluate(imgs, det, {"openbank-x": policy}, lambda *_: None, at, 14, known)[0]
+        return {k: len(v) for k, v in found.items()}
 
     many = {"rulePriority": 1, "action": {"type": "expire"},
             "selection": {"tagStatus": "tagged", "tagPrefixList": ["live-"],
@@ -340,6 +372,18 @@ def self_test() -> int:
         "upstream cannot be asked -> finding, not silence": len(ev(old, lambda *_: None)[0]) == 3,
         "gone from ECR and from upstream -> finding":
             "no longer in ECR" in " ".join(ev(new, lambda *_: False)[0]),
+        "exception: holds through its last day": ev_known({a: ["ns/idle"]}) ==
+            {"missing": 0, "expiring": 0, "excepted": 1},
+        "exception: fails again the day after": ev_known({a: ["ns/idle"]}, now + dt.timedelta(days=1)) ==
+            {"missing": 1, "expiring": 0, "excepted": 0},
+        "exception: does not hide a second missing image": ev_known({a: ["ns/idle"], b: ["ns/other"]}) ==
+            {"missing": 1, "expiring": 0, "excepted": 1},
+        "exception: does not hide another user of the same image": ev_known({a: ["ns/idle", "ns/other"]}) ==
+            {"missing": 1, "expiring": 0, "excepted": 1},
+        "exception: does not cover an image that is still due to expire":
+            ev_known({a: ["ns/idle"]}, missing=False) == {"missing": 0, "expiring": 1, "excepted": 0},
+        "exception: every real entry has a reason and a date":
+            all(isinstance(d, dt.date) and why for d, why in KNOWN_MISSING.values()),
         "count rule has no date": expiry_date({"rules": [many, cache]}, ["live-1"], pushed) is None,
         "no policy has no date": expiry_date(None, [], pushed) is None,
         "untagged rule ignores tagged images":
