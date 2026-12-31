@@ -56,10 +56,23 @@ spec:
               value: clamav.party.svc
             - name: OPENBANK_MALWARE_SCANNER_PORT
               value: "3310"
-            # #16898: tax-id encryption. `plaintext` needs no key and is what runs today. The address, the CA
-            # file and the index pepper are added together with `dual` (party tax-id encryption runbook, step 3).
+            # #16898: tax-id encryption, runbook 0038 step 3. `dual` writes the ciphertext next to the plaintext.
+            # The way back is this one value, `plaintext`: keep the address, the CA file and the index secret, or
+            # rows that are already sealed cannot be read.
             - name: PARTY_TAX_ID_STORAGE_MODE
-              value: plaintext
+              value: dual
+            - name: PARTY_TAX_ID_OPENBAO_ADDRESS
+              value: https://openbao.vault.svc:8203
+            - name: PARTY_TAX_ID_OPENBAO_CA_FILE
+              value: /mnt/internal-tls/ca.crt
+            - name: PARTY_TAX_ID_INDEX_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: party-tax-id-index
+                  key: PARTY_TAX_ID_INDEX_PEPPER
+                  # Not silent: in `dual` and `encrypted` the service itself refuses to start without the value,
+                  # so the canary stops. In `plaintext` a missing Secret must not keep the pod from starting.
+                  optional: true
             # Parallel private-CA TLS listener for new east-west clients. HTTP/8111 remains for
             # existing callers until their independently reviewed migrations complete.
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
