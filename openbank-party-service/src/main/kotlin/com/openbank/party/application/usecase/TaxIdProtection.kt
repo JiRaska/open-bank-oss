@@ -64,13 +64,23 @@ class TaxIdProtection(
     /** 503 for the caller, and counted. The cause names the key, so it stays in the log. */
     private suspend fun <T> orUnavailable(operation: TaxIdOperation, block: suspend () -> T): T = try {
         block()
+    } catch (e: DecryptionRejectedException) {
+        throw unavailable(operation, TaxIdFailureReason.REJECTED, e)
     } catch (e: FieldProtectionException) {
-        val rejected = e is DecryptionRejectedException
-        metrics.requestFailed(
-            operation,
-            if (rejected) TaxIdFailureReason.REJECTED else TaxIdFailureReason.UNAVAILABLE,
+        throw unavailable(operation, TaxIdFailureReason.UNAVAILABLE, e)
+    }
+
+    private fun unavailable(
+        operation: TaxIdOperation,
+        reason: TaxIdFailureReason,
+        cause: FieldProtectionException,
+    ): Unavailable {
+        metrics.requestFailed(operation, reason)
+        return Unavailable(
+            "A protected field is temporarily unavailable",
+            internalDetail = cause.message,
+            cause = cause,
         )
-        throw Unavailable("A protected field is temporarily unavailable", internalDetail = e.message, cause = e)
     }
 
     companion object {
