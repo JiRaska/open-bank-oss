@@ -413,6 +413,55 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
+    fun `a rejected or declined step leaves nothing behind and the new one is judged by its own person`() {
+        // The same with and without the earlier person's subject.
+        listOf("sub-officer-a", null).forEach { earlier ->
+            val proposed = pending().run { copy(subjects = subjects.copy(proposer = earlier)) }
+            val rejected = proposed.reject(by("approver-b"), "no", at)
+            assertThat(rejected.copy(lastRejection = null))
+                .describedAs("$earlier").isEqualTo(open("2026-11-30", notice()).copy(id = rejected.id))
+            val again = rejected.proposeOpening(by("officer-n"))
+            assertThatThrownBy { again.approveOpening(by("officer-n"), true, evidenceVersion) }
+                .isInstanceOf(SameMakerCheckerException::class.java)
+            assertThat(again.approveOpening(by("officer-a"), true, evidenceVersion).approvedBy).isEqualTo("officer-a")
+        }
+        listOf("sub-intake-z", null).forEach { earlier ->
+            val ready = open("2026-11-30", notice())
+            val declined = ready.requestWithdrawal(by("intake-z"), "r", "d", at)
+                .run { copy(subjects = subjects.copy(withdrawalRequester = earlier)) }
+                .declineWithdrawal(by("approver-b"))
+            assertThat(declined).describedAs("$earlier").isEqualTo(ready)
+            val again = declined.requestWithdrawal(by("intake-n"), "r2", "d2", at)
+            assertThatThrownBy { again.confirmWithdrawal(by("intake-n"), at) }
+                .isInstanceOf(SameMakerCheckerException::class.java)
+            assertThat(again.confirmWithdrawal(by("intake-z"), at).withdrawal?.requestedBy).isEqualTo("intake-n")
+        }
+    }
+
+    @Test
+    fun `the account of a rejected interrupted opening needs a new proposal and a new approval by two people`() {
+        val stuck =
+            pending().approveOpening(by("approver-b"), true, evidenceVersion).recordOpenedAccount(UUID.randomUUID())
+                .run { copy(subjects = subjects.copy(approver = null)) }
+        val again = stuck.reject(by("approver-x"), "approver has no subject", at).proposeOpening(by("officer-n"))
+        assertThat(again.openedAccountId).isEqualTo(stuck.openedAccountId)
+        listOf("officer-n", "intake-c").forEach { who ->
+            assertThatThrownBy { again.approveOpening(by(who), true, evidenceVersion) }
+                .describedAs(who).isInstanceOf(SameMakerCheckerException::class.java)
+        }
+        assertThat(again.approveOpening(by("officer-a"), true, evidenceVersion).status)
+            .isEqualTo(ProtectedAccountRequestStatus.OPENING)
+    }
+
+    @Test
+    fun `the filer is kept as evidence and is not one of the three identities`() {
+        val filed = open("2026-11-30", notice(), requestedBy = "filer").proposeOpening(by("officer-a"))
+        val opening = filed.approveOpening(by("filer"), true, evidenceVersion)
+        assertThat(listOf(opening.requestedBy, opening.approvedBy)).containsOnly("filer")
+        assertThat(setOf(opening.courtNotice?.recordedBy, opening.proposedBy, opening.approvedBy)).hasSize(3)
+    }
+
+    @Test
     fun `only the approver's subject resumes an opening`() {
         val opening = pending().approveOpening(by("approver-b"), true, evidenceVersion)
         assertThat(opening.approvedBy(by("approver-b"))).isTrue()

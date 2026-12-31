@@ -198,4 +198,23 @@ class ProtectedAccountRedesignationTest {
             .isInstanceOf(SameMakerCheckerException::class.java)
         assertThat(ready.confirmRedesignation(by("approver-d"), on, at).enforcedAccountId).isEqualTo(newSource)
     }
+
+    @Test
+    fun `a rejected designation leaves nothing behind and the new one is judged by its own recorder`() {
+        listOf("sub-intake-c", null).forEach { earlier ->
+            val rejected = designated().run { copy(subjects = subjects.copy(designationRecorder = earlier)) }
+                .rejectDesignation(by("approver-d"), "unsigned", at)
+            assertThat(rejected.redesignation?.designation).describedAs("$earlier").isNull()
+            assertThat(rejected.subjects.designationRecorder).isNull()
+            val again = rejected.recordDesignation(newSource, by("intake-n"), "SIGNED-8", at)
+            val on = LocalDate.parse("2026-12-10")
+            // The call was not taken again, so its caller stays excluded beside the new recorder.
+            listOf("intake-n", "officer-b").forEach { who ->
+                assertThatThrownBy { again.confirmRedesignation(by(who), on, at) }
+                    .describedAs(who).isInstanceOf(SameMakerCheckerException::class.java)
+            }
+            val done = again.confirmRedesignation(by("intake-c"), on, at)
+            assertThat(done.redesignation?.completion?.designation?.documentReference).isEqualTo("SIGNED-8")
+        }
+    }
 }
