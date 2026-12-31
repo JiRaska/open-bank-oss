@@ -14,6 +14,8 @@ import com.openbank.balance.it.RecordingLedgerPermitPort
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
@@ -24,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -233,10 +236,18 @@ class LegalFundsIT {
 
     /** A PERMITTED debit whose permit window ended and whose permit the ledger confirms revoked. */
     private fun releasable(): UUID {
+        attach()
+        return expiredPermit("14580")
+    }
+
+    private fun attach() {
         seed(account, "20000")
         proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+    }
+
+    private fun expiredPermit(amount: String): UUID {
         val tx = UUID.randomUUID()
-        request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(200)
+        request(account, amount, tx, posting(tx, account, amount, null)).statusCode(200)
         backdatePermit(tx)
         ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
         return tx
@@ -253,6 +264,8 @@ class LegalFundsIT {
                 .isEqualTo(VoidOutcome.SAME_OPERATOR)
         }
         assertThat(status(tx)).isEqualTo("PERMITTED")
+        // Refused before the ledger was asked: a revoked permit could not be taken back.
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
         // The database refuses one subject on both sides whatever the usernames are.
         assertThatThrownBy {
             sql(
@@ -260,6 +273,13 @@ class LegalFundsIT {
                     "void_approved_by_sub = 'sub-op-a' WHERE transaction_id = '$tx'",
             )
         }.hasMessageContaining("balance_legal_disbursement_two_operator_sub")
+        // The requester's subject is frozen, also in the step that approves.
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET status = 'VOID', void_requested_by_sub = 'sub-op-x', " +
+                    "void_approved_by = 'op-renamed', void_approved_by_sub = 'sub-op-a' WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("only advances its status")
         assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.VOIDED)
         assertThat(column(tx, "void_requested_by_sub")).isEqualTo("sub-op-a")
         assertThat(column(tx, "void_approved_by_sub")).isEqualTo("sub-op-b")
@@ -276,6 +296,7 @@ class LegalFundsIT {
         assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         assertThat(await { releases.approveVoid(tx, op("op-b"), Instant.now()) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         assertThat(status(tx)).isEqualTo("PERMITTED")
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
 
         assertThat(await { release.request(tx, op("op-c")) }).isEqualTo(VoidOutcome.REQUESTED)
         assertThat(column(tx, "void_superseded_requested_by")).isEqualTo("op-a")
@@ -283,7 +304,8 @@ class LegalFundsIT {
         assertThat(await { release.request(tx, op("op-d")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         assertThatThrownBy {
             sql(
-                "UPDATE balance_legal_disbursement SET void_requested_by_sub = 'sub-op-d' " +
+                "UPDATE balance_legal_disbursement SET void_requested_by_sub = 'sub-op-d', " +
+                    "void_superseded_requested_by = void_requested_by " +
                     "WHERE transaction_id = '$tx'",
             )
         }.hasMessageContaining("only advances its status")
@@ -539,6 +561,44 @@ class LegalFundsIT {
             "transaction_id = '$tx';" +
             "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
     )
+
+    @Test
+    @TestSecurity(user = "op-renamed", roles = ["ROLE_API", "ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"])
+    @OidcSecurity(
+        claims = [Claim(key = "sub", value = "sub-op-a"), Claim(key = "preferred_username", value = "op-renamed")],
+    )
+    fun `the endpoints compare the subject of the verified token`() {
+        attach()
+        val tx = expiredPermit("4000")
+        void(tx, "void-requests").statusCode(200)
+        assertThat(column(tx, "void_requested_by")).isEqualTo("op-renamed")
+        assertThat(column(tx, "void_requested_by_sub")).isEqualTo("sub-op-a")
+
+        val other = expiredPermit("4000")
+        assertThat(await { release.request(other, op("op-a")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(other, "void-approvals").statusCode(403).body("outcome", equalTo("SAME_OPERATOR"))
+        assertThat(status(other)).isEqualTo("PERMITTED")
+
+        val foreign = expiredPermit("4000")
+        assertThat(await { release.request(foreign, op("op-b")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(foreign, "void-approvals").statusCode(200)
+        assertThat(column(foreign, "void_approved_by_sub")).isEqualTo("sub-op-a")
+    }
+
+    @Test
+    @TestSecurity(user = "op-a", roles = ["ROLE_API", "ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"])
+    fun `a token without a subject neither requests nor approves over HTTP`() {
+        attach()
+        val tx = expiredPermit("4000")
+        void(tx, "void-requests").statusCode(403)
+        assertThat(await { release.request(tx, op("op-b")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(tx, "void-approvals").statusCode(403)
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+    }
+
+    private fun void(tx: UUID, step: String) =
+        given().contentType(ContentType.JSON).header("Idempotency-Key", tx.toString())
+            .post("/api/v1/balances/legal/disbursements/$tx/$step").then()
 
     private fun column(tx: UUID, name: String): String? = dataSource.connection.use { conn ->
         conn.createStatement().use { st ->

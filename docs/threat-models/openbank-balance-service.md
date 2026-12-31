@@ -763,6 +763,7 @@ not make one person two, and the next holder of a former username is refused too
 neither requests nor approves (403). **T:** V20 stores the `sub` next to each username; a CHECK refuses equal
 subjects and the row guard freezes the requester's. **R:** a request recorded before V20 has no `sub` and is
 not backfilled. It is not approved (409); it is requested once more, and the row keeps who asked first.
+During a rolling update, and after a rollback, a replica on the earlier version still compares usernames only.
 **I:** the `sub` is in no API response, event or log. No new endpoint, role or network edge. **Residual:** two
 staff accounts of one human have two subjects and count as two people; issuing one account per person stays
 an identity-administration control. Evidence: `LegalFundsIT`.
