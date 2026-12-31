@@ -42,7 +42,7 @@ info:
   # 1.30.1 -> 1.31.0 (#20454): additive. The account list documents its order, what `cursor` and `limit`
   # accept, and the 400 for a limit below 1 or a cursor that is malformed or not from this account. No
   # request or response field changes.
-  version: 1.31.0
+  version: 1.32.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -936,6 +936,67 @@ paths:
                 $ref: '#/components/schemas/ApprovalResponse'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/transactions/approvals/{id}/review:
+    get:
+      tags: [Transactions]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to transaction.reverse.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Transactions]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [transaction.reverse] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   securitySchemes:

@@ -754,3 +754,17 @@ labels a production deployment `sandbox`.
 | legal-process is slow or down and takes ordinary admin work with it | **Accepted cost.** With the flag on, each ADMIN request makes one call to legal-process and an elevated one two, with short timeouts. Without an answer an ADMIN keeps their ordinary access; only a request already verified as elevated gets 503. Non-admin and machine callers never make the call. | `AdminElevationGuardTest` |
 | A READ elevation is used to write, or takes away the admin's ordinary reads | OPA refuses every write under READ. An action named `.read`, `.list` or `.search` that the same person may perform without the elevated role stays allowed; other unlisted actions are refused, even if they only read; legal and protected actions never take that exception. | `balance_rest_ext_test.rego`, `rest_test.rego` |
 | An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | `LegalFundsIT` (SAME_OPERATOR) |
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘balance.credit’, ‘balance.debit’ on
+`/api/v1/balances/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

@@ -974,3 +974,17 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 - **Decision:** `GET /api/v1/transactions` pages by (`initiatedAt`, id), newest first. No new route, role, field or migration.
 - **Information disclosure:** the cursor is client input that names a transaction. The cursor row is read with the same account filter as the page, so a cursor of another account is refused with the same `400` as one that does not exist, and the page itself is always filtered by `accountId`. Who may ask for an account is decided by the caller and `@Authorize`, as before.
 - **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows, with `limit` capped at 200 and refused below 1, and its time bound can use the index on `initiated_at`.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘transaction.reverse’ on
+`/api/v1/transactions/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.
