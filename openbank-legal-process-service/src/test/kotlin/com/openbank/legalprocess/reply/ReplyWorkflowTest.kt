@@ -327,6 +327,20 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `the same content submitted again belongs to whoever submitted it`() {
+        val first = draft()
+        store.withdraw(first.replyId, officer, 0)
+        val second = actor("second-officer")
+        val again = store.create(first.receiptId, second, input(), null)
+        // The digest covers the content only, not the reply or its maker.
+        assertEquals(first.contentSha256, again.contentSha256)
+        assertEquals("second-officer", again.makerSubject)
+        refused(ReplyRefusal.MAKER_IS_CHECKER) { store.approve(again.replyId, second, 0, again.contentSha256) }
+        refused(ReplyRefusal.NOT_A_DRAFT) { store.approve(first.replyId, approver, 1, first.contentSha256) }
+        assertEquals(ReplyStatus.APPROVED, store.approve(again.replyId, officer, 0, again.contentSha256).status)
+    }
+
+    @Test
     fun `a triage recorded without a sub counts as none until an identified person triages again`() {
         val reply = draft()
         withoutGuards(
