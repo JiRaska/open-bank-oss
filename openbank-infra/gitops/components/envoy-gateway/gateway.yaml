@@ -268,6 +268,22 @@ spec:
           selector:
             matchLabels:
               kubernetes.io/metadata.name: pricing
+    - name: https-mobsf
+      protocol: HTTPS
+      port: 443
+      hostname: mobsf.open-bank.tech
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: mobsf-edge-tls
+            namespace: mobsf
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: mobsf
     - name: https-langfuse
       protocol: HTTPS
       port: 443

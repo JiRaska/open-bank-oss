@@ -15,12 +15,15 @@ import au.com.dius.pact.provider.junitsupport.loader.PactFolder
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import javax.sql.DataSource
 
 /**
  * Git-pact provider verification for sepa-payment — the half that runs before a merge (#2327,
@@ -62,6 +65,12 @@ class SepaPaymentPactProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
 
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
+
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
         context?.target = HttpTestTarget("localhost", testPort.toInt())
@@ -71,6 +80,9 @@ class SepaPaymentPactProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
+        if (context?.interaction?.providerStates?.any { it.name in Psd2PaymentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2PaymentPactFixture.identity)
+        }
         context?.verifyInteraction()
     }
 
@@ -78,4 +90,11 @@ class SepaPaymentPactProviderVerificationTest {
     fun stateCanAcceptNewTransfer() {
         // Deliberately empty — see the class KDoc.
     }
+
+    /** #15016: psd2-service's payments; see [Psd2PaymentPactFixture]. */
+    @State(Psd2PaymentPactFixture.CREATE_STATE)
+    fun statePsd2MayInitiate() = Unit
+
+    @State(Psd2PaymentPactFixture.READ_STATE)
+    fun statePsd2PaymentExists() = Psd2PaymentPactFixture.seedPayment(dataSource)
 }
