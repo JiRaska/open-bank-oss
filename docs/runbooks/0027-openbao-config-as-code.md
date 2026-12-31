@@ -233,7 +233,8 @@ access to it (`party-tax-id.tf`). The rollout of the encryption itself is a sepa
 The workload cannot create, rotate, rewrap, export or delete the key. The index pepper is not in this stack,
 because its value would land in state.
 
-**Order.** The party application auto-syncs from main. The service account change starts a canary.
+**Order.** The service account change starts a canary as soon as it is synced. Read the live party application first:
+with automated sync on, the merge starts it; while automated sync is paused, nothing happens until an operator syncs.
 Wait for promotion and retirement of the previous revision. Check the stable pod uses `party/party-service`,
 storage is still `plaintext`, and the backfill is off. Only the application container should mount the
 read-only projection at `/var/run/secrets/kubernetes.io/serviceaccount`. Its `token` file rotates in place.
