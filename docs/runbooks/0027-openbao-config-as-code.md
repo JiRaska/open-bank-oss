@@ -62,8 +62,8 @@ Nobody types an OpenBao token. The admin token comes from SSO and expires in 15 
 to the admin token, so the token cannot widen its own grant. A change to either one is a
 bootstrap-class change: review the PR, then apply with the privileged identity, as in Bootstrap.
 
-The admin may also read, and only read, the `openbao-breakglass` policy and role. `tofu plan` refreshes every object of the
-stack, and the break-glass identity is refused both of them, so without this read neither SSO login can plan the whole stack.
+The admin may also read, and only read, the policy and role of `openbao-breakglass` and of `posture-audit-reader`. `tofu plan` refreshes every object of the
+stack, and the break-glass identity is refused its own policy and role, so without this read neither SSO login can plan the whole stack.
 
 ## MFA (#11797)
 

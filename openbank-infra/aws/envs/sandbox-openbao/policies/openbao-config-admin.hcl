@@ -43,6 +43,15 @@ path "auth/oidc/role/openbao-breakglass" {
   capabilities = ["read"]
 }
 
+# The posture audit reader: refreshed by every plan, changed only with the privileged identity.
+path "sys/policies/acl/posture-audit-reader" {
+  capabilities = ["read"]
+}
+
+path "auth/kubernetes/role/posture-audit-reader" {
+  capabilities = ["read"]
+}
+
 # Platform review is required to provision or change the transfer owner (runbook 0027).
 # Routine plans only refresh the two definitions.
 path "sys/policies/acl/openbank-sandbox-transfer-owner" {
