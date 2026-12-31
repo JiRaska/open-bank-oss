@@ -18,6 +18,7 @@ import com.openbank.customeredge.infrastructure.webauthn.nativeMcpAppOwner
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.account.CzechDomesticIban
+import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.account.CzechPaymentSymbol
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
@@ -1363,7 +1364,7 @@ class CustomerEdgeResource(
      * here, never taken from the request; anything but a clear yes is a no.
      */
     private fun ownsIban(iban: String?, partyId: UUID): Boolean {
-        val account = iban?.replace(" ", "")?.uppercase()?.takeIf(IBAN_SHAPE::matches) ?: return false
+        val account = iban?.takeIf(Iban::isValid)?.let { Iban.of(it).value } ?: return false
         val reply = upstream.get("$accountServiceUrl/api/v1/accounts/iban/$account", partyId.toString())
         if (reply.status != Response.Status.OK.statusCode) return false
         val json = (reply.entity as? String).orEmpty()
@@ -6960,9 +6961,6 @@ class CustomerEdgeResource(
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 
         private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
-
-        /** Shape only, so that nothing else can enter the lookup path; account-service checks the rest. */
-        private val IBAN_SHAPE = Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$")
 
         /**
          * The path transaction-service puts in `merchant.logoUrl`, and the path this edge serves it
