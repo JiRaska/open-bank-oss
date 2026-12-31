@@ -275,10 +275,11 @@ class PaymentHeldConsumerTest {
     }
 
     @Test
-    fun `a status change on the SEPA topic opens no case`(): Unit = runBlocking {
+    fun `other events on the SEPA topic open no case`(): Unit = runBlocking {
         consume("""{"paymentId":"$paymentId","previousStatus":"RECEIVED","newStatus":"VALIDATED"}""", SEPA_TOPIC)
+        consume("""{"eventType":"sepa.payment.returned","paymentId":"$paymentId"}""", SEPA_TOPIC)
 
-        assertThat(outcome("ignored")).isEqualTo(1.0)
+        assertThat(outcome("ignored")).isEqualTo(2.0)
         coVerify(exactly = 0) { cases.createCase(any()) }
     }
 
