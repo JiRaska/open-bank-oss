@@ -68,6 +68,7 @@ class SctInstPaymentServiceTest {
     private fun buildService(
         schemeSubmissionEnabled: Boolean,
         paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
+        serviceClock: Clock = clock,
     ) = SctInstPaymentService(
         repo,
         claims,
@@ -79,7 +80,7 @@ class SctInstPaymentServiceTest {
         metrics,
         timeoutSeconds = 10L,
         schemeSubmissionEnabled = schemeSubmissionEnabled,
-        clock = clock,
+        clock = serviceClock,
         paymentLimits = paymentLimits,
     )
 
@@ -145,6 +146,34 @@ class SctInstPaymentServiceTest {
         verify(exactly = 1) { claims.clearSchemeDispatch(held.paymentId) }
         verify(exactly = 0) { schemeGatewayPort.submit(any()) }
         verify(exactly = 0) { limits.settle(any(), any()) }
+        verify(exactly = 1) { amlCasePort.openCase(match { it.alertCode == "LIMIT_UNAVAILABLE" }) }
+    }
+
+    @Test
+    fun `a limit answer that arrives after the instant window cannot dispatch`() {
+        val command = command(idempotencyKey = "limit-late")
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        var now = fixedInstant
+        val movingClock = object : Clock() {
+            override fun getZone() = ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId) = this
+            override fun instant() = now
+        }
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } answers {
+            now = fixedInstant.plusSeconds(10)
+            Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        }
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+
+        val rejected = buildService(true, limits, movingClock).submit(command).await().indefinitely()
+
+        assertThat(rejected.status).isEqualTo(SctInstStatus.REJECTED)
+        assertThat(rejected.rejectReason).isEqualTo("TIMEOUT")
+        assertThat(rejected.schemeDispatchedAt).isNull()
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 1) { limits.settle(any(), PaymentLimitSettlement.RELEASE) }
     }
 
     @Test

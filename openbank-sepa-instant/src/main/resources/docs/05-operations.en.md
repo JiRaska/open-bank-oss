@@ -128,7 +128,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 
 `SCT_INST_PAYMENT_LIMITS_ENABLED` defaults to false. Enable scheme submission first. Verify the account-service endpoint,
 this rail's own machine identity and approved EUR limits before enabling the check. A payment with
-no usable answer stays unsent. An explicit refusal ends the payment. Retry under the original ID only
+no usable answer stays unsent and opens a `LIMIT_UNAVAILABLE` case. The instant time limit counts from the creation
+of the payment, screening included: a limit answer that arrives after it ends the payment as `TIMEOUT` and releases the
+amount. An explicit refusal ends the payment. Retry under the original ID only
 when there is proof that no request left. Pending and ambiguous outcomes keep the amount reserved.
 Confirm acceptance even if downstream booking is delayed. Only a proven rejection releases the amount.
 

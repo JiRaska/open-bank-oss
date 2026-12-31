@@ -88,7 +88,7 @@ class SctInstSchemeDispatch(
     private fun holdUnsent(payment: SctInstPayment): Uni<SchemeDispatchResult> =
         claims.clearSchemeDispatch(payment.paymentId).flatMap {
             repo.findByPaymentId(payment.paymentId).map { found ->
-                SchemeDispatchResult.Existing(found ?: payment.copy(schemeDispatchedAt = null))
+                SchemeDispatchResult.LimitUnavailable(found ?: payment.copy(schemeDispatchedAt = null))
             }
         }
 
@@ -124,6 +124,7 @@ class SctInstSchemeDispatch(
 
 sealed class SchemeDispatchResult {
     data class LimitRefused(val payment: SctInstPayment) : SchemeDispatchResult()
+    data class LimitUnavailable(val payment: SctInstPayment) : SchemeDispatchResult()
     data class Expired(val payment: SctInstPayment) : SchemeDispatchResult()
     data class Existing(val payment: SctInstPayment) : SchemeDispatchResult()
     data class Verdict(val payment: SctInstPayment, val outcome: SchemeSubmissionOutcome) : SchemeDispatchResult()

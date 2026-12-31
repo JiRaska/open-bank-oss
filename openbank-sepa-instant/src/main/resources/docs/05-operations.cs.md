@@ -121,7 +121,9 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 
 `SCT_INST_PAYMENT_LIMITS_ENABLED` je ve výchozím stavu vypnutý. Nejdřív povolte předávání do schématu. Před zapnutím
 ověřte dostupnost account-service, vlastní identitu této služby a schválené limity v EUR. Bez odpovědi
-se platba neodešle. Výslovné zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po důkazu,
+se platba neodešle a založí se případ `LIMIT_UNAVAILABLE`. Časový limit okamžité platby běží od vytvoření platby
+včetně screeningu: odpověď limitu, která přijde později, platbu ukončí jako `TIMEOUT` a částku uvolní. Výslovné
+zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po důkazu,
 že požadavek neodešel. Při nejistém výsledku zůstává částka rezervovaná. Po přijetí platby se rezervace
 potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokázaném odmítnutí.
 

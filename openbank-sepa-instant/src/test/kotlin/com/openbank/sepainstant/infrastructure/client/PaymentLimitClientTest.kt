@@ -12,6 +12,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -68,6 +70,39 @@ class PaymentLimitClientTest {
         client.settle(payment, PaymentLimitSettlement.CONFIRM).await().atMost(DEADLINE)
 
         verify(exactly = 0) { http.release(any(), any(), any()) }
+    }
+
+    @Test
+    fun `only a listed refusal code on a 422 ends the payment`() {
+        fun failure(status: Int, code: String): Uni<LimitReservationResponse> {
+            val response = mockk<Response>()
+            every { response.status } returns status
+            every { response.readEntity(LimitErrorResponse::class.java) } returns LimitErrorResponse(code)
+            val error = mockk<WebApplicationException>()
+            every { error.response } returns response
+            return Uni.createFrom().failure(error)
+        }
+        val refusals = listOf("PAYMENT_LIMIT_PER_PAYMENT", "PAYMENT_LIMIT_PER_DAY", "PAYMENT_LIMIT_CURRENCY")
+        every { http.reserve(account, id.toString(), any()) } returnsMany refusals.map { failure(422, it) } +
+            listOf(failure(422, "PAYMENT_LIMIT_NOT_CONFIGURED"), failure(409, "PAYMENT_LIMIT_PER_DAY"))
+
+        refusals.forEach { _ ->
+            assertThat(client.reserve(payment).await().atMost(DEADLINE)).isEqualTo(PaymentLimitAnswer.REFUSED)
+        }
+        repeat(2) {
+            assertThat(client.reserve(payment).await().atMost(DEADLINE)).isEqualTo(PaymentLimitAnswer.UNAVAILABLE)
+        }
+    }
+
+    @Test
+    fun `a release asks only for a release`() {
+        every { http.release(account, id.toString(), id) } returns
+            Uni.createFrom().item(LimitReservationResponse(id, account, "RELEASED"))
+
+        client.settle(payment, PaymentLimitSettlement.RELEASE).await().atMost(DEADLINE)
+
+        verify(exactly = 1) { http.release(account, id.toString(), id) }
+        verify(exactly = 0) { http.confirm(any(), any(), any()) }
     }
 
     private companion object {

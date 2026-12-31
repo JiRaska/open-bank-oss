@@ -115,6 +115,7 @@ class SctInstPaymentService(
         const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
         const val ALERT_SCHEME_UNAVAILABLE = "SCHEME_UNAVAILABLE"
         const val ALERT_SCHEME_PENDING = "SCHEME_PENDING"
+        const val ALERT_LIMIT_UNAVAILABLE = "LIMIT_UNAVAILABLE"
         const val ALERT_SETTLEMENT_UNAVAILABLE = "SETTLEMENT_UNAVAILABLE"
     }
 
@@ -263,6 +264,14 @@ class SctInstPaymentService(
             rejectScheme(result.payment.unsent(), "TIMEOUT", "rejected before dispatch: limit answer arrived too late")
                 .call { _ -> paymentLimits.settle(result.payment, PaymentLimitSettlement.RELEASE) }
         is SchemeDispatchResult.Existing -> Uni.createFrom().item(result.payment)
+        is SchemeDispatchResult.LimitUnavailable ->
+            openCaseQuietly(
+                result.payment,
+                AmlCaseSeverity.MEDIUM,
+                ALERT_LIMIT_UNAVAILABLE,
+                "payment limit check unavailable; payment not sent",
+                null,
+            ).replaceWith(result.payment)
         is SchemeDispatchResult.Held ->
             openCaseQuietly(
                 result.payment,
