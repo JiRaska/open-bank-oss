@@ -32,6 +32,12 @@ outgoing topic needs `Write`; a `failure-strategy: dead-letter-queue` channel ne
 DLQ topic (explicit, else SmallRye's implicit `dead-letter-topic-<channel>`) AND a KafkaTopic CR for
 it. Grants come from the KafkaUser named after the service; `patternType: prefix` is honoured.
 
+A topic chosen IN CODE needs `Write` too: `OutgoingKafkaRecordMetadata.withTopic(..)` overrides the
+channel's topic, so application.yaml never names it. account-service routed `AccountStatusChanged`
+that way with no grant, and this check was green because it read configuration only. A string literal
+or a same-module `const val` is resolved; any other argument is a finding until it is declared in
+DECLARED_DYNAMIC_TOPICS, so an unreadable topic is never reported as covered.
+
 `--deployed` reads the service config AT THE SANDBOX IMAGE PIN instead of HEAD. The HEAD scan
 cannot see the 2026-12-01 incident class: #13158 removed a consumer and its ACL in one commit, the
 ACL removal deployed, and a deploy hold kept the old image — so HEAD was consistent and the cluster
@@ -39,8 +45,8 @@ was not (#17778). An unreadable pinned commit is reported UNKNOWN, never clean.
 
 WHAT IT DELIBERATELY DOES NOT CHECK
 -----------------------------------
-Topics a service names in code rather than in `application.yaml` (a dispatcher that derives the
-topic at runtime), and services with no KafkaUser at all — reported as `no KafkaUser` notices
+Topics chosen in code by anything other than `withTopic(..)`, code topics of the DEPLOYED image
+(`--deployed` reads channel config only), and services with no KafkaUser at all — reported as `no KafkaUser` notices
 rather than failures, because "this service does not use the mTLS listener" is a legitimate state
 and this check cannot tell it apart from a missing user.
 
@@ -93,6 +99,15 @@ KNOWN_GAPS: dict[str, str] = {
 #
 # An entry added here needs a reason, and the check fails on a stale declaration in BOTH
 # directions, so a new gap cannot quietly become permanent.
+
+
+# `withTopic(<expression>)` call sites whose topic is not readable at the call, as
+# "<repo path>#<argument>", each with what covers the topics instead. A stale entry fails the check.
+DECLARED_DYNAMIC_TOPICS: dict[str, str] = {
+    "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/FailureRouting.kt#dlqTopic":
+        "every caller passes the DLQ topic of its own channel, and application.yaml declares each of "
+        "those as dead-letter-queue.topic, which already requires Write",
+}
 
 
 def _walk(node: object, path: list[str], out: list[tuple[list[str], object]]) -> None:
@@ -239,6 +254,68 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
                 if retry_group:
                     out.add(("group", retry_group, "Read"))
     return out
+
+
+_KT_TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*')
+_KT_COMMENT_EDGE = re.compile(r"/\*|\*/")
+_CONST = re.compile(r'\bconst\s+val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"$\\\n]*)"')
+_WITH_TOPIC = re.compile(r"\bwithTopic\s*\(")
+_TOPIC_ARG = re.compile(r'\s*(?:"([^"$\\\n]+)"|([\w.]+))\s*,?\s*\)')
+
+
+def strip_kt_comments(src: str) -> str:
+    """Drop `//` and (nesting) `/* */` comments, leaving string literals intact."""
+    out: list[str] = []
+    pos = 0
+    while m := _KT_TOKEN.search(src, pos):
+        out.append(src[pos:m.start()])
+        pos = m.end()
+        if m.group().startswith('"'):
+            out.append(m.group())
+        elif m.group() == "/*":
+            depth = 1
+            while depth and (edge := _KT_COMMENT_EDGE.search(src, pos)):
+                depth += 1 if edge.group() == "/*" else -1
+                pos = edge.end()
+            if depth:
+                pos = len(src)
+            out.append(" ")
+    out.append(src[pos:])
+    return "".join(out)
+
+
+def code_topics(sources: dict[str, str]) -> tuple[set[str], set[str]]:
+    """(topics, unresolved "<path>#<argument>") of every `withTopic(..)` in one module's sources."""
+    if not any("withTopic" in text for text in sources.values()):
+        return set(), set()
+    stripped = {path: strip_kt_comments(text) for path, text in sources.items()}
+    consts: dict[str, set[str]] = {}
+    for text in stripped.values():
+        for name, value in _CONST.findall(text):
+            consts.setdefault(name, set()).add(value)
+    topics: set[str] = set()
+    unresolved: set[str] = set()
+    for path, text in stripped.items():
+        for call in _WITH_TOPIC.finditer(text):
+            arg = _TOPIC_ARG.match(text, call.end())
+            if arg and arg.group(1):
+                topics.add(arg.group(1))
+                continue
+            # A constant name declared twice with different values is not decidable by name.
+            values = consts.get(arg.group(2).rsplit(".", 1)[-1], set()) if arg else set()
+            if len(values) == 1:
+                topics |= values
+            else:
+                shown = arg.group(2) if arg else text[call.end():].split("\n", 1)[0].strip()
+                unresolved.add(f"{path}#{shown}")
+    return topics, unresolved
+
+
+def module_sources(module: pathlib.Path) -> dict[str, str]:
+    """{repo path: text} of a module's production Kotlin/Java."""
+    main_dir = module / "src" / "main"
+    return {str(p.relative_to(REPO)): p.read_text(encoding="utf-8")
+            for ext in ("*.kt", "*.java") for p in gatelib.rglob(main_dir, ext)}
 
 
 def required(app_yaml: pathlib.Path, overrides: dict[str, str] | None = None) -> set[tuple[str, str, str]]:
@@ -470,6 +547,34 @@ def selftest() -> int:
         print("selftest FAIL: a fully granted service was flagged")
         return 1
 
+    # Topics chosen in code. The first source is the account-service shape this was written for.
+    demo = {
+        "a/Pub.kt": (
+            'if (e.type == "X") { builder.withTopic("openbank.demo.status-changed") }\n'
+            'builder.withTopic(\n    Topics.OTHER,\n)\n'
+            '// builder.withTopic("openbank.commented.line")\n'
+            '/* outer /* nested */ builder.withTopic("openbank.commented.block") */\n'
+            'val url = "https://x"; b.withTopic("openbank.demo.after-url")\n'),
+        "a/Topics.kt": 'object Topics { const val OTHER: String = "openbank.demo.other" }\n',
+    }
+    want = {"openbank.demo.status-changed", "openbank.demo.other", "openbank.demo.after-url"}
+    if code_topics(demo) != (want, set()):
+        print(f"selftest FAIL: code topics derived as {code_topics(demo)}, expected {sorted(want)}")
+        return 1
+    status = {("topic", "openbank.demo.status-changed", "Write")}
+    if not evaluate(status, only_write, set()):
+        print("selftest FAIL: a topic chosen in code with no Write grant was not flagged")
+        return 1
+    if evaluate(status, [("topic:openbank.demo.status-changed", "literal", {"Write"})], set()):
+        print("selftest FAIL: a granted code topic was flagged")
+        return 1
+    dynamic = {"a/P.kt": 'b.withTopic(entry.topic)\nb.withTopic("openbank.$x")\nb.withTopic(if (a) B else C)\nb.withTopic(DUP)\n',
+               "a/C1.kt": 'const val DUP = "one"', "a/C2.kt": 'const val DUP = "two"'}
+    topics_found, unresolved = code_topics(dynamic)
+    if topics_found or len(unresolved) != 4:
+        print(f"selftest FAIL: unreadable code topics must be reported, got {topics_found} / {unresolved}")
+        return 1
+
     print(f"selftest OK: {len(cases)} coverage case(s); channel derivation incl. non-openbank topic, "
           f"group fallback, msg-override, implicit DLQ, env-enabled (default-off) channel, strategy-less explicit DLQ; negative case flags "
           f"{len(missing)} of {len(expected) - 2} missing grants.")
@@ -493,6 +598,29 @@ def main() -> int:
     findings: list[str] = []
     used_gaps: set[str] = set()
     checked = unknown = services = 0
+
+    # Per module, not per application.yaml: a library module has no principal of its own, so a topic
+    # chosen there is reported instead of being skipped with the module.
+    in_code: dict[str, set[str]] = {}
+    used_dynamic: set[str] = set()
+    if not args.deployed:
+        for module in gatelib.glob(REPO, "openbank-*"):
+            if not (module / "src" / "main").is_dir():
+                continue
+            named, unresolved = code_topics(module_sources(module))
+            if named and not (module / "src/main/resources/application.yaml").is_file():
+                unresolved |= {f"{module.name}#{t}" for t in named}
+            in_code[module.name] = named
+            for site in sorted(unresolved):
+                if site in DECLARED_DYNAMIC_TOPICS:
+                    used_dynamic.add(site)
+                    continue
+                findings.append(
+                    f"::error file={site.partition('#')[0]}::withTopic({site.partition('#')[2]}) names a "
+                    f"topic this check cannot attribute to a KafkaUser. Use a string literal or a "
+                    f"same-module const val in the service, or declare the site in "
+                    f"DECLARED_DYNAMIC_TOPICS with what covers it.",
+                )
 
     for app_yaml in gatelib.glob(REPO, "openbank-*/src/main/resources/application.yaml"):
         service = app_yaml.parts[len(REPO.parts)]
@@ -528,7 +656,7 @@ def main() -> int:
         short = service.removeprefix("openbank-")
         ov = {**_props(props_text),
               **(overrides.get(short, {}) or overrides.get(short.removesuffix("-service"), {}))}
-        wanted = requirements(doc, ov)
+        wanted = requirements(doc, ov) | {("topic", t, "Write") for t in in_code.get(service, ())}
         if not wanted:
             continue
         candidates = _user_for(service, users)
@@ -562,6 +690,9 @@ def main() -> int:
                 f"::error::stale KNOWN_GAPS entry {key} — that grant is now covered (or no longer "
                 f"needed). Remove it, so the list can only shrink.",
             )
+
+        for site in sorted(set(DECLARED_DYNAMIC_TOPICS) - used_dynamic):
+            findings.append(f"::error::stale DECLARED_DYNAMIC_TOPICS entry {site} — no such call site. Remove it.")
 
     gatelib.subjects(services, "service(s) with Kafka channels checked against their KafkaUser")
     for line in findings:
