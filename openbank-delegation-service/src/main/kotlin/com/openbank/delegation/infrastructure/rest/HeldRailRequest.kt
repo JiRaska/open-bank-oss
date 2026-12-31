@@ -19,23 +19,29 @@ import java.util.UUID
 internal object HeldRailRequest {
     private const val MAX_AMOUNT_LENGTH = 40
 
-    private enum class Form(
+    /** Where a rail's own request keeps what the payload states. */
+    private class Form(
         val kind: ApprovalKind,
         val debtor: String,
         val creditor: String,
         val amount: String?,
         val minorUnits: Boolean = false,
-    ) {
-        DOMESTIC(ApprovalKind.PAYMENT, "debtorAccountId", "creditorAccountNumber", "amount"),
-        SEPA(ApprovalKind.PAYMENT, "debtorAccountId", "creditorIban", "amount"),
-        SEPA_INSTANT(ApprovalKind.PAYMENT, "debtorAccountId", "creditorIban", "amount"),
-        SWIFT(ApprovalKind.PAYMENT, "orderingCustomerAccountId", "beneficiaryAccount", "amountMinorUnits", true),
-        STANDING_ORDER(ApprovalKind.STANDING_ORDER, "debitAccountId", "creditorIban", "amountMinorUnits", true),
-        SDD_MANDATE(ApprovalKind.SDD_MANDATE, "accountId", "creditorIdentifier", null),
-    }
+    )
+
+    private const val DOMESTIC = "DOMESTIC"
+    private val forms = mapOf(
+        DOMESTIC to Form(ApprovalKind.PAYMENT, "debtorAccountId", "creditorAccountNumber", "amount"),
+        "SEPA" to Form(ApprovalKind.PAYMENT, "debtorAccountId", "creditorIban", "amount"),
+        "SEPA_INSTANT" to Form(ApprovalKind.PAYMENT, "debtorAccountId", "creditorIban", "amount"),
+        "SWIFT" to
+            Form(ApprovalKind.PAYMENT, "orderingCustomerAccountId", "beneficiaryAccount", "amountMinorUnits", true),
+        "STANDING_ORDER" to
+            Form(ApprovalKind.STANDING_ORDER, "debitAccountId", "creditorIban", "amountMinorUnits", true),
+        "SDD_MANDATE" to Form(ApprovalKind.SDD_MANDATE, "accountId", "creditorIdentifier", null),
+    )
 
     fun requireMatches(kind: ApprovalKind, payload: Map<String, Any?>, amount: SigningAmount?) {
-        val form = requireNotNull(Form.entries.firstOrNull { it.name == payload["rail"] && it.kind == kind }) {
+        val form = requireNotNull(forms[payload["rail"] as? String]?.takeIf { it.kind == kind }) {
             "payload.rail is not a rail of kind $kind"
         }
         val request = requireNotNull(payload["railRequest"] as? Map<*, *>) { "payload.railRequest must be an object" }
@@ -70,7 +76,7 @@ internal object HeldRailRequest {
 
     private fun creditorOf(form: Form, request: Map<*, *>): String? {
         val stated = request[form.creditor] as? String
-        if (form != Form.DOMESTIC) return compact(stated)
+        if (form !== forms[DOMESTIC]) return compact(stated)
         val bank = request["creditorBankCode"] as? String
         return if (stated == null || bank == null) null else CzechDomesticIban.fromAccountNumber(stated, bank)
     }
