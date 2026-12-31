@@ -288,6 +288,51 @@ If a void stops half way, run the same request again, or propose a new void when
 the plan changed. When another loan can no longer be voided, the new plan covers only the marked loans.
 Until then they also show as unprovisioned.
 
+## Unfinished settlements and withdrawals
+
+A settlement or withdrawal commits its amounts and references to `loan_exit` before the first ledger
+posting. If a posting or the final write fails, the row stays open (`completed_at IS NULL`), and the loan
+refuses repayments, write-off, reschedule, a backfill void and every other termination step. No interest
+accrual starts on it; provisioning goes on, because the loan is still on the book. The loan keeps its
+previous status until the exit is finished. Every retry books the committed amounts under the committed
+references; an expired quote or a closed cooling-off window does not stop it.
+
+The `lending-repayment-recovery` job retries open exits in the same pass and at the same pace as repayments,
+also up to 20 per pass. The caller can repeat the original request at any time.
+
+| Metric (tag `service="lending"`) | Meaning |
+|---|---|
+| `openbank_lending_exit_open` | Settlements and withdrawals that are not finished |
+| `openbank_lending_exit_open_oldest_age_seconds` | Age of the oldest one, 0 when there is none |
+| `openbank_lending_exit_earlier_journal_total` | The ledger already held a journal under a reference of an exit. `amount` is `same`, `different` or `unknown` |
+
+`LendingExitOpenTooLong` fires when the oldest one is older than 30 minutes for five minutes. Find the rows
+with
+`SELECT loan_id, kind, requested_at, principal_reference, charge_reference FROM loan_exit WHERE completed_at IS NULL`,
+read the refusal in the lending log, and check what the ledger holds under both references. The usual cause
+of a permanent refusal is the ledger's own configuration, for example an inactive GL account. Fix it there;
+the next retry finishes the exit. There is no endpoint that cancels an open exit, because part of it may
+already be booked. Do not edit the row.
+
+A withdrawal or a settlement first finishes the interest accruals that had begun on the loan. While the ledger
+refuses one, the caller gets `WITHDRAWAL_INCOMPLETE` or `SETTLEMENT_INCOMPLETE`, the request stays recorded, and
+the ledger holds nothing under `withdraw-<loan>` or the settlement references yet. The lending log then names the
+exit with the refusal of the accrual. Look for it with
+`SELECT installment_id, reference, requested_date FROM lending_accrual_progress WHERE loan_id = '<loan>' AND completed_at IS NULL`
+and fix what the ledger refuses; a closed accounting day needs nothing, the accrual moves to the open day by
+itself. For `Persisted accrual request schema changed` see the accrual rules above. The next retry finishes the
+accrual and then the withdrawal or settlement.
+
+The version before `loan_exit` kept no record of a failed attempt. Before you retry a settlement or
+withdrawal that failed on that version, compare what the ledger holds under `settle-<quote>-principal`,
+`settle-<quote>-compensation`, `withdraw-<loan>` and `withdraw-interest-<loan>` with what is owed now.
+
+If one is retried without that check, the ledger answers with the old journal, and the exit is still completed.
+`openbank_lending_exit_earlier_journal_total{amount="different"}` then rises, `LendingExitAmountDiffers` fires and
+the lending log names the reference and the loan: correct the difference in the ledger. The alert ends after
+six hours by itself. `same` and `unknown` are counted only on the first attempt. They are usually harmless,
+because a lost answer or a second pod causes `same` too, so there is no alert on them.
+
 ## Product-IR shadow comparator (ADR-0352 phase 3)
 
 Lending decides every repayment split itself. Each decision is also written to

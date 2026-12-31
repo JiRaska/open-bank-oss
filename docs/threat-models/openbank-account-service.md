@@ -1712,6 +1712,34 @@ than the answers themselves; standing that could not be established is counted a
 the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
 network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.
 
+## 2026-12-27 — Payment limit reservations (ADR-0374 D5, #15724)
+
+Three new write operations let a payment rail reserve, confirm and release a payment's part of the
+account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
+instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can
+release a reservation and give an account a second daily limit. The resource also checks the token
+subject, authorized party and service-account username even in advisory mode. It binds the reservation
+to that verified rail, so a client cannot impersonate another rail with a display name. **T:** the sum and the insert happen under
+a write lock on the account row, so parallel payments cannot share headroom; the payment id is the
+primary key, and a reuse with other content is refused. **I:** a refusal names the limit, never an
+amount. **D:** a currency without limits, or a failed call, gives no reservation; the rail must then not
+submit. **R:** each row records which rail reserved the amount, and when it was reserved and settled. Only that rail
+can settle it. Residual risks: a rail that never settles leaves the amount used until the day ends, which
+costs the customer headroom. The amount counts on the day it was reserved, so a payment reserved before
+midnight and sent after it does not use the next day's limit; rails therefore reserve right before they
+submit. A release that overtakes its own reservation answers 404 and the amount stays used for that day.
+Lowering the limits per customer and the alert on open reservations are separate changes. Evidence:
+`PaymentLimitReservationIT`, `PaymentLimitPolicyTest`, `account_rest_ext_test.rego`.
+
+**Stored data and retention.** One row per payment: payment id, account id, amount, currency, rail
+identity, state, reservation and settlement time. The account id makes it personal data. It enforces the
+daily limit, keeps a payment id from reserving twice and records which rail reserved and when it was
+settled. It is kept for 7 years (`retentionPolicy` in the service's `governance.yaml`, the same as the
+three rails). The start date of that period for this table is not defined and no job deletes rows yet;
+both are to be settled before any rail is switched on. `PARTY_ERASED` leaves the rows unchanged; the
+account they refer to is kept with its name and free-text fields cleared. Database backups keep the rows
+for the backup retention (30 days).
+
 ## 2026-12-31 — Protected-account steps compare the token subject (#18908)
 
 **S/E:** the protected-account rules that need different people (notice recorder, proposer, approver;
