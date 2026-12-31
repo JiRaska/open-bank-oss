@@ -106,6 +106,7 @@ class AllowanceMovementRepositoryImpl(private val sf: Mutiny.SessionFactory) : A
          * "exits" holds the recorded releases and the voids of a ledger backfill, which offset the
          * provisioning legs in the ledger and queue no release. Releases recorded before they were dated by
          * the bank day may precede their assessment by a day; they count from the day of the assessment.
+         * A void finished under a second request keeps the date of the first, the one its marker names.
          */
         val BOOK_CTE = """
             WITH exits AS (

@@ -15,10 +15,26 @@
 -- record_loan_allowance_release ON lending_outbox, DROP FUNCTION record_loan_allowance_release(),
 -- DROP TABLE loan_allowance_release and DROP INDEX idx_loan_provisioning_loan_as_of.
 
--- No release may be queued between the backfill and the trigger. All three tables at once and in the order
--- the service writes them: the foreign keys below lock the first two anyway, and taking them after the
--- outbox could deadlock with a transaction that has written its loan and is about to emit.
-LOCK TABLE loan, loan_provisioning, lending_outbox IN SHARE ROW EXCLUSIVE MODE;
+-- No release may be queued between the backfill and the trigger, and the foreign keys below lock the other
+-- two tables. The service writes the three in different orders (a disbursement its loan first, a write-off
+-- the outbox first), so no lock order is safe against all of it. Each attempt therefore gives up long before
+-- the server's deadlock check (1 s by default) and releases what it holds, so the service goes on.
+DO $$
+BEGIN
+    FOR attempt IN 1..150 LOOP
+        BEGIN
+            SET LOCAL lock_timeout = '200ms';
+            LOCK TABLE loan, loan_provisioning, lending_outbox IN SHARE ROW EXCLUSIVE MODE;
+            SET LOCAL lock_timeout = DEFAULT;
+            RETURN;
+        EXCEPTION WHEN lock_not_available THEN
+            PERFORM pg_sleep(0.2);
+        END;
+    END LOOP;
+    RAISE EXCEPTION 'The lending tables stayed busy; nothing was changed, start the service again'
+        USING ERRCODE = 'lock_not_available';
+END;
+$$;
 
 CREATE TABLE loan_allowance_release (
     -- The assessment whose allowance was released. The posting's reference carries it, so it is unique.

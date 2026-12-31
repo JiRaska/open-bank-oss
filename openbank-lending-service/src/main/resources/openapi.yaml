@@ -768,8 +768,11 @@ paths:
       description: >-
         READ-ONLY aggregates of the provisioning records and of the releases recorded when loans left the
         book. Opening is the end of the day before from, closing the end of to. The amounts are those
-        queued for the ledger, not a statement of what it booked. Nothing is assessed on
-        read, and no loan, party or contract identifier is returned. What the records cannot tell apart
+        queued for the ledger, not a statement of what it booked. Dates can differ from the ledger in three
+        cases: ledger backfill postings carry the cut-over date there; a release made just after midnight
+        before 1.54.0 was posted one day before the assessment it releases and counts here from the day of
+        that assessment; a voided backfill finished under a second request counts from the date of the
+        first. Nothing is assessed on read, and no loan, party or contract identifier is returned. What the records cannot tell apart
         is counted. Read by finrep-service under its own service account, and by the credit desk.
       parameters:
         - name: from

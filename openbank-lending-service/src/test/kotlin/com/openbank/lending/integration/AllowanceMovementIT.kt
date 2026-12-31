@@ -18,10 +18,13 @@ import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.sql.Connection
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /** The allowance-movement read and the releases behind it, against a real Postgres (#9889). */
@@ -211,6 +214,48 @@ class AllowanceMovementIT {
         }
     }
 
+    @Test
+    fun `V46 lets a transaction that wrote the outbox first finish, and recovers its release`() {
+        val schema = "v46_lock_${UUID.randomUUID().toString().replace("-", "")}"
+        try {
+            flyway(schema, "45").migrate()
+            val loan = loan("ACTIVE", schema = schema)
+            val assessment = provision(loan, OPENING, "STAGE_3", "70.00", schema = schema)
+            val migration = dataSource.connection.use { writeOff ->
+                writeOff.autoCommit = false
+                release(loan, assessment, "70.00", FROM, schema, writeOff)
+                val running = CompletableFuture.runAsync { flyway(schema, "46").migrate() }
+                awaitLockWait(schema)
+                // Longer than the server's deadlock check: a migration that keeps its locks is caught here.
+                Thread.sleep(DEADLOCK_CHECK_MS)
+                sql("UPDATE $schema.loan SET status = 'WRITTEN_OFF' WHERE id = ?", loan, on = writeOff)
+                writeOff.commit()
+                running
+            }
+            migration.get(1, TimeUnit.MINUTES)
+
+            assertThat(releases("$schema.loan_allowance_release", loan))
+                .containsExactly("$assessment 70.00 $CURRENCY $FROM")
+        } finally {
+            sql("DROP SCHEMA IF EXISTS $schema CASCADE")
+        }
+    }
+
+    /** Until the migration waits for the outbox of [schema], which the open transaction has written. */
+    private fun awaitLockWait(schema: String) {
+        val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
+        while (!waitsForOutbox(schema)) {
+            check(System.nanoTime() < deadline) { "The migration never waited for the outbox" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    private fun waitsForOutbox(schema: String): Boolean = dataSource.connection.use { c ->
+        c.prepareStatement(
+            "SELECT 1 FROM pg_locks WHERE NOT granted AND relation = to_regclass('$schema.lending_outbox')",
+        ).use { s -> s.executeQuery().use { it.next() } }
+    }
+
     private fun assertLine(line: JsonNode, vararg expected: String) {
         val columns = listOf(
             "opening",
@@ -296,16 +341,32 @@ class AllowanceMovementIT {
     }
 
     /** The command the service queues when a loan leaves the book; the trigger does the rest. */
-    private fun release(loan: UUID, assessment: UUID, amount: String, on: LocalDate, schema: String = "public") =
-        posting(loan, "loan:$loan:allowance-release:$assessment", "-$amount", on, schema)
+    @Suppress("LongParameterList")
+    private fun release(
+        loan: UUID,
+        assessment: UUID,
+        amount: String,
+        on: LocalDate,
+        schema: String = "public",
+        tx: Connection? = null,
+    ) = posting(loan, "loan:$loan:allowance-release:$assessment", "-$amount", on, schema, tx)
 
-    private fun posting(loan: UUID, reference: String, amount: String, on: LocalDate, schema: String) = sql(
+    @Suppress("LongParameterList")
+    private fun posting(
+        loan: UUID,
+        reference: String,
+        amount: String,
+        on: LocalDate,
+        schema: String,
+        tx: Connection? = null,
+    ) = sql(
         "INSERT INTO $schema.lending_outbox (event_id, aggregate_id, event_type, payload, status, created_at, " +
             "sent_at) VALUES (?, ?, 'lending.allowance.posting', ?, 'SENT', now(), now())",
         UUID.randomUUID(),
         loan,
         """{"reference":"$reference","loanId":"$loan","amount":$amount,"currency":"$CURRENCY",""" +
             """"accountingDate":"$on","eventPayload":null}""",
+        on = tx,
     )
 
     private fun voided(loan: UUID, on: LocalDate) {
@@ -334,13 +395,22 @@ class AllowanceMovementIT {
         }
     }
 
-    private fun sql(query: String, vararg parameters: Any) {
-        dataSource.connection.use { c ->
-            c.autoCommit = true
-            c.prepareStatement(query).use { s ->
-                parameters.forEachIndexed { i, v -> s.setObject(i + 1, v) }
-                s.executeUpdate()
+    /** Commits at once, unless it is part of the open transaction [on]. */
+    private fun sql(query: String, vararg parameters: Any, on: Connection? = null) {
+        if (on == null) {
+            dataSource.connection.use { c ->
+                c.autoCommit = true
+                execute(c, query, parameters)
             }
+        } else {
+            execute(on, query, parameters)
+        }
+    }
+
+    private fun execute(c: Connection, query: String, parameters: Array<out Any>) {
+        c.prepareStatement(query).use { s ->
+            parameters.forEachIndexed { i, v -> s.setObject(i + 1, v) }
+            s.executeUpdate()
         }
     }
 
@@ -348,6 +418,8 @@ class AllowanceMovementIT {
         /** No other test books loans in this currency, so the lines hold this test's loans only. */
         const val CURRENCY = "NOK"
         const val COLUMNS = 4
+        const val POLL_MS = 20L
+        const val DEADLOCK_CHECK_MS = 1_500L
         val FROM: LocalDate = LocalDate.of(2096, 1, 1)
         val TO: LocalDate = LocalDate.of(2096, 3, 31)
         val OPENING: LocalDate = FROM.minusDays(1)

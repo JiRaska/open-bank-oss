@@ -15,7 +15,9 @@ import java.time.LocalDate
  *
  * The amounts are what lending recorded and queued for the ledger, not what the ledger booked: a posting
  * that was never delivered is in here, and the postings of a ledger backfill (#10746) carry its cut-over
- * date there while the assessments here keep their own.
+ * date there while the assessments here keep their own. Two more dates can differ by design: a release
+ * recorded with the UTC day counts here from the day of its assessment, one day after the ledger's date,
+ * and a void that needed a second request counts from the date of the first.
  */
 data class AllowanceMovementReport(
     val from: LocalDate,

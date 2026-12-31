@@ -1568,6 +1568,8 @@ class LendingService @Inject constructor(
                             loan.partyId,
                             outstanding,
                             PostingKind.WRITE_OFF,
+                            // The day its allowance release carries: both leave the ledger together.
+                            accountingDate = AccountingClock.bank(clock).today(),
                         ),
                     )
                         .flatMap { derecognizeAccruedInterest(loan, schedule) }
@@ -1632,6 +1634,7 @@ class LendingService @Inject constructor(
                         loan.partyId,
                         installment.outstandingInterest(),
                         PostingKind.WRITE_OFF_INTEREST,
+                        accountingDate = AccountingClock.bank(clock).today(),
                     ),
                 )
             }
