@@ -12,7 +12,7 @@ FINREP preview and return assembly (F01.01, F01.02, F01.03, F02.00, F18.00, F19.
 
 ## Credit quality read from lending (#9888)
 
-F18.00 and F19.00 read aggregated credit quality from lending-service over mTLS, as finrep's own identity. The read is off by default.
+F18.00 and F19.00 read aggregated credit quality from lending-service over mTLS, as finrep's own identity. The read is off by default and switched on in the sandbox manifest.
 
 - **A wrong or partial source read as a full return.** Finrep classifies nothing itself. An unknown stage, a missing classification field or an answer for another date fails the render. An incomplete provisioning cycle, loans without an assessment, demonstration risk parameters, foreign-currency loans and any difference from the ledger's loan and allowance accounts are data gaps, and a data gap blocks packaging.
 - **An unavailable source read as a zero.** With the read off the templates carry no cells and one gap that says so. A failed call fails the render and is counted as `LENDING_UNAVAILABLE`.
