@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
 import org.postgresql.util.PSQLException
+import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
@@ -306,6 +307,38 @@ class ReplyWorkflowTest {
             "triaged after drafting",
         )
         refused(ReplyRefusal.CLASSIFIER_IS_MAKER) { store.approve(reply.replyId, approver, 0, reply.contentSha256) }
+    }
+
+    @Test
+    fun `an approval waits for a triage in progress and compares its triager`() {
+        val reply = draft()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            db.dataSource.connection.use { triage ->
+                triage.autoCommit = false
+                triage.run("SELECT 1 FROM legal_delivery_inbox WHERE receipt_id = ? FOR UPDATE", reply.receiptId)
+                triage.run(
+                    "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, " +
+                        "classified_by, triager_sub, classified_by_sub) SELECT receipt_id, restricted, " +
+                        "allowed_bases, 'triaged again', 'approver-subject', 'sub-approver-subject', " +
+                        "'sub-approver-subject' " +
+                        "FROM legal_receipt_classification WHERE receipt_id = ? ORDER BY id DESC LIMIT 1",
+                    reply.receiptId,
+                )
+                val approval = pool.submit<Throwable?> {
+                    runCatching { store.approve(reply.replyId, approver, 0, reply.contentSha256) }.exceptionOrNull()
+                }
+                val deadline = Instant.now().plusSeconds(20)
+                while (!approval.isDone && count(LOCK_WAITERS) == 0L && Instant.now().isBefore(deadline)) {
+                    Thread.sleep(20)
+                }
+                triage.commit()
+                val refusal = approval.get(20, TimeUnit.SECONDS)
+                assertEquals(ReplyRefusal.CLASSIFIER_IS_CHECKER, (refusal as? ReplyRefused)?.refusal)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test
@@ -965,6 +998,11 @@ class ReplyWorkflowTest {
         }
     }
 
+    private fun Connection.run(sql: String, id: UUID) = prepareStatement(sql).use {
+        it.setObject(1, id)
+        it.execute()
+    }
+
     /** Rewrites a row to the shape it had before V19; the guards forbid that to every other writer. */
     private fun withoutGuards(table: String, sql: String, id: UUID) = db.dataSource.connection.use { c ->
         c.createStatement().use { it.execute("ALTER TABLE $table DISABLE TRIGGER USER") }
@@ -996,6 +1034,8 @@ class ReplyWorkflowTest {
     private companion object {
         val RESTRICTED_BASES = setOf(LegalBasis.CRIMINAL_PROCEEDINGS, LegalBasis.FINANCIAL_INTELLIGENCE_UNIT)
         val OPEN_BASES = LegalBasis.entries.filterNot { it.restricted }.toSet()
+
+        const val LOCK_WAITERS = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
 
         fun box(n: Int) = "test-bank-$n"
         val MAILBOXES = (0..19).map { "isds:${box(it)}" }
