@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+"""Report images in use that ECR is about to expire and that nobody else can serve (#14189).
+
+An expired image does not hurt the pod that runs it. It hurts the next node: the pull fails and the
+pod stays in ImagePullBackOff. So the question has to be asked before the expiry date.
+
+Input: one `<user of the image><TAB><image reference>` per line, captured from the cluster by the
+image-expiry-watch CronJob. For every reference into this account's registry:
+
+  1. read when the image was pushed and the LIVE lifecycle policy of its repository;
+  2. take the first rule by priority whose tag selection matches the image (ECR's own semantics: a
+     lower-priority rule can never expire it). An age rule gives a date. A count rule gives none:
+     those repositories are covered by ecr-live-tags.py;
+  3. if the date is within --days, or the image is already gone, ask the upstream registry for the
+     same digest when the repository is a pull-through cache. Upstream has it: ECR fetches it again,
+     no finding. Upstream does not, or cannot be asked: finding.
+
+Exit 0 = nothing due, 1 = findings, 2 = the check could not do its work. A check that could not look
+must never read as "nothing found".
+
+  check-running-image-expiry.py --images FILE [--days 14]
+  check-running-image-expiry.py --self-test
+  check-running-image-expiry.py --check-wiring
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SCRIPT_REL = ".github/scripts/check-running-image-expiry.py"
+CRONJOB = REPO / "openbank-infra/gitops/components/image-expiry-watch/image-expiry-watch.yaml"
+APP = REPO / "openbank-infra/gitops/apps/image-expiry-watch.yaml"
+
+REF_RE = re.compile(
+    r"^(?:[a-z-]+://)?(?P<account>\d{12})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/"
+    r"(?P<repo>[a-z0-9][a-z0-9._/-]*?)(?::(?P<tag>[A-Za-z0-9_][\w.-]*))?(?:@(?P<digest>sha256:[0-9a-f]{64}))?$"
+)
+ACCEPT = ", ".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+])
+
+
+class CheckFailed(Exception):
+    """The check could not do its work."""
+
+
+# ─── pure part ───────────────────────────────────────────────────────────────
+def parse_images(text: str, account: str) -> dict[tuple[str, str], set[str]]:
+    """(repository, digest or tag) -> users. References to other registries are not ours to judge."""
+    out: dict[tuple[str, str], set[str]] = {}
+    for line in text.splitlines():
+        user, _, ref = line.partition("\t")
+        m = REF_RE.match(ref.strip())
+        if m and m["account"] == account:
+            out.setdefault((m["repo"], m["digest"] or m["tag"] or "latest"), set()).add(user)
+    return out
+
+
+def rule_matches(selection: dict, tags: list[str]) -> bool:
+    status = selection["tagStatus"]
+    if status == "any":
+        return True
+    if status == "untagged":
+        return not tags
+    # Every listed prefix/pattern must be matched by some tag of the image (ECR ANDs the list).
+    patterns = [re.escape(p) + ".*" for p in selection.get("tagPrefixList", [])]
+    patterns += [".*".join(map(re.escape, p.split("*"))) for p in selection.get("tagPatternList", [])]
+    return bool(tags and patterns) and all(any(re.fullmatch(p, t) for t in tags) for p in patterns)
+
+
+def expiry_date(policy: dict | None, tags: list[str], pushed: dt.datetime) -> dt.datetime | None:
+    """When the policy expires the image; None when no age rule governs it."""
+    for rule in sorted((policy or {}).get("rules", []), key=lambda r: r["rulePriority"]):
+        sel = rule["selection"]
+        if rule["action"]["type"] != "expire" or not rule_matches(sel, tags):
+            continue
+        if sel["countType"] == "sinceImagePushed":
+            return pushed + dt.timedelta(days=sel["countNumber"])
+        return None
+    return None
+
+
+def evaluate(images, details, policies, upstream_has, now, days):
+    """images: parse_images(). details: key -> {tags, pushed, digest} or None when absent from ECR.
+    policies: repo -> policy or None. upstream_has(repo, digest_or_tag) -> True/False, or None when
+    the repository is not a cache or upstream could not be asked. Returns (findings, refetchable)."""
+    findings, refetchable = [], []
+    for key in sorted(images):
+        repo, ident = key
+        detail = details[key]
+        if detail is None:
+            when = "is no longer in ECR"
+        else:
+            due = expiry_date(policies[repo], detail["tags"], detail["pushed"])
+            if due is None or due - now > dt.timedelta(days=days):
+                continue
+            when = f"expires {due:%Y-%m-%d}"
+            ident = detail["digest"]
+        answer = upstream_has(repo, ident)
+        name = f"{repo}@{ident}" if ident.startswith("sha256:") else f"{repo}:{ident}"
+        if answer is True:
+            refetchable.append(name)
+            continue
+        why = "upstream does not have it" if answer is False else "no upstream copy could be confirmed"
+        users = sorted(images[key])
+        more = f" and {len(users) - 3} more" if len(users) > 3 else ""
+        findings.append(f"{name} {when}; {why}; used by {', '.join(users[:3])}{more}")
+    return findings, refetchable
+
+
+# ─── AWS and upstream ────────────────────────────────────────────────────────
+def aws(*args: str, absent: tuple[str, ...] = ()):
+    p = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True)
+    if p.returncode == 0:
+        return json.loads(p.stdout or "{}")
+    if any(f"({code})" in p.stderr for code in absent):
+        return None
+    raise CheckFailed(f"aws {' '.join(args[:2])}: {p.stderr.strip()[-300:]}")
+
+
+def parse_time(value) -> dt.datetime:
+    """aws-cli v2 prints ISO 8601; v1, which the in-cluster image ships, prints epoch seconds."""
+    if isinstance(value, (int, float)):
+        return dt.datetime.fromtimestamp(value, dt.timezone.utc)
+    return dt.datetime.fromisoformat(value)
+
+
+def read_policy(repo: str) -> dict | None:
+    out = aws("ecr", "get-lifecycle-policy", "--repository-name", repo,
+              absent=("LifecyclePolicyNotFoundException", "RepositoryNotFoundException"))
+    return json.loads(out["lifecyclePolicyText"]) if out else None
+
+
+def read_detail(key: tuple[str, str]) -> dict | None:
+    repo, ident = key
+    field = "imageDigest" if ident.startswith("sha256:") else "imageTag"
+    out = aws("ecr", "describe-images", "--repository-name", repo, "--image-ids", f"{field}={ident}",
+              absent=("ImageNotFoundException", "RepositoryNotFoundException"))
+    if not out:
+        return None
+    d = out["imageDetails"][0]
+    return {"tags": d.get("imageTags", []), "digest": d["imageDigest"],
+            "pushed": parse_time(d["imagePushedAt"])}
+
+
+def upstream_probe(cache_rules: dict[str, str]):
+    """Ask the upstream registry, anonymously, whether it serves the manifest."""
+    def head(url: str, token: str | None) -> int:
+        headers = {"Accept": ACCEPT, **({"Authorization": f"Bearer {token}"} if token else {})}
+        req = urllib.request.Request(url, headers=headers, method="HEAD")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status
+
+    def probe(repo: str, ident: str) -> bool | None:
+        prefix, _, path = repo.partition("/")
+        if prefix not in cache_rules or not path:
+            return None
+        url = f"https://{cache_rules[prefix]}/v2/{path}/manifests/{ident}"
+        for _attempt in range(3):
+            try:
+                try:
+                    return head(url, None) == 200
+                except urllib.error.HTTPError as e:
+                    if e.code != 401:
+                        raise
+                    challenge = dict(re.findall(r'(\w+)="([^"]*)"', e.headers.get("WWW-Authenticate", "")))
+                query = urllib.parse.urlencode({"service": challenge.get("service", ""),
+                                                "scope": f"repository:{path}:pull"})
+                with urllib.request.urlopen(f"{challenge['realm']}?{query}", timeout=20) as r:
+                    body = json.load(r)
+                return head(url, body.get("token") or body["access_token"]) == 200
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return False
+            except (OSError, KeyError, ValueError):
+                pass
+        return None
+    return probe
+
+
+def run(path: str, days: int) -> int:
+    text = pathlib.Path(path).read_text()
+    account = aws("sts", "get-caller-identity")["Account"]
+    images = parse_images(text, account)
+    if not images:
+        raise CheckFailed("the capture names no image in this registry: nothing was observed")
+    rules = {r["ecrRepositoryPrefix"]: r["upstreamRegistryUrl"]
+             for r in aws("ecr", "describe-pull-through-cache-rules")["pullThroughCacheRules"]}
+    repos = sorted({r for r, _ in images})
+    with ThreadPoolExecutor(4) as pool:
+        policies = dict(zip(repos, pool.map(read_policy, repos)))
+        details = dict(zip(images, pool.map(read_detail, images)))
+    findings, refetchable = evaluate(images, details, policies, upstream_probe(rules),
+                                     dt.datetime.now(dt.timezone.utc), days)
+    print(f"{len(images)} images in use from {len(repos)} repositories; window {days} days.")
+    print(f"{len(refetchable)} due or gone, but upstream still serves them.")
+    if not findings:
+        print("OK: no image in use is about to become impossible to pull.")
+        return 0
+    print(f"{len(findings)} image(s) in use cannot be pulled again after expiry:")
+    for f in findings:
+        print(f"  - {f}")
+    print("Fix: rebuild and roll the workload, or push the same manifest under a tag the lifecycle "
+          "policy keeps (ecr-lifecycle-policies.tf).")
+    return 1
+
+
+# ─── wiring and self-test ────────────────────────────────────────────────────
+def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> list[str]:
+    """The check runs in the cluster; a detector that is not deployed looks like one with no findings."""
+    if not cronjob.exists():
+        return [f"missing {cronjob.name}: the check runs nowhere"]
+    # Comments are not wiring: a commented-out call must not satisfy this.
+    text = "\n".join(l for l in cronjob.read_text().splitlines() if not l.lstrip().startswith("#"))
+    needed = {"kind: CronJob": "declares no CronJob", SCRIPT_REL: "does not call the committed script",
+              "get pods -A": "does not capture pods", "get cronjobs -A": "does not capture CronJobs",
+              "clusters.postgresql.cnpg.io -A": "does not capture database clusters",
+              "exit 1": "never fails the Job, so no alert fires"}
+    problems = [f"{cronjob.name} {msg}" for needle, msg in needed.items() if needle not in text]
+    if not app.exists():
+        problems.append(f"missing {app.name}: the CronJob is not registered with Argo CD")
+    return problems
+
+
+def self_test() -> int:
+    acct, now = "123456789012", dt.datetime(2027, 2, 10, tzinfo=dt.timezone.utc)
+    reg = f"{acct}.dkr.ecr.eu-north-1.amazonaws.com"
+    a, b, c, d = ("sha256:" + x * 64 for x in "abcd")
+    images = parse_images(
+        f"ns/patched\t{reg}/ghcr/x/db@{a}\nns/patched2\tdocker-pullable://{reg}/ghcr/x/db:1-20261226@{a}\n"
+        f"ns/cached\t{reg}/ghcr/x/tool:v1@{b}\nns/job\t{reg}/quay/y/z:v2\nns/new\t{reg}/ghcr/x/db@{c}\n"
+        f"ns/foreign\t999999999999.dkr.ecr.eu-north-1.amazonaws.com/eks/pause@{d}\nns/none\t\n", acct)
+
+    def rule(prio, days, **sel):
+        return {"rulePriority": prio, "action": {"type": "expire"},
+                "selection": {"countType": "sinceImagePushed", "countNumber": days, **sel}}
+    cache = rule(10, 60, tagStatus="any")
+    old = {"rules": [cache]}
+    new = {"rules": [cache, rule(1, 365, tagStatus="tagged", tagPatternList=["*-202*"])]}
+    pushed = dt.datetime(2026, 12, 26, tzinfo=dt.timezone.utc)   # 60 days later is 2027-02-24
+    details = {
+        ("ghcr/x/db", a): {"tags": ["1-20261226"], "digest": a, "pushed": pushed},
+        ("ghcr/x/tool", b): {"tags": ["v1"], "digest": b, "pushed": pushed},
+        ("quay/y/z", "v2"): None,
+        ("ghcr/x/db", c): {"tags": [], "digest": c, "pushed": now},
+    }
+    have = {b: True, "v2": True}
+
+    def ev(policy, upstream=lambda _r, i: have.get(i, False), det=details, days=14):
+        return evaluate(images, det, {r: policy for r, _ in images}, upstream, now, days)
+
+    many = {"rulePriority": 1, "action": {"type": "expire"},
+            "selection": {"tagStatus": "tagged", "tagPrefixList": ["live-"],
+                          "countType": "imageCountMoreThan", "countNumber": 9}}
+    both = rule(1, 1, tagStatus="tagged", tagPatternList=["a*", "*z"])["selection"]
+    missing = pathlib.Path("/nonexistent/x.yaml")
+    checks = {
+        "references: digest wins, users merge, foreign registry and blanks skipped":
+            set(images) == set(details) and images[("ghcr/x/db", a)] == {"ns/patched", "ns/patched2"},
+        "NEGATIVE CASE: old policy, patched image due in 14 days, not upstream -> finding":
+            len(ev(old)[0]) == 1 and "2027-02-24" in ev(old)[0][0] and a in ev(old)[0][0],
+        "new policy keeps the same image -> no finding": ev(new)[0] == [],
+        "due or gone but upstream serves it -> no finding": len(ev(old)[1]) == 2,
+        "outside the window -> no finding": ev(old, days=13)[0] == [],
+        "upstream cannot be asked -> finding, not silence": len(ev(old, lambda *_: None)[0]) == 3,
+        "gone from ECR and from upstream -> finding":
+            "no longer in ECR" in " ".join(ev(new, lambda *_: False)[0]),
+        "count rule has no date": expiry_date({"rules": [many, cache]}, ["live-1"], pushed) is None,
+        "no policy has no date": expiry_date(None, [], pushed) is None,
+        "untagged rule ignores tagged images":
+            expiry_date({"rules": [rule(1, 1, tagStatus="untagged")]}, ["t"], pushed) is None,
+        "patterns in one rule are ANDed": rule_matches(both, ["a1", "1z"]) and not rule_matches(both, ["a1"]),
+        "both aws-cli time formats are read":
+            parse_time(1798243200.0) == parse_time("2026-12-26T01:00:00+01:00") == pushed,
+        "wiring: real repository is wired": check_wiring() == [],
+        "wiring: absent CronJob is reported": check_wiring(cronjob=missing) != [],
+        "wiring: absent Application is reported": check_wiring(app=missing) != [],
+        "wiring: a file without the call is reported": check_wiring(cronjob=APP) != [],
+    }
+    for name, ok in checks.items():
+        print(f"  {'ok  ' if ok else 'FAIL'} {name}")
+    print(f"SUBJECTS={len(checks)}")
+    return 0 if all(checks.values()) else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--images")
+    mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--check-wiring", action="store_true")
+    ap.add_argument("--days", type=int, default=14)
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if args.check_wiring:
+        problems = check_wiring()
+        print("\n".join(f"FAIL: {p}" for p in problems) or "OK: image-expiry-watch is wired.")
+        return 1 if problems else 0
+    try:
+        return run(args.images, args.days)
+    except (CheckFailed, OSError, KeyError, TypeError, ValueError) as e:
+        print(f"CHECK FAILED, nothing can be concluded: {e}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

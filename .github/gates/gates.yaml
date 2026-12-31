@@ -9424,6 +9424,22 @@ gates:
       python3 -m unittest openbank-infra/scripts/check_argocd_sync_integrity_test.py
       python3 .github/scripts/check-argocd-sync-integrity.py --check-wiring
 
+  # The live question (is an image in use about to expire from ECR for good) needs the cluster and the
+  # registry, so the image-expiry-watch CronJob asks it daily. This gate holds the other half: the
+  # evaluation still classifies its known cases, and the CronJob still runs THAT script.
+  - id: image-expiry-watch
+    name: "the check for images in use that ECR is about to expire still classifies, and is still wired (#14189, enforced)"
+    group: gitops
+    budget_seconds: 15
+    mode: enforced
+    rationale: "Patched images live only in our registry; an expired one surfaces at the next node change as ImagePullBackOff. The detector runs in the cluster, so only this gate notices it being unwired or its evaluation being broken."
+    review_after: "2027-06-30"
+    selftest_inputs: [".github/scripts/check-running-image-expiry.py", "openbank-infra/gitops/components/image-expiry-watch/image-expiry-watch.yaml", "openbank-infra/gitops/apps/image-expiry-watch.yaml"]
+    selftest: python3 .github/scripts/check-running-image-expiry.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-running-image-expiry.py --check-wiring
+
   # Audit Top-50 follow-ups (2026-09-03, docs/audit-2026-09-03-top50.md).
   # no-epoch-instant-default: an `Instant = Instant.EPOCH` default on a field meaning "when did
   # this happen" is a lie every test agrees with — isNotNull() passes against 1970-01-01 (#3882),
