@@ -40,8 +40,11 @@ const ENV = {
   KNOWN_EXTRA_ACCOUNT_IDS: cronJobEnv('KNOWN_EXTRA_ACCOUNT_IDS'),
 };
 
-/** Runs one iteration and returns the names of the failed checks. `extras` maps account id to booked amount or null. */
-function failedChecks(extras, env = {}, currencies = {}) {
+/**
+ * Runs one iteration and returns the names of the failed checks. `extras` maps an account id to its booked
+ * CZK amount, to an object with one booked amount per currency, or to null for a balance that cannot be read.
+ */
+function failedChecks(extras, env = {}) {
   const settings = { ...ENV, ...env };
   const amounts = { [FIXTURE]: Number(ENV.FIXTURE_BALANCE), ...extras };
   const reply = (status, body) => ({
@@ -58,11 +61,11 @@ function failedChecks(extras, env = {}, currencies = {}) {
       if (!(id in amounts)) return reply(403, {});
       if (kind === 'accounts') return reply(200, account(id));
       if (amounts[id] === null) return reply(503, {});
-      const amount = String(amounts[id]);
+      const held = typeof amounts[id] === 'object' ? amounts[id] : { [ENV.FIXTURE_CURRENCY]: amounts[id] };
       return reply(200, {
-        balances: [{
-          accountId: id, currency: currencies[id] ?? ENV.FIXTURE_CURRENCY, bookedAmount: amount, availableAmount: amount, reservedAmount: '0',
-        }],
+        balances: Object.entries(held).map(([currency, amount]) => ({
+          accountId: id, currency, bookedAmount: amount, availableAmount: amount, reservedAmount: 0,
+        })),
       });
     },
   };
@@ -93,8 +96,22 @@ test('an unlisted overdrawn account fails', () => {
   assert.deepEqual(failedChecks({ [SAVINGS]: 1000, [BILLING]: 500, [UNLISTED]: -500 }), [LISTING]);
 });
 
-test('an unlisted account without a row in the fixture currency fails', () => {
-  assert.deepEqual(failedChecks({ [UNLISTED]: 0 }, {}, { [UNLISTED]: 'EUR' }), [LISTING]);
+test('an unlisted account with money only in EUR fails', () => {
+  assert.deepEqual(failedChecks({ [UNLISTED]: { EUR: 500 } }), [LISTING]);
+});
+
+test('an unlisted account with EUR next to an empty CZK balance fails, in either order', () => {
+  assert.deepEqual(failedChecks({ [UNLISTED]: { CZK: 0, EUR: 500 } }), [LISTING]);
+  assert.deepEqual(failedChecks({ [UNLISTED]: { EUR: 500, CZK: 0 } }), [LISTING]);
+});
+
+test('an unlisted account that is empty in every currency is tolerated', () => {
+  assert.deepEqual(failedChecks({ [UNLISTED]: { CZK: 0, EUR: 0 } }), []);
+});
+
+test('a currency row without an amount fails, listed or not', () => {
+  assert.deepEqual(failedChecks({ [UNLISTED]: { CZK: 0, EUR: null } }), [LISTING]);
+  assert.deepEqual(failedChecks({ [BILLING]: { CZK: 500, EUR: null } }), [LISTING]);
 });
 
 test('the list names exactly the two deliberate accounts', () => {
