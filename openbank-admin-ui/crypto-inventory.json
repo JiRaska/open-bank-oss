@@ -19,7 +19,7 @@
       "unknown-default": 81
     },
     "at-rest": {
-      "compliant": 101,
+      "compliant": 102,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4358,6 +4358,17 @@
       "kind": "openbao-transit-key",
       "file": "openbank-infra/aws/envs/sandbox-openbao/mcp-hosted-oauth.tf",
       "subject": "mcp_hosted_custody",
+      "algorithm": "aes256-gcm96",
+      "cnsaStatus": "compliant",
+      "basis": "CNSA 2.0 symmetric = AES-256",
+      "acknowledged": null
+    },
+    {
+      "id": "openbao-transit-key:openbank-infra%2Faws%2Fenvs%2Fsandbox-openbao%2Fparty-tax-id.tf:party_tax_id",
+      "category": "at-rest",
+      "kind": "openbao-transit-key",
+      "file": "openbank-infra/aws/envs/sandbox-openbao/party-tax-id.tf",
+      "subject": "party_tax_id",
       "algorithm": "aes256-gcm96",
       "cnsaStatus": "compliant",
       "basis": "CNSA 2.0 symmetric = AES-256",
