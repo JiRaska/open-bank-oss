@@ -51,18 +51,6 @@ triaging an incident that starts on `sanctions`.
 - **Downstream errors:** verify the upstream dependencies above are healthy before
   assuming the fault is local.
 
-### Monitored subjects not fully screened
-
-Alert `SanctionsMonitoringSubjectIncomplete`. The last sweep of these subjects reached the bound of
-the candidate search, so ongoing monitoring does not cover them.
-
-1. Find the registry rows in the service log: `sweep incomplete for registry row <id>`.
-2. Check the registration with the service that owns the subject: the name as in the
-   identity document, no duplicate or placeholder aliases.
-3. A changed registration is swept again at once; otherwise the next attempt follows the sweep
-   interval. The gauge returns to 0 when every subject was swept in full.
-4. If the registration is right and the sweep stays incomplete, hand the subject to compliance.
-
 ## Disaster recovery
 
 - **RPO target:** ≤ 5 min (continuous archiving). **RTO target:** ≤ 30 min (restore + warm-up).

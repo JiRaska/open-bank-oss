@@ -261,6 +261,18 @@ Sizing: the sweep covers `batch-size` subjects per minute, so a full cycle over 
 
 `delta_pending` rising means list changes arrive faster than they are matched. Above `delta.max-pending` the service drops the queue and re-sweeps everyone (`outcome="resweep_requested"`), which is correct and slower. Raising `delta.max-entries-per-run` spends more database time per tick.
 
+### Monitored subjects not fully screened
+
+Alert `SanctionsMonitoringSubjectIncomplete`. The last sweep of these subjects reached the bound of
+the candidate search, so ongoing monitoring does not cover them.
+
+1. Find the registry rows in the service log: `sweep incomplete for registry row <id>`.
+2. Check the registration with the service that owns the subject: the name as in the
+   identity document, no duplicate or placeholder aliases.
+3. A changed registration is swept again at once; otherwise the next attempt follows the sweep
+   interval. The gauge returns to 0 when every subject was swept in full.
+4. If the registration is right and the sweep stays incomplete, hand the subject to compliance.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

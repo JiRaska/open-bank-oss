@@ -208,3 +208,15 @@ Dimenzování: sweep pokryje `batch-size` subjektů za minutu, celý cyklus pře
 ### Roste fronta delty
 
 Rostoucí `delta_pending` znamená, že změny seznamů přicházejí rychleji, než se porovnávají. Nad `delta.max-pending` služba frontu zahodí a vyhodnotí všechny subjekty znovu (`outcome="resweep_requested"`), což je správné, jen pomalejší. Zvýšení `delta.max-entries-per-run` spotřebuje víc času databáze na tick.
+
+### Sledované subjekty nejsou plně prověřené
+
+Alert `SanctionsMonitoringSubjectIncomplete`. Poslední sweep těchto subjektů narazil na mez vyhledávání
+kandidátů, takže je průběžný monitoring nepokrývá.
+
+1. Najdi řádky registru v logu služby: `sweep incomplete for registry row <id>`.
+2. Ověř registraci u služby, která subjekt vlastní: jméno podle dokladu totožnosti, žádné duplicitní ani
+   zástupné aliasy.
+3. Změněná registrace se prověří znovu hned, jinak další pokus následuje podle intervalu sweepu. Metrika
+   se vrátí na 0, jakmile jsou všechny subjekty prověřené v plném rozsahu.
+4. Pokud je registrace správná a sweep zůstává neúplný, předej subjekt compliance.
