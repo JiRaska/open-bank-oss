@@ -37,6 +37,12 @@ rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
     verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    verbs: ["list"]
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["list"]
@@ -125,6 +131,15 @@ spec:
                   # Pods: the digest that was actually pulled, for every container kind.
                   for kind in containerStatuses initContainerStatuses ephemeralContainerStatuses; do
                     kubectl get pods -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.'$kind'}}{{$u}}{{"\t"}}{{.imageID}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # Pods again, from the spec: a container that cannot pull has no digest in its status, and
+                  # that is exactly the container whose image is already gone.
+                  for kind in containers initContainers; do
+                    kubectl get pods -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.'$kind'}}{{$u}}{{"\t"}}{{.image}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # Workload templates: a workload scaled to zero has no pod, and needs its image again later.
+                  for kind in containers initContainers; do
+                    kubectl get deployments.apps,statefulsets.apps,daemonsets.apps,rollouts.argoproj.io -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.template.spec.'$kind'}}{{$u}}{{"\t"}}{{.image}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
                   done
                   # CronJobs: between runs no pod shows their image.
                   for kind in containers initContainers; do

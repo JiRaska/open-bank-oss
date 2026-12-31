@@ -215,8 +215,7 @@ def run(path: str, days: int) -> int:
     print(f"{len(findings)} image(s) in use cannot be pulled again after expiry:")
     for f in findings:
         print(f"  - {f}")
-    print("Fix: rebuild and roll the workload, or push the same manifest under a tag the lifecycle "
-          "policy keeps (ecr-lifecycle-policies.tf).")
+    print("Fix: rebuild the image with a new build date in its tag and roll the workload.")
     return 1
 
 
@@ -230,11 +229,63 @@ def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> li
     needed = {"kind: CronJob": "declares no CronJob", SCRIPT_REL: "does not call the committed script",
               "get pods -A": "does not capture pods", "get cronjobs -A": "does not capture CronJobs",
               "clusters.postgresql.cnpg.io -A": "does not capture database clusters",
-              "exit 1": "never fails the Job, so no alert fires"}
+              "range .status.'$kind'": "does not capture pulled digests",
+              "range .spec.'$kind'": "does not capture containers that cannot pull",
+              "deployments.apps,statefulsets.apps,daemonsets.apps,rollouts.argoproj.io -A":
+                  "does not capture workloads scaled to zero",
+              '"/bin/sh", "-ec"': "does not stop when a capture command fails",
+              "--days 14 || exit 1\n": "does not fail the Job on a finding, so no alert fires"}
     problems = [f"{cronjob.name} {msg}" for needle, msg in needed.items() if needle not in text]
+    if "suspend: true" in text:
+        problems.append(f"{cronjob.name} is suspended")
     if not app.exists():
         problems.append(f"missing {app.name}: the CronJob is not registered with Argo CD")
     return problems
+
+
+def exit_codes(reg: str, digest: str) -> dict[str, bool]:
+    """main() end to end against a fake aws and a fake upstream: every way of not knowing is not 0."""
+    import contextlib
+    import io
+    import tempfile
+    import types
+    import unittest.mock as mock
+    replies = {
+        "get-caller-identity": {"Account": reg.split(".")[0]},
+        "describe-pull-through-cache-rules":
+            {"pullThroughCacheRules": [{"ecrRepositoryPrefix": "ghcr", "upstreamRegistryUrl": "up.example"}]},
+        "get-lifecycle-policy": {"lifecyclePolicyText": json.dumps({"rules": [{
+            "rulePriority": 1, "action": {"type": "expire"},
+            "selection": {"tagStatus": "any", "countType": "sinceImagePushed", "countNumber": 60}}]})},
+        "describe-images": {"imageDetails": [{"imageDigest": digest, "imagePushedAt": 0}]},
+    }
+
+    def code(upstream, denied=None, error="AccessDeniedException", capture=f"ns/p\t{reg}/ghcr/x@{digest}\n"):
+        def fake_run(cmd, **_):
+            if cmd[2] == denied:
+                return types.SimpleNamespace(returncode=254, stdout="", stderr=f"An error occurred ({error})")
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(replies[cmd[2]]), stderr="")
+
+        def fake_open(*_a, **_k):
+            if upstream == 200:
+                return contextlib.nullcontext(types.SimpleNamespace(status=200))
+            raise urllib.error.HTTPError("u", upstream, "", {}, None)
+        with tempfile.NamedTemporaryFile("w", suffix=".tsv") as f, \
+                mock.patch.object(subprocess, "run", fake_run), \
+                mock.patch.object(urllib.request, "urlopen", fake_open), \
+                mock.patch.object(sys, "argv", ["x", "--images", f.name]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            f.write(capture)
+            f.flush()
+            return main()
+    return {
+        "exit 1: expired and upstream answers 404": code(404) == 1,
+        "exit 1: expired and upstream answers 500": code(500) == 1,
+        "exit 1: gone from ECR and from upstream": code(404, "describe-images", "ImageNotFoundException") == 1,
+        "exit 0: expired but upstream serves it": code(200) == 0,
+        "exit 2: empty capture": code(200, capture="") == 2,
+        "exit 2: any refused AWS call": all(code(200, denied=c) == 2 for c in replies),
+    }
 
 
 def self_test() -> int:
@@ -269,6 +320,15 @@ def self_test() -> int:
                           "countType": "imageCountMoreThan", "countNumber": 9}}
     both = rule(1, 1, tagStatus="tagged", tagPatternList=["a*", "*z"])["selection"]
     missing = pathlib.Path("/nonexistent/x.yaml")
+
+    def broken(old_text: str, new_text: str) -> bool:
+        """True when the wiring check notices this edit of the real CronJob."""
+        import tempfile
+        real = CRONJOB.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            edited = pathlib.Path(tmp) / "x.yaml"
+            edited.write_text(real.replace(old_text, new_text))
+            return old_text in real and check_wiring(cronjob=edited) != []
     checks = {
         "references: digest wins, users merge, foreign registry and blanks skipped":
             set(images) == set(details) and images[("ghcr/x/db", a)] == {"ns/patched", "ns/patched2"},
@@ -291,6 +351,12 @@ def self_test() -> int:
         "wiring: absent CronJob is reported": check_wiring(cronjob=missing) != [],
         "wiring: absent Application is reported": check_wiring(app=missing) != [],
         "wiring: a file without the call is reported": check_wiring(cronjob=APP) != [],
+        "wiring: a swallowed exit code is reported": broken("|| exit 1", "|| true # exit 1"),
+        "wiring: a shell that ignores errors is reported": broken('"-ec"', '"-c"'),
+        "wiring: a suspended CronJob is reported": broken("  schedule:", "  suspend: true\n  schedule:"),
+        "wiring: a dropped capture is reported":
+            all(broken(x, "x") for x in ("range .status.'$kind'", "range .spec.'$kind'", "rollouts.argoproj.io -A")),
+        **exit_codes(reg, a),
     }
     for name, ok in checks.items():
         print(f"  {'ok  ' if ok else 'FAIL'} {name}")
