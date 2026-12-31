@@ -1,0 +1,128 @@
+# Stateless on purpose: reports are read back by the caller in the same run, so the SQLite database
+# and uploaded packages live in an emptyDir and are discarded with the pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mobsf
+  namespace: mobsf
+  labels:
+    app.kubernetes.io/name: mobsf
+    app.kubernetes.io/part-of: platform
+spec:
+  # Two, so a node drain cannot block a release. Each pod has its own database: the route sends
+  # one API key to one pod (httproute.yaml), and a scan cut short by a pod loss is simply re-run.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mobsf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mobsf
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mobsf
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 9901
+        runAsGroup: 9901
+        fsGroup: 9901
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mobsf
+          # v4.7.1, multi-arch (the cluster runs Graviton nodes).
+          image: docker.io/opensecurity/mobile-security-framework-mobsf@sha256:1b45341273da0e3e520a979903b5c75a5814d165e31e3093fe20540ae70dec96
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: MOBSF_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mobsf-credentials
+                  key: api-key
+            - name: DJANGO_SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mobsf-credentials
+                  key: password
+            # Egress is denied (egress-policy.yaml); do not wait on lookups that cannot succeed.
+            - name: MOBSF_DOMAIN_MALWARE_SCAN
+              value: "0"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 2Gi
+            limits:
+              memory: 6Gi
+          startupProbe:
+            httpGet: {path: /login/, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /login/, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          volumeMounts:
+            # Only the growing directories: .MobSF/tools ships JADX inside the image and a volume
+            # over the whole home would hide it (MobSF then tries, and fails, to download it).
+            - name: uploads
+              mountPath: /home/mobsf/.MobSF/uploads
+            - name: downloads
+              mountPath: /home/mobsf/.MobSF/downloads
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: uploads
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: downloads
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mobsf
+  namespace: mobsf
+  labels:
+    app.kubernetes.io/name: mobsf
+spec:
+  selector:
+    app.kubernetes.io/name: mobsf
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mobsf
+  namespace: mobsf
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mobsf
