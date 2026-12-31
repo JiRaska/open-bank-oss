@@ -386,3 +386,17 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 **Tampering / denial of funds.** The unique idempotency key was checked in memory and the row was inserted only after the scheme call, so two concurrent submits, a client retry, or a failed save after acceptance could send a second pacs.008. `SctInstSchemeDispatch` now inserts the payment and `schemeDispatchedAt` before `SchemeGatewayAdapter` submits. The insert that loses the unique key returns the stored payment and does not submit. A timeout, reset, or other failure that does not prove the request stayed local keeps the claim. The claim is cleared only when `SchemeGatewayUnavailableException.requestLeftThisProcess` is false. A pending pacs.002 (`RCVD`/`ACSP`) is held, not rejected. `submitWithResilience` has no retry. No new endpoint, caller, credential, or listener. Residual risk: a payment held with the claim set needs an operator or reconciliation; this change does not query the scheme for a later verdict. Rollback: drop `scheme_dispatched_at` and `scheme_cleared` only after the binary that writes them is gone; until then a missing column fails startup.
 
 Evidence: `SctInstPaymentServiceTest`, `SchemeGatewayAdapterTest`.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘sctInstPayment.recall’ on
+`/api/v1/sepa-instant/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.
