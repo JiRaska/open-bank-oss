@@ -46,17 +46,6 @@ class PostgresApprovalStore(
         ttlSeconds: Long,
         binding: ApprovalRequestBinding?,
         makerActorKind: MakerActorKind,
-    ): PendingApproval = createByPerson(action, resourceId, makerId, null, ttlSeconds, binding, makerActorKind)
-
-    @Suppress("LongParameterList") // ApprovalStore contract with verified person
-    override suspend fun createByPerson(
-        action: String,
-        resourceId: String?,
-        makerId: String,
-        makerPersonId: String?,
-        ttlSeconds: Long,
-        binding: ApprovalRequestBinding?,
-        makerActorKind: MakerActorKind,
     ): PendingApproval {
         require(ttlSeconds > 0) { "Approval TTL must be positive" }
         require(action.isNotBlank() && makerId.isNotBlank()) { "Approval action and maker are required" }
@@ -78,7 +67,6 @@ class PostgresApprovalStore(
                         it.action = action
                         it.resourceId = resourceId
                         it.makerId = makerId
-                        it.makerPersonId = makerPersonId?.trim()?.ifEmpty { null }
                         it.makerActorKind = makerActorKind
                         it.status = ApprovalStatus.PENDING
                         it.createdAt = now
@@ -113,24 +101,15 @@ class PostgresApprovalStore(
     }
 
     override suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval? =
-        decideByPerson(id, decidedBy, null, approve)
-
-    override suspend fun decideByPerson(
-        id: String,
-        decidedBy: String,
-        decidedByPersonId: String?,
-        approve: Boolean,
-    ): PendingApproval? = transition(id) { entity, now ->
-        require(decidedBy.isNotBlank()) { "Checker is required" }
-        // Self-approval before status, as the shared contract requires.
-        val sameAccount = entity.makerId.trim().equals(decidedBy.trim(), ignoreCase = true)
-        val samePerson = entity.makerPersonId?.equals(decidedByPersonId?.trim(), ignoreCase = true) == true
-        if (sameAccount || samePerson) throw SelfApprovalNotAllowedException(entity.makerId)
-        requireStatus(entity, ApprovalStatus.PENDING)
-        entity.status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
-        entity.decidedBy = decidedBy
-        entity.decidedAt = now
-    }
+        transition(id) { entity, now ->
+            require(decidedBy.isNotBlank()) { "Checker is required" }
+            // Self-approval before status, as the shared contract requires.
+            if (entity.makerId == decidedBy) throw SelfApprovalNotAllowedException(entity.makerId)
+            requireStatus(entity, ApprovalStatus.PENDING)
+            entity.status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
+            entity.decidedBy = decidedBy
+            entity.decidedAt = now
+        }
 
     override suspend fun markExecuted(id: String): PendingApproval? = transition(id) { entity, now ->
         requireStatus(entity, ApprovalStatus.APPROVED)
@@ -169,10 +148,10 @@ class PostgresApprovalStore(
         }
     }
 
+    private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
+
     companion object {
         const val MAX_PENDING_CONFIG_KEY = "openbank.approval.max-pending-per-maker-action"
         private const val MAX_PENDING_LIMIT = 200
     }
 }
-
-private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()

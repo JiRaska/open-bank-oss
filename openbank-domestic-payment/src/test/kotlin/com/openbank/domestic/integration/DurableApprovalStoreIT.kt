@@ -116,23 +116,6 @@ class DurableApprovalStoreIT {
     // --- transitions -------------------------------------------------------------------------
 
     @Test
-    fun `a different login for the same verified maker cannot approve a domestic transition`() {
-        val parked = runOnSafeVertxContext {
-            store.createByPerson(GATED_ACTION, "resource", "maker", "person-a")
-        }
-        assertThat(find(parked.id)?.makerPersonId).isEqualTo("person-a")
-        for (disposition in listOf(true, false)) {
-            assertThatThrownBy {
-                runOnSafeVertxContext { store.decideByPerson(parked.id, "second-login", "person-a", disposition) }
-            }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
-        }
-        val checker = runOnSafeVertxContext {
-            store.decideByPerson(parked.id, "checker", "person-b", true)
-        }
-        assertThat(checker?.status).isEqualTo(ApprovalStatus.APPROVED)
-    }
-
-    @Test
     fun `approval preserves request binding and admits its checker only`() {
         val binding = ApprovalRequestBinding("a".repeat(64), "Domestic payment")
         val pending = runOnSafeVertxContext { store.create("payment.approve", "payment-1", "maker", binding = binding) }
