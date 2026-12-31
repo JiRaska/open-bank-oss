@@ -78,6 +78,21 @@ owner_export_map() {
   fi
 }
 
+# Only the context build uses hosted ARM on push. Exercise its real service
+# whenever the image helper changes, even alongside another scoped edit.
+add_recipe_canaries() {
+  if grep -Fxq '.github/scripts/service-ci-steps/prewarm-public-images.sh' <<< "$FILES" \
+    || grep -Fxq '.github/testcontainers-public-images.tsv' <<< "$FILES" \
+    || grep -Fxq '.github/scripts/check-testcontainers-public-images.py' <<< "$FILES"; then
+    # The generic library canary never executes the hosted image pre-warm step.
+    echo "Decision: hosted image pre-warm changed -> build canary openbank-statement-service."
+    CHANGED="$CHANGED openbank-statement-service"
+  fi
+  if grep -Fxq '.github/scripts/service-ci-steps/prepare-hosted-arm-java.sh' <<< "$FILES"; then
+    CHANGED="$CHANGED openbank-context-service"
+  fi
+}
+
 select_modules() {
   # Canonical Gradle module list — DISCOVERED from the tree exactly like
   # settings.gradle.kts (every `openbank-*` dir with a build.gradle.kts), NOT hardcoded.
@@ -243,7 +258,8 @@ select_modules() {
           # Preserve readers of filtered cross-module fixtures on main as well as PRs.
         CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
           --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$ORIG_FILES")"
-        # Recipe-only change -> one canary (same as the PR path).
+        # Exercise the affected build recipe on main as well as PRs.
+          add_recipe_canaries
           if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
             CHANGED="openbank-libs"
           fi
@@ -405,19 +421,14 @@ select_modules() {
       # alter any service's compile/test inputs, so it does NOT warrant a
       # 28-module fan-out -- that is what turned the trivial #547 cache-flag
       # flip into a flaky full-fleet run. The recipe still needs validating
-      # end-to-end, so build ONE canary: openbank-libs runs the same job
+      # end-to-end. Use a specific canary when needed, otherwise openbank-libs runs the same job
       # template -- checkout, toolchain, setup-gradle and :build (each service's
       # tests boot their own Testcontainers, #578; there is no shared infra boot
       # step left to exercise) -- exercising the entire recipe on a single job.
-      # Skip the canary if a real service is already in the matrix (it validates
+      # Skip the generic canary if a service is already in the matrix (it validates
       # the recipe too).
-      if grep -Fxq '.github/scripts/service-ci-steps/prewarm-public-images.sh' <<< "$FILES" \
-        || grep -Fxq '.github/testcontainers-public-images.tsv' <<< "$FILES" \
-        || grep -Fxq '.github/scripts/check-testcontainers-public-images.py' <<< "$FILES"; then
-        # The generic library canary never executes the hosted image pre-warm step.
-        echo "Decision: hosted image pre-warm changed -> build canary openbank-statement-service."
-        CHANGED="$CHANGED openbank-statement-service"
-      elif [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
+      add_recipe_canaries
+      if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
         echo "Decision: recipe-only change -> build canary openbank-libs."
         CHANGED="openbank-libs"
       fi

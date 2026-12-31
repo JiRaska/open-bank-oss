@@ -6,7 +6,6 @@ import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Allocation
-import com.openbank.factoring.domain.model.DebtorLimit
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.FactoringEvent
 import com.openbank.factoring.domain.model.FundingTerms
@@ -27,7 +26,6 @@ import jakarta.inject.Inject
 import jakarta.transaction.Transactional
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
@@ -73,7 +71,7 @@ class FactoringService @Inject constructor(
         identity: String,
     ): Facility {
         val fingerprint = hash("FACILITY", sellerId, limit, advanceRate, feeRate, identity)
-        return command(key, fingerprint, "FACILITY", store::facility) {
+        return store.command(key, fingerprint, "FACILITY", store::facility) {
             if (store.facilityBySeller(sellerId) !=
                 null
             ) {
@@ -83,17 +81,6 @@ class FactoringService @Inject constructor(
             store.saveFacility(facility)
             record(facility.id, "FACILITY_CREATED", identity, "seller=$sellerId,limit=$limit")
             facility.id to facility
-        }
-    }
-
-    @Transactional
-    fun setDebtorLimit(ico: String, limit: Money, key: String, identity: String): DebtorLimit {
-        val fingerprint = hash("DEBTOR_LIMIT", ico, limit, identity)
-        return command(key, fingerprint, "DEBTOR_LIMIT", store::debtorLimit) {
-            val saved = DebtorLimit(ico, limit)
-            store.saveDebtorLimit(saved)
-            record(ico, "DEBTOR_LIMIT_SET", identity, "limit=$limit")
-            ico to saved
         }
     }
 
@@ -109,7 +96,7 @@ class FactoringService @Inject constructor(
         identity: String,
     ): Receivable {
         val fingerprint = hash("RECEIVABLE", facilityId, debtorIco, invoiceNumber, amount, dueDate, identity)
-        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+        return store.command(key, fingerprint, "RECEIVABLE", store::receivable) {
             val facility = store.facility(facilityId) ?: throw FactoringNotFoundException("Facility not found")
             if (store.debtorLimit(debtorIco) == null) throw FactoringNotFoundException("Global debtor limit not found")
             if (store.receivableByInvoice(facility.sellerId, debtorIco, invoiceNumber) != null) {
@@ -141,7 +128,7 @@ class FactoringService @Inject constructor(
     @Transactional
     fun fund(receivableId: String, identity: String, key: String): Receivable {
         val fingerprint = hash("FUND", receivableId, identity)
-        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+        return store.command(key, fingerprint, "RECEIVABLE", store::receivable) {
             // Serialize the read-modify-write lifecycle before checking its state.
             store.lockReceivable(receivableId)
             val current = getReceivable(receivableId)
@@ -172,7 +159,7 @@ class FactoringService @Inject constructor(
     @Transactional
     fun receiveCash(externalId: String, amount: Money, identity: String, key: String): Receipt {
         val fingerprint = hash("RECEIPT", externalId, amount, identity)
-        return command(key, fingerprint, "RECEIPT", store::receipt) {
+        return store.command(key, fingerprint, "RECEIPT", store::receipt) {
             if (store.receiptByExternalId(externalId) !=
                 null
             ) {
@@ -198,7 +185,7 @@ class FactoringService @Inject constructor(
         } else {
             hash("ALLOCATE", receiptId, receivableId, identity, expectedAmount)
         }
-        return command(key, fingerprint, "ALLOCATION", store::allocation) {
+        return store.command(key, fingerprint, "ALLOCATION", store::allocation) {
             store.lockReceipt(receiptId)
             store.lockReceivable(receivableId)
             val receipt = store.receipt(receiptId) ?: throw FactoringNotFoundException("Receipt not found")
@@ -225,7 +212,7 @@ class FactoringService @Inject constructor(
     @Transactional
     fun creditNote(receivableId: String, amount: Money, identity: String, key: String): Receivable {
         val fingerprint = hash("CREDIT_NOTE", receivableId, identity, amount)
-        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+        return store.command(key, fingerprint, "RECEIVABLE", store::receivable) {
             store.lockReceivable(receivableId)
             val current = getReceivable(receivableId)
             requireOpenForAccounting(current)
@@ -243,7 +230,7 @@ class FactoringService @Inject constructor(
         // The journal would be posted but its customer side refused, so refuse before posting anything.
         if (!recourseEnabled) throw FactoringConflictException("Recourse accounting is not enabled")
         val fingerprint = hash("RECOURSE", receivableId, identity)
-        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+        return store.command(key, fingerprint, "RECEIVABLE", store::receivable) {
             store.lockReceivable(receivableId)
             val current = getReceivable(receivableId)
             requireOpenForAccounting(current)
@@ -411,7 +398,7 @@ class FactoringService @Inject constructor(
     @Transactional
     fun retryAccounting(id: String, identity: String, key: String): AccountingOperation {
         val fingerprint = hash("RETRY_ACCOUNTING", id, identity)
-        return command(key, fingerprint, "ACCOUNTING", store::accounting) {
+        return store.command(key, fingerprint, "ACCOUNTING", store::accounting) {
             val current = lockAccounting(id)
             if (current.status != AccountingStatus.FAILED) {
                 throw FactoringConflictException("Only a FAILED accounting operation can be retried")
@@ -520,7 +507,7 @@ class FactoringService @Inject constructor(
         change: (Receivable) -> Receivable,
     ): Receivable {
         val fingerprint = hash(action, id, identity, "")
-        return command(key, fingerprint, "RECEIVABLE", store::receivable) {
+        return store.command(key, fingerprint, "RECEIVABLE", store::receivable) {
             val updated = conflict { change(getReceivable(id)) }
             store.saveReceivable(updated)
             record(id, "RECEIVABLE_$action", identity, updated.status.name)
@@ -528,47 +515,11 @@ class FactoringService @Inject constructor(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught", "SwallowedException") // Release the reservation, then propagate unchanged.
-    private fun <T : Any> command(
-        key: String,
-        fingerprint: String,
-        kind: String,
-        find: (String) -> T?,
-        create: () -> Pair<String, T>,
-    ): T {
-        require(key.isNotBlank()) { "Idempotency key is required" }
-        val reservation = store.beginCommand(key, fingerprint)
-        val replayed = reservation.resultRef
-        if (!reservation.acquired && replayed != null) {
-            require(replayed.startsWith("$kind:")) { "Idempotency replay has an invalid target" }
-            return find(replayed.substringAfter(':')) ?: throw FactoringNotFoundException("Replay target is missing")
-        }
-        check(reservation.acquired) { "An identical command is already in progress" }
-        try {
-            val (resultId, result) = create()
-            store.completeCommand(key, fingerprint, "$kind:$resultId")
-            return result
-        } catch (e: RuntimeException) {
-            store.abandonCommand(key, fingerprint)
-            throw e
-        }
-    }
-
     private fun getReceivable(id: String) =
         store.receivable(id) ?: throw FactoringNotFoundException("Receivable not found")
-    private fun exposure(receivables: List<Receivable>): Money = receivables.fold(Money.ZERO) { sum, item ->
-        sum +
-            (item.fundedAmount - minOf(item.collectedAmount, item.fundedAmount))
-    }
     private fun record(aggregateId: String, type: String, actor: String, details: String) =
         store.appendEvent(FactoringEvent(id(), aggregateId, type, actor, details, clock.instant()))
     private fun id() = Ids.newId().toString()
-    private fun hash(vararg values: Any): String {
-        val canonical = values.joinToString("") { value -> value.toString().let { "${it.length}:$it" } }
-        return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()).joinToString("") {
-            "%02x".format(it)
-        }
-    }
     private fun <T> conflict(block: () -> T): T = try {
         block()
     } catch (e: IllegalArgumentException) {

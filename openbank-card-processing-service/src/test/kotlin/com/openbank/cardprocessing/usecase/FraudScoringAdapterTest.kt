@@ -15,8 +15,10 @@ import com.openbank.cardprocessing.infrastructure.client.FraudServiceClient
 import com.openbank.cardprocessing.infrastructure.observability.CardProcessingMetricsAdapter
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import io.quarkus.oidc.client.OidcClientException
 import jakarta.ws.rs.WebApplicationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -82,6 +84,18 @@ class FraudScoringAdapterTest {
         FraudScoringAdapter(client, scoringEnabled = true).score(authorization(currency = "JPY", amount = 1_200))
 
         assertThat(sent.captured.amount).isEqualByComparingTo(BigDecimal("1200"))
+    }
+
+    @Test
+    fun `a token issuer outage produces no fraud verdict for the committed authorization`(): Unit = runBlocking {
+        coEvery { client.score(any()) } throws OidcClientException("token issuer unreachable")
+
+        val result = FraudScoringAdapter(client, scoringEnabled = true).score(authorization())
+
+        assertThat(result.outcome).isEqualTo(FraudScoringOutcome.FAILED)
+        assertThat(result.decision).isNull()
+        assertThat(result.score).isNull()
+        coVerify(exactly = 1) { client.score(any()) }
     }
 
     @Test

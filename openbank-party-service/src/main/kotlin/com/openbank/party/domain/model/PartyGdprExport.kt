@@ -9,14 +9,22 @@ import java.time.Instant
 /**
  * GDPR Art. 15 (Right of Access) export of all PII held for a data subject (ADR-0118 §6).
  *
- * Aggregates party-service PII (party record + documents), KYC PII (kyc-service),
- * and card PII (card-issuance-service). KYC and card data are fetched best-effort:
- * null/empty means the downstream was unavailable, not that no data exists.
+ * Aggregates party-service PII (party record, documents, current declaration), KYC PII (kyc-service),
+ * and card PII (card-issuance-service). KYC and card data are fetched best-effort; a section that
+ * could not be read is null and named in [missingSections].
  */
 data class PartyGdprExport(
     val party: Party,
     val documents: List<PartyDocument>,
     val exportedAt: Instant,
-    val kycData: Map<String, Any?>? = null,
-    val cardData: List<Map<String, Any?>> = emptyList(),
-)
+    val kyc: KycSection = KycSection(case = null, readable = true),
+    val cardData: List<Map<String, Any?>>? = emptyList(),
+    /** The current declaration as stored; null when the party never made one. */
+    val declaration: PartyAmlProfile? = null,
+) {
+    val missingSections: List<String>
+        get() = listOfNotNull("kyc".takeUnless { kyc.readable }, "cards".takeIf { cardData == null })
+}
+
+/** [case] is null when the party has none, or when kyc-service could not say ([readable] false). */
+data class KycSection(val case: Map<String, Any?>?, val readable: Boolean)
