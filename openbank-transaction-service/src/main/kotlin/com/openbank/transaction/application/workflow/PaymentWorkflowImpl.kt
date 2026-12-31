@@ -17,7 +17,8 @@ import java.util.UUID
 /**
  * ADR-0120 Phase 1 payment workflow. Reproduces [PaymentSagaOrchestrator.executeSteps] /
  * `compensate` as a durable Temporal workflow: place the cover hold, post the ledger journal, and on
- * failure unwind whatever landed.
+ * failure unwind whatever landed. A failed posting is not proof that nothing was posted, so the ledger is
+ * asked before anything is unwound (see [ledgerHoldsJournal]).
  *
  * ActivityOptions/RetryOptions mirror `FxWorkflowImpl` (scheduleToClose 10 min, maxAttempts 3,
  * initialInterval 2 s, backoff 2.0).
@@ -72,6 +73,16 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
         private const val BACKOFF_COEFFICIENT = 2.0
         private const val SCHEDULE_TO_CLOSE_MINUTES = 10L
         private const val FINALISATION_MAX_INTERVAL_SECONDS = 30L
+
+        /** Histories recorded before this change compensate without asking the ledger. */
+        private const val ASK_LEDGER_CHANGE_ID = "ask-ledger-before-compensation"
+        private const val ASK_LEDGER_VERSION = 1
+
+        /**
+         * How long an empty answer is left to stand before it is asked again. The posting call gives up
+         * after 2 s, but the ledger keeps working on the request it received and can still commit it.
+         */
+        private const val IN_FLIGHT_POSTING_SECONDS = 30L
     }
 
     private val durableOptions = ActivityOptions.newBuilder()
@@ -94,8 +105,7 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
     @WorkflowVersioningBehavior(VersioningBehavior.PINNED)
     override fun execute(transactionId: UUID): SagaState {
         var holdId: UUID = PaymentActivities.SENTINEL_HOLD
-        var journalPosted = false
-        var journalId: UUID = PaymentActivities.SENTINEL_HOLD
+        var postingAttempted = false
 
         // placeHold is inside the try so an exhausted-retry hold failure also lands in compensation and
         // returns COMPENSATED (matching PaymentSagaOrchestrator.executeSteps, whose whole body is the
@@ -103,26 +113,30 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
         // sentinel in that case, so the catch releases nothing.
         val state = try {
             holdId = if (durableBranch) durable.placeHold(transactionId) else activities.placeHold(transactionId)
-            journalId = if (durableBranch) durable.postJournal(transactionId) else activities.postJournal(transactionId)
-            journalPosted = true
+            postingAttempted = true
+            if (durableBranch) durable.postJournal(transactionId) else activities.postJournal(transactionId)
 
             // No direct balance debit/credit and no success-path hold release: the ledger projection in
             // balance-service is the sole booked-mover and releases the cover hold as the booked delta
             // lands. Releasing the hold here would reopen the overspend window the projection closes.
             SagaState.COMPLETED
         } catch (ex: ActivityFailure) {
-            Workflow.getLogger(PaymentWorkflowImpl::class.java)
-                .warn("Payment workflow $transactionId failed; running compensation", ex)
-            // Unwind whatever side effects landed before the failure: reverse a committed journal and
-            // release the standing hold. Both are best-effort — the ledger reversal is idempotent and
-            // the hold has a TTL — so a compensation failure still records COMPENSATED.
-            if (journalPosted) {
-                activities.reverseJournal(journalId)
+            val log = Workflow.getLogger(PaymentWorkflowImpl::class.java)
+            if (postingAttempted && ledgerHoldsJournal(transactionId)) {
+                // The money moved, so the payment is complete. It is not reversed: the ledger is the
+                // golden source (ADR-0039), the customer asked for this payment, and only the answer
+                // was lost. The hold stays for the projection, exactly as on the ordinary path.
+                log.warn("Payment workflow $transactionId lost the ledger answer; the journal is posted", ex)
+                SagaState.COMPLETED
+            } else {
+                log.warn("Payment workflow $transactionId failed; running compensation", ex)
+                // Nothing stands in the ledger, so the hold is all there is to unwind. Best-effort: it has a TTL,
+                // so a failed release still records COMPENSATED.
+                if (holdId != PaymentActivities.SENTINEL_HOLD) {
+                    activities.releaseHold(holdId)
+                }
+                SagaState.COMPENSATED
             }
-            if (holdId != PaymentActivities.SENTINEL_HOLD) {
-                activities.releaseHold(holdId)
-            }
-            SagaState.COMPENSATED
         }
 
         // The terminal write is the LAST STEP OF THIS WORKFLOW, not caller code after execute()
@@ -140,5 +154,23 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
             writer.markFailed(transactionId, "Payment workflow did not complete (state=$state)")
         }
         return state
+    }
+
+    /**
+     * Whether the ledger holds a standing journal for a payment whose posting failed.
+     *
+     * The question is retried without a limit: while the ledger cannot be asked, the payment stays open
+     * (PENDING, visible to the stuck-payment alert) and is neither failed nor unwound on a guess. An
+     * empty answer counts only when it is repeated after [IN_FLIGHT_POSTING_SECONDS].
+     */
+    private fun ledgerHoldsJournal(transactionId: UUID): Boolean {
+        val version = Workflow.getVersion(ASK_LEDGER_CHANGE_ID, Workflow.DEFAULT_VERSION, ASK_LEDGER_VERSION)
+        if (version == Workflow.DEFAULT_VERSION) return false
+        var state = durable.ledgerJournalState(transactionId)
+        if (state == LedgerJournalState.ABSENT) {
+            Workflow.sleep(Duration.ofSeconds(IN_FLIGHT_POSTING_SECONDS))
+            state = durable.ledgerJournalState(transactionId)
+        }
+        return state == LedgerJournalState.POSTED
     }
 }

@@ -184,6 +184,8 @@ class PaymentWorkflowImplTest {
         override fun postJournal(transactionId: UUID): UUID =
             postJournalResult ?: throw ApplicationFailure.newNonRetryableFailure("ledger down", "LedgerError")
 
+        override fun ledgerJournalState(transactionId: UUID) = LedgerJournalState.ABSENT
+
         override fun releaseHold(holdId: UUID) {
             releaseCalls.incrementAndGet()
         }

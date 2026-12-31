@@ -123,6 +123,10 @@ open class PaymentActivitiesImpl(
         }
     }
 
+    override fun ledgerJournalState(transactionId: UUID): LedgerJournalState = runOnVertxContext {
+        ledgerCallGuard.journalsOf(transactionId).awaitSuspending().stateOf(transactionId)
+    }
+
     private suspend fun postBranchPayment(transaction: Transaction): UUID {
         val source = transaction.sourceBookingContext
         val target = transaction.targetBookingContext
