@@ -10,6 +10,8 @@ kind: Cluster
 metadata:
   name: mobsf-db
   namespace: mobsf
+  annotations:
+    open-bank.tech/backup-exempt-reason: "Scan reports and UI sessions only; every report is reproduced by scanning the package again."
 spec:
   instances: 2
   primaryUpdateMethod: switchover
