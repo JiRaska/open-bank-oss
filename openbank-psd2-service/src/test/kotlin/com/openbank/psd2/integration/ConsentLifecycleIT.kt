@@ -282,6 +282,9 @@ class ConsentLifecycleIT {
     @Test
     fun `an amount is gone after its window, and the access stays on record`() {
         val id = fundsConsent()
+        // Every consent of this double has the same id, so earlier tests left accesses behind.
+        val accesses = "SELECT count(*) FROM ais_access WHERE consent_id = '$id' AND resource = 'funds'"
+        val before = number(accesses)
         confirm(id, "300.00").then().statusCode(200).body("fundsAvailable", equalTo(false))
         val window = "SELECT count(*) FROM funds_check_window WHERE consent_id = '$id'"
         assertThat(number(window)).isEqualTo(1)
@@ -292,8 +295,7 @@ class ConsentLifecycleIT {
         while (number(window) != 0 && Instant.now() < deadline) Thread.sleep(200)
 
         assertThat(number(window)).isZero()
-        val accesses = "SELECT count(*) FROM ais_access WHERE consent_id = '$id' AND resource = 'funds'"
-        assertThat(number(accesses)).isEqualTo(1)
+        assertThat(number(accesses)).isEqualTo(before + 1)
     }
 
     private fun fundsConsent(): String {
