@@ -204,3 +204,11 @@ interface LoanBookUseCase {
 interface ExposureQualityUseCase {
     fun exposureQuality(asOf: LocalDate): Uni<com.openbank.lending.domain.model.ExposureQualityReport>
 }
+
+/** READ-ONLY: how the recorded loss allowance moved over a period, both dates inclusive (#9889). */
+interface AllowanceMovementUseCase {
+    fun allowanceMovements(
+        from: LocalDate,
+        to: LocalDate,
+    ): Uni<com.openbank.lending.domain.model.AllowanceMovementReport>
+}
