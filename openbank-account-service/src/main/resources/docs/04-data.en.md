@@ -89,6 +89,7 @@ Flyway, immutable historical scripts, forward-only:
 | `account_authorization` | forever (logical delete via `revoked_at`) | audit, dispute resolution |
 | `account_balance` | forever (cache, not primary) | can be rebuilt from balance-service at any time |
 | `account_outbox` | 30 days after PUBLISHED | troubleshooting, replay |
+| `account_payment_limit_reservations` | 7 years; no deletion job yet | see [Payment limit reservations](#payment-limit-reservations-v49) |
 
 Outbox cleanup: scheduled job in `AccountOutboxDispatcher.purgePublished()` — daily 03:00 UTC.
 
@@ -195,3 +196,28 @@ column is added (ADR-0152). The rollback note is in the migration header.
 V45 records the staff identity that filed the protected-account request. V47 creates the client-document table and V48 adds retention and controlled erasure. Apply them in that order. The earlier filing migration is part of the continuous Flyway history.
 
 Erasure removes document content, its generated hash and the file name, and replaces the free-text reference with the fixed value `ERASED`. The tombstone retains the actor, time and reason, and the same transaction creates the corresponding audit outbox event. The migration headers describe rollback. Erased bytes cannot be reconstructed from a tombstone.
+
+## Payment limit reservations (V49)
+
+`account_payment_limit_reservations` holds one row per payment that takes part of an account's daily
+payment limit. `RESERVED` and `CONFIRMED` rows count towards the Prague calendar day of `reserved_at`;
+`RELEASED` rows do not. Reserving locks the account row first, so two payments cannot use the same
+headroom. The rollback note is in the migration header.
+
+**What is stored.** Payment id, account id, amount, currency, the calling payment service's identity,
+state, and the reservation and settlement times. There is no name, IBAN or party id, but the account id
+links each row to a customer, so the rows are personal data.
+
+**Why.** `RESERVED` and `CONFIRMED` rows of the current day make up the daily total. A row is kept
+afterwards so that one payment id cannot reserve twice, a released id stays closed, an open reservation
+can still be settled, and it remains visible which service reserved an amount and when it was settled.
+
+**How long.** 7 years: the `retentionPolicy` this service declares in `governance.yaml`, the same as the
+three payment services that call these operations. The repository does not define the date the period
+runs from for this table, and no job deletes the rows yet, so they stay until one exists. Both are to be
+settled before a payment service is switched on. The 10 years that ADR-0118 sets apply to transactions
+and ledger entries; this table is neither.
+
+**Erasure.** `PARTY_ERASED` does not delete or change these rows. The account they point to is kept, with
+its name and free-text fields cleared. Database backups follow the database's backup retention (30 days in
+`postgres.yaml`).
