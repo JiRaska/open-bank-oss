@@ -252,6 +252,8 @@ def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> li
     needed = {"kind: CronJob": "declares no CronJob", SCRIPT_REL: "does not call the committed script",
               "get pods -A": "does not capture pods", "get cronjobs -A": "does not capture CronJobs",
               "clusters.postgresql.cnpg.io -A": "does not capture database clusters",
+              "in containerStatuses initContainerStatuses ephemeralContainerStatuses;":
+                  "does not capture the digests of every container kind",
               "range .status.'$kind'": "does not capture pulled digests",
               "range .spec.'$kind'": "does not capture containers that cannot pull",
               "deployments.apps,statefulsets.apps,daemonsets.apps,rollouts.argoproj.io -A":
@@ -259,6 +261,8 @@ def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> li
               '"/bin/sh", "-ec"': "does not stop when a capture command fails",
               "--days 14 || exit 1\n": "does not fail the Job on a finding, so no alert fires"}
     problems = [f"{cronjob.name} {msg}" for needle, msg in needed.items() if needle not in text]
+    if "|| true" in text:
+        problems.append(f"{cronjob.name} ignores a failed command, so half a capture could read as a full one")
     if "suspend: true" in text:
         problems.append(f"{cronjob.name} is suspended")
     if not app.exists():
@@ -396,10 +400,12 @@ def self_test() -> int:
         "wiring: absent Application is reported": check_wiring(app=missing) != [],
         "wiring: a file without the call is reported": check_wiring(cronjob=APP) != [],
         "wiring: a swallowed exit code is reported": broken("|| exit 1", "|| true # exit 1"),
+        "wiring: a capture whose failure is ignored is reported":
+            broken(">> /tmp/images.tsv", ">> /tmp/images.tsv || true"),
         "wiring: a shell that ignores errors is reported": broken('"-ec"', '"-c"'),
         "wiring: a suspended CronJob is reported": broken("  schedule:", "  suspend: true\n  schedule:"),
         "wiring: a dropped capture is reported":
-            all(broken(x, "x") for x in ("range .status.'$kind'", "range .spec.'$kind'", "rollouts.argoproj.io -A")),
+            all(broken(x, "x") for x in ("containerStatuses", "range .status.'$kind'", "range .spec.'$kind'", "rollouts.argoproj.io -A")),
         **exit_codes(reg, a),
     }
     for name, ok in checks.items():
