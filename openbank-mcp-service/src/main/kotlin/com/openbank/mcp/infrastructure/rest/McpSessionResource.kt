@@ -74,25 +74,23 @@ class McpSessionResource(
 
     private val log = Logger.getLogger(McpSessionResource::class.java)
 
+    private fun verifiedCatalogStaff(client: String): Boolean {
+        if (client != "admin-ui" || jwt.getClaim<Any?>("azp") != "openbank-admin-ui") return false
+        if (!ServiceAccountIdentity.isInteractiveHumanToken(jwt) || "ROLE_API" in identity.roles) return false
+        val staff = StaffIdentities.from(jwt)
+        return staff.strongAuth && staff.person != null
+    }
+
     // These grants belong only to the embedded catalog forms. Do not feed
     // them into general MCP tools or OPA. Repeat both proofs on the bound
     // exchange so losing either the scope or its named office closes access.
     private fun catalogGrants(client: String, roles: Collection<String>): Set<String> {
-        if (
-            client != "admin-ui" ||
-            jwt.getClaim<Any?>("azp") != "openbank-admin-ui" ||
-            !ServiceAccountIdentity.isInteractiveHumanToken(jwt) ||
-            "ROLE_API" in identity.roles
-        ) {
-            return emptySet()
-        }
+        if (!verifiedCatalogStaff(client)) return emptySet()
         val scopes = when (val claim = jwt.getClaim<Any?>("scope")) {
             is String -> claim.split(' ')
             is Collection<*> -> claim.mapNotNull { (it as? String) ?: (it as? JsonString)?.string }
             else -> return emptySet()
         }
-        val staff = StaffIdentities.from(jwt)
-        if (!staff.strongAuth || staff.person == null) return emptySet()
         val realm = jwt.getClaim<Map<String, Any?>?>("realm_access")
         val issued = (realm?.get("roles") as? Collection<*>)?.filterIsInstance<String>().orEmpty()
         val bounded = roles.intersect(issued.toSet())
