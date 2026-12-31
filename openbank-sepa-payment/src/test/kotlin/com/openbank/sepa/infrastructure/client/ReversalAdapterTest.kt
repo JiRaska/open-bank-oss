@@ -25,7 +25,9 @@ class ReversalAdapterTest {
     private fun answer(status: Int, txStatus: String? = "COMPLETED") {
         val builder = Response.status(status)
         if (txStatus != null) builder.entity(TransactionResponse(id = reversalId, status = txStatus, type = "REVERSAL"))
-        every { client.reverseTransaction(original, any()) } returns Uni.createFrom().item(builder.build())
+        every { client.reverseTransaction(original, any(), xApprovalId = null) } returns Uni.createFrom().item(
+            builder.build(),
+        )
     }
 
     private fun reverseFails(): Throwable =
@@ -35,7 +37,7 @@ class ReversalAdapterTest {
     @Test
     fun `completed unrelated transaction or original debit is never a reversal`() {
         for ((id, type) in listOf(reversalId to "PAYMENT", original to "REVERSAL")) {
-            every { client.reverseTransaction(original, any()) } returns Uni.createFrom().item(
+            every { client.reverseTransaction(original, any(), xApprovalId = null) } returns Uni.createFrom().item(
                 Response.ok(TransactionResponse(id = id, status = "COMPLETED", type = type)).build(),
             )
             assertThat(reverseFails()).isInstanceOf(ReversalUnavailableException::class.java)
