@@ -3,9 +3,11 @@
 # PartyTaxProfileProvider never fails a resolution: an account or party read that errors or times
 # out yields the default profile, so tax is still withheld and nothing else shows it.
 #
-# THE COUNTER IS LAZY: it does not exist until the first fail-safe resolution of a pod's life, so it
-# is born at 1 and increase() alone misses that first one. The second arm catches a series that has
-# samples in the window and had none before it. A restarted pod has no series until it fails.
+# interest-service registers the counter at zero at boot (TaxProfileFailSafeMetrics), so increase()
+# sees every later failure, also across a container restart. The second arm is for a failure that
+# happens before the first scrape of a new process: its first sample is already above zero and there
+# is nothing to compare it with. A process younger than 5d with a non-zero counter has failed within
+# 5d. The arm reads no past window, so a scrape gap cannot make an old failure fire again.
 #
 # 5d: monthly capitalisation runs at night on the 1st, which can open a weekend or holiday stretch.
 # The alert stays visible for 5 days after the event, also when the pod is gone.
@@ -27,8 +29,8 @@ spec:
               or
               (
                 (last_over_time(openbank_interest_tax_profile_resolution_fail_safe_total[5d]) > 0)
-                unless
-                last_over_time(openbank_interest_tax_profile_resolution_fail_safe_total[1h] offset 5d)
+                and on (namespace, pod)
+                (time() - last_over_time(process_start_time_seconds[5d]) < 432000)
               )
             ) > 0
           for: 1m
@@ -41,6 +43,6 @@ spec:
             subject_period: 1d
             summary: "Interest withholding used the default tax profile"
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
-            absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+            absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
             description: >-
               At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported.
