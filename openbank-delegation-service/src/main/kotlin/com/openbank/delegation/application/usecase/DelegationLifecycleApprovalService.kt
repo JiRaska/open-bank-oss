@@ -111,9 +111,7 @@ class DelegationLifecycleApprovalService(
         val at = clock.instant()
 
         return approvals.decideAtomically(command.approvalId) { approval, lockedGrant ->
-            if (checker.equals(approval.proposedBy, ignoreCase = true)) {
-                throw SelfApprovalNotAllowedException(approval.proposedBy)
-            }
+            checkIndependence(command, approval)
             checkReview(command, approval)
             if (approval.state != ProposalState.PROPOSED) {
                 if (isIdempotentReplay(approval, command.approve, checker, reason)) {
@@ -289,16 +287,21 @@ private fun mcpLifecycleEvent(
     }
 }
 
-// Bind both a first vote and a replay to the inspected row under the service lock.
-private fun checkReview(command: DecideDelegationLifecycleCommand, approval: DelegationLifecycleApproval) {
+private fun checkIndependence(command: DecideDelegationLifecycleCommand, approval: DelegationLifecycleApproval) {
     val maker = approval.makerPerson?.takeIf { it.isNotBlank() }
         ?: throw DelegationLifecycleApprovalConflict("Unverified legacy proposal requires a new review")
-    if (command.checkerPerson.isBlank() || maker.equals(command.checkerPerson, ignoreCase = true)) {
+    val sameAccount = command.decidedBy.trim().equals(approval.proposedBy, ignoreCase = true)
+    if (sameAccount || command.checkerPerson.isBlank() || maker.equals(command.checkerPerson, ignoreCase = true)) {
         throw SelfApprovalNotAllowedException(approval.proposedBy)
     }
+}
+
+// Bind both a first vote and a replay to the inspected row under the service lock.
+private fun checkReview(command: DecideDelegationLifecycleCommand, approval: DelegationLifecycleApproval) {
     val evidence = command.reviewed
     val sameChecker = approval.state == ProposalState.PROPOSED || command.checkerPerson == approval.checkerPerson
-    val matches = evidence != null && evidence.proposedBy == approval.proposedBy &&
+    val matches = evidence != null &&
+        evidence.proposedBy == approval.proposedBy &&
         evidence.expectedLifecycleRevision == approval.expectedLifecycleRevision
     if (!matches || !sameChecker) {
         throw DelegationLifecycleApprovalConflict("The reviewed lifecycle evidence no longer matches")
