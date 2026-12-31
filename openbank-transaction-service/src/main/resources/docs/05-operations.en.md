@@ -74,7 +74,8 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 1. Find the payment in `transactions` with `status='PENDING'`. Do not use `payment_sagas`: nothing writes to it any more (V14).
 2. Open the Temporal workflow `payment-{transactionId}`.
    - **Running:** it is still working or still asking the ledger, and it ends the payment itself. If the ledger is unreachable, restore the ledger first.
-   - **Failed:** the last write of the payment status did not succeed, or the workflow stopped earlier. Nothing asks the ledger any more and the payment stays PENDING. Look up its journal in the ledger; a person must decide how to finish it.
+   - **Failed:** the last write of the payment status did not succeed, or the workflow stopped earlier. Nothing asks the ledger any more and the payment stays PENDING. Look up its journal in the ledger by transaction id (`GET /api/v1/journals/transaction/{transactionId}`); a person must decide how to finish it.
+   - **Not found:** the workflow never started, or its history has expired. This does not prove that no journal exists. Check the ledger the same way and leave the decision to a person.
 3. Do not reverse the journal of a PENDING payment by hand. The workflow never reverses a journal either: a payment whose journal stands belongs in COMPLETED.
 4. A FAILED payment with a standing journal is an inconsistency that needs a person.
 5. A hold left behind does not leak funds: balance-service expires a non-branch hold after the 1500 s TTL.

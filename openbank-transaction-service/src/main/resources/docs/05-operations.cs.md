@@ -71,7 +71,8 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 1. Najdi platbu v tabulce `transactions` se `status='PENDING'`. Nepoužívej `payment_sagas`: už do ní nic nezapisuje (V14).
 2. Otevři v Temporalu workflow `payment-{transactionId}`.
    - **Běží:** stále pracuje nebo se ptá ledgeru a platbu ukončí samo. Pokud je ledger nedostupný, nejdřív obnov ledger.
-   - **Selhalo:** nepovedl se poslední zápis stavu platby, nebo workflow skončilo už dřív. Ledgeru se už nikdo neptá a platba zůstává PENDING. Dohledej její journal v ledgeru; o dokončení musí rozhodnout člověk.
+   - **Selhalo:** nepovedl se poslední zápis stavu platby, nebo workflow skončilo už dřív. Ledgeru se už nikdo neptá a platba zůstává PENDING. Dohledej její journal v ledgeru podle ID transakce (`GET /api/v1/journals/transaction/{transactionId}`); o dokončení musí rozhodnout člověk.
+   - **Nenalezeno:** workflow se vůbec nespustilo, nebo jeho historie už vypršela. Neznamená to, že journal neexistuje. Zkontroluj ledger stejným způsobem a rozhodnutí nech na člověku.
 3. Journal platby ve stavu PENDING ručně nereverzuj. Ani workflow journal nikdy nereverzuje: platba s platným journalem patří do COMPLETED.
 4. Platba FAILED s platným journalem je nesoulad, který musí posoudit člověk.
 5. Ponechaný hold neznamená únik prostředků: balance-service expiruje nebranchový hold po TTL 1500 s.

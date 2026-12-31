@@ -107,7 +107,7 @@ sequenceDiagram
     Saga->>Bal: placeHold(zdroj, baseAmount, TTL 1500s)
   end
   Saga->>Saga: → LEDGER_POSTING
-  Saga->>Led: postJournal(idempotencyKey=saga-{id}-ledger)
+  Saga->>Led: postJournal(idempotencyKey=workflow-{id}-ledger)
   opt zdrojový účet přítomen
     Saga->>Saga: → FUNDS_CAPTURED
     Saga->>Bal: debit(zdroj) + releaseHold
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 Klíčové invarianty:
-- **Idempotentní vstup** — `startSaga` vrátí existující ságu pro známý `idempotencyKey`; zaúčtování v ledgeru má klíč `saga-{id}-ledger`.
+- **Idempotentní vstup** — `startSaga` vrátí existující ságu pro známý `idempotencyKey`; zaúčtování v ledgeru má klíč `workflow-{id}-ledger`.
 - **TTL holdu jako pojistka** — nebranchový hold nese TTL 1500 s, déle než 10minutové okno placeHold plus 10minutové okno retry journalu, takže balance-service jej expiruje i když `releaseHold` selže a neuvolní krytí, dokud booking ještě může retryovat.
 - **Kompenzace jen uvolní hold** — běží, když ledger nemá platný journal, takže není co vracet. Workflow journal nikdy nereverzuje.
 - **Příchozí kredit bez zdrojového účtu** přeskočí etapy rezervace prostředků a zaúčtuje rovnou do ledgeru.

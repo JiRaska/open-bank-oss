@@ -101,7 +101,7 @@ Příchozí externí kredity tato služba dnes nepřijímá. Budoucí příjem m
 
 - Volající dodá `idempotencyKey` v iniciačním požadavku. Replay vrátí **existující** transakci (`findByIdempotencyKey`) — žádné duplicitní zaúčtování.
 - Vynuceno v DB přes `uq_transactions_idempotency (idempotency_key, booking_date)` a `uq_payment_sagas_idempotency (idempotency_key)`.
-- Downstream zaúčtování v ledgeru je samo idempotentní (klíč `saga-{id}-ledger`).
+- Downstream zaúčtování v ledgeru je samo idempotentní (klíč `workflow-{id}-ledger` u běžné platby, `payment:{id}` u platby na pobočce).
 
 ## Model chyb
 
