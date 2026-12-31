@@ -768,5 +768,5 @@ During a rolling update, and after a rollback, a replica on the earlier version 
 staff accounts of one human have two subjects and count as two people; issuing one account per person stays
 an identity-administration control; the verified `person_id` claim is not compared here.
 A person excluded by username only, because their request was recorded without a `sub`,
-is not recognised after a rename; if they alone repeat their own step, a second person can complete it.
+is not recognised after a rename.
 Evidence: `LegalFundsIT`.
