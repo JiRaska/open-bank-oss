@@ -12,6 +12,10 @@ import java.time.LocalDate
  * How the recorded loss allowance moved between the end of the day before [from] and the end of [to]
  * (#9889). Read from the provisioning records and the recorded releases; nothing is assessed here.
  * What the records cannot tell apart is counted, never estimated.
+ *
+ * The amounts are what lending recorded and queued for the ledger, not what the ledger booked: a posting
+ * that was never delivered is in here, and the postings of a ledger backfill (#10746) carry its cut-over
+ * date there while the assessments here keep their own.
  */
 data class AllowanceMovementReport(
     val from: LocalDate,
@@ -22,7 +26,7 @@ data class AllowanceMovementReport(
     val unassessedLoans: Long,
     /** Ended loans whose allowance has no recorded release. It stays in the closing balance. */
     val endedLoansWithoutRelease: Long,
-    /** Loans whose risk-parameter model changed in the period; the effect is inside the credit risk change. */
+    /** Loans whose latest assessment used another risk-parameter model than their opening or first one. */
     val loansWithModelChange: Long,
     /** Loans granted a forbearance measure in the period; the effect is inside the credit risk change. */
     val loansModified: Long,
@@ -46,7 +50,7 @@ data class AllowanceMovementLine(
     /** First assessment of loans disbursed earlier, which had no allowance record at opening. */
     val firstAssessment: BigDecimal,
     val creditRiskChange: BigDecimal,
-    /** Released because the loan was repaid, settled or unwound. */
+    /** Released because the loan was repaid, settled, unwound or voided. */
     val derecognition: BigDecimal,
     /** Released because the loan was written off. */
     val writeOff: BigDecimal,

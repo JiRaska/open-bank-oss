@@ -101,10 +101,23 @@ class AllowanceMovementRepositoryImpl(private val sf: Mutiny.SessionFactory) : A
          * One row per loan with an allowance record by the closing day, unless it was released before the
          * period. "last" is the latest assessment by the closing day, "base" the one the period starts
          * from: the latest before it, or the first one in it. The order is the one the provisioning
-         * cycle takes its own baseline in, so the differences here are the amounts it posted.
+         * cycle takes its own baseline in, so the differences here are the amounts it queued for posting.
+         *
+         * "exits" holds the recorded releases and the voids of a ledger backfill, which offset the
+         * provisioning legs in the ledger and queue no release. Releases recorded before they were dated by
+         * the bank day may precede their assessment by a day; they count from the day of the assessment.
          */
         val BOOK_CTE = """
-            WITH book AS (
+            WITH exits AS (
+                SELECT r.loan_id, r.amount, greatest(r.released_on, p.as_of) AS ended_on
+                FROM loan_allowance_release r JOIN loan_provisioning p ON p.id = r.provisioning_id
+                UNION ALL
+                SELECT v.loan_id, NULL, q.void_date
+                FROM loan_ledger_void v
+                JOIN ledger_backfill_void_request q ON q.id = v.void_request_id
+                JOIN loan l ON l.id = v.loan_id AND l.status = 'UNWOUND'
+                WHERE NOT EXISTS (SELECT 1 FROM loan_allowance_release r WHERE r.loan_id = v.loan_id)
+            ), book AS (
                 SELECT l.id, l.status, l.disbursed_at >= :startOfPeriod AS disbursed_in_period,
                     last.currency, last.stage, last.expected_credit_loss AS ecl, last.outstanding_balance,
                     last.model_version, last.as_of,
@@ -112,7 +125,9 @@ class AllowanceMovementRepositoryImpl(private val sf: Mutiny.SessionFactory) : A
                     coalesce(opening.stage, first.stage) AS base_stage,
                     coalesce(opening.expected_credit_loss, first.expected_credit_loss) AS base_ecl,
                     coalesce(opening.model_version, first.model_version) AS base_model,
-                    coalesce(r.amount, 0) AS released, r.loan_id IS NOT NULL AS ended
+                    CASE WHEN e.loan_id IS NULL THEN 0 ELSE coalesce(e.amount, last.expected_credit_loss) END
+                        AS released,
+                    e.loan_id IS NOT NULL AS ended
                 FROM loan l
                 JOIN LATERAL (
                     SELECT * FROM loan_provisioning p WHERE p.loan_id = l.id AND p.as_of <= :to
@@ -126,8 +141,8 @@ class AllowanceMovementRepositoryImpl(private val sf: Mutiny.SessionFactory) : A
                     SELECT * FROM loan_provisioning p WHERE p.loan_id = l.id AND p.as_of BETWEEN :from AND :to
                     ORDER BY p.as_of, p.created_at, p.id LIMIT 1
                 ) first ON true
-                LEFT JOIN loan_allowance_release r ON r.loan_id = l.id AND r.released_on <= :to
-                WHERE r.loan_id IS NULL OR r.released_on >= :from
+                LEFT JOIN exits e ON e.loan_id = l.id AND e.ended_on <= :to
+                WHERE e.loan_id IS NULL OR e.ended_on >= :from
             )
         """.trimIndent()
 
@@ -170,7 +185,7 @@ class AllowanceMovementRepositoryImpl(private val sf: Mutiny.SessionFactory) : A
                    AND NOT EXISTS (SELECT 1 FROM loan_provisioning p WHERE p.loan_id = l.id AND p.as_of = :to)),
                 (SELECT count(*) FROM book b
                  WHERE b.status IN ('CLOSED', 'WRITTEN_OFF', 'UNWOUND', 'SETTLED') AND b.ecl > 0
-                   AND NOT EXISTS (SELECT 1 FROM loan_allowance_release r WHERE r.loan_id = b.id)),
+                   AND NOT EXISTS (SELECT 1 FROM exits e WHERE e.loan_id = b.id)),
                 (SELECT count(DISTINCT m.loan_id) FROM loan_forbearance_measure m JOIN book b ON b.id = m.loan_id
                  WHERE m.granted_on BETWEEN :from AND :to),
                 (SELECT count(*) FROM book WHERE base_model <> model_version),

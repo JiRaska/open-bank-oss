@@ -15,8 +15,10 @@
 -- record_loan_allowance_release ON lending_outbox, DROP FUNCTION record_loan_allowance_release(),
 -- DROP TABLE loan_allowance_release and DROP INDEX idx_loan_provisioning_loan_as_of.
 
--- No release may be queued between the backfill and the trigger.
-LOCK TABLE lending_outbox IN SHARE ROW EXCLUSIVE MODE;
+-- No release may be queued between the backfill and the trigger. All three tables at once and in the order
+-- the service writes them: the foreign keys below lock the first two anyway, and taking them after the
+-- outbox could deadlock with a transaction that has written its loan and is about to emit.
+LOCK TABLE loan, loan_provisioning, lending_outbox IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TABLE loan_allowance_release (
     -- The assessment whose allowance was released. The posting's reference carries it, so it is unique.
@@ -60,5 +62,22 @@ FROM (
 ) e
 JOIN loan_provisioning p ON p.loan_id = e.aggregate_id
     AND e.body ->> 'reference' = 'loan:' || p.loan_id || ':allowance-release:' || p.id
+ORDER BY e.created_at
+ON CONFLICT DO NOTHING;
+
+-- A voided ledger backfill (#10969) offsets the provisioning legs in the ledger itself and releases
+-- nothing, so no release event exists. Since V43 the void leaves a row in loan_ledger_void and the report
+-- reads it from there. Older voids left only this evidence event, whose day is the day they were posted.
+INSERT INTO loan_allowance_release (provisioning_id, loan_id, amount, currency, released_on, recorded_at)
+SELECT p.id, p.loan_id, p.expected_credit_loss, p.currency,
+       ((e.payload::jsonb ->> 'occurredAt')::timestamptz AT TIME ZONE 'Europe/Prague')::date, e.created_at
+FROM lending_outbox e
+JOIN loan l ON l.id = e.aggregate_id AND l.status = 'UNWOUND'
+JOIN LATERAL (
+    SELECT * FROM loan_provisioning x WHERE x.loan_id = l.id
+    ORDER BY x.as_of DESC, x.created_at DESC, x.id DESC LIMIT 1
+) p ON p.expected_credit_loss > 0
+WHERE e.event_type = 'credit.loan.transition' AND e.payload LIKE '%synthetic loan never paid out: voided%'
+  AND NOT EXISTS (SELECT 1 FROM loan_ledger_void v WHERE v.loan_id = l.id)
 ORDER BY e.created_at
 ON CONFLICT DO NOTHING;

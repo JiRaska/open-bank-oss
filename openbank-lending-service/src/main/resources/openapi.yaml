@@ -767,7 +767,8 @@ paths:
       summary: Recorded movements of the loss allowance over a period, by stage (FINREP F 12.01, F 12.02)
       description: >-
         READ-ONLY aggregates of the provisioning records and of the releases recorded when loans left the
-        book. Opening is the end of the day before from, closing the end of to. Nothing is assessed on
+        book. Opening is the end of the day before from, closing the end of to. The amounts are those
+        queued for the ledger, not a statement of what it booked. Nothing is assessed on
         read, and no loan, party or contract identifier is returned. What the records cannot tell apart
         is counted. Read by finrep-service under its own service account, and by the credit desk.
       parameters:
@@ -3043,7 +3044,7 @@ components:
         loansWithModelChange:
           type: integer
           format: int64
-          description: Loans whose risk-parameter model changed in the period; the effect is in creditRiskChange.
+          description: Loans whose latest assessment used another model than their opening or first one; in creditRiskChange.
         loansModified:
           type: integer
           format: int64
@@ -3078,7 +3079,7 @@ components:
           description: >-
             Change after the opening or first assessment. A loan that changed stage leaves its old stage
             and enters its new one here.
-        derecognition: { type: number, description: 'Released on repayment, settlement or unwinding.' }
+        derecognition: { type: number, description: 'Released on repayment, settlement, unwinding or voiding.' }
         writeOff: { type: number, description: Released on write-off. }
         closing: { type: number }
     StageTransferLine:

@@ -1571,7 +1571,7 @@ class LendingService @Inject constructor(
                         ),
                     )
                         .flatMap { derecognizeAccruedInterest(loan, schedule) }
-                        .flatMap { provisioning.releaseAllowance(loan, events, LocalDate.now(clock)) }
+                        .flatMap { provisioning.releaseAllowance(loan, events, clock) }
                         .flatMap { loans.update(loan.copy(status = LoanStatus.WRITTEN_OFF)) }
                         .flatMap { written ->
                             // #3914: Loan carries no writtenOffAt column, so the derecognition instant is read

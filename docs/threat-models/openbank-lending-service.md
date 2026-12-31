@@ -690,7 +690,7 @@ disbursement controls (§7) are passed.
 | **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
 | **T**ampering / misleading | A release is posted but not recorded, or the reverse | The row is written by a database trigger in the transaction that queues the posting, also for a pod of the previous version. Ended loans with an allowance and no release are counted in the answer. |
 | **T**ampering / misleading | Releases from before V46 are missing | They are recovered from the events still in the outbox. Any that were purged show up in the same count. |
-| **D**oS | A failure in the trigger blocks repayment or write-off | It only inserts a row it can join to an existing assessment, and ignores a repeated one. A malformed command would fail the ledger posting as well. |
+| **D**oS | A failure in the trigger blocks repayment or write-off | It only inserts a row it can join to an existing assessment, and ignores a repeated one. A command it cannot read rolls the whole step back before anything is committed; the service builds the command itself, and the tests drive a write-off through it. |
 | **D**oS | A long period reads much of the provisioning history | One caller. Each loan is read through an index on loan and date (V46), three rows per loan. |
 
 ## 10. Change log
