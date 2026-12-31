@@ -76,7 +76,7 @@ Every transaction lifecycle change produces a domain event (`TransactionInitiate
 - ✅ AuthN: Keycloak OIDC, RS256 JWT; service-to-service via `oidc-client`
 - ✅ AuthZ: Quarkus `@RolesAllowed` — reads gated to SERVICE/VIEWER/OPERATOR/ADMIN, initiation OPERATOR-only; **no `@PermitAll`** (K7 / ADR-0018), locked by `TransactionSecurityContractTest`
 - ✅ Input validation → 400; broken invariants → 422 (shared `CommonExceptionMappers`)
-- ✅ Idempotency: caller key + unique DB constraints + idempotent ledger post + tagged compensation refund
+- ✅ Idempotency: caller key + unique DB constraints + idempotent ledger post
 - ✅ Rate limiting: 150 max concurrent requests
 - ✅ Security headers: CSP, HSTS, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, Permissions-Policy
 - ✅ TLS: mTLS in-cluster, TLS termination at gateway

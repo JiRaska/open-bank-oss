@@ -180,7 +180,7 @@ Outbox v2 (ADR-0327) claims the oldest unsent event per aggregate. Independent a
 1. **Aggregate boundary = Transaction** — one transaction, one saga, one reference number.
 2. **Synchronous saga, async events** — money movement is request-scoped and consistent; lifecycle events propagate via outbox + Kafka.
 3. **No double-entry here** — the GL lives in ledger-service; this service posts and reverses journals through a fault-tolerant client.
-4. **Idempotence end-to-end** — caller `idempotencyKey`, unique DB constraint, ledger-post key, compensation refund tag.
+4. **Idempotence end-to-end** — caller `idempotencyKey`, unique DB constraint, ledger-post key.
 5. **Domain purity** — saga transitions and settlement-date rules are pure domain logic, framework-free.
 
 ## Scheduled-job heartbeat

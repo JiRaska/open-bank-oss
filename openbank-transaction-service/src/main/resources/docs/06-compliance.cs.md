@@ -76,7 +76,7 @@ Každá změna životního cyklu transakce produkuje doménovou událost (`Trans
 - ✅ AuthN: Keycloak OIDC, RS256 JWT; service-to-service přes `oidc-client`
 - ✅ AuthZ: Quarkus `@RolesAllowed` — čtení gatováno na SERVICE/VIEWER/OPERATOR/ADMIN, iniciace jen OPERATOR; **žádné `@PermitAll`** (K7 / ADR-0018), zajištěno `TransactionSecurityContractTest`
 - ✅ Validace vstupu → 400; porušené invarianty → 422 (sdílené `CommonExceptionMappers`)
-- ✅ Idempotence: klíč volajícího + unique DB constrainty + idempotentní zaúčtování v ledgeru + otagované kompenzační vrácení
+- ✅ Idempotence: klíč volajícího + unique DB constrainty + idempotentní zaúčtování v ledgeru
 - ✅ Rate limiting: 150 max souběžných požadavků
 - ✅ Security hlavičky: CSP, HSTS, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, Permissions-Policy
 - ✅ TLS: mTLS v clusteru, terminace TLS na gateway

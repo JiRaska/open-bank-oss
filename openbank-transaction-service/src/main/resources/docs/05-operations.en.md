@@ -71,9 +71,13 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 3. After Kafka recovers, FAILED rows are retried on the next poll (re-listed by `listProcessable`).
 
 ### Saga stuck in-flight
-1. Query `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (covered by the partial index).
-2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires a non-branch hold after the 1500 s TTL, so no funds leak.
-3. Verify ledger consistency: a payment with a standing journal ends COMPLETED, and the workflow never reverses a journal. Do not reverse the journal of a PENDING payment by hand: the workflow is still asking the ledger and completes the payment when it finds the journal. A FAILED payment with a standing journal is an inconsistency that needs a person.
+1. Find the payment in `transactions` with `status='PENDING'`. Do not use `payment_sagas`: nothing writes to it any more (V14).
+2. Open the Temporal workflow `payment-{transactionId}`.
+   - **Running:** it is still working or still asking the ledger, and it ends the payment itself. If the ledger is unreachable, restore the ledger first.
+   - **Failed:** the last write of the payment status did not succeed, or the workflow stopped earlier. Nothing asks the ledger any more and the payment stays PENDING. Look up its journal in the ledger; a person must decide how to finish it.
+3. Do not reverse the journal of a PENDING payment by hand. The workflow never reverses a journal either: a payment whose journal stands belongs in COMPLETED.
+4. A FAILED payment with a standing journal is an inconsistency that needs a person.
+5. A hold left behind does not leak funds: balance-service expires a non-branch hold after the 1500 s TTL.
 
 ### Flyway checksum mismatch on startup
 - Never rewrite an applied migration. If a checksum mismatch blocks startup, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the DB settle, then remove it.

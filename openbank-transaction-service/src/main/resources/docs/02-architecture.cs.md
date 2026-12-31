@@ -180,7 +180,7 @@ Outbox v2 (ADR-0327) nárokuje nejstarší neodeslanou událost každého agreg�
 1. **Hranice agregátu = Transaction** — jedna transakce, jedna sága, jedno referenční číslo.
 2. **Synchronní sága, asynchronní události** — pohyb peněz je v rámci požadavku a konzistentní; události životního cyklu se šíří přes outbox + Kafku.
 3. **Žádné podvojné účetnictví zde** — GL žije v ledger-service; tato služba zaúčtovává a reverzuje journaly přes fault-tolerant klienta.
-4. **Idempotence end-to-end** — `idempotencyKey` volajícího, unique DB constraint, klíč zaúčtování v ledgeru, tag kompenzačního vrácení.
+4. **Idempotence end-to-end** — `idempotencyKey` volajícího, unique DB constraint, klíč zaúčtování v ledgeru.
 5. **Čistota domény** — přechody ságy a pravidla datumu zúčtování jsou čistá doménová logika bez frameworku.
 
 ## Heartbeat naplánované úlohy
