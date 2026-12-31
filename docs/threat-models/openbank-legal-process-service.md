@@ -203,7 +203,7 @@ Restricted requests always wait in it for a second administrator, in the sandbox
 | **I** A new identifier of staff is disclosed | The `sub` is stored only; it is in no API response, event or log. | `LegalReplyHttpTest` |
 
 **Accepted:** the newest triage is the one a reply relies on, so that one must name its person by `sub`. An older
-triage without a `sub` still excludes its person, but by username only: the append-only record cannot be
+triage with neither a stored `sub` nor a `triager_sub` (V12) still excludes its person, but by username only: the append-only record cannot be
 completed, and refusing the receipt for ever would stop a statutory reply.
 
 V19 is additive. During the rollout an older replica leaves the new columns empty, and the newer one refuses

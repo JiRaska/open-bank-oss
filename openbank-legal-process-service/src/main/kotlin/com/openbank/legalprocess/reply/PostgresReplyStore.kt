@@ -505,9 +505,12 @@ internal class PostgresReplyStore(
         }
     }
 
-    /** Everyone who ever triaged the receipt, newest first. */
+    /**
+     * Everyone who ever triaged the receipt, newest first. `triager_sub` (V12) holds the same verified
+     * `sub` for direct intake holders, so it names the person of a triage older than V19.
+     */
     private fun classifiers(db: Connection, receiptId: UUID): List<StaffPerson> = db.query(
-        "SELECT classified_by, classified_by_sub FROM legal_receipt_classification " +
+        "SELECT classified_by, coalesce(classified_by_sub, triager_sub) FROM legal_receipt_classification " +
             "WHERE receipt_id = ? ORDER BY id DESC",
         receiptId,
     ) { buildList { while (next()) add(StaffPerson(getString(1), getString(2))) } }

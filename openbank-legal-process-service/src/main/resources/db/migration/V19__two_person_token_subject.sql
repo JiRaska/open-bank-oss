@@ -6,7 +6,8 @@
 --
 -- NULL = recorded before this migration (or by an older replica). Not backfilled: the `sub` behind a
 -- stored username cannot be established afterwards. The application refuses to complete a decision
--- on such a step. Ways on: withdraw and redraft the reply; triage the receipt again; propose the
+-- on such a step. A triage may still be named by its triager_sub (V12), the same verified value for
+-- people who hold intake directly. Ways on: withdraw and redraft the reply; triage the receipt again; propose the
 -- next restriction revision.
 --
 -- Rollback: additive only. Return to the earlier image with

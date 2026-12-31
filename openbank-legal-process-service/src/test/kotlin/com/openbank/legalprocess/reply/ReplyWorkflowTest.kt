@@ -296,6 +296,25 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `an older triage is matched by its triager sub under a changed username`() {
+        val reply = draft()
+        withoutGuards(
+            "legal_receipt_classification",
+            "UPDATE legal_receipt_classification SET triager_sub = classified_by_sub, classified_by_sub = NULL " +
+                "WHERE receipt_id = ?",
+            reply.receiptId,
+        )
+        store.classify(reply.receiptId, actor("second-intake", cleared = true), false, OPEN_BASES, "triaged again")
+        val renamed = actor("renamed-intake", sub = "sub-intake-subject")
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) { store.approve(reply.replyId, renamed, 0, reply.contentSha256) }
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) { store.create(reply.receiptId, renamed, input(), null) }
+        assertEquals(
+            ReplyStatus.APPROVED,
+            store.approve(reply.replyId, approver, 0, reply.contentSha256).status,
+        )
+    }
+
+    @Test
     fun `the due date is bounded and part of the approved digest`() {
         // Delivered by fiction: legal delivery date 2026-01-15, independent of the day the test runs.
         val start = receipt(deliveryStatus = 5, deliveredAt = "2026-01-05T10:00:00+01:00")
