@@ -76,6 +76,14 @@ spec:
               value: https://openbao.vault.svc:8203
             - name: OPENBANK_BILLING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_CA_FILE
               value: /mnt/openbao-tls/ca.crt
+            # ADR-0352 §9: a real monthly fee cycle on sandbox, so the shadow has a fee decision to compare.
+            # The cycle covers ONLY the listed synthetic account (FEE_DEPOSIT_SBX_IR_CZK, 49 CZK a month).
+            # Never set BILLING_SCHEDULER_DISCOVERY_ENABLED next to it: without the id list that would
+            # charge every ACTIVE account. To stop charging, remove both keys.
+            - name: BILLING_SCHEDULER_ENABLED
+              value: "true"
+            - name: BILLING_SCHEDULER_ACCOUNT_IDS
+              value: "01a2cb38-2558-7320-aee4-add415becec6"
             - name: QUARKUS_OIDC_CLIENT_ID
               value: openbank-services
             - name: OIDC_CLIENT_SECRET
