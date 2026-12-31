@@ -91,6 +91,16 @@ request.
 
 ### Ruční opakování / Manual resubmission
 
+Přístup vyžaduje roli operátora nebo administrátora, platnou relaci MCP,
+čerstvé silné ověření a oprávnění k původní akci. Schvalovatel musí být jiná
+ověřená osoba. Změna účtu téže osoby podmínku nesplní. Pokud vám chybí
+původní podklady, ověřte je u vlastníka služby. Částky ani klíče neodhadujte.
+
+Use an operator or administrator session with a live MCP grant, fresh step-up
+and the native permission for that command. The reviewer must be a different
+verified person, including across logins. Obtain missing inputs from the
+original record. Never guess an amount or key.
+
 V **Systém → Agent** zvolte **Znovu předložit po schválení**. Pro každou akci
 z tabulky existuje nástroj `admin.form.retry.<akce>`, například
 `admin.form.retry.transaction.reverse`. Původní zadavatel zadá `approvalId`

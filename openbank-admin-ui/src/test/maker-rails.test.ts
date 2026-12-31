@@ -63,6 +63,8 @@ describe('native maker rail commands', () => {
     const sepa = command('sepaPayment.transitionStatus')
     const reject = { paymentId, targetStatus: 'REJECTED', rejectReason: 'INVALID_BANK_CODE' }
     expect(accepts(domestic, reject)).toBe(true)
+    // The wire DTO also carries the neutral customer projection. It is not a maker input.
+    expect(accepts(domestic, { ...reject, rejectReason: 'DECLINED' })).toBe(false)
     expect(accepts(sepa, reject)).toBe(false)
     expect(accepts(domestic, { paymentId, targetStatus: 'HELD' })).toBe(false)
     expect(accepts(domestic, { paymentId, targetStatus: 'REJECTED' })).toBe(false)

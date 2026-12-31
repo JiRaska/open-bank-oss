@@ -72,8 +72,9 @@ class NativeMakerContractTest(unittest.TestCase):
                 model = read(next(kotlin.rglob(f"{rail.title()}Payment.kt")))
                 reasons = model.split(f"enum class {rail.title()}RejectReason", 1)[1].split("}", 1)[0].split(";", 1)[0]
                 codes = re.findall(r"^    ([A-Z_]+),", reasons, re.M)
-                # DECLINED is a projection for customer reads only.
-                self.assertCountEqual(fields["rejectReason"]["enum"], [code for code in codes if code != "DECLINED"])
+                self.assertCountEqual(fields["rejectReason"]["enum"], codes)
+                if "DECLINED" in codes:
+                    self.assertIn("customer-facing projection", fields["rejectReason"]["description"])
                 dto = read(next(kotlin.rglob(f"{rail.title()}PaymentDtos.kt")))
                 native = dto.split(f"data class Transition{rail.title()}PaymentStatusRequest(", 1)[1].split(")", 1)[0]
                 self.assertEqual(re.findall(r"val (\w+):", native), ["targetStatus", "rejectReason", "rejectDetail"])
