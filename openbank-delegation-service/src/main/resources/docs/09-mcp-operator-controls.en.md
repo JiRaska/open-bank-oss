@@ -65,7 +65,7 @@ Every action writes an audit event with a closed reason code. The suspension is 
 ### Lifecycle approval evidence and rollout state
 
 The human-only `GET /api/v1/delegations/approvals/capabilities` describes
-the existing default-off mutation switch and support for a reviewed decision.
+the lifecycle mutation switch and support for a reviewed decision.
 Discovery requires both flags and the existing domain grants. A missing,
 unavailable or disabled feature leaves list and immutable detail available
 under their normal authorization. The Admin grant detail page stays read-only.
@@ -76,10 +76,9 @@ grant lifecycle revision observed by the maker. Under the proposal lock the
 service checks both preconditions before either vote or an idempotent replay.
 The existing independent-checker rule also applies on rejection. Execution
 still requires the exact locked grant revision, a legal transition, and atomic
-storage of the grant, proposal and outbox record. The field is optional for
-existing callers. This protocol neither changes the deployment switch nor
-authorizes a client-side bulk operation. See ADR-0224 D7 and ADR-0230 D2.
+storage of the grant, proposal and outbox record. A missing review conflicts (409) on either vote and on retries.
+A lifecycle vote never authorizes a client-side bulk operation. See ADR-0224 D7 and ADR-0230 D2.
 
 ## MCP staff decision (#20857)
 
-The staff inbox uses the lifecycle approval ID. Recheck the delegation, operation, reason, maker and lifecycle revision. Independent disposition is available only when both the mutation switch and reviewed-decision capability are enabled. Keep the existing deployment defaults until rollout is authorized. A client-action vote cannot substitute for a lifecycle decision.
+The staff inbox uses the lifecycle approval ID. Recheck the delegation, operation, reason, maker and lifecycle revision. Independent disposition is available only when both the mutation switch and reviewed-decision capability are enabled. Both writes default to enabled. Set `OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED=false` and restart to stop writes before rollback. Reads remain available. On both writes, use an interactive authorized staff session with MFA and a verified `person_id`. The two accounts must represent different people, even for rejection. V70 retains the person bindings internally. An older proposal without `makerVerified: true` remains read-only. Reinspect the grant and propose again with a fresh request ID. A client-action vote cannot substitute for a lifecycle decision.

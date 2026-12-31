@@ -71,7 +71,7 @@ class DelegationLifecycleApprovalServiceTest {
         }
         val checked = ReviewedLifecycleProposal("maker", grant.lifecycleRevision)
         listOf(false, true).forEach { approve ->
-            val vote = DecideDelegationLifecycleCommand(proposal.id, approve, "checker", "checked", checked)
+            val vote = DecideDelegationLifecycleCommand(proposal.id, approve, "checker", "checked", "person-b", checked)
             listOf(
                 checked.copy(proposedBy = "other"),
                 checked.copy(expectedLifecycleRevision = grant.lifecycleRevision + 1),
@@ -81,7 +81,11 @@ class DelegationLifecycleApprovalServiceTest {
             }
             assertThatThrownBy { runBlocking { service.decide(vote.copy(decidedBy = "maker")) } }
                 .isInstanceOf(SelfApprovalNotAllowedException::class.java)
-            assertThat(service.decide(vote).decidedBy).isEqualTo("checker")
+            assertThatThrownBy { runBlocking { service.decide(vote.copy(checkerPerson = "person-a")) } }
+                .isInstanceOf(SelfApprovalNotAllowedException::class.java)
+            assertThatThrownBy { runBlocking { service.decide(vote.copy(reviewed = null)) } }
+                .isInstanceOf(DelegationLifecycleApprovalConflict::class.java)
+            assertThat(service.decide(vote).checkerPerson).isEqualTo("person-b")
         }
     }
 
@@ -95,7 +99,7 @@ class DelegationLifecycleApprovalServiceTest {
 
         assertThatThrownBy {
             runBlocking {
-                service.decide(DecideDelegationLifecycleCommand(approval.id, false, "maker", "checked"))
+                service.decide(DecideDelegationLifecycleCommand(approval.id, false, "maker", "checked", "person-b"))
             }
         }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
     }
@@ -111,7 +115,7 @@ class DelegationLifecycleApprovalServiceTest {
         }
 
         val result = service.decide(
-            DecideDelegationLifecycleCommand(approval.id, true, "checker", "evidence verified"),
+            decision(approval, true, "evidence verified"),
         )
 
         assertThat(plan).isInstanceOf(LifecycleApprovalDecision.Executed::class.java)
@@ -130,7 +134,7 @@ class DelegationLifecycleApprovalServiceTest {
         }
 
         val result = service.decide(
-            DecideDelegationLifecycleCommand(approval.id, false, "checker", "evidence insufficient"),
+            decision(approval, false, "evidence insufficient"),
         )
 
         assertThat(plan).isInstanceOf(LifecycleApprovalDecision.Rejected::class.java)
@@ -144,6 +148,7 @@ class DelegationLifecycleApprovalServiceTest {
         val terminal = proposed("maker").copy(
             state = ProposalState.REJECTED,
             decidedBy = "checker",
+            checkerPerson = "person-b",
             decidedAt = now,
             decisionReason = "evidence verified",
         )
@@ -154,7 +159,10 @@ class DelegationLifecycleApprovalServiceTest {
             plan!!.approval
         }
 
-        service.decide(DecideDelegationLifecycleCommand(terminal.id, false, "checker", "evidence verified"))
+        val replay = decision(terminal, false, "evidence verified")
+        assertThatThrownBy { runBlocking { service.decide(replay.copy(checkerPerson = "person-c")) } }
+            .isInstanceOf(DelegationLifecycleApprovalConflict::class.java)
+        service.decide(replay)
 
         assertThat(plan).isInstanceOf(LifecycleApprovalDecision.Replayed::class.java)
     }
@@ -173,6 +181,7 @@ class DelegationLifecycleApprovalServiceTest {
                         "different action",
                         "maker",
                         existing.requestKey,
+                        "person-a",
                     ),
                 )
             }
@@ -192,6 +201,7 @@ class DelegationLifecycleApprovalServiceTest {
                 existing.action.reason,
                 "maker",
                 existing.requestKey,
+                "person-a",
             ),
         )
 
@@ -209,6 +219,7 @@ class DelegationLifecycleApprovalServiceTest {
                         "restore after review",
                         "maker",
                         "request-2",
+                        "person-a",
                     ),
                 )
             }
@@ -225,7 +236,7 @@ class DelegationLifecycleApprovalServiceTest {
 
         assertThatThrownBy {
             runBlocking {
-                service.decide(DecideDelegationLifecycleCommand(approval.id, true, "checker", "evidence verified"))
+                service.decide(decision(approval, true, "evidence verified"))
             }
         }.isInstanceOf(DelegationLifecycleApprovalConflict::class.java)
             .hasMessageContaining("stale")
@@ -233,7 +244,7 @@ class DelegationLifecycleApprovalServiceTest {
 
     @Test
     fun `legacy proposal without an observed revision remains non executable`(): Unit = runBlocking {
-        val legacy = proposed("maker")
+        val legacy = proposed("maker").copy(makerPerson = null)
         coEvery { approvals.decideAtomically(legacy.id, any()) } coAnswers {
             arg<(DelegationLifecycleApproval, DelegationGrant?) -> LifecycleApprovalDecision>(1)
                 .invoke(legacy, grant).approval
@@ -241,17 +252,29 @@ class DelegationLifecycleApprovalServiceTest {
 
         assertThatThrownBy {
             runBlocking {
-                service.decide(DecideDelegationLifecycleCommand(legacy.id, true, "checker", "evidence verified"))
+                service.decide(decision(legacy, true, "evidence verified"))
             }
         }.isInstanceOf(DelegationLifecycleApprovalConflict::class.java)
-            .hasMessageContaining("predates")
+            .hasMessageContaining("legacy")
     }
+
+    private fun decision(approval: DelegationLifecycleApproval, approve: Boolean, reason: String) =
+        DecideDelegationLifecycleCommand(
+            approval.id,
+            approve,
+            "checker",
+            reason,
+            "person-b",
+            ReviewedLifecycleProposal("maker", grant.lifecycleRevision),
+        )
 
     private fun proposed(maker: String) = DelegationLifecycleApproval(
         id = UUID.randomUUID(),
         action = DelegationLifecycleAction(grant.id, DelegationLifecycleOperation.SUSPEND, "fraud signal 42"),
         requestKey = "request-1",
         proposedBy = maker,
+        makerPerson = "person-a",
+        expectedLifecycleRevision = grant.lifecycleRevision,
         proposedAt = now.minusSeconds(60),
     )
 }

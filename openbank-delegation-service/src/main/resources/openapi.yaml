@@ -37,7 +37,7 @@ info:
   # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
   # 1.59.1 -> 1.60.0: reservation writes document the 403 a customer-acting caller without the header receives.
   # 1.60.0 -> 1.61.0: POST and PUT approval-groups document the 422 for an ineligible member (#19337).
-  # 1.62.0: additive — human-only lifecycle gate read and optional reviewed proposal preconditions.
+  # 1.62.0: human-only lifecycle gate read, verified maker flag and reviewed decision preconditions.
   version: 1.62.0
 servers:
   - url: http://localhost:8126
@@ -1046,8 +1046,8 @@ paths:
       tags: [Delegation lifecycle approvals]
       summary: Propose a bank-side lifecycle action
       description: >-
-        Dark-launched and unreachable unless the mutation setting is explicitly enabled. The
-        admin portal has no mutation route and approval execution remains fail-closed.
+        An interactive operator with a verified staff person and strong authentication
+        creates an immutable proposal. No grant changes until independent approval.
       parameters:
         - name: X-Request-ID
           in: header
@@ -1064,6 +1064,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationLifecycleApprovalResponse' }
+        '403': { description: Human operator authorization, person identity and MFA are required }
         '404': { description: Mutation capability is disabled, or the delegation does not exist }
         '409': { description: Request key reused for different content, or transition cannot start }
   /api/v1/delegations/approvals/capabilities:
@@ -1081,7 +1082,7 @@ paths:
                 type: object
                 required: [mutationsEnabled, reviewedDecision]
                 properties:
-                  mutationsEnabled: { type: boolean, default: false }
+                  mutationsEnabled: { type: boolean, default: true }
                   reviewedDecision: { type: boolean }
         '403': { description: A human operator or administrator is required }
   /api/v1/delegations/approvals/{approvalId}:
@@ -1101,7 +1102,7 @@ paths:
   /api/v1/delegations/approvals/{approvalId}/decision:
     post:
       tags: [Delegation lifecycle approvals]
-      summary: Decide and atomically execute a lifecycle proposal (default-off)
+      summary: Decide and atomically execute a lifecycle proposal
       parameters:
         - $ref: '#/components/parameters/ApprovalId'
       requestBody:
@@ -1115,9 +1116,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationLifecycleApprovalResponse' }
-        '403': { description: Self-decision, non-human principal, or missing operator role }
+        '400': { description: An explicit decision and reason are required }
+        '403': { description: Self-decision including another account of the same person, missing MFA, person identity or operator authority }
         '404': { description: Mutation capability is disabled, or approval not found }
-        '409': { description: Approval execution unavailable, or conflicting terminal decision — reviewed evidence differs, a stale proposal predating the revision-safe lifecycle seam, a grant revision changed since proposal, or an illegal lifecycle transition }
+        '409': { description: Approval execution unavailable, or conflicting terminal decision — reviewed evidence missing or different, unverified legacy maker, a stale proposal predating the revision-safe lifecycle seam, a grant revision changed since proposal, or an illegal lifecycle transition }
   /api/v1/delegations/check:
     post:
       tags: [Delegations]
@@ -4137,7 +4139,8 @@ components:
         reviewed:
           type: object
           description: |
-            Pin the maker and observed grant revision of the inspected immutable approval on
+            Absent review evidence leaves the proposal unchanged (409). To decide,
+            pin the maker and observed grant revision of the inspected immutable approval on
             either outcome. The authenticated checker still comes exclusively from the caller.
           required: [proposedBy, expectedLifecycleRevision]
           properties:
@@ -4163,6 +4166,9 @@ components:
           description: EXECUTED means the revision-matched lifecycle transition and its outbox event committed atomically.
         proposedBy: { type: string }
         proposedAt: { type: string, format: date-time }
+        makerVerified:
+          type: boolean
+          description: The maker has a recorded verified person binding. Absent or false means read only.
         expectedLifecycleRevision:
           type: [integer, 'null']
           format: int64
