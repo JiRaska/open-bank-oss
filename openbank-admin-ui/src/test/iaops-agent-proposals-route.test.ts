@@ -22,7 +22,7 @@ const AGENT_ID = 'compliance-officer'
 describe('GET /api/iaops/agents/[agentId]', () => {
   beforeEach(() => {
     vi.resetModules()
-    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'operator-token' } } as never)
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } } as never)
     vi.mocked(loadAgentCharters).mockResolvedValue({ available: true, agents: [{ id: AGENT_ID }] } as never)
     vi.mocked(loadAgentCharterDoc).mockResolvedValue(null)
   })
@@ -51,5 +51,18 @@ describe('GET /api/iaops/agents/[agentId]', () => {
       id: 'own-1', title: 'Review AML case', state: 'PROPOSED',
       proposedAt: '2026-08-07T10:00:00Z', decidedAt: null,
     }])
+  })
+
+  it('does not relay HITL proposals for a demo session', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    const { GET } = await import('@/app/api/iaops/agents/[agentId]/route')
+    const response = await GET(new NextRequest(`http://localhost/api/iaops/agents/${AGENT_ID}`), {
+      params: Promise.resolve({ agentId: AGENT_ID }),
+    })
+    expect(response.status).toBe(200)
+    expect(fetcher).not.toHaveBeenCalled()
+    await expect(response.json()).resolves.toMatchObject({ proposals: { available: false, items: [] } })
   })
 })

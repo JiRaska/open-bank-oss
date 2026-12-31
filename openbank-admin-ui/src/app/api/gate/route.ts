@@ -41,6 +41,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   // The allow-list, the deny-list and the session check live in `@/lib/auth/toolGate`,
   // shared with the Envoy contract (`./[tool]/[[...uri]]/route.ts`) so the two edges
   // cannot drift apart while both serve traffic during ADR-0324.
-  const decision = await decideToolAccess(req.nextUrl.searchParams.get("tool") ?? "")
+  const originalUri = req.headers.get("x-original-uri") ?? req.headers.get("x-original-url")
+  const decision = await decideToolAccess(req.nextUrl.searchParams.get("tool") ?? "", originalUri)
   return new NextResponse(null, { status: STATUS[decision], headers: { "Cache-Control": "no-store" } })
 }

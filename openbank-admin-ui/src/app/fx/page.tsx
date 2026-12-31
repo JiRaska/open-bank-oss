@@ -4,7 +4,9 @@
 
 'use client'
 import { useState, useEffect, useCallback } from 'react'
+import { useSession } from 'next-auth/react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { ROLES } from '@/lib/auth/roles'
 import { bi, pick, type Bilingual } from '@/lib/i18n/bilingual'
 import {
   Globe, TrendingUp, RefreshCw, CheckCircle2, XCircle, Clock,
@@ -142,6 +144,8 @@ function MidCell({ mid, symbol }: { mid: number; symbol?: string }) {
 
 export default function FxPage() {
   const { t, language } = useLanguage()
+  const { data: session } = useSession()
+  const canFetchRates = Array.isArray(session?.user?.roles) && !session.user.roles.includes(ROLES.DEMO)
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState<string | null>(null)
@@ -224,6 +228,7 @@ export default function FxPage() {
   useEffect(() => { loadData() }, [loadData])
 
   const manualRefresh = async (source: 'cnb' | 'ecb' | 'all') => {
+    if (!canFetchRates) return
     setRefreshing(source)
     setRefreshFeedback(null)
     try {
@@ -329,10 +334,10 @@ export default function FxPage() {
           subtitle={t('CNB, ECB & Bankovní kurzovní lístek', 'CNB, ECB & bank rate sheet')}
           actions={<div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button type="button" onClick={loadData} disabled={loading} aria-busy={loading} aria-label={t('Obnovit kurzy FX', 'Refresh FX rates')} className="btn btn-secondary btn-sm"><RefreshCw size={13} aria-hidden="true" style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />{t('Obnovit', 'Refresh')}</button>
-            <button type="button" onClick={() => manualRefresh('all')} disabled={!!refreshing || loading} aria-busy={refreshing === 'all'} aria-label={t('Stáhnout všechny kurzy FX', 'Fetch all FX rates')} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+            {canFetchRates && <button type="button" onClick={() => manualRefresh('all')} disabled={!!refreshing || loading} aria-busy={refreshing === 'all'} aria-label={t('Stáhnout všechny kurzy FX', 'Fetch all FX rates')} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
               <Download size={13} aria-hidden="true" style={{ animation: refreshing === 'all' ? 'spin 1s linear infinite' : 'none' }} />
               {t('Stáhnout vše', 'Fetch All')}
-            </button>
+            </button>}
             {(() => {
               const b = fxBadge(fxStatus, t)
               const Icon = b.icon
@@ -439,9 +444,9 @@ export default function FxPage() {
                   {cnbSyncedAt && ` · ${t('Synchronizace', 'Sync')}: ${new Date(cnbSyncedAt).toLocaleTimeString(numberLocale)}`}
                   {cnbError && <span style={{ color: 'var(--red)', marginLeft: '8px' }}>⚠ {cnbError}</span>}
                 </span>
-                <button onClick={() => manualRefresh('cnb')} disabled={!!refreshing || loading} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                {canFetchRates && <button onClick={() => manualRefresh('cnb')} disabled={!!refreshing || loading} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
                   <Download size={12} style={{ animation: isRefreshing('cnb') ? 'spin 1s linear infinite' : 'none' }} /> {t('Stáhnout', 'Download')}
-                </button>
+                </button>}
               </div>
               <div role="region" aria-label={t('Posuvná tabulka kurzů ČNB', 'Scrollable CNB rates table')} tabIndex={0} style={{ maxHeight: '420px', overflowY: 'auto' }}>
                 {loading ? (
@@ -488,9 +493,9 @@ export default function FxPage() {
                   {ecbSyncedAt && ` · ${t('Synchronizace', 'Sync')}: ${new Date(ecbSyncedAt).toLocaleTimeString(numberLocale)}`}
                   {ecbError && <span style={{ color: 'var(--red)', marginLeft: '8px' }}>⚠ {ecbError}</span>}
                 </span>
-                <button onClick={() => manualRefresh('ecb')} disabled={!!refreshing || loading} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--info)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                {canFetchRates && <button onClick={() => manualRefresh('ecb')} disabled={!!refreshing || loading} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--info)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
                   <Download size={12} style={{ animation: isRefreshing('ecb') ? 'spin 1s linear infinite' : 'none' }} /> {t('Stáhnout', 'Download')}
-                </button>
+                </button>}
               </div>
               <div role="region" aria-label={t('Posuvná tabulka kurzů ECB', 'Scrollable ECB rates table')} tabIndex={0} style={{ maxHeight: '420px', overflowY: 'auto' }}>
                 {loading ? (
@@ -702,10 +707,10 @@ export default function FxPage() {
                     {!s.lastStatus && <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>—</span>}
                   </div>
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <button onClick={() => manualRefresh(s.source.toLowerCase() as 'cnb' | 'ecb')} disabled={!!refreshing || loading} className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                    {canFetchRates && <button onClick={() => manualRefresh(s.source.toLowerCase() as 'cnb' | 'ecb')} disabled={!!refreshing || loading} className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', whiteSpace: 'nowrap' }}>
                       <Play size={11} style={{ animation: isRefreshing(s.source.toLowerCase()) ? 'spin 1s linear infinite' : 'none' }} />
                       {t('Spustit', 'Run')}
-                    </button>
+                    </button>}
                     <button type="button" disabled={!FX_CONFIGURATION_WRITABLE} aria-expanded={editingSchedule === s.id}
                       aria-label={editingSchedule === s.id ? t(`Zavřít úpravu plánu ${s.source}`, `Close ${s.source} schedule editor`) : t(`Upravit plán ${s.source}`, `Edit ${s.source} schedule`)}
                       onClick={() => { setEditingSchedule(editingSchedule === s.id ? null : s.id); setScheduleDraft({ hour: s.hour, minute: s.minute, days: [...s.days] }) }}
