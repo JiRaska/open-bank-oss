@@ -1759,7 +1759,8 @@ event or log. Refusals keep their codes; no new endpoint, role or network edge.
 **Voided steps:** a rejected proposal or designation and a declined withdrawal are cleared, with or without a
 `sub`; the new step is judged by its own person, so the earlier one may review it. An account opened before a
 rejected interrupted opening stays, and still needs a new proposal and approval by two people. The filer
-(`requested_by`, V45) is evidence only and not one of the three identities, as before.
+(`requested_by`, V45) is not one of the three identities, as before, unless they file together with the
+notice, which makes them its recorder.
 **Residual:** two staff accounts of one human have two subjects and count as two people; issuing one account
 per person stays an identity-administration control; the verified `person_id` claim is not compared here.
 A person excluded by username only, because their step was recorded without a `sub`,

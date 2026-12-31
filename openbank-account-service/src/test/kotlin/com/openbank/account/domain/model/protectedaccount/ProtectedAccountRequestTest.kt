@@ -454,11 +454,14 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
-    fun `the filer is kept as evidence and is not one of the three identities`() {
-        val filed = open("2026-11-30", notice(), requestedBy = "filer").proposeOpening(by("officer-a"))
-        val opening = filed.approveOpening(by("filer"), true, evidenceVersion)
+    fun `the filer is one of the three identities only when they file together with the notice`() {
+        val filed = open("2026-11-30", requestedBy = "filer").receiveCourtNotice(notice(), by("intake-c"), cz)
+        val opening = filed.proposeOpening(by("officer-a")).approveOpening(by("filer"), true, evidenceVersion)
         assertThat(listOf(opening.requestedBy, opening.approvedBy)).containsOnly("filer")
-        assertThat(setOf(opening.courtNotice?.recordedBy, opening.proposedBy, opening.approvedBy)).hasSize(3)
+
+        val own = open("2026-11-30", notice().copy(recordedBy = "filer"), requestedBy = "filer")
+        assertThatThrownBy { own.proposeOpening(by("officer-a")).approveOpening(by("filer"), true, evidenceVersion) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
     }
 
     @Test
