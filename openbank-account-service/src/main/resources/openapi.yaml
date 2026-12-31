@@ -1174,6 +1174,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Authentication required
         '403':
           description: The caller is not a payment rail
         '404':
@@ -1231,6 +1233,8 @@ paths:
                 $ref: '#/components/schemas/PaymentLimitReservation'
         '400':
           description: The Idempotency-Key is missing or differs from the paymentId
+        '401':
+          description: Authentication required
         '403':
           description: The caller is not a payment rail
         '404':
@@ -1271,6 +1275,8 @@ paths:
                 $ref: '#/components/schemas/PaymentLimitReservation'
         '400':
           description: The Idempotency-Key is missing or differs from the paymentId
+        '401':
+          description: Authentication required
         '403':
           description: The caller is not a payment rail
         '404':

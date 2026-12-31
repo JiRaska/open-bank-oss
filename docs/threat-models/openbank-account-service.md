@@ -1730,3 +1730,12 @@ midnight and sent after it does not use the next day's limit; rails therefore re
 submit. A release that overtakes its own reservation answers 404 and the amount stays used for that day.
 Lowering the limits per customer and the alert on open reservations are separate changes. Evidence:
 `PaymentLimitReservationIT`, `PaymentLimitPolicyTest`, `account_rest_ext_test.rego`.
+
+**Stored data and retention.** One row per payment: payment id, account id, amount, currency, rail
+identity, state, reservation and settlement time. The account id makes it personal data. It enforces the
+daily limit, keeps a payment id from reserving twice and records which rail reserved and when it was
+settled. It is kept for 7 years (`retentionPolicy` in the service's `governance.yaml`, the same as the
+three rails). The start date of that period for this table is not defined and no job deletes rows yet;
+both are to be settled before any rail is switched on. `PARTY_ERASED` leaves the rows unchanged; the
+account they refer to is kept with its name and free-text fields cleared. Database backups keep the rows
+for the backup retention (30 days).
