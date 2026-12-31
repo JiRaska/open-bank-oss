@@ -9,9 +9,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.ws.rs.core.Response
 import java.math.BigDecimal
-import java.util.Currency
 
 /**
  * What a customer is shown of a payment rail's answer (ADR-0371 decision 7).
@@ -71,8 +71,9 @@ internal object CustomerPaymentView {
     fun swiftStatus(mapper: ObjectMapper, message: JsonNode): ObjectNode {
         val out = mapper.createObjectNode()
         listOf("id", "status", "currency", "createdAt").forEach { out.set<JsonNode>(it, message.path(it)) }
-        val digits = runCatching { Currency.getInstance(message.path("currency").asText()).defaultFractionDigits }
-            .getOrNull()?.takeIf { it >= 0 }
+        val currency = message.path("currency").asText()
+        val digits = runCatching { CurrencyCode.of(currency) }.getOrNull()
+            ?.takeIf { it.code == currency }?.defaultFractionDigits
         val minor = message.path("amountMinorUnits").takeIf { it.isIntegralNumber }?.longValue()
         if (digits != null && minor != null) out.put("amount", BigDecimal.valueOf(minor, digits).toPlainString())
         if (message.path("status").asText() == "REJECTED") out.put("rejectReason", NEUTRAL_REASON)
