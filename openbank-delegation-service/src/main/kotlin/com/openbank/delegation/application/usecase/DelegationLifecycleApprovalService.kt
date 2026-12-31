@@ -112,16 +112,7 @@ class DelegationLifecycleApprovalService(
             if (checker == approval.proposedBy) {
                 throw SelfApprovalNotAllowedException(approval.proposedBy)
             }
-            // The UUID pins immutable terms, target and operation. Check the
-            // inspected maker and revision under the proposal lock on both paths,
-            // including replay. Never derive the checker from this evidence.
-            command.reviewed?.let { evidence ->
-                if (evidence.proposedBy != approval.proposedBy ||
-                    evidence.expectedLifecycleRevision != approval.expectedLifecycleRevision
-                ) {
-                    throw DelegationLifecycleApprovalConflict("The reviewed lifecycle evidence no longer matches")
-                }
-            }
+            checkReview(command, approval)
             if (approval.state != ProposalState.PROPOSED) {
                 if (isIdempotentReplay(approval, command.approve, checker, reason)) {
                     LifecycleApprovalDecision.Replayed(approval)
@@ -291,5 +282,16 @@ private fun mcpLifecycleEvent(
         DelegationLifecycleOperation.SUSPEND -> McpClientGrantSuspended(facts, at)
         DelegationLifecycleOperation.REINSTATE -> McpClientGrantReinstated(facts, at)
         DelegationLifecycleOperation.REVOKE -> McpClientGrantRevoked(facts, McpRevocationReason.OPERATOR, at)
+    }
+}
+
+// Bind both a first vote and a replay to the inspected row under the service lock.
+private fun checkReview(command: DecideDelegationLifecycleCommand, approval: DelegationLifecycleApproval) {
+    command.reviewed?.let { evidence ->
+        if (evidence.proposedBy != approval.proposedBy ||
+            evidence.expectedLifecycleRevision != approval.expectedLifecycleRevision
+        ) {
+            throw DelegationLifecycleApprovalConflict("The reviewed lifecycle evidence no longer matches")
+        }
     }
 }
