@@ -4,6 +4,10 @@ Sdílená doménová API jsou v `openbank-libs-domain`; adaptéry Quarkus a HTTP
 
 Jak služby konzumují každý balíček libs. Příklady jsou zkrácené ale spustitelné.
 
+## Plánované úlohy
+
+Identitu `ScheduledJobKey(source, owner, name)` sdílejí všechny repliky. Plánovaný čas, skutečný začátek, konec a účetní datum evidujte zvlášť. Do `ScheduledJobAttempt.result` patří pouze souhrnné výsledky. I dokončená kontrola může najít rozdíly. Pokud máte jen signál úspěchu, ponechte neznámé časy jako `null` a seznam pokusů prázdný. Délku a překryvy počítejte ze skutečných intervalů.
+
 ## domain/money — Money + CurrencyCode
 
 ```kotlin

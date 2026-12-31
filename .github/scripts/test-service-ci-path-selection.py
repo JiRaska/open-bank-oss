@@ -23,6 +23,12 @@ cases=[('governance-reader',['openbank-libs/governance/agents.yaml'],'charter'),
  ('unknown-helper',['.github/scripts/check-tofu-image-pull-through-test-helper.py'],'empty'),
  ('gate-manifest',['.github/gates/gates.yaml','.github/scripts/check-remote-build-cache-write-scope.py'],'empty'),
  ('recipe-helper',['.github/scripts/service-ci-steps/build-test.sh'],'canary'),
+ ('arm-java',['.github/scripts/service-ci-steps/prepare-hosted-arm-java.sh'],'readers:openbank-context-service'),
+ ('arm-java-and-prewarm',['.github/scripts/service-ci-steps/prepare-hosted-arm-java.sh',
+                          '.github/scripts/service-ci-steps/prewarm-public-images.sh'],
+                         'readers:openbank-context-service,openbank-statement-service'),
+ ('arm-java-and-service',['.github/scripts/service-ci-steps/prepare-hosted-arm-java.sh',
+                          'openbank-account-service/src/main/kotlin/Account.kt'],'arm-account'),
  ('recipe-owner-export-mapper',['.github/scripts/owner-export-ownership.py'],'full'),
  ('recipe-selector',['.github/scripts/service-ci-select-modules.sh'],'full'),
  ('root-security-md',['SECURITY.md'],'empty'),
@@ -175,6 +181,7 @@ with tempfile.TemporaryDirectory(prefix='ob-selector-') as tmp:
    elif expected=='account-scoped':assert 'openbank-account-service' in selected and selected!=allmods,(event,name,sorted(selected))
    elif expected=='vmeta':assert selected==(set() if event=='pull_request' else allmods),(event,name,sorted(selected))
    elif expected=='referral-alert-reader':assert 'openbank-libs-runtime' in selected and selected!=allmods,(event,name,selected)
+   elif expected=='arm-account':assert {'openbank-account-service','openbank-context-service'}<=selected and selected!=allmods,(event,name,selected)
    elif expected=='canary':assert selected=={'openbank-libs'},(event,name,selected)
    elif expected.startswith('readers:'):assert selected==set(expected[8:].split(',')),(event,name,sorted(selected))
    else:assert 'openbank-account-service' in selected and 'openbank-libs-runtime' in selected and selected!=allmods,(event,name,selected)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/JiRaska/open-bank-oss/compare/card-processing-service-v0.8.1...card-processing-service-v0.8.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **card-processing:** fail closed when the issuer disconnects before headers ([#20775](https://github.com/JiRaska/open-bank-oss/issues/20775)) ([49efa76](https://github.com/JiRaska/open-bank-oss/commit/49efa766194982c12de10703d0bd64396e2a5bf4))
+
 ## [0.8.1](https://github.com/JiRaska/open-bank-oss/compare/card-processing-service-v0.8.0...card-processing-service-v0.8.1) (2026-12-23)
 
 
