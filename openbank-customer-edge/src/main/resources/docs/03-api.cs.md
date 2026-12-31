@@ -320,8 +320,9 @@ Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z 
 nese `truncated`) a `bookedAmount` každé kapsy z balance-service. Hodnota, kterou nelze přečíst, označí svou
 větev jako `UNAVAILABLE`, nikdy se nepočítá jako nula.
 
-lending-service vrací úvěry bez zbývající dlužné částky, jen s částkou původně půjčenou. Zákazník s úvěrem proto
-dostane větev `LOANS` jako `UNAVAILABLE` a `totals.complete` jako `false`, dokud ji lending-service nezveřejní.
+Úvěry se počítají částkou `outstandingPrincipal` z lending-service, v měně úvěru a bez úroků. Úvěr, na kterém
+zákazník nic nedluží, se neuvádí. Když lending-service částku neumí uvést, třeba u odepsaného úvěru, je větev
+`LOANS` `UNAVAILABLE` a `totals.complete` je `false`.
 
 ## Pohledávky firmy ve faktoringu
 

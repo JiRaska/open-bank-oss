@@ -379,8 +379,9 @@ The edge checks again on every call. If the result changed, the confirmation and
 branch `truncated`) and `bookedAmount` of every balance-service pocket. A figure that cannot be read makes its
 branch `UNAVAILABLE`, never zero.
 
-lending-service lists loans without an outstanding amount, only with the amount originally lent. A customer who
-has a loan therefore gets `LOANS` as `UNAVAILABLE` and `totals.complete` as `false` until it publishes one.
+Loans count with `outstandingPrincipal` from lending-service, in the loan's own currency and without interest. A
+loan that owes nothing is not listed. If lending-service cannot state the amount, as for a written-off loan,
+`LOANS` is `UNAVAILABLE` and `totals.complete` is `false`.
 
 ## Business factoring receivables
 
