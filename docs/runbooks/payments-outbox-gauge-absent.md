@@ -60,6 +60,7 @@ Same failure outside the payments namespace:
 | `LendingGaugeAbsent` | `openbank_outbox_backlog{service="lending"}` | `lending-service` (`lending`) | `LendingOutboxBacklogStuck` |
 | `LendingGaugeAbsent` | `openbank_lending_provisioning_unresolved_prior_days{service="lending"}` | `lending-service` (`lending`) | `LendingProvisioningPriorDayUnresolved` |
 | `LendingGaugeAbsent` | `openbank_lending_repayment_pending_oldest_age_seconds{service="lending"}` | `lending-service` (`lending`) | `LendingRepaymentPendingTooLong` |
+| `LendingGaugeAbsent` | `openbank_lending_exit_open_oldest_age_seconds{service="lending"}` | `lending-service` (`lending`) | `LendingExitOpenTooLong` |
 
 Query `/q/metrics` for the gauge. Beans: `BillingOutboxDeadLetterGauge` and
 `LendingOutboxBacklogGauge` register in `@PostConstruct` of a `@Startup` bean;

@@ -174,8 +174,9 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
 
     override fun postPreparedAccrual(
         posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
-    ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> =
-        if (posting.accountingDate in closedDays && posting.reference !in journals) {
+    ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> {
+        recordTaint(posting.reference)
+        return if (posting.accountingDate in closedDays && posting.reference !in journals) {
             Uni.createFrom().failure(
                 com.openbank.lending.application.port.out.AccountingDayClosedException(IllegalStateException("409")),
             )
@@ -188,11 +189,28 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
                 )
             }
         }
+    }
 
     /** Emulates ledger-service's `Idempotent-Replayed` header: a repeated reference is REPLAYED (#10904). */
     override fun postReportingReplay(
         posting: com.openbank.lending.application.port.out.LedgerPosting,
-    ): Uni<com.openbank.lending.application.port.out.LedgerPostResult> {
+    ): Uni<com.openbank.lending.application.port.out.LedgerPostResult> = postForReceipt(posting).map { it.result }
+
+    /** Per reference, whether each attempt arrived as synthetic: what the real client would send as a header. */
+    val taints: MutableMap<String, List<Boolean>> = java.util.concurrent.ConcurrentHashMap()
+
+    private fun recordTaint(reference: String) {
+        taints.merge(
+            reference,
+            listOf(com.openbank.libs.messaging.SyntheticTaintKafkaRail.currentlyTainted()),
+        ) { earlier, now -> earlier + now }
+    }
+
+    /** As ledger-service: a replay answers with the amount of the first journal. */
+    override fun postForReceipt(
+        posting: com.openbank.lending.application.port.out.LedgerPosting,
+    ): Uni<com.openbank.lending.application.port.out.LedgerReceipt> {
+        recordTaint(posting.reference)
         recorded += posting
         if (failOnce.remove(posting.reference)) {
             return Uni.createFrom().failure(IllegalStateException("injected ledger failure for ${posting.reference}"))
@@ -200,11 +218,14 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
         ledgerRefusal(posting)?.let { return Uni.createFrom().failure(it) }
         val first = journals.putIfAbsent(posting.reference, posting) == null
         return Uni.createFrom().item(
-            if (first) {
-                com.openbank.lending.application.port.out.LedgerPostResult.POSTED
-            } else {
-                com.openbank.lending.application.port.out.LedgerPostResult.REPLAYED
-            },
+            com.openbank.lending.application.port.out.LedgerReceipt(
+                if (first) {
+                    com.openbank.lending.application.port.out.LedgerPostResult.POSTED
+                } else {
+                    com.openbank.lending.application.port.out.LedgerPostResult.REPLAYED
+                },
+                journals.getValue(posting.reference).amount,
+            ),
         )
     }
 }
