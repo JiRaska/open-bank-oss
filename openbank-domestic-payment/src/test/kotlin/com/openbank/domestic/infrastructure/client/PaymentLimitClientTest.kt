@@ -11,6 +11,8 @@ import com.openbank.libs.domain.money.Money
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -63,6 +65,48 @@ class PaymentLimitClientTest {
             assertThat(client.release(payment)).isEqualTo(PaymentLimitSettlement.FAILED)
         }
     }
+
+    @Test
+    fun `only a 422 with its own code refuses a reservation`(): Unit = runBlocking {
+        val cases = mapOf(
+            (422 to "PAYMENT_LIMIT_PER_PAYMENT") to PaymentLimitAnswer.OVER_LIMIT,
+            (422 to "PAYMENT_LIMIT_PER_DAY") to PaymentLimitAnswer.OVER_LIMIT,
+            (422 to "PAYMENT_LIMIT_CURRENCY") to PaymentLimitAnswer.OTHER_CURRENCY,
+            (422 to "PAYMENT_LIMIT_NOT_CONFIGURED") to PaymentLimitAnswer.UNAVAILABLE,
+            (409 to "PAYMENT_LIMIT_PER_DAY") to PaymentLimitAnswer.UNAVAILABLE,
+        )
+        cases.forEach { (answer, expected) ->
+            every { http.reserve(account, paymentId.toString(), any()) } returns failure(answer.first, answer.second)
+            assertThat(client.reserve(payment)).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `only a 404 with its own code means there was nothing reserved`(): Unit = runBlocking {
+        val cases = mapOf(
+            (404 to "PAYMENT_LIMIT_RESERVATION_NOT_FOUND") to PaymentLimitSettlement.NONE,
+            (404 to "ACCOUNT_NOT_FOUND") to PaymentLimitSettlement.FAILED,
+            (409 to "PAYMENT_LIMIT_RESERVATION_NOT_FOUND") to PaymentLimitSettlement.FAILED,
+        )
+        cases.forEach { (answer, expected) ->
+            every { http.release(account, paymentId.toString(), paymentId) } returns
+                failure(answer.first, answer.second)
+            assertThat(client.release(payment)).isEqualTo(expected)
+        }
+    }
+
+    private fun failure(status: Int, code: String): Uni<PaymentLimitReservationDto> {
+        val response = mockk<Response>(relaxed = true)
+        every { response.status } returns status
+        every { response.readEntity(AccountErrorDto::class.java) } returns AccountErrorDto(code)
+        return Uni.createFrom().failure(Answered(response))
+    }
+
+    /**
+     * Only a Response constructor, so that coroutine stack trace recovery (on under test assertions) cannot
+     * rebuild the exception through another constructor and lose the answer.
+     */
+    private class Answered(response: Response) : WebApplicationException(response)
 
     private fun mismatches(expected: PaymentLimitReservationDto) = listOf(
         expected.copy(paymentId = UUID.randomUUID()),
