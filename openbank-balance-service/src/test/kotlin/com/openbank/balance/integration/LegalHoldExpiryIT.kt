@@ -9,6 +9,7 @@ import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
 import com.openbank.balance.application.port.out.DisbursementStatus
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.LedgerProjectionPort
+import com.openbank.balance.application.port.out.LegalOperator
 import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.application.usecase.LegalDebitCommand
 import com.openbank.balance.application.usecase.LegalDebitOutcome
@@ -113,9 +114,11 @@ class LegalHoldExpiryIT {
         assertThat(reserved(account)).isEqualByComparingTo("100")
 
         // The only other release is the legal workflow's distinct human maker and checker.
-        assertThat(await { release.request(remittance, "human-maker") }).isEqualTo(VoidOutcome.REQUESTED)
+        assertThat(await { release.request(remittance, LegalOperator("human-maker", "sub-human-maker")) })
+            .isEqualTo(VoidOutcome.REQUESTED)
         ledger.revocations[remittance] = LedgerPermitRevocation.REVOKED
-        assertThat(await { release.approve(remittance, "human-checker") }).isEqualTo(VoidOutcome.VOIDED)
+        assertThat(await { release.approve(remittance, LegalOperator("human-checker", "sub-human-checker")) })
+            .isEqualTo(VoidOutcome.VOIDED)
         assertThat(releasedAt(remittance)).isNotNull()
         assertThat(reserved(account)).isEqualByComparingTo("0")
         assertThat(status(remittance)).isEqualTo(DisbursementStatus.VOID.name)

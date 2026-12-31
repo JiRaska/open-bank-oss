@@ -130,16 +130,29 @@ interface LegalProceedingsRepository {
 /** Outcome of the maker-checker release of a PERMITTED disbursement whose permit expired unused. */
 enum class VoidOutcome { REQUESTED, VOIDED, NOT_ELIGIBLE, SAME_OPERATOR }
 
+/**
+ * The person asking for or approving a release: the [username] people read and the token [subject],
+ * which stays the same when an account is renamed. A null subject identifies nobody.
+ */
+data class LegalOperator(val username: String, val subject: String?) {
+    /** The same person when EITHER identifier matches. */
+    fun matches(other: LegalOperator): Boolean =
+        username == other.username || (subject != null && subject == other.subject)
+}
+
 /** The maker-checker release of a PERMITTED disbursement (ADR-0397). */
 interface LegalReleaseRepository {
-    /** Maker: records [operator] on a PERMITTED disbursement whose permit window ended before [now]. */
-    suspend fun requestVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+    /**
+     * Maker: records [operator] on a PERMITTED disbursement whose permit window ended before [now].
+     * A request stored without a subject cannot be approved, so it may be made once more.
+     */
+    suspend fun requestVoid(transactionId: UUID, operator: LegalOperator, now: java.time.Instant): VoidOutcome
 
     /** The maker of a pending release, if any. */
-    suspend fun voidRequester(transactionId: UUID): String?
+    suspend fun voidRequester(transactionId: UUID): LegalOperator?
 
-    /** Checker: PERMITTED -> VOID, only by an operator other than the maker. */
-    suspend fun approveVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+    /** Checker: PERMITTED -> VOID, only by an operator other than the maker, both with a subject. */
+    suspend fun approveVoid(transactionId: UUID, operator: LegalOperator, now: java.time.Instant): VoidOutcome
 }
 
 interface LegalFundsRepository {
