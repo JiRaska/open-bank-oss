@@ -55,6 +55,10 @@ class CustomerProfilesResource(
         val human = humanPartyId()
         val personal = upstream.get("$partyServiceUrl/api/v1/parties/$human", human.toString())
         val personalNode = (personal.entity as? String)?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }
+        val personalKyc = CustomerVerificationView.kycStatus(
+            personalNode?.path("status")?.asText(null),
+            personalNode?.path("kycStatus")?.asText(null),
+        )
         val accounts = upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$human", human.toString())
         val hasProducts = (accounts.entity as? String)?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }
             ?.let { n -> n.rows().size() > 0 }
@@ -68,6 +72,7 @@ class CustomerProfilesResource(
                 "legalName" to p["legalName"],
                 "status" to p["status"],
                 "kycStatus" to p["kycStatus"],
+                "nextStep" to CustomerVerificationView.nextStep(p["status"] as? String),
                 "registrationNumber" to p["registrationNumber"],
                 "registrationCountry" to p["registrationCountry"],
                 "legalForm" to p["legalForm"],
@@ -83,7 +88,8 @@ class CustomerProfilesResource(
                 "displayName" to personalNode?.path("legalName")?.asText(null),
                 "legalName" to personalNode?.path("legalName")?.asText(null),
                 "status" to personalNode?.path("status")?.asText(null),
-                "kycStatus" to personalNode?.path("kycStatus")?.asText(null),
+                "kycStatus" to personalKyc,
+                "nextStep" to CustomerVerificationView.nextStep(personalNode?.path("status")?.asText(null)),
                 "hasProducts" to hasProducts,
             ),
         ) + business

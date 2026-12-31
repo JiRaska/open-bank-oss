@@ -112,6 +112,8 @@ export const PERMISSIONS = {
   "factoring:view":             [ROLES.ADMIN, ROLES.OPERATOR, ROLES.CREDIT_RISK, ROLES.VIEWER],
   "factoring:operate":          [ROLES.ADMIN, ROLES.OPERATOR],
   "factoring:approve":          [ROLES.ADMIN, ROLES.CREDIT_RISK],
+  // Company 360 separately requires directory access. Do not combine independent grants into a broader role.
+  "factoring:company":          [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
@@ -387,6 +389,7 @@ export const PERMISSIONS = {
   "flaky-test-hunter:trigger": [ROLES.ADMIN],
   // System
   // General telemetry includes demo. Security evidence has a separate admin gate.
+  "jobs:view":                 [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.AUDITOR, ROLES.COMPLIANCE, ROLES.RISK],
   "system:view":              [ROLES.ADMIN, ROLES.OPERATOR, ROLES.DEMO],
   // MCP agent-service accepts only these human roles; keep demo out of the tool cockpit and
   // expose compliance's authorized read/execute path instead.
@@ -444,6 +447,7 @@ export const PERMISSIONS = {
 export type Permission = keyof typeof PERMISSIONS
 
 export function hasPermission(roles: string[], permission: Permission): boolean {
+  if (permission === 'jobs:view' && (roles.includes(ROLES.DEMO) || roles.includes(ROLES.API))) return false
   // Demo is a deny override, including sessions with additional realm or client roles.
   if (permission === 'security:view' || permission === 'keys:view' || permission === 'keys:expert'
     || permission === 'vulns:detail' || permission === 'posture-reports:view') {
@@ -557,13 +561,16 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['security:view', [
     '/security', '/api/security', '/system/inventory', '/api/sbom',
     '/docs/cluster', '/api/cluster/topology', '/docs/zero-trust', '/docs/threat-models',
+    // Control-tower joins authored controls with build-derived security posture.
+    '/docs/control-tower',
   ]],
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
+  ['jobs:view', ['/observability/scheduled-jobs', '/api/observability/scheduled-jobs']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system',
+    '/system', '/api/observability', '/api/prometheus', '/api/infra/lifecycle',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -595,6 +602,15 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
 
 /** True when the route guard admits at least one of the route's required permissions. */
 export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
+  // Demo keeps general system telemetry, but PromQL and the observability console
+  // can read security KPI series that /api/security/kpis denies.
+  if (roles.includes(ROLES.DEMO) && (
+    pathname === '/observability' || pathname.startsWith('/observability/')
+    || pathname === '/api/observability' || pathname.startsWith('/api/observability/')
+    || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
+  )) {
+    return false
+  }
   const permission = permissionForPath(pathname)
   if (!permission) return true
   const required = Array.isArray(permission) ? permission : [permission]

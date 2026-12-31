@@ -13,6 +13,9 @@
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
+import { hasPermission } from '@/lib/auth/roles'
 import { inCluster } from '@/lib/discovery'
 import { getLiveSnapshot, IMAGE_SAMPLE_MAX_AGE_MS } from '@/lib/live-platform-versions'
 
@@ -151,8 +154,13 @@ function daysUntil(iso: string): number {
 type Urgency = 'current' | 'patch-available' | 'major-available' | 'vulnerable' | 'eol-soon' | 'eol' | 'unknown'
 
 export async function GET() {
+  const access = await requireApiPermission('system:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  const roles = (await auth())?.user?.roles ?? []
+  const includeVulns = hasPermission(roles, 'security:view')
+
   const snap = await readJson<LifecycleSnapshot>('OPENBANK_INFRA_LIFECYCLE', 'infra-lifecycle.json')
-  const vulns = await readJson<VulnSnapshot>('OPENBANK_INFRA_VULNS', 'infra-vulns.json')
+  const vulns = includeVulns ? await readJson<VulnSnapshot>('OPENBANK_INFRA_VULNS', 'infra-vulns.json') : null
   if (!snap?.components?.length) {
     return NextResponse.json({ error: 'lifecycle snapshot unavailable' }, { status: 503 })
   }
@@ -283,7 +291,7 @@ export async function GET() {
     {
       schema: 'openbank.infra-lifecycle.view/v1',
       lifecycleGeneratedAt: snap.generatedAt ?? null,
-      vulnScannedAt: vulns?.scannedAt ?? null,
+      vulnScannedAt: includeVulns ? (vulns?.scannedAt ?? null) : null,
       probed: probeOn,
       components,
     },

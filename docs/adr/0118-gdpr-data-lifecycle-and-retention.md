@@ -113,6 +113,11 @@ Ledger and transaction records are never deleted by these jobs.
 `PartyResource`). It aggregates party-service PII directly and pulls kyc-service and
 card-issuance-service contributions via `GdprAggregationAdapter` (best-effort cross-service fan-out).
 
+The subject receives `PartySubjectExport`: their own data and what they supplied, each section an
+allowlist reviewed by the DPO. The aggregate above is the complete record for ROLE_ADMIN and ROLE_DPO on
+`POST /api/v1/parties/{id}/gdpr-export/full`, with a purpose, a case reference and the approval of a
+second ROLE_ADMIN or ROLE_DPO person, recorded before it is returned.
+
 ## Alternatives considered
 
 - **Physical deletion of party row.** Infeasible — FK references in ledger and transaction tables

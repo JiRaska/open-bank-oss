@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@/auth'
+import { hasPermission, ROLES } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +17,15 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const session = await auth()
+  if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  const roles = session.user.roles ?? []
+  // Demo keeps system:view telemetry pages, but arbitrary PromQL can read the
+  // security KPI series that /api/security/kpis now denies.
+  if (roles.includes(ROLES.DEMO) || !hasPermission(roles, 'system:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
+
   const { path: pathSegments } = await params
   const path = pathSegments.join('/')
   const search = req.nextUrl.search

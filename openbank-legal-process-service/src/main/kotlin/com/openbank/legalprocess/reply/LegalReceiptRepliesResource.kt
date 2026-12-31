@@ -34,7 +34,7 @@ internal class LegalReceiptRepliesResource(private val store: PostgresReplyStore
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.reply.draft", resource = "#id")
     fun create(@PathParam("id") id: UUID, request: CreateReplyRequest?): Response = http.handle {
-        val actor = http.actor(REPLY_DRAFT)
+        val actor = http.actor(REPLY_DRAFT, write = true)
         val body = request ?: throw BadRequestException()
         val override = body.recipientOverride?.let {
             RecipientOverride(it.databoxId ?: throw BadRequestException(), it.reason.orEmpty())
