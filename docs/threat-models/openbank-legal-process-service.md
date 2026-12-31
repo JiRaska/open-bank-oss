@@ -208,6 +208,9 @@ only: the append-only record cannot be completed, and refusing the receipt for e
 reply. Withdrawing a draft without a `sub` is decided by username too; it releases nothing. Admin elevation
 (ADR-0406) is unchanged: it compares the `sub` only, and the username there is display only.
 
+**Residual:** A person excluded by username only, because their restriction proposal was recorded without a `sub`,
+is not recognised after a rename; if they alone repeat their own step, a second person can complete it.
+
 V19 is additive. During the rollout an older replica leaves the new columns empty, and the newer one refuses
 to complete a decision on such a row. Until every replica runs this version, and after a rollback, the earlier
 version still compares usernames only. Refusals keep their codes; no new endpoint, role or network edge.
