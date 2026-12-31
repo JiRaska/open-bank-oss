@@ -276,6 +276,36 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a withdrawn draft leaves nothing behind and the new reply is judged by its own maker`() {
+        val second = actor("second-officer")
+        // The same with and without the first maker's sub.
+        listOf(true, false).forEach { identified ->
+            val first = draft()
+            if (!identified) {
+                withoutGuards(
+                    "legal_reply",
+                    "UPDATE legal_reply SET maker_sub = NULL WHERE reply_id = ?",
+                    first.replyId,
+                )
+            }
+            store.withdraw(first.replyId, officer, 0)
+            val again = store.create(first.receiptId, second, input(dueDate = first.dueDate.plusDays(1)), null)
+            assertEquals(first.dueDate.plusDays(1), again.dueDate)
+            assertTrue(again.contentSha256 != first.contentSha256)
+            refused(ReplyRefusal.MAKER_IS_CHECKER) { store.approve(again.replyId, second, 0, again.contentSha256) }
+            // The withdrawn draft itself can never be approved, and its digest approves nothing else.
+            refused(if (identified) ReplyRefusal.NOT_A_DRAFT else ReplyRefusal.MAKER_IS_CHECKER) {
+                store.approve(first.replyId, approver, 1, first.contentSha256)
+            }
+            refused(ReplyRefusal.CONTENT_CHANGED) { store.approve(again.replyId, officer, 0, first.contentSha256) }
+            assertEquals(
+                ReplyStatus.APPROVED,
+                store.approve(again.replyId, officer, 0, again.contentSha256).status,
+            )
+        }
+    }
+
+    @Test
     fun `a triage recorded without a sub counts as none until an identified person triages again`() {
         val reply = draft()
         withoutGuards(
