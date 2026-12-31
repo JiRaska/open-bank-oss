@@ -79,16 +79,13 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "sepaPayment.approval.read", resource = "")
     @Operation(summary = "Inspect an intact pending request as an independent staff checker")
-    suspend fun inspectApproval(@PathParam("id") id: String): Response {
-        return reviewedApprovals.inspect(id, identity)
-    }
+    suspend fun inspectApproval(@PathParam("id") id: String): Response = reviewedApprovals.inspect(id, identity)
 
     @PATCH
     @Path("/{id}/review")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "sepaPayment.approval.decide", resource = "#id")
     @Operation(summary = "Record a separate decision on a previously inspected request")
-    suspend fun reviewedDecision(@PathParam("id") id: String, request: ReviewedDisposition?): Response {
-        return reviewedApprovals.decide(id, request, identity)
-    }
+    suspend fun reviewedDecision(@PathParam("id") id: String, request: ReviewedDisposition?): Response =
+        reviewedApprovals.decide(id, request, identity)
 }
