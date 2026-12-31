@@ -302,8 +302,12 @@ spec:
                 #   01a2a84e-7261-7422-af37-7648dc121042: the canary party's SAVINGS account (CZK)
                 #   used by the product-as-code interest proof. Interest changes its amount, so
                 #   the amount is not asserted.
+                #   01a2cb38-2558-7320-aee4-add415becec6: the canary party's SAVINGS account (CZK)
+                #   for the sandbox billing cycle (BILLING_SCHEDULER_ACCOUNT_IDS in
+                #   billing-service.yaml). Interest and the account fee change its amount, so the
+                #   amount is not asserted.
                 - name: KNOWN_EXTRA_ACCOUNT_IDS
-                  value: "01a2a84e-7261-7422-af37-7648dc121042"
+                  value: "01a2a84e-7261-7422-af37-7648dc121042,01a2cb38-2558-7320-aee4-add415becec6"
                 # Runtime perf evidence for the test-intelligence matrix (mirrors
                 # cronjob-journey-public-edge.yaml). A remote-write failure does NOT fail
                 # the run — k6 still exits 0 — so the kube-state-metrics Job verdict stays
