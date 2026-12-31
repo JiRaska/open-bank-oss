@@ -76,7 +76,9 @@ class OperatorLifecycleTest {
 
     @Test
     fun `a vote alone is never a lifecycle receipt`() {
-        assertThrows<IllegalArgumentException> { LifecycleReceipt(UUID.randomUUID().toString(), ApprovalStatus.APPROVED) }
+        assertThrows<IllegalArgumentException> {
+            LifecycleReceipt(UUID.randomUUID().toString(), ApprovalStatus.APPROVED)
+        }
     }
 
     @Test
