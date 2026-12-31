@@ -158,10 +158,8 @@ spec:
               value: https://party-service.party.svc:8443
             - name: DOMESTIC_PAYMENT_SERVICE_URL
               value: https://domestic-payment.payments.svc:8443
-            - name: SEPA_PAYMENT_SERVICE_URL
-              value: http://sepa-payment.payments.svc:8115
-            - name: SEPA_INSTANT_SERVICE_URL
-              value: http://sepa-instant.payments.svc:8127
+            # No address for the SEPA services: they have no TLS listener yet, and the SEPA products
+            # stay off (OPENBANK_PSD2_SEPA_INITIATION_ENABLED) until they do.
             - name: QUARKUS_FLYWAY_MIGRATE_AT_START
               value: "true"
             # An older image can start on a schema that a newer version has extended. Safe only for an
