@@ -55,8 +55,7 @@ class TransactionClient(private val api: TransactionsApi) {
     fun reverse(
         transactionId: UUID,
         request: ReverseTransactionRequest,
-    ): Uni<TransactionCallOutcome<TransactionResponse>> =
-        reverse(transactionId, request, xApprovalId = null)
+    ): Uni<TransactionCallOutcome<TransactionResponse>> = reverse(transactionId, request, xApprovalId = null)
 
     /**
      * Submit once under the original identity. Only the maker can supply an approved id
@@ -66,12 +65,11 @@ class TransactionClient(private val api: TransactionsApi) {
         transactionId: UUID,
         request: ReverseTransactionRequest,
         xApprovalId: String?,
-    ): Uni<TransactionCallOutcome<TransactionResponse>> =
-        classify(
-            api.reverseTransaction(transactionId, request, xApprovalId = xApprovalId),
-            TransactionResponse::class.java,
-        )
-            .onItem().transform { requireCompleted(it) }
+    ): Uni<TransactionCallOutcome<TransactionResponse>> = classify(
+        api.reverseTransaction(transactionId, request, xApprovalId = xApprovalId),
+        TransactionResponse::class.java,
+    )
+        .onItem().transform { requireCompleted(it) }
 
     fun list(accountId: UUID, limit: Int, cursor: String?): Uni<TransactionCallOutcome<TransactionPage>> =
         classify(api.listTransactions(accountId, limit, cursor), TransactionPage::class.java)
