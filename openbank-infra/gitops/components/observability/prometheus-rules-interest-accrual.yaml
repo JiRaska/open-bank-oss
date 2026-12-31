@@ -70,11 +70,22 @@ spec:
               then re-run the business date; accrual is idempotent per account and day.
         # #20535: an ACTIVE CURRENT/SAVINGS account whose balance read failed is counted as
         # balance_unavailable and the ledger holds the day. One such account is already a
-        # broken opening invariant, so the threshold is any increment. The counter is created
-        # on the first failed unit, so absence means no unavailable balances.
+        # broken opening invariant, so the threshold is any increment. interest-service registers
+        # the series at zero at boot (InterestAccrualUnitMetrics), so increase() sees the first
+        # failure. The second arm is for a failure before the first scrape of a new process: its
+        # first sample is already above zero. A process younger than 2d with a non-zero counter
+        # has failed within 2d.
         - alert: InterestAccrualBalanceUnavailable
           expr: |
-            sum(increase(openbank_workflow_units_total{workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}[2d])) > 0
+            sum(
+              (increase(openbank_workflow_units_total{workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}[2d]) > 0)
+              or
+              (
+                (last_over_time(openbank_workflow_units_total{workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}[2d]) > 0)
+                and on (namespace, pod)
+                (time() - last_over_time(process_start_time_seconds[2d]) < 172800)
+              )
+            ) > 0
           for: 5m
           labels:
             severity: warning
@@ -83,7 +94,7 @@ spec:
             subject_period: 24h
             summary: "Interest accrual skipped accounts whose balance could not be read"
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#accrual-and-capitalization-liveness
-            absence: "not-applicable:the balance_unavailable unit counter is created only on a first failed read, so absence means no unavailable balances"
+            absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
             description: >-
               interest-service could not read the booked balance of at least one ACTIVE account
               in the last two days. The accrual for those accounts was skipped and the ledger
