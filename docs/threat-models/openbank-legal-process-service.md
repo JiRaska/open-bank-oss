@@ -200,12 +200,13 @@ Restricted requests always wait in it for a second administrator, in the sandbox
 | **S/E** A username change makes one person two, or hands a former username's rights to its next holder | Reply maker and approver, triager and maker, restriction proposer and confirmer are compared by the verified token `sub` as well as by username; either match is the same person. Withdrawing one's own draft grants, so there the `sub` decides. | `ReplyRulesTest`, `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
 | **E** A token or a stored step without a `sub` slips past the comparison | Refused, never compared by username alone. A caller without a `sub` cannot triage, draft, approve, propose or confirm. A step stored without a `sub` before V19 cannot be approved or confirmed: withdraw and redraft the reply, triage the receipt again, propose the next restriction revision. | `LegalReplyHttpTest`, `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
 | **T** A `sub` is changed after the fact, or the application check is bypassed | V19 CHECKs refuse equal subjects on both sides; the row guards freeze the maker's and proposer's `sub`. | `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
-| **I** A new identifier of staff is disclosed | The `sub` is stored only; it is in no API response, event or log. | `LegalReplyHttpTest` |
+| **I** A new identifier of staff is disclosed | The columns V19 adds are in no API response, event or log. The reply response is pinned by test; the other views list their fields explicitly. | `LegalReplyHttpTest` |
 
 **Accepted:** the newest triage is the one a reply relies on, so that one must name its person by `sub`. An older
 triage with neither a stored `sub` nor a `triager_sub` (V12) still excludes its person, but by username
 only: the append-only record cannot be completed, and refusing the receipt for ever would stop a statutory
-reply. Withdrawing a draft without a `sub` is decided by username too; it releases nothing.
+reply. Withdrawing a draft without a `sub` is decided by username too; it releases nothing. Admin elevation
+(ADR-0406) is unchanged: it compares the `sub` only, and the username there is display only.
 
 V19 is additive. During the rollout an older replica leaves the new columns empty, and the newer one refuses
 to complete a decision on such a row. Until every replica runs this version, and after a rollback, the earlier

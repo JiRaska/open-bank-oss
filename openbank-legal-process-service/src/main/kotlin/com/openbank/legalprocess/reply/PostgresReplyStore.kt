@@ -311,6 +311,8 @@ internal class PostgresReplyStore(
             val reply = visible(db, replyId, actor, lock = true)
             val maker = maker(db, replyId)
             ReplyRules.approver(maker, actor.person, actor.machine)
+            // The receipt lock comes first: the triagers compared here are those of the triage relied on.
+            val triage = classification(db, reply.receiptId, lock = "FOR SHARE")
             // Four eyes across triage too: no one who ever triaged this receipt makes or approves.
             val classifiers = classifiers(db, reply.receiptId)
             ReplyRules.triagedByIdentifiedPerson(classifiers)
@@ -326,8 +328,7 @@ internal class PostgresReplyStore(
             ReplyRules.scope(reply.legalBasis, reply.disclosedFields.toSet(), reply.restricted)
             // Triage may have changed since drafting: the basis must still be allowed and the reply
             // at least as restricted as the receipt now is.
-            val triage =
-                classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
+            if (triage == null) throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
             if (reply.legalBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
                 throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
             }
