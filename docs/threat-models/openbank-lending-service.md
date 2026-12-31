@@ -1343,13 +1343,16 @@ attempts left the older amounts booked.
 
 Residual: an exit the ledger keeps refusing stays open until the cause is fixed, and there is no manual
 override. While older pods run, one from before V43 debits the borrower before it is refused, and an old
-write-off or reschedule may post before it is refused, so settle and withdraw only once they are gone. Failed
+write-off or reschedule may post before it is refused, so do not settle, withdraw, write off or reschedule
+until the rollout is fully promoted. A canary abort brings the old version back, and it cannot finish an open
+exit. Failed
 attempts of the previous version left no record; V45 lists the ledger references to check. If one is retried
 unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
 the reference and counts it, but does not stop. Write-off and
 reschedule still compute their amounts inside the transaction that posts them. A withdrawal counts an
-accrual that has begun on the loan as recognized and is recorded at once, so the borrower's deadline does not
-depend on the ledger. The accrual is finished, always with real origin, before the withdrawal can complete.
+accrual that has begun on the loan as recognized and is recorded at once, so an unfinished
+accrual does not affect the borrower's deadline. A pending repayment still does: it refuses the withdrawal
+without a record (#20511). The accrual is finished, always with real origin, before the withdrawal can complete.
 An accrual that recognizes more interest than the days drawn earned is booked in full and not reversed,
 whether it was finished before the withdrawal or by it.
 
@@ -1365,6 +1368,13 @@ complete after the loan closed, because `complete()` does not re-check the freez
   settlement principal or compensation.
 - **Concurrency.** The open exit still refuses a new accrual. A retry or the recovery job
   finishes the same stored intent, then the same settlement references.
+- **Denial of service.** A settlement now also waits for the ledger to accept the begun accrual. While the
+  ledger refuses it, the settlement answers 503, the exit stays open and the loan stays frozen.
+  `LendingExitOpenTooLong` reports it; there is no manual override.
+
+Residual: the finished accrual debits Interest Receivable, but the settlement credits its whole amount to
+Loans Receivable, so the receivable stays open (#20510). An accrual completed before the settlement already
+did the same. Income is not booked twice.
 
 ## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
 
