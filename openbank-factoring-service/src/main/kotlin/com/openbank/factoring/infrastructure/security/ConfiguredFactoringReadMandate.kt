@@ -52,8 +52,9 @@ internal fun parseReadGrants(raw: String): List<FactoringReadGrant> = try {
     raw.split(',').map(String::trim).filter(String::isNotEmpty).map { entry ->
         val fields = entry.split(':').map(String::trim)
         require(fields.size == GRANT_FIELDS && fields.none(String::isEmpty)) { "Expected $GRANT_FIELDS fields" }
-        val (actor, business, facility, evidence) = fields
-        FactoringReadGrant(UUID.fromString(actor), UUID.fromString(business), facility, UUID.fromString(evidence))
+        val (actor, business) = fields.take(2).map(UUID::fromString)
+        val (facility, evidence) = fields.drop(2)
+        FactoringReadGrant(actor, business, facility, UUID.fromString(evidence))
             .also { require(it.actor != it.business) { "A company cannot act for itself" } }
     }
 } catch (_: IllegalArgumentException) {
