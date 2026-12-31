@@ -497,16 +497,25 @@ public final class com/openbank/libs/approval/web/LifecycleInboxEntry {
 }
 
 public final class com/openbank/libs/approval/web/LifecycleReceipt {
-	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)V
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/openbank/libs/approval/ApprovalStatus;
-	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
-	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public final fun component2 ()Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getApprovalId ()Ljava/lang/String;
-	public final fun getStatus ()Lcom/openbank/libs/approval/ApprovalStatus;
+	public final fun getStatus ()Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleReceiptStatus : java/lang/Enum {
+	public static final field EXECUTED Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public static final field PENDING Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public static final field REJECTED Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public static fun values ()[Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
 }
 
 public final class com/openbank/libs/approval/web/LifecycleReview {
@@ -694,6 +703,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun getHttpHeaders ()Ljakarta/enterprise/inject/Instance;
 	public final fun getIdentity ()Ljakarta/enterprise/inject/Instance;
 	public final fun getMetrics ()Ljakarta/enterprise/inject/Instance;
+	public final fun getNativeFourEyes ()Z
 	public final fun getPdp ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityContext ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityTelemetry ()Ljakarta/enterprise/inject/Instance;
@@ -706,6 +716,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setHttpHeaders (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setIdentity (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setMetrics (Ljakarta/enterprise/inject/Instance;)V
+	public final fun setNativeFourEyes (Z)V
 	public final fun setPdp (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityContext (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityTelemetry (Ljakarta/enterprise/inject/Instance;)V
@@ -787,6 +798,9 @@ public final class com/openbank/libs/authz/CustomerScope$Unscoped : com/openbank
 public final class com/openbank/libs/authz/FourEyesConsumption {
 	public fun <init> ()V
 	public final fun getConsumedApprovalId ()Ljava/lang/String;
+}
+
+public abstract interface annotation class com/openbank/libs/authz/IndependentLifecycleReview : java/lang/annotation/Annotation {
 }
 
 public final class com/openbank/libs/authz/OpaPolicyDecisionPointProducer {
