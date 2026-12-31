@@ -90,6 +90,11 @@ server-derived actor/correlation and reason; retries do not replace these values
 `return_first_received_at` / `return_resolved_at` pair measures pending-refund age independently
 of payment creation. These columns are not a new public payment status.
 
+When transaction-service answers a reversal with HTTP 202, the SEPA adapter stops its retry
+loop immediately. The approval is pending even if the body says `COMPLETED`. Keep the return
+unresolved and check the approval queue before reconciling. Never submit the reversal again to
+poll the queue or try to carry a staff approval in a service-account request.
+
 Reconcile against transaction-service using `sepa-reversal-<original-payment-id>` and the original
 transaction ID. Check the persisted reversal outcome before repeating the original return. Never
 create a new payment or reversal key to clear an uncertain outcome. A missing original transaction

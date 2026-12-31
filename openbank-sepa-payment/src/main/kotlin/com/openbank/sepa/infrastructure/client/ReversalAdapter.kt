@@ -6,6 +6,7 @@ package com.openbank.sepa.infrastructure.client
 
 import com.openbank.clients.transaction.TransactionCallOutcome
 import com.openbank.clients.transaction.TransactionClient
+import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.model.ReverseTransactionRequest
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
@@ -13,6 +14,7 @@ import com.openbank.sepa.application.port.out.ReversalUnavailableException
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -73,7 +75,13 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
         reason: String,
     ): ReversalOutcome {
         val request = ReverseTransactionRequest(idempotencyKey = idempotencyKey, reason = reason)
-        val outcome = transactions.reverse(transactionId, request).awaitSuspending()
+        val outcome = try {
+            transactions.reverse(transactionId, request).awaitSuspending()
+        } catch (ex: TransactionCompletionUncertainException) {
+            if (ex.status != Response.Status.ACCEPTED.statusCode) throw ex
+            // Translate inside the retry boundary. Another POST would create another vote.
+            throw ReversalUnavailableException("Unexpected HTTP 202 for reversal: independent approval pending", ex)
+        }
         val reversed = when (outcome) {
             is TransactionCallOutcome.HttpSuccess -> outcome
             TransactionCallOutcome.Conflict -> throw ReversalUnavailableException(

@@ -9,6 +9,7 @@ import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
@@ -74,5 +75,7 @@ class ReversalAdapterTest {
         answer(202)
         assertThat(reverseFails()).isInstanceOf(ReversalUnavailableException::class.java)
             .hasMessageContaining("Unexpected HTTP 202")
+            .hasCauseInstanceOf(TransactionCompletionUncertainException::class.java)
+        verify(exactly = 2) { client.reverseTransaction(original, any(), xApprovalId = null) }
     }
 }
