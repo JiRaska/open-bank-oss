@@ -127,6 +127,13 @@ BASELINE: dict[str, str] = {
     # Cadence it shares calendar words with.
     "openbank-treasury-service:ANNUAL,DAILY,MONTHLY,ONCE,QUARTERLY,SEMI_ANNUAL,WEEKLY":
         "ADR-0344 D1 — mis-pairing: a leg frequency (libs-finance Frequency names) vs the product IR Cadence.",
+    # Intentional closed subset (#20857). LifecycleReceipt rejects APPROVED in its
+    # constructor. A positive vote without the operation cannot be returned as success.
+    # OperatorLifecycleTest exercises this boundary for the shared account/card contract.
+    "openbank-account-service:EXECUTED,PENDING,REJECTED":
+        "#20857 — a lifecycle receipt can acknowledge a proposal, rejection or execution.",
+    "openbank-card-issuance-service:EXECUTED,PENDING,REJECTED":
+        "#20857 — the shared lifecycle receipt accepts no intermediate positive vote.",
     # NOT drift — a DELIBERATE SUBSET, kept baselined with the reason corrected (#5962). The
     # values are the `channel` of the app-interaction attribution response
     # (GET /api/v1/campaigns/interactions/{interactionRef}/attribution), which resolves ONLY an
