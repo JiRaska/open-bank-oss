@@ -81,6 +81,12 @@ synchronizaci katalogu z něj nelze určit.
 
 Flyway běží `migrate-at-start` s `connect-retries: 10` (interval 2s), takže pod při studeném startu počká na DB.
 
+## Alert na nedostupný zůstatek při akruaci
+
+`InterestAccrualBalanceUnavailable` se spustí při jakémkoli nárůstu počtu `balance_unavailable` u
+akruace za 2 dny (`openbank_workflow_units_total`). Služba tuto řadu registruje s nulou už při
+startu, takže Prometheus vidí i první chybu po restartu.
+
 ## Záznam kapitalizovaných úroků pro výpisy (ADR-0392)
 
 `openbank.interest.record-only-enabled` má výchozí hodnotu `false`. Po zapnutí zapisuje
