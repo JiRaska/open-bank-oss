@@ -32,8 +32,6 @@ private class RestStubLedgerPort : LedgerPostingPort {
 private class RestStubBorrowerCreditPort : BorrowerCreditPort {
     override fun credit(reference: String, borrowerAccountId: UUID, amount: Money): Uni<Unit> =
         Uni.createFrom().item(Unit)
-    override fun debit(reference: String, borrowerAccountId: UUID, amount: Money, description: String): Uni<Unit> =
-        Uni.createFrom().item(Unit)
 }
 
 private class JpaStubLoanEventEmitter : LoanEventEmitter {
@@ -302,7 +300,9 @@ class NoOpAdaptersRefuseRatherThanSucceedTest {
 
         assertThatThrownBy { port.credit("ref-c", account, amount).await().indefinitely() }
             .isInstanceOf(BorrowerCreditBackendNotConfiguredException::class.java)
-        assertThatThrownBy { port.debit("ref-d", account, amount).await().indefinitely() }
+        assertThatThrownBy {
+            port.debitOn("ref-d", account, amount, "d", java.time.LocalDate.EPOCH).await().indefinitely()
+        }
             .isInstanceOf(BorrowerCreditBackendNotConfiguredException::class.java)
     }
 }

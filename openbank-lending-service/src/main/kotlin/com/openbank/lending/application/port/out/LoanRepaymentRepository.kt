@@ -83,6 +83,21 @@ interface LoanRepaymentRepository {
     /** Rows changed: 1, or 0 when it was already complete. While it is open the loan row cannot change. */
     fun completeExit(loanId: LoanId, at: OffsetDateTime): Uni<Int>
 
+    /** Whether the borrower is known to have received the disbursed cash of [loanId]. */
+    fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean>
+
+    /**
+     * The account and attempt of the next cash debit of the open exit of [loanId]; binds [accountId] when
+     * none is bound yet. Null when the exit is no longer open. Commits before it returns.
+     */
+    fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?>
+
+    /**
+     * Spends [attempt] after a refused debit and puts the next recovery off to [nextRecoveryAt]. Rows
+     * changed: 0 when another caller already did.
+     */
+    fun refuseCashDebit(loanId: LoanId, attempt: Int, nextRecoveryAt: OffsetDateTime): Uni<Int>
+
     /** As [claimForRecovery], for open settlements and withdrawals. */
     fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>>
 
@@ -99,9 +114,15 @@ interface LoanRepaymentRepository {
     fun loansWithRepayments(loanIds: Collection<UUID>): Uni<Set<UUID>>
 
     companion object {
+        /** The pause after a refused withdrawal debit: each attempt stores a failed transaction. */
+        val REFUSED_DEBIT_DELAY: Duration = Duration.ofDays(1)
+
         /** How long a PENDING repayment is left to its caller, and the pause between two recoveries. */
         val RECOVERY_DELAY: Duration = Duration.ofMinutes(5)
     }
 }
+
+/** One debit request of a withdrawal: [attempt] is part of its reference. */
+data class CashDebit(val accountId: UUID, val attempt: Int)
 
 data class PendingRepayments(val count: Long, val oldestRequestedAt: OffsetDateTime?)

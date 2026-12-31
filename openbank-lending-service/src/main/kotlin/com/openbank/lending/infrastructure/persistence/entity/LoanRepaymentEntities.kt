@@ -192,4 +192,10 @@ class LoanExitEntity : PanacheEntityBase() {
 
     @Column(name = "completed_at")
     var completedAt: OffsetDateTime? = null
+
+    @Column(name = "cash_debit_account_id", columnDefinition = "uuid")
+    var cashDebitAccountId: UUID? = null
+
+    @Column(name = "cash_debit_attempt")
+    var cashDebitAttempt: Int = 0
 }

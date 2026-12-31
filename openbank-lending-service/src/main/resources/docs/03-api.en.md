@@ -188,6 +188,10 @@ before the first ledger posting. A 503 means they are committed and perhaps part
 request, or leave it to the recovery job: it books exactly the committed amounts, even when the quote has
 expired or the cooling-off window has closed since.
 
+A withdrawal also debits the principal and the day interest from the borrower's current account before it
+posts anything. While the account lacks cover the request answers 503; the recovery tries again a day later,
+and a repeated request tries at once.
+
 | Status | `error` | Meaning |
 |---|---|---|
 | 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Committed but not finished; repeat the request |

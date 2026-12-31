@@ -24,6 +24,8 @@ import com.openbank.lending.domain.model.LoanTerminationPolicy
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
+import com.openbank.lending.it.TestBorrowerAccountLookupPort
+import com.openbank.lending.it.TestBorrowerCreditPort
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
@@ -68,11 +70,14 @@ class TerminationServiceTest {
     private val clock = Clock.fixed(Instant.parse("2026-08-10T10:00:00Z"), ZoneOffset.UTC)
 
     private val receipts = InMemoryLoanRepayments()
+    private val borrowerAccounts = TestBorrowerAccountLookupPort()
+    private val borrowerCredit = TestBorrowerCreditPort()
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock,
         provisioning = provisioning,
     ).also {
         it.repayments = receipts
+        it.cash = WithdrawalCashCollector(receipts, borrowerAccounts, borrowerCredit, clock)
         it.accruals = InMemoryAccrualProgress {}
         it.meters = SimpleMeterRegistry()
     }

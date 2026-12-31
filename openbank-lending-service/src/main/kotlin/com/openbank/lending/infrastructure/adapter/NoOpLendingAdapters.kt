@@ -175,11 +175,6 @@ class NoOpBorrowerCreditPort : BorrowerCreditPort {
         return Uni.createFrom().failure(BorrowerCreditBackendNotConfiguredException("credit", reference))
     }
 
-    override fun debit(reference: String, borrowerAccountId: UUID, amount: Money, description: String): Uni<Unit> {
-        log.warnf("borrower-credit backend not configured: REFUSING debit %s ref=%s", amount, reference)
-        return Uni.createFrom().failure(BorrowerCreditBackendNotConfiguredException("debit", reference))
-    }
-
     // A missing backend is not a refusal by the bank's books: the outcome stays unknown and retryable.
     override fun debitOn(
         reference: String,
@@ -187,8 +182,10 @@ class NoOpBorrowerCreditPort : BorrowerCreditPort {
         amount: Money,
         description: String,
         valueDate: LocalDate,
-    ): Uni<BorrowerDebitOutcome> = debit(reference, borrowerAccountId, amount, description)
-        .map { error("the no-op backend never debits") }
+    ): Uni<BorrowerDebitOutcome> {
+        log.warnf("borrower-credit backend not configured: REFUSING debit %s ref=%s", amount, reference)
+        return Uni.createFrom().failure(BorrowerCreditBackendNotConfiguredException("debit", reference))
+    }
 }
 
 /**

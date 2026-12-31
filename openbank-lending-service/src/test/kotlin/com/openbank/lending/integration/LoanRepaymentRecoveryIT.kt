@@ -99,6 +99,12 @@ class LoanRepaymentRecoveryIT {
             loan,
         )
         update("UPDATE loan SET disbursed_at = now() - interval '5 days' WHERE id = ?", loan)
+        update(
+            "INSERT INTO lending_outbox(event_id, aggregate_id, event_type, payload, status, created_at, " +
+                "updated_at) VALUES (?, ?, 'loan.disbursed', '{}', 'SENT', now(), now())",
+            UUID.randomUUID(),
+            loan,
+        )
         ledger.failOnce += "withdraw-interest-$loan"
         given().contentType("application/json").post("/api/v1/lending/loans/$loan/withdrawal").then().statusCode(503)
         val interest = rows("SELECT charge_amount::text FROM loan_exit WHERE loan_id = ?", loan).single()

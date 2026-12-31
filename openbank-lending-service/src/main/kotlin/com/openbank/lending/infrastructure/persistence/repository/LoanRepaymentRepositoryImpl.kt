@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.persistence.repository
 
+import com.openbank.lending.application.port.out.CashDebit
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.AllocatedComponent
@@ -153,6 +154,26 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         s.createMutationQuery(COMPLETE_EXIT).setParameter("loan", loanId.value).setParameter("at", at).executeUpdate()
     }
 
+    override fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean> = sf.withSession { s ->
+        s.createNativeQuery(RECEIPT, java.lang.Long::class.java).setParameter("loan", loanId.value).singleResult
+    }.map { it.toLong() > 0 }
+
+    override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> = sf.withTransaction { s ->
+        s.createMutationQuery(BIND_CASH_ACCOUNT)
+            .setParameter("loan", loanId.value).setParameter("account", accountId).executeUpdate()
+            .flatMap { s.find(LoanExitEntity::class.java, loanId.value) }
+    }.map { row ->
+        row?.takeIf { it.completedAt == null }
+            ?.let { CashDebit(checkNotNull(it.cashDebitAccountId), it.cashDebitAttempt) }
+    }
+
+    override fun refuseCashDebit(loanId: LoanId, attempt: Int, nextRecoveryAt: OffsetDateTime): Uni<Int> =
+        sf.withTransaction { s ->
+            s.createMutationQuery(REFUSE_CASH_DEBIT)
+                .setParameter("loan", loanId.value).setParameter("attempt", attempt)
+                .setParameter("next", nextRecoveryAt).executeUpdate()
+        }
+
     override fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>> =
         sf.withTransaction { s ->
             s.createNativeQuery(CLAIM_EXITS, UUID::class.java)
@@ -234,6 +255,14 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         const val OPEN_EXIT = "FROM LoanExitEntity e WHERE e.loanId = :loan AND e.completedAt IS NULL"
         const val COMPLETE_EXIT = "UPDATE LoanExitEntity SET completedAt = :at " +
             "WHERE loanId = :loan AND completedAt IS NULL"
+        const val RECEIPT = "SELECT count(*) FROM loan_disbursement_receipt WHERE loan_id = :loan"
+        const val BIND_CASH_ACCOUNT = "UPDATE LoanExitEntity e " +
+            "SET e.cashDebitAccountId = coalesce(e.cashDebitAccountId, :account) " +
+            "WHERE e.loanId = :loan AND e.completedAt IS NULL"
+        const val REFUSE_CASH_DEBIT = "UPDATE LoanExitEntity e " +
+            "SET e.cashDebitAttempt = e.cashDebitAttempt + 1, e.cashDebitAccountId = null, " +
+            "e.nextRecoveryAt = :next " +
+            "WHERE e.loanId = :loan AND e.completedAt IS NULL AND e.cashDebitAttempt = :attempt"
         const val CLAIM_EXITS = """
             UPDATE loan_exit SET next_recovery_at = :next WHERE loan_id IN (
                 SELECT loan_id FROM loan_exit WHERE completed_at IS NULL AND next_recovery_at <= :now

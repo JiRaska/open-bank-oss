@@ -61,7 +61,7 @@ info:
   #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
   # 1.52.0 -> 1.53.0 (#20399): additive — 503 on settle and withdrawal, 409 on every termination
   #        operation while a settlement or withdrawal is unfinished.
-  version: 1.53.0
+  version: 1.53.1
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -944,8 +944,10 @@ paths:
       summary: Statutory withdrawal inside the pack's cooling-off window (ADR-0215 D4)
       description: >-
         The day interest and the cooling-off window are decided once and committed before anything is
-        posted. After a 503, repeat the request: it books the committed amounts and finishes, even after
-        the window has closed. Until then the loan refuses repayments and every other change.
+        posted. The outstanding principal and the day interest are then debited from the borrower's current
+        account, and the loan is unwound only after that debit is confirmed. After a 503, repeat the request:
+        it books the committed amounts and finishes, even after the window has closed. Until then the loan
+        refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
