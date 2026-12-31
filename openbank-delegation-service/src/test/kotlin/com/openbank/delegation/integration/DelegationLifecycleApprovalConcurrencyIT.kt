@@ -53,6 +53,37 @@ class DelegationLifecycleApprovalConcurrencyIT {
     }
 
     @Test
+    fun `an admitted human checker can inspect and bind a lifecycle decision to the exact reviewed proposal`() {
+        val gate = RestAssured.given().get("/api/v1/delegations/approvals/capabilities")
+        assertThat(gate.statusCode).isEqualTo(HTTP_OK)
+        assertThat(gate.jsonPath().getBoolean("mutationsEnabled")).isTrue()
+        assertThat(gate.jsonPath().getBoolean("reviewedDecision")).isTrue()
+        val seeded = seedApproval("maker")
+        val url = "/api/v1/delegations/approvals/${seeded.approvalId}/decision"
+
+        fun vote(maker: String, revision: Long) = RestAssured.given()
+            .contentType(ContentType.JSON)
+            .body(
+                """
+                {"approve":true,"reason":"checked",
+                 "reviewed":{"proposedBy":"$maker","expectedLifecycleRevision":$revision}}
+                """.trimIndent(),
+            )
+            .post(url)
+        assertThat(vote("different", 0).statusCode).isEqualTo(HTTP_CONFLICT)
+        assertThat(vote("maker", 1).statusCode).isEqualTo(HTTP_CONFLICT)
+        assertThat(text("select state from delegation_lifecycle_approvals where id = ?", seeded.approvalId))
+            .isEqualTo("PROPOSED")
+        val accepted = vote("maker", 0)
+        assertThat(accepted.statusCode).isEqualTo(HTTP_OK)
+        assertThat(accepted.jsonPath().getString("decidedBy")).isEqualTo("checker")
+        assertThat(accepted.jsonPath().getString("state")).isEqualTo("EXECUTED")
+        assertThat(vote("maker", 1).statusCode).isEqualTo(HTTP_CONFLICT)
+        assertThat(vote("maker", 0).statusCode).isEqualTo(HTTP_OK)
+        assertThat(scalar("select count(*) from delegation_outbox where aggregate_id = ?", seeded.grantId)).isEqualTo(1)
+    }
+
+    @Test
     fun `concurrent proposal retries create one durable row`() {
         val grantId = seedGrant()
         val requestKey = "it-${UUID.randomUUID()}"

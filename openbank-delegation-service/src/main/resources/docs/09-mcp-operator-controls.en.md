@@ -61,3 +61,25 @@ Every action writes an audit event with a closed reason code. The suspension is 
   without an independent review.
 - An unsuspend proposal is bound to the suspension revision it saw. If the client was suspended
   again in the meantime, the decision answers 409 and a new proposal is needed.
+
+### Lifecycle approval evidence and rollout state
+
+The human-only `GET /api/v1/delegations/approvals/capabilities` describes
+the existing default-off mutation switch and support for a reviewed decision.
+Discovery requires both flags and the existing domain grants. A missing,
+unavailable or disabled feature leaves list and immutable detail available
+under their normal authorization. The Admin grant detail page stays read-only.
+
+The service obtains the checker from the authenticated identity. A reviewed
+decision supplies the immutable proposal UUID, its observed maker and the
+grant lifecycle revision observed by the maker. Under the proposal lock the
+service checks both preconditions before either vote or an idempotent replay.
+The existing independent-checker rule also applies on rejection. Execution
+still requires the exact locked grant revision, a legal transition, and atomic
+storage of the grant, proposal and outbox record. The field is optional for
+existing callers. This protocol neither changes the deployment switch nor
+authorizes a client-side bulk operation. See ADR-0224 D7 and ADR-0230 D2.
+
+## MCP staff decision (#20857)
+
+The staff inbox uses the lifecycle approval ID. Recheck the delegation, operation, reason, maker and lifecycle revision. Independent disposition is available only when both the mutation switch and reviewed-decision capability are enabled. Keep the existing deployment defaults until rollout is authorized. A client-action vote cannot substitute for a lifecycle decision.

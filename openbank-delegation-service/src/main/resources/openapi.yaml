@@ -37,7 +37,8 @@ info:
   # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
   # 1.59.1 -> 1.60.0: reservation writes document the 403 a customer-acting caller without the header receives.
   # 1.60.0 -> 1.61.0: POST and PUT approval-groups document the 422 for an ineligible member (#19337).
-  version: 1.61.0
+  # 1.62.0: additive — human-only lifecycle gate read and optional reviewed proposal preconditions.
+  version: 1.62.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -1065,6 +1066,24 @@ paths:
               schema: { $ref: '#/components/schemas/DelegationLifecycleApprovalResponse' }
         '404': { description: Mutation capability is disabled, or the delegation does not exist }
         '409': { description: Request key reused for different content, or transition cannot start }
+  /api/v1/delegations/approvals/capabilities:
+    get:
+      tags: [Delegation lifecycle approvals]
+      summary: Read the lifecycle rollout state as a human operator
+      description: This read grants no write permission. Both booleans must be true before preparing a reviewed disposition.
+      operationId: delegationLifecycleCapabilities
+      responses:
+        '200':
+          description: Lifecycle mutation admission and reviewed decision support
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mutationsEnabled, reviewedDecision]
+                properties:
+                  mutationsEnabled: { type: boolean, default: false }
+                  reviewedDecision: { type: boolean }
+        '403': { description: A human operator or administrator is required }
   /api/v1/delegations/approvals/{approvalId}:
     get:
       tags: [Delegation lifecycle approvals]
@@ -1098,7 +1117,7 @@ paths:
               schema: { $ref: '#/components/schemas/DelegationLifecycleApprovalResponse' }
         '403': { description: Self-decision, non-human principal, or missing operator role }
         '404': { description: Mutation capability is disabled, or approval not found }
-        '409': { description: Approval execution unavailable, or conflicting terminal decision — a stale proposal predating the revision-safe lifecycle seam, a grant revision changed since proposal, or an illegal lifecycle transition }
+        '409': { description: Approval execution unavailable, or conflicting terminal decision — reviewed evidence differs, a stale proposal predating the revision-safe lifecycle seam, a grant revision changed since proposal, or an illegal lifecycle transition }
   /api/v1/delegations/check:
     post:
       tags: [Delegations]
@@ -4115,6 +4134,15 @@ components:
       type: object
       required: [approve, reason]
       properties:
+        reviewed:
+          type: object
+          description: |
+            Pin the maker and observed grant revision of the inspected immutable approval on
+            either outcome. The authenticated checker still comes exclusively from the caller.
+          required: [proposedBy, expectedLifecycleRevision]
+          properties:
+            proposedBy: { type: string, minLength: 1 }
+            expectedLifecycleRevision: { type: integer, format: int64, minimum: 0 }
         approve: { type: boolean }
         reason:
           type: string
