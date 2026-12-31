@@ -56,10 +56,11 @@ spec:
               value: clamav.party.svc
             - name: OPENBANK_MALWARE_SCANNER_PORT
               value: "3310"
-            # #16898: tax-id encryption, runbook 0038 step 3a. Every pod must be able to read a ciphertext before
-            # any pod writes one, so the mode changes in a later rollout of its own.
+            # #16898: tax-id encryption, runbook 0038 step 3b. `dual` writes the ciphertext next to the plaintext.
+            # The way back is this one value, `plaintext`: keep the address, the CA file and the index secret, or
+            # rows that are already sealed cannot be read.
             - name: PARTY_TAX_ID_STORAGE_MODE
-              value: plaintext
+              value: dual
             - name: PARTY_TAX_ID_OPENBAO_ADDRESS
               value: https://openbao.vault.svc:8203
             - name: PARTY_TAX_ID_OPENBAO_CA_FILE
