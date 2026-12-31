@@ -35,6 +35,14 @@ Schvalovatel pracuje ve své vlastní relaci. Další účet téhož člověka n
    oprávnění, limity, podpisy a kontrola aktuálního stavu. Zkrácené nebo
    skryté podklady se tímto postupem schválit nedají.
 
+Při zmrazení přímo v **Účty → Detail účtu** odpověď HTTP 202 zobrazí ID
+návrhu a uzamkne důvod. Vložení návrhu ještě nezmrazí účet. Ponechte stránku
+otevřenou. Po ověření souhlasu jiné osoby použijte **Po schválení znovu odeslat
+stejnou žádost**. Příkaz odešle původní zadavatel se stejným obsahem a ID
+z odpovědi služby. Pokud obdržíte nové ID, čeká na vlastní kontrolu. Po ztrátě
+spojení nejprve ověřte stav účtu a návrhu. Zavřením formuláře se návrh ve službě
+neruší. Změna operátora, účtu nebo obnovení stránky zahodí místní podklady.
+
 ## English
 
 Open **System → Agent → Operations under my identity** and refresh the available
@@ -71,6 +79,15 @@ A separate account for the same person cannot provide independent review.
   maker and exact command. An MCP request cannot toggle enforcement. Review
   the full evidence and keep the original reference for reconciliation.
   ADR-0224 D7 describes channel restrictions.
+
+For **Accounts → Account detail → Freeze account**, HTTP 202 displays the
+proposal ID and locks the reason. The freeze is pending. Keep the page open.
+After verifying another person's approval, select **Resubmit the same request
+after approval**. The maker sends the same body with the service-issued ID.
+A new reference requires its own independent review. After a lost response,
+reconcile the account and proposal first. Closing the form leaves the proposal
+on the service. Switching operators or accounts or refreshing clears the local
+request.
 
 | Zdroj / Source | Akce / Action | Nástroj / Tool |
 |---|---|---|
