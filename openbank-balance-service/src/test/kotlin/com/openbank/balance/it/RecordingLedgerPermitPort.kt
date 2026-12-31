@@ -30,10 +30,15 @@ class RecordingLedgerPermitPort : LedgerPermitPort {
     /** What the ledger answers to a revocation; OPEN (fail closed) unless a test says otherwise. */
     val revocations = java.util.concurrent.ConcurrentHashMap<UUID, LedgerPermitRevocation>()
 
+    /** Every transaction whose permit the service asked to revoke. */
+    val revokeRequests = CopyOnWriteArrayList<UUID>()
+
     override suspend fun accountRevision(accountId: UUID): Long = REVISION
 
-    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation =
-        revocations[transactionId] ?: LedgerPermitRevocation.OPEN
+    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation {
+        revokeRequests += transactionId
+        return revocations[transactionId] ?: LedgerPermitRevocation.OPEN
+    }
 
     override suspend fun issue(request: PermitRequest): Boolean {
         if (refuse) return false
