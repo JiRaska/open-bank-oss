@@ -25,6 +25,7 @@ tags:
 paths:
   /api/v1/consents:
     post:
+      x-four-eyes-action: "consent.grant"
       tags: [Consents]
       summary: Create a consent
       description: >-
@@ -37,6 +38,14 @@ paths:
         first request is still executing is refused with 409 IDEMPOTENCY_REQUEST_IN_PROGRESS.
       operationId: createConsent
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - name: X-Request-ID
           in: header
           required: false
@@ -50,6 +59,19 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateConsentRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '201':
           description: Consent created
           content:
@@ -87,12 +109,34 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
+      x-four-eyes-action: "consent.revoke"
       tags: [Consents]
       summary: Revoke a consent
       operationId: revokeConsent
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/consentId'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '204':
           description: Consent revoked
         '403':
