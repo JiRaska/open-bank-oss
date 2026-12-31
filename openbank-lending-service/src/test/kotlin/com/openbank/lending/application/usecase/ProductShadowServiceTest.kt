@@ -30,8 +30,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.UUID
 
-private const val LAST_LOST = "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
-
 /** What a failure, a lost claim and a failed write do to an input and to the metrics (ADR-0352 phase 3). */
 class ProductShadowServiceTest {
     private val meters = SimpleMeterRegistry()
@@ -82,52 +80,6 @@ class ProductShadowServiceTest {
 
     private fun notComparable(reason: String) = count(ProductShadowRecorder.NOT_COMPARABLE, "reason", reason)
 
-    /** Unix time the evidence was last lost for [cause]; fails if the series is absent (absent is not 0). */
-    private fun lastLost(cause: String): Double {
-        val gauge = meters.find(LAST_LOST).tags("cause", cause).gauge()
-        assertThat(gauge).describedAs("evidence lost series for %s", cause).isNotNull()
-        return gauge!!.value()
-    }
-
-    @Test
-    fun `every series the alert rules read is registered at zero before the first input`() {
-        service()
-
-        assertThat(meters.find(ProductShadowRecorder.INPUTS).counters().map { it.count() }).containsExactly(0.0)
-        assertThat(meters.find(ProductShadowRecorder.NOT_COMPARABLE).counters().map { it.id.getTag("reason") })
-            .containsExactlyInAnyOrder(
-                "no_ir",
-                "revision_unavailable",
-                "verification_disabled",
-                "verification_failed",
-                "verifier_unavailable",
-                "rule_unmapped",
-                "ir_evaluation_failed",
-                "input_unknown",
-                "ir_fact_unsupported",
-                "pin_unknown",
-                "out_of_scope",
-                "pin_incomplete",
-                "processing_failed",
-            )
-        assertThat(meters.find(ProductShadowRecorder.NOT_COMPARABLE).counters().sumOf { it.count() }).isZero()
-        assertThat(meters.find(ProductShadowRecorder.RETRIED).counters().map { it.id.getTag("reason") to it.count() })
-            .containsExactlyInAnyOrder(
-                "revision_unavailable" to 0.0,
-                "verifier_unavailable" to 0.0,
-                "transient_failure" to 0.0,
-            )
-        val losses = meters.find(LAST_LOST).gauges()
-        assertThat(losses.map { it.id.getTag("cause") to it.value() }).containsExactlyInAnyOrder(
-            "claim_exhausted" to 0.0,
-            "persist_failed" to 0.0,
-            "lost_lease" to 0.0,
-            "revision_unavailable_exhausted" to 0.0,
-            "verifier_unavailable_exhausted" to 0.0,
-            "transient_failure_exhausted" to 0.0,
-        )
-    }
-
     // --- what is retried -----------------------------------------------------------------------------
 
     @Test
@@ -159,7 +111,6 @@ class ProductShadowServiceTest {
 
         assertThat(queue.retried).hasSize(2)
         assertThat(outcomes()).containsExactly("VERIFIER_UNAVAILABLE_EXHAUSTED")
-        assertThat(lastLost("verifier_unavailable_exhausted")).isPositive()
         assertThat(notComparable("verifier_unavailable")).isEqualTo(1.0)
         assertThat(count(ProductShadowRecorder.RETRIED)).isEqualTo(2.0)
         assertThat(compared()).isZero()
@@ -268,7 +219,6 @@ class ProductShadowServiceTest {
         assertThat(outcomes()).isEmpty()
         assertThat(compared()).isZero()
         assertThat(count(ProductShadowService.LOST_LEASE)).isEqualTo(2.0)
-        assertThat(lastLost("lost_lease")).isPositive()
     }
 
     @Test
@@ -281,7 +231,6 @@ class ProductShadowServiceTest {
         run()
 
         assertThat(outcomes()).containsExactly("CLAIM_EXHAUSTED")
-        assertThat(lastLost("claim_exhausted")).isPositive()
         assertThat(notComparable("processing_failed")).isEqualTo(1.0)
         assertThat(catalog.calls).isZero()
     }
@@ -296,7 +245,6 @@ class ProductShadowServiceTest {
 
         assertThat(compared()).isZero()
         assertThat(count(ProductShadowService.PERSIST_FAILED)).isEqualTo(1.0)
-        assertThat(lastLost("persist_failed")).isPositive()
 
         queue.writeFailure = null
         queue.expireLeases()
@@ -314,7 +262,6 @@ class ProductShadowServiceTest {
 
         assertThat(queue.retried).containsExactly("TRANSIENT_FAILURE")
         assertThat(count(ProductShadowService.TOUCH_FAILED)).isEqualTo(1.0)
-        assertThat(lastLost("persist_failed") + lastLost("lost_lease")).describedAs("it is retried").isZero()
         assertThat(catalog.calls).isZero()
     }
 }

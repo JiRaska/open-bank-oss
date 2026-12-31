@@ -166,10 +166,6 @@ Series (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `openbank_product_shadow_completed_total{outcome}` counts every finished queue row once (inputs reconcile
   with it); `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written (the
   lease reclaims them with one more attempt). Completed rows are purged after `retention-days` (90).
-- Alert `ProductShadowEvidenceLost`: a row ended `_EXHAUSTED` after 12 attempts, so that opening has no verdict.
-  Alert `ProductShadowOutcomeNotWritten`: a row could not be written or its claim was lost, and the process
-  still runs 15 minutes later. `ProductShadowStalled` can also mean that every attempt fails as
-  `TRANSIENT_FAILURE`, not only that the scheduler is dead.
 - `openbank_product_shadow_verifier_config_failed_total` above zero: verification is misconfigured (unknown
   mode, `hmac` in production, missing secret, unreadable CA file). The service still boots and openings are
   unaffected, but the shadow compares nothing until the configuration is fixed.
