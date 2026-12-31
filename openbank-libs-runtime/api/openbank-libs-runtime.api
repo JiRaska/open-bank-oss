@@ -497,25 +497,16 @@ public final class com/openbank/libs/approval/web/LifecycleInboxEntry {
 }
 
 public final class com/openbank/libs/approval/web/LifecycleReceipt {
-	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;)V
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
-	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
-	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public final fun component2 ()Lcom/openbank/libs/approval/ApprovalStatus;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getApprovalId ()Ljava/lang/String;
-	public final fun getStatus ()Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
+	public final fun getStatus ()Lcom/openbank/libs/approval/ApprovalStatus;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/openbank/libs/approval/web/LifecycleReceiptStatus : java/lang/Enum {
-	public static final field EXECUTED Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
-	public static final field PENDING Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
-	public static final field REJECTED Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
-	public static fun values ()[Lcom/openbank/libs/approval/web/LifecycleReceiptStatus;
 }
 
 public final class com/openbank/libs/approval/web/LifecycleReview {

@@ -28,10 +28,13 @@ data class LifecycleState(val revision: String, val status: String, val target: 
 data class LifecycleDraft(val reason: String, val revision: String)
 data class LifecycleDecision(val approve: Boolean?, val fingerprint: String)
 
-// APPROVED is an internal step. The caller only receives success after execution.
-enum class LifecycleReceiptStatus { PENDING, REJECTED, EXECUTED }
+/** A positive vote is internal until the native transition has executed (#20857). */
+data class LifecycleReceipt(val approvalId: String, val status: ApprovalStatus) {
+    init {
+        require(status == ApprovalStatus.PENDING || status == ApprovalStatus.REJECTED || status == ApprovalStatus.EXECUTED)
+    }
+}
 
-data class LifecycleReceipt(val approvalId: String, val status: LifecycleReceiptStatus)
 data class LifecycleInboxEntry(val approvalId: String, val resourceId: String, val action: String)
 
 data class LifecycleReview(
@@ -103,7 +106,7 @@ class OperatorLifecycle(
         if (pending.requestFingerprint != binding.fingerprint || pending.summary != binding.summary) {
             conflict()
         }
-        return LifecycleReceipt(pending.id, LifecycleReceiptStatus.PENDING)
+        return LifecycleReceipt(pending.id, ApprovalStatus.PENDING)
     }
 
     suspend fun review(action: String, target: UUID, approvalId: String): LifecycleReview {
@@ -156,13 +159,13 @@ class OperatorLifecycle(
         }
         val verdict = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
         validateReceipt(voted, latest, checker, verdict)
-        if (!approve) return LifecycleReceipt(id, LifecycleReceiptStatus.REJECTED)
+        if (!approve) return LifecycleReceipt(id, ApprovalStatus.REJECTED)
         // Redis and the aggregate DB are distinct stores. Claim once before dispatch. A failed
         // or ambiguous command is never replayed. Only a successful use case yields EXECUTED here.
         val claimed = guarded { store.markExecuted(id) }
         validateReceipt(claimed, latest, checker, ApprovalStatus.EXECUTED)
         apply(actor.subject)
-        return LifecycleReceipt(id, LifecycleReceiptStatus.EXECUTED)
+        return LifecycleReceipt(id, ApprovalStatus.EXECUTED)
     }
 
     private fun validateReceipt(
