@@ -31,7 +31,7 @@ data class LifecycleDecision(val approve: Boolean?, val fingerprint: String)
 /** A positive vote is internal until the native transition has executed (#20857). */
 data class LifecycleReceipt(val approvalId: String, val status: ApprovalStatus) {
     init {
-        require(status == ApprovalStatus.PENDING || status == ApprovalStatus.REJECTED || status == ApprovalStatus.EXECUTED)
+        require(status in setOf(ApprovalStatus.PENDING, ApprovalStatus.REJECTED, ApprovalStatus.EXECUTED))
     }
 }
 
