@@ -69,6 +69,9 @@ class PaymentHeldConsumerTest {
     private fun swiftHeld(overrides: Map<String, Any?> = emptyMap()) =
         held(mapOf("rail" to "SWIFT", "caseKey" to "payment-hold:swift:$paymentId") + overrides)
 
+    private fun sepaHeld(overrides: Map<String, Any?> = emptyMap()) =
+        held(mapOf("rail" to "SEPA", "caseKey" to "payment-hold:sepa:$paymentId") + overrides)
+
     private fun opened() {
         coEvery { cases.createCase(capture(command)) } returns mockk<AmlCase>(relaxed = true)
     }
@@ -253,16 +256,30 @@ class PaymentHeldConsumerTest {
         opened()
         consume(swiftHeld(), SWIFT_TOPIC)
         assertThat(command.captured.idempotencyKey).isEqualTo("payment-hold:swift:$paymentId")
+        consume(sepaHeld(), SEPA_TOPIC)
+        assertThat(command.captured.idempotencyKey).isEqualTo("payment-hold:sepa:$paymentId")
 
         for ((payload, topic) in listOf(
             swiftHeld() to DOMESTIC_TOPIC,
             held() to SWIFT_TOPIC,
+            sepaHeld() to SWIFT_TOPIC,
+            sepaHeld() to DOMESTIC_TOPIC,
+            swiftHeld() to SEPA_TOPIC,
+            held() to SEPA_TOPIC,
             held() to "openbank.unknown.events",
         )) {
             assertThatThrownBy { runBlocking { consume(payload, topic) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
-        coVerify(exactly = 1) { cases.createCase(any()) }
+        coVerify(exactly = 2) { cases.createCase(any()) }
+    }
+
+    @Test
+    fun `a status change on the SEPA topic opens no case`(): Unit = runBlocking {
+        consume("""{"paymentId":"$paymentId","previousStatus":"RECEIVED","newStatus":"VALIDATED"}""", SEPA_TOPIC)
+
+        assertThat(outcome("ignored")).isEqualTo(1.0)
+        coVerify(exactly = 0) { cases.createCase(any()) }
     }
 
     @Test
@@ -273,6 +290,9 @@ class PaymentHeldConsumerTest {
 
         consume(swiftHeld(mapOf("initiatedBy" to "edge", "initiatorPersonId" to null)), SWIFT_TOPIC)
         assertThat(command.captured.paymentInitiator).isEqualTo(PaymentInitiator("edge", null))
+
+        consume(sepaHeld(mapOf("initiatedBy" to "bob", "initiatorPersonId" to "staff-b")), SEPA_TOPIC)
+        assertThat(command.captured.paymentInitiator).isEqualTo(PaymentInitiator("bob", "staff-b"))
 
         consume(held())
         assertThat(command.captured.paymentInitiator).isNull()
@@ -300,5 +320,6 @@ class PaymentHeldConsumerTest {
     private companion object {
         const val DOMESTIC_TOPIC = "openbank.domestic.payment.events"
         const val SWIFT_TOPIC = "openbank.payments.swift.event"
+        const val SEPA_TOPIC = "openbank.sepa.payment.events"
     }
 }
