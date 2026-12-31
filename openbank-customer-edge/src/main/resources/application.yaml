@@ -193,6 +193,11 @@ openbank:
     payee-verification:
       enforce: ${PAYEE_VERIFICATION_ENFORCE:false}
       timeout-ms: ${PAYEE_VERIFICATION_TIMEOUT_MS:4000}
+    # SCA on standing orders and direct-debit mandates that are created directly, i.e. not held for
+    # co-signatures (#15759). Needs customer app v0.40.0 or later. Off, the edge only counts, in
+    # openbank_edge_recurring_sca_total. Flip per environment in GitOps.
+    recurring-sca:
+      enforce: ${RECURRING_SCA_ENFORCE:false}
     # Draft storage stays inaccessible to customers until the signed batch release path is reviewed.
     business-payment-batches:
       enabled: ${BUSINESS_PAYMENT_BATCHES_ENABLED:false}

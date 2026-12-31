@@ -218,6 +218,22 @@ Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvád
 
 `EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.
 
+## Podpis opakovaných pokynů (#15759)
+
+`RECURRING_SCA_ENFORCE` (výchozí `false`) zapne u přímo zakládaných trvalých příkazů a souhlasů s inkasem povinný podpis
+zákazníka. Aplikace jej umí od verze v0.40.0, starší ukáže neúspěšné založení. Před zapnutím si přečtěte
+`openbank_edge_recurring_sca_total` podle `operation` a `outcome`:
+
+| Výsledek | Význam |
+|---|---|
+| `would_refuse` | vypnuto, výzva nepřišla |
+| `challenge_not_checked` | vypnuto, výzva přišla a nespotřebovala se |
+| `authorised`, `refused` | zapnuto |
+
+I současná aplikace posílá první požadavek bez výzvy, takže `would_refuse` ukazuje objem, ne počet starých aplikací.
+Po zapnutí přidá současná aplikace na každý pokyn jedno `refused` a jedno `authorised`. Výrazně více `refused` než
+`authorised` znamená zákazníky, kteří pokyn nedokončí. Vypnutí vrátí původní chování.
+
 ## Zvýšení minimální verze aplikace
 
 Hodnoty pro `GET /customer/v1/app/version-policy` jsou proměnné prostředí kontejneru `customer-edge` v `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. Všechny jsou volitelné. Pro druhou platformu je místo `IOS` v názvu `ANDROID`.

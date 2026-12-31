@@ -85,7 +85,9 @@ info:
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
   # 1.116.0 -> 1.117.0: additive — the access log lists neutral categories; the Art. 15 export
   # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
-  version: 1.117.0
+  # 1.117.0 -> 1.118.0 (#15759): additive — when X-SCA-Challenge-Id is needed on POST /standing-orders
+  # and /sdd/mandates, and the 403 codes SCA_REQUIRED and SCA_REJECTED there.
+  version: 1.118.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -3611,8 +3613,11 @@ paths:
           in: header
           required: false
           description: >-
-            Required only when the company's signing policy holds the instruction (#10281): the
-            initiator's consumed PAYMENT_INITIATION challenge is the first signature.
+            The caller's approved PAYMENT_INITIATION challenge over this instruction. Send it after a
+            403 SCA_REQUIRED. A standing order links amount (in major units), currency and creditorIban;
+            a mandate links only its creditorIdentifier, as the creditor. It is spent once. Needed when
+            the company's signing policy holds the instruction (#10281), where it is the first
+            signature, and for a directly created one where the environment requires it (#15759).
           schema: {type: string, format: uuid}
         - {name: Idempotency-Key, in: header, required: false, schema: {type: string}, description: Synthesized by the edge when absent}
       requestBody:
@@ -3677,7 +3682,9 @@ paths:
             X-Edge-Features:
               description: The edge's live feature flags (see the list operation); also sent on refusals.
               schema: {type: string, example: 'standingorders.replace'}
-          description: Debit account does not belong to caller, or SCA missing/rejected on a held order
+          description: >-
+            Debit account does not belong to caller, or SCA is missing (code SCA_REQUIRED) or does not
+            cover this order (code SCA_REJECTED)
         '501':
           description: >-
             `replacesStandingOrderId` sent while `standingorders.replace` is not live in this build
@@ -4782,8 +4789,11 @@ paths:
           in: header
           required: false
           description: >-
-            Required only when the company's signing policy holds the instruction (#10281): the
-            initiator's consumed PAYMENT_INITIATION challenge is the first signature.
+            The caller's approved PAYMENT_INITIATION challenge over this instruction. Send it after a
+            403 SCA_REQUIRED. A standing order links amount (in major units), currency and creditorIban;
+            a mandate links only its creditorIdentifier, as the creditor. It is spent once. Needed when
+            the company's signing policy holds the instruction (#10281), where it is the first
+            signature, and for a directly created one where the environment requires it (#15759).
           schema: {type: string, format: uuid}
       requestBody:
         required: true
@@ -4813,7 +4823,9 @@ paths:
         '400':
           description: Missing accountId/creditorName/creditorIdentifier, or unresolvable debtor IBAN
         '403':
-          description: Account does not belong to caller, or SCA missing/rejected on a held mandate
+          description: >-
+            Account does not belong to caller, or SCA is missing (code SCA_REQUIRED) or does not cover
+            this mandate (code SCA_REJECTED)
         '503':
           description: >-
             Under X-Acting-For only: the company's signing policy could not be evaluated, so the

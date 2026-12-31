@@ -373,6 +373,21 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
 `not_verifiable` and `unavailable` never mean that the name matches.
 
+## Signing a standing order or a direct-debit mandate (#15759)
+
+With `openbank.edge.recurring-sca.enforce` on (default off), `POST /standing-orders` and `POST /sdd/mandates` need the
+customer's signature also when the instruction is created directly: for a person, and for a company that needs one
+signature. A replacement (`replacesStandingOrderId`) is signed like a new order.
+
+1. Send the request. `403 SCA_REQUIRED` means that nothing was created.
+2. Raise a PAYMENT_INITIATION challenge. For an order it covers the amount in major units (`1500.00`), the currency and
+   the creditor IBAN. For a mandate it covers only the creditor identifier.
+3. Repeat the request with `X-SCA-Challenge-Id`. `403 SCA_REJECTED` means the challenge belongs to someone else, covers
+   something else, or was already used.
+
+A challenge is spent once. If the answer to step 3 was lost, load the list first. For an order, sign again and keep the
+same `Idempotency-Key`: the original order is returned. A mandate has no such key.
+
 ## Business factoring receivables
 
 Access is closed until the bank verifies the seller relationship and grants

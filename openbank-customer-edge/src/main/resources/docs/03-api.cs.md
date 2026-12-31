@@ -314,6 +314,21 @@ v odpověď „žádný příjemce pro toto číslo“.
 
 Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).
 
+## Podpis trvalého příkazu a souhlasu s inkasem (#15759)
+
+Se zapnutým `openbank.edge.recurring-sca.enforce` (výchozí stav vypnuto) vyžadují `POST /standing-orders` a
+`POST /sdd/mandates` podpis zákazníka i tehdy, když se pokyn zakládá přímo: u fyzické osoby a u firmy, které stačí
+jeden podpis. Náhrada příkazu (`replacesStandingOrderId`) se podepisuje jako nový příkaz.
+
+1. Pošlete požadavek. `403 SCA_REQUIRED` znamená, že nic nevzniklo.
+2. Založte výzvu PAYMENT_INITIATION. U příkazu kryje částku v hlavních jednotkách (`1500.00`), měnu a IBAN příjemce,
+   u souhlasu s inkasem jen identifikátor příjemce.
+3. Zopakujte požadavek s `X-SCA-Challenge-Id`. `403 SCA_REJECTED` znamená, že výzva patří někomu jinému, kryje něco
+   jiného, nebo už byla použita.
+
+Výzva platí jednou. Když se odpověď na krok 3 ztratí, nejdřív načtěte seznam. U příkazu podepište znovu a ponechte
+stejný `Idempotency-Key`: vrátí se původní příkaz. Souhlas s inkasem takový klíč nemá.
+
 ## Pohledávky firmy ve faktoringu
 
 Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
