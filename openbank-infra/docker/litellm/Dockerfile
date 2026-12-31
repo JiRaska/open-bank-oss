@@ -21,8 +21,9 @@ ARG LITELLM_VERSION=v1.114.2
 
 FROM ghcr.io/berriai/litellm:${LITELLM_VERSION}@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
 
-# From v1.114 upstream ends as uid 65532. The steps below write system files, so they need root;
-# the last `USER` of this file drops to uid 1000.
+# From v1.114 upstream ends as uid 65532, which cannot update system packages.
+# Build steps only; the image ends as the unprivileged user 1000 below, and the last step checks it.
+# nosemgrep: dockerfile-root-user
 USER root
 
 # Distribution packages: upstream does not rebuild a released version, so take the current ones.
@@ -114,3 +115,5 @@ PY
 USER 1000:1000
 # Guard 2: the engine must be readable by the runtime user and start on the upgraded libraries.
 RUN set -eux; for f in /opt/prisma/.cache/prisma/master/*/linux-*/schema-engine; do test -r "$f"; "$f" --version; done
+# Guard 3: the image ends as the unprivileged user. Keep this the last instruction.
+RUN test "$(id -u):$(id -g)" = "1000:1000"
