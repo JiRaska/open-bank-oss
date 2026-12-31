@@ -43,6 +43,7 @@ allowed_reasons contains "operator-party-write" if {
     not startswith(input.action, "party.mcpNativePasskeyAgeException.")
     not startswith(input.action, "party.mcpNativePasskeyAgePolicy.")
     not startswith(input.action, "party.erasure")
+    input.action != "party.payer-name.disclose"
 }
 
 # GDPR Art. 17 follow-up (#15755). People only: this file's operator rule is role-only and machine

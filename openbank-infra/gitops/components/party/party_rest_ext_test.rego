@@ -264,13 +264,15 @@ test_psd2_reads_payer_name if {
 }
 
 test_psd2_granted_no_other_party_action if {
-	every action in {"party.read", "party.list", "party.create", "party.update", "party.merge", "party.amlProfile.read", "party.mandate.read", "party.reporting.taxFacts", "party.pii.reveal"} {
+	every action in {"party.read", "party.list", "party.create", "party.update", "party.merge", "party.amlProfile.read", "party.mandate.read", "party.reporting.taxFacts", "party.pii.reveal", "party.erasure.inspect", "party.erasureHold.inspect", "party.erasureHold.manage", "party.gdprExport.full", "party.gdprExport.approval.decide", "party.gdprExport.approval.inspect"} {
 		not allow.allow with input as {"principal": psd2, "action": action}
 	}
 }
 
 test_payer_name_is_for_psd2_only if {
-	every principal in [other_api_sa, shared_api_only, kyc_analyst, viewer, kyb, object.union(psd2, {"client_id": "another-client"}), object.union(psd2, {"service_account": null})] {
+	operator := object.union(viewer, {"roles": ["ROLE_OPERATOR", "ROLE_ADMIN"]})
+	operator_machine := object.union(shared_api_only, {"roles": ["ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN"]})
+	every principal in [other_api_sa, shared_api_only, kyc_analyst, viewer, kyb, operator, operator_machine, object.union(psd2, {"client_id": "another-client"}), object.union(psd2, {"service_account": null})] {
 		not allow.allow with input as {"principal": principal, "action": "party.payer-name.disclose"}
 	}
 }
