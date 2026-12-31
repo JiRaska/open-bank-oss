@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# Pyrra v0.10.2 rebuilt with a patched Go toolchain. Upstream still publishes that
-# tag from 2026-09-18, and the linux/arm64 binary reports go1.25.0, which is inside
-# CVE-2025-68121 (fixed in 1.25.7). There is no newer upstream release to pin.
+# Pyrra v0.10.2, the newest upstream release, rebuilt with a current Go toolchain, current Go
+# modules and current Alpine packages.
 #
 # Application source is the upstream tag archive, vendored and checksum-pinned so the
-# image build does not depend on GitHub being reachable. The UI is rebuilt from that
-# tree because the binary embeds ui/build. Runtime stays Alpine 3.23.4, matching
-# upstream, with current packages.
+# image build does not depend on GitHub being reachable. go.mod and go.sum next to this file
+# replace the ones in the archive; the source itself is unchanged. The UI is rebuilt from that
+# tree because the binary embeds ui/build.
 #
-# Bump = change PYRRA_VERSION, the vendored archive, and the checksum together.
+# Bump = change PYRRA_VERSION, the vendored archive, and the checksum together, then take
+# go.mod and go.sum from the new archive and raise what is still older than the floors below.
 
 ARG PYRRA_VERSION=v0.10.2
 
@@ -25,20 +25,63 @@ RUN echo "b7759f5ca7c8759e7877a09e9b46df8b2f80463170098702b58764f596fb37d5  /tmp
 WORKDIR /src/ui
 RUN npm ci && npm run build
 
-FROM docker.io/library/golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 AS build
+FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 ARG PYRRA_VERSION
 WORKDIR /src
 COPY --from=ui /src /src
-RUN CGO_ENABLED=0 go build -trimpath \
+COPY go.mod go.sum /src/
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -mod=readonly -trimpath \
       -ldflags "-s -w -X main.version=${PYRRA_VERSION}" \
       -o /out/pyrra
-# Guard: refuse a binary still built with the vulnerable stdlib.
-# CVE-2025-68121 is fixed in 1.25.7 and 1.26.0. Anchor the whole version token:
-# an unanchored [2-9][0-9] matches the 25 in go1.25.0 and the 24 in go1.24.13.
-RUN go version /out/pyrra | grep -E 'go1\.25\.([7-9]|[1-9][0-9]+)$|go1\.(2[6-9]|[3-9][0-9])\.[0-9]+$'
+# Guard: minimum versions of the toolchain and modules, read from the built binary. A rebuild may
+# only be newer. A module that is missing from the binary fails too.
+RUN <<'SH'
+set -eu
+go version -m /out/pyrra > /tmp/built
+awk 'NR == 1 { sub(/^go/, "", $NF); print "go", $NF } $1 == "dep" { print $2, substr($3, 2) }' /tmp/built > /tmp/have
+while read -r name least; do
+  have=$(awk -v n="$name" '$1 == n { print $2 }' /tmp/have)
+  if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$least" "$have" | sort -V | head -n 1)" != "$least" ]; then
+    echo "$name: '$have' is older than $least" >&2
+    exit 1
+  fi
+  echo "ok $name $have"
+done <<'FLOORS'
+go 1.27.5
+github.com/go-chi/chi/v5 5.4.0
+github.com/go-openapi/swag/yamlutils 0.27.1
+github.com/prometheus/prometheus 0.311.3
+go.opentelemetry.io/otel 1.47.0
+go.opentelemetry.io/otel/trace 1.47.0
+golang.org/x/net 0.64.0
+golang.org/x/text 0.44.0
+FLOORS
+SH
 
-FROM docker.io/library/alpine:3.23.4@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11
+FROM docker.io/library/alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 RUN apk upgrade --no-cache
+# Guard: the same rule for the Alpine packages, read from the installed database.
+RUN <<'SH'
+set -eu
+while read -r name least; do
+  have=$(awk -v n="$name" '/^P:/ { p = substr($0, 3) } /^V:/ && p == n { print substr($0, 3) }' /lib/apk/db/installed)
+  if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$least" "$have" | sort -V | head -n 1)" != "$least" ]; then
+    echo "$name: '$have' is older than $least" >&2
+    exit 1
+  fi
+  echo "ok $name $have"
+done <<'FLOORS'
+apk-tools 3.0.15-r0
+libapk 3.0.15-r0
+busybox 1.37.0-r34
+ca-certificates-bundle 20261020-r0
+libcrypto3 3.5.10-r0
+libssl3 3.5.10-r0
+musl 1.2.5-r25
+musl-utils 1.2.5-r25
+zlib 1.4-r0
+FLOORS
+SH
 COPY --from=build /out/pyrra /usr/bin/pyrra
 USER 65533
 # Guard: the binary runs as the same uid the GitOps pods use.
