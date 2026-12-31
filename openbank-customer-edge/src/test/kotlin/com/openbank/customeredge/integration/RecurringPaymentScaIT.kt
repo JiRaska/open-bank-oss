@@ -86,8 +86,9 @@ internal class RecurringCalls {
         }
     }
 
-    fun signedFor(kind: String) =
+    fun signedFor(kind: String) {
         if (kind == ORDER) signed("1500.00", "CZK", LANDLORD) else signed(null, null, ENERGY)
+    }
 
     fun create(kind: String, challenge: Boolean, firm: Boolean = false, extra: String = ""): Pair<Int, JsonNode> {
         val account = if (firm) FIRM_ACCOUNT else PERSON_ACCOUNT
