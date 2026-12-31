@@ -17,6 +17,13 @@ Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které start
 
 Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYuje `quarkus-app/` na golden runtime. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
+## Fail-safe daňového profilu
+
+Selhané čtení daňového profilu spadne na profil CZ rezidenta fyzické osoby a zvýší
+`openbank_interest_tax_profile_resolution_fail_safe_total`. Čítač se registruje při startu a na
+čerstvém podu má hodnotu `0`. Alert `InterestTaxProfileFailSafe` zazní při jakémkoli přírůstku; viz
+runbook `docs/runbooks/interest-tax-profile-fail-safe.md`.
+
 ## Endpointy & porty
 
 | Cesta | Port | Účel |
