@@ -6,7 +6,8 @@
 --
 -- NULL = nobody, or a step recorded before this migration (or by an older replica). Not backfilled: the
 -- `sub` behind a stored username cannot be established afterwards. A request without one is never
--- approved; it is requested once more and void_superseded_requested_by keeps who asked first.
+-- approved; it is requested once more and void_superseded_requested_by keeps who asked first
+-- and excludes that username from approving.
 --
 -- Rollback note: additive only. Return to the earlier image with
 -- QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true (set in a rollout of its own before this migration
@@ -21,7 +22,8 @@ ALTER TABLE balance_legal_disbursement
     ADD COLUMN void_superseded_requested_by VARCHAR(255),
     -- A NULL side passes: the application refuses an unidentified operator, so that an older replica
     -- keeps working during the rollout.
-    ADD CONSTRAINT balance_legal_disbursement_two_operator_sub CHECK (void_approved_by_sub <> void_requested_by_sub);
+    ADD CONSTRAINT balance_legal_disbursement_two_operator_sub CHECK (void_approved_by_sub <> void_requested_by_sub),
+    ADD CONSTRAINT balance_legal_disbursement_superseded_requester CHECK (void_approved_by <> void_superseded_requested_by);
 
 -- V18's guard with the new columns: the requester's subject is set together with the requester and then
 -- frozen, and only a request without a subject can be replaced, by one that has it.

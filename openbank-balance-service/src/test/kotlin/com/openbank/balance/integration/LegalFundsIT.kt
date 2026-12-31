@@ -310,6 +310,16 @@ class LegalFundsIT {
             )
         }.hasMessageContaining("only advances its status")
         assertThat(await { release.approve(tx, op("op-c")) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        // Who asked first stays excluded: before the ledger, under the row lock and in the database.
+        assertThat(await { release.approve(tx, op("op-a")) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(await { releases.approveVoid(tx, op("op-a"), Instant.now()) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET status = 'VOID', void_approved_by = 'op-a' " +
+                    "WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("superseded_requester")
         assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.VOIDED)
     }
 

@@ -762,7 +762,7 @@ verified token `sub` as well as by username. Either match means the same person,
 not make one person two, and the next holder of a former username is refused too. A token without a `sub`
 neither requests nor approves (403). **T:** V20 stores the `sub` next to each username; a CHECK refuses equal
 subjects and the row guard freezes the requester's. **R:** a request recorded before V20 has no `sub` and is
-not backfilled. It is not approved (409); it is requested once more, and the row keeps who asked first.
+not backfilled. It is not approved (409); it is requested once more, and the row keeps who asked first, who stays excluded by username.
 During a rolling update, and after a rollback, a replica on the earlier version still compares usernames only.
 **I:** the `sub` is in no API response, event or log. No new endpoint, role or network edge. **Residual:** two
 staff accounts of one human have two subjects and count as two people; issuing one account per person stays

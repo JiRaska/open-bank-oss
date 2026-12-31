@@ -140,6 +140,13 @@ data class LegalOperator(val username: String, val subject: String?) {
         username == other.username || (subject != null && subject == other.subject)
 }
 
+/** A pending release: its [maker], and the username of who asked first when it had to be asked again. */
+data class LegalReleaseRequest(val maker: LegalOperator, val supersededRequester: String?) {
+    /** Whether [operator] asked for this release, now or first. */
+    fun requestedBy(operator: LegalOperator): Boolean =
+        maker.matches(operator) || supersededRequester == operator.username
+}
+
 /** The maker-checker release of a PERMITTED disbursement (ADR-0397). */
 interface LegalReleaseRepository {
     /**
@@ -148,10 +155,10 @@ interface LegalReleaseRepository {
      */
     suspend fun requestVoid(transactionId: UUID, operator: LegalOperator, now: java.time.Instant): VoidOutcome
 
-    /** The maker of a pending release, if any. */
-    suspend fun voidRequester(transactionId: UUID): LegalOperator?
+    /** The pending release request, if any. */
+    suspend fun voidRequest(transactionId: UUID): LegalReleaseRequest?
 
-    /** Checker: PERMITTED -> VOID, only by an operator other than the maker, both with a subject. */
+    /** Checker: PERMITTED -> VOID, only by an operator who never asked for it, both with a subject. */
     suspend fun approveVoid(transactionId: UUID, operator: LegalOperator, now: java.time.Instant): VoidOutcome
 }
 

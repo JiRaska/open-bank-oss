@@ -44,10 +44,10 @@ class LegalDisbursementReleaseService(
         if (operator.subject == null) return VoidOutcome.SAME_OPERATOR
         val d = repo.find(transactionId) ?: return VoidOutcome.NOT_ELIGIBLE
         if (d.status != DisbursementStatus.PERMITTED) return VoidOutcome.NOT_ELIGIBLE
-        val maker = release.voidRequester(transactionId) ?: return VoidOutcome.NOT_ELIGIBLE
-        if (maker.matches(operator)) return VoidOutcome.SAME_OPERATOR
+        val request = release.voidRequest(transactionId) ?: return VoidOutcome.NOT_ELIGIBLE
+        if (request.requestedBy(operator)) return VoidOutcome.SAME_OPERATOR
         // Requested before the subject was recorded: the request has to be made again.
-        if (maker.subject == null) return VoidOutcome.NOT_ELIGIBLE
+        if (request.maker.subject == null) return VoidOutcome.NOT_ELIGIBLE
         // The ledger projection releases the hold when the posting books: a released hold is a
         // booking (or an earlier release), never something to release again.
         val hold = holds.findByNaturalKey(d.accountId, d.currency, transactionId.toString())
