@@ -298,3 +298,12 @@ what stops a customer-acting token from changing another party's order.
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+### Retained transaction workers (#20857)
+
+Both retained transaction deployments in `transaction-temporal-workers.yaml`
+set `AUTHZ_FOUR_EYES_NATIVE`. An older worker image might ignore that setting.
+Before routing work, verify enforcement on the actual revision and keep the
+service's own checks for scheduled standing-order execution independent of transaction review.
+Check that a transaction retry cannot be interpreted as a second scheduled occurrence.
+The worker setting changes neither this service's ingress nor its grants.

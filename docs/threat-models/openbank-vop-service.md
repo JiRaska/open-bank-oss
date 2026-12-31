@@ -239,3 +239,12 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+### Retained transaction workers (#20857)
+
+Both retained transaction deployments in `transaction-temporal-workers.yaml`
+set `AUTHZ_FOUR_EYES_NATIVE`. An older worker image might ignore that setting.
+Before routing work, verify enforcement on the actual revision and keep the
+service's own checks for payee verification independent of transaction review.
+A payee match cannot act as an independent approval of a transaction.
+The worker setting changes neither this service's ingress nor its grants.
