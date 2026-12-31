@@ -4,6 +4,9 @@
 
 package com.openbank.sepainstant.application.usecase
 
+import com.openbank.sepainstant.application.port.out.PaymentLimitAnswer
+import com.openbank.sepainstant.application.port.out.PaymentLimitPort
+import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome
@@ -30,6 +33,7 @@ class SctInstSchemeDispatch(
     private val schemeGatewayPort: SchemeGatewayPort,
     private val clock: Clock,
     private val timeoutSeconds: Long,
+    private val paymentLimits: PaymentLimitPort,
 ) {
     private val log = Logger.getLogger(SctInstSchemeDispatch::class.java)
 
@@ -63,7 +67,32 @@ class SctInstSchemeDispatch(
         }
     }
 
-    private fun submitOwned(payment: SctInstPayment): Uni<SchemeDispatchResult> = schemeGatewayPort.submit(payment)
+    private fun submitOwned(payment: SctInstPayment): Uni<SchemeDispatchResult> =
+        paymentLimits.reserve(payment).flatMap { answer ->
+            when (answer) {
+                PaymentLimitAnswer.BYPASSED -> sendToScheme(payment)
+                PaymentLimitAnswer.REFUSED -> Uni.createFrom().item(SchemeDispatchResult.LimitRefused(payment))
+                PaymentLimitAnswer.UNAVAILABLE -> holdUnsent(payment)
+                PaymentLimitAnswer.RESERVED -> sendWithinDeadline(payment)
+            }
+        }
+
+    // The limit call consumes part of the end-to-end instant budget. A late answer cannot authorize dispatch.
+    private fun sendWithinDeadline(payment: SctInstPayment): Uni<SchemeDispatchResult> =
+        if (!OffsetDateTime.now(clock).isBefore(payment.createdAt.plusSeconds(timeoutSeconds))) {
+            Uni.createFrom().item(SchemeDispatchResult.Expired(payment))
+        } else {
+            sendToScheme(payment)
+        }
+
+    private fun holdUnsent(payment: SctInstPayment): Uni<SchemeDispatchResult> =
+        claims.clearSchemeDispatch(payment.paymentId).flatMap {
+            repo.findByPaymentId(payment.paymentId).map { found ->
+                SchemeDispatchResult.LimitUnavailable(found ?: payment.copy(schemeDispatchedAt = null))
+            }
+        }
+
+    private fun sendToScheme(payment: SctInstPayment): Uni<SchemeDispatchResult> = schemeGatewayPort.submit(payment)
         .map<SchemeDispatchResult> { outcome -> SchemeDispatchResult.Verdict(payment, outcome) }
         .onFailure(SchemeGatewayUnavailableException::class.java).recoverWithUni { failure ->
             val unavailable = failure as SchemeGatewayUnavailableException
@@ -94,6 +123,9 @@ class SctInstSchemeDispatch(
 }
 
 sealed class SchemeDispatchResult {
+    data class LimitRefused(val payment: SctInstPayment) : SchemeDispatchResult()
+    data class LimitUnavailable(val payment: SctInstPayment) : SchemeDispatchResult()
+    data class Expired(val payment: SctInstPayment) : SchemeDispatchResult()
     data class Existing(val payment: SctInstPayment) : SchemeDispatchResult()
     data class Verdict(val payment: SctInstPayment, val outcome: SchemeSubmissionOutcome) : SchemeDispatchResult()
     data class Held(val payment: SctInstPayment) : SchemeDispatchResult()
@@ -103,4 +135,24 @@ internal fun SctInstPayment.mayRetryScheme(clock: Clock, timeoutSeconds: Long): 
     if (status != SctInstStatus.PENDING || !schemeCleared || schemeDispatchedAt != null) return false
     val deadline = createdAt.plusSeconds(timeoutSeconds)
     return !OffsetDateTime.now(clock).isAfter(deadline)
+}
+
+/**
+ * Only rows owned by the scheme path have both markers, except a payment rejected because the limit
+ * answer came too late: that rejection gives the claim back, and its reservation must still be released.
+ * PENDING can be a live
+ * submission, a lost response or a pending verdict. None allows a release.
+ * A recall follows acceptance, so it cannot undo the original limit use.
+ */
+internal fun SctInstPayment.recordedLimitSettlement(): PaymentLimitSettlement? {
+    if (!schemeCleared) return null
+    if (schemeDispatchedAt == null) {
+        val expiredUnsent = status == SctInstStatus.REJECTED && rejectReason == "TIMEOUT"
+        return if (expiredUnsent) PaymentLimitSettlement.RELEASE else null
+    }
+    return when (status) {
+        SctInstStatus.PROCESSING, SctInstStatus.SETTLED, SctInstStatus.RECALLED -> PaymentLimitSettlement.CONFIRM
+        SctInstStatus.REJECTED -> if (rejectReason == "PAYMENT_LIMIT") null else PaymentLimitSettlement.RELEASE
+        SctInstStatus.PENDING, SctInstStatus.TIMEOUT -> null
+    }
 }
