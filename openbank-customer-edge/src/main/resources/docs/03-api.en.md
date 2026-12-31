@@ -381,6 +381,12 @@ session and send exactly one `X-Acting-For` header with the business UUID. The e
 checks the current mandate on both reads. It derives both downstream identities from
 the verified session and mandate.
 
+The bank grants access through `FACTORING_READ_GRANTS`, a comma-separated list of
+`person:company` UUID pairs. It comes from a Secret because it identifies customers. An empty
+list keeps the routes closed with 403, and so does a missing `FACTORING_SERVICE_URL`.
+Factoring-service holds its own grant and checks the company again with KYB. Restart
+the pods after changing the list.
+
 - `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
   and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`
   for the next page. The largest accepted offset is 100000.
