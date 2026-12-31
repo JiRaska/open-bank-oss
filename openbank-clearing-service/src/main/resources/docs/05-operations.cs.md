@@ -160,10 +160,11 @@ Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nej
 ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
 ani otisk požadavku neukládejte do logů.
 
-**Podmínky zapnutí.** Ověřte položku `four_eyes_enforcement.allowlist` v
-`openbank-libs/governance/rules.yaml` (#15748, platnost do 2027-03-15).
-Výchozí hodnota `AUTHZ_FOUR_EYES_ENFORCE` zůstává `false`. Prázdná fronta
-neprokazuje vynucení kontroly. Před zapnutím doložte pozastavení příkazu,
-odmítnutí vlastního hlasu, jedno nezávislé rozhodnutí, opakování původním
-zadavatelem a ochranu před dvojím provedením. V jedné změně zahrňte všechny
-instance služby a odeberte její výjimku. Schvalovací rozhraní tuto volbu nemění.
+**Provozní ověření.** Při `AUTHZ_FOUR_EYES_NATIVE=true` (výchozí nastavení knihovny)
+vyžadují uvedené příkazy obsluhy kladné rozhodnutí autorizační politiky, silné přihlášení
+a dvě různé fyzické osoby. Odpověď `202` obsahuje `status: PENDING_APPROVAL` a `approvalId`.
+Po nezávislém schválení zopakuje původní zadavatel nezměněný požadavek s hlavičkou
+`X-Approval-Id: <approvalId>`. Používá-li příkaz klíč idempotence, zachovejte stejný klíč.
+Před dalším pokusem ověřte konečný stav. Přepínač `AUTHZ_FOUR_EYES_ENFORCE` řídí ostatní
+akce. Po nasazení ověřte úložiště, frontu, zamítnutí vlastního hlasu, nezávislý hlas
+a ochranu před dvojím provedením.

@@ -403,10 +403,11 @@ For 401/403 check authentication, authority and independence. For 404/409
 refresh the service queue. After a timeout, reconcile the approval record and
 request ID before acting again. Keep evidence and fingerprints out of logs.
 
-**Rollout gate.** Track `four_eyes_enforcement.allowlist` in
-`openbank-libs/governance/rules.yaml` (#15748, expiry 2027-03-15).
-The default for `AUTHZ_FOUR_EYES_ENFORCE` remains `false`. An empty queue
-does not establish enforcement. Before activation, demonstrate the pending
-pause, self-review denial, one independent decision, maker retry and replay
-protection. The rollout change must cover every workload and retire this
-service's exception together. No enrolment occurs through the review API.
+**Runtime check.** With `AUTHZ_FOUR_EYES_NATIVE=true` (the runtime default), staff commands
+in scope require a positive authorization decision, strong authentication and two distinct
+people. A `202` response contains `status: PENDING_APPROVAL` and `approvalId`.
+Keep the request unchanged. After an independent vote, submit the same command under the
+original staff identity with `X-Approval-Id: <approvalId>`. Preserve the original idempotency
+key where applicable. Confirm the final business status before any further attempt.
+The service-wide `AUTHZ_FOUR_EYES_ENFORCE` setting governs the other actions.
+Verify the store, queue, self-review denial, independent vote and single-use retry after rollout.
