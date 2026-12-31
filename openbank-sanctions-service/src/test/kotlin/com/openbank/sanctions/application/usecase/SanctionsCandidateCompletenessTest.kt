@@ -226,17 +226,34 @@ class SanctionsCandidateCompletenessTest {
     }
 
     @Test
-    fun `long names share a scoring budget and using it up is reported`(): Unit = runBlocking {
-        candidates(List(SanctionsService.CANDIDATE_LIMIT, ::dropped))
-        val parts = 40
-        fun long(first: String) = (listOf(first) + List(parts - 1) { "lo" }).joinToString(" ")
+    fun `candidates beyond the scoring budget are kept unfiltered and reported as truncated`(): Unit = runBlocking {
+        fun long(first: String, parts: Int) = (listOf(first) + List(parts - 1) { "lo" }).joinToString(" ")
+        val perCandidate = NameTokenScore.NAME_WORK + 2 * 60
+        val scored = SanctionsService.REQUEST_SCORING_BUDGET / perCandidate
+        val command = command().copy(name = long("Zorvath", 60))
 
-        assertThat(service.screen(command().copy(name = long("Zorvath"))).truncated).isFalse()
-        val two = service.screen(command().copy(name = long("Zorvath"), aliases = listOf(long("Abernethy"))))
+        candidates(List(scored, ::dropped))
+        val within = service.screen(command)
+        candidates(List(scored + 1, ::dropped))
+        val over = service.screen(command)
 
-        assertThat(two.truncated).isTrue()
-        val left = SanctionsService.REQUEST_SCORING_BUDGET - SanctionsService.CANDIDATE_LIMIT * parts
-        coVerify { entryRepo.search(any(), any(), any(), left / parts + 1) }
+        assertThat(within.status).isEqualTo(SanctionsCheckStatus.CLEAR)
+        assertThat(within.truncated).isFalse()
+        assertThat(over.status).isEqualTo(SanctionsCheckStatus.POTENTIAL_HIT)
+        assertThat(over.truncated).isTrue()
+        assertThat(over.matches.map { it.matchedId }).containsExactly("drop-$scored")
+    }
+
+    @Test
+    fun `a candidate that was not scored still decides HIT`(): Unit = runBlocking {
+        val aliases = List(400) { "Zorvath Abernethy" }
+        val heavy = List(100) { i -> dropped(i).let { it.copy(entry = it.entry.copy(aliases = aliases)) } }
+        candidates(heavy + listed(score = 0.95))
+
+        val result = service.screen(command())
+
+        assertThat(result.truncated).isTrue()
+        assertThat(result.status).isEqualTo(SanctionsCheckStatus.HIT)
     }
 
     @Test

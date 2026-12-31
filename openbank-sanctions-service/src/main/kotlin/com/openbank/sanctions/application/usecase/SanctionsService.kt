@@ -87,12 +87,11 @@ class SanctionsService(
 
         var candidatesCut = false
         var budget = REQUEST_CANDIDATE_BUDGET
-        var scoring = REQUEST_SCORING_BUDGET
+        val work = NameTokenScore.Work(REQUEST_SCORING_BUDGET)
         // Names that normalize alike would run the same search, so they are searched once.
         for ((normalized, name) in allNames.map { importer.normalizeForSearch(it) to it }.distinctBy { it.first }) {
-            val query = NameTokenScore.Query(listOf(name))
-            val cost = query.parts.coerceIn(1, NameTokenScore.MAX_QUERY_PARTS)
-            val limit = minOf(CANDIDATE_LIMIT, budget, scoring / cost)
+            val query = NameTokenScore.Query(listOf(name), work)
+            val limit = minOf(CANDIDATE_LIMIT, budget)
             if (limit == 0) {
                 candidatesCut = true
                 break
@@ -106,7 +105,6 @@ class SanctionsService(
             val read = results.take(limit)
             if (results.size > limit || query.overPartLimit) candidatesCut = true
             budget -= read.size
-            scoring -= read.size * cost
             // The trigram search finds candidates; the name-structure score decides how close they
             // are, so a shared given name alone cannot make a match (NameTokenScore). CPU only, and
             // proportional to the candidates read, so it runs off the event loop.
@@ -126,6 +124,7 @@ class SanctionsService(
                     if (existing == null || m.score > existing.score) matchMap[key] = m
                 }
             }
+            if (work.exceeded) candidatesCut = true
         }
 
         val hits = matchMap.values.sortedByDescending { it.score }.map { m ->
@@ -217,8 +216,8 @@ class SanctionsService(
         cmd.listTypes?.forEachIndexed { index, listType ->
             requireNotNull(listType) { "listTypes[$index] must not be null" }
         }
-        requireWithinBounds(cmd)
         repo.findByIdempotencyKey(cmd.idempotencyKey)?.let { return it }
+        requireWithinBounds(cmd)
         val evaluation = evaluate(cmd)
         val profile = evaluation.inputs.profile
         val country = evaluation.inputs.country
@@ -320,10 +319,13 @@ class SanctionsService(
         const val MAX_ALIASES = 50
 
         /** Candidates read per request over all names; used up means the result is truncated. */
-        const val REQUEST_CANDIDATE_BUDGET = 30_000
+        const val REQUEST_CANDIDATE_BUDGET = 15_000
 
-        /** Scoring work per request, in candidates read times parts of the screened name. */
-        const val REQUEST_SCORING_BUDGET = 600_000
+        /**
+         * Scoring work per request, see [NameTokenScore.Work]. Candidates beyond it keep their
+         * trigram score, and the result is truncated.
+         */
+        const val REQUEST_SCORING_BUDGET = 1_000_000
 
         /** Candidates read per screened name; a result at this bound is marked truncated. */
         const val CANDIDATE_LIMIT = 10_000

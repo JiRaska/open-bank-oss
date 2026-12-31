@@ -190,4 +190,17 @@ class NameTokenScoreTest {
         assertThat(over.overPartLimit).isTrue()
         assertThat(over.decide(0.7, listOf("Quellinbrook"), 0.65, 0.65, 0.85)).isEqualTo(0.7)
     }
+
+    @Test
+    fun `work is counted, and once it is used up candidates keep their trigram score`() {
+        val perEntry = NameTokenScore.NAME_WORK + 1
+        val work = NameTokenScore.Work(2 * perEntry)
+        val query = NameTokenScore.Query(listOf("Zorvath"), work)
+        fun decide() = query.decide(0.7, listOf("Quellinbrook"), 0.65, 0.65, 0.85)
+
+        assertThat(listOf(decide(), decide())).containsOnlyNulls()
+        assertThat(work.exceeded).isFalse()
+        assertThat(decide()).isEqualTo(0.7)
+        assertThat(work.exceeded).isTrue()
+    }
 }

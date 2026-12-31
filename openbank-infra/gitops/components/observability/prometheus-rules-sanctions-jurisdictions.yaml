@@ -104,6 +104,8 @@ spec:
             team: platform
           annotations:
             summary: "{{ $value }} monitored subjects could not be fully screened"
+            absence: "not-applicable:the gauge is registered at startup and reads NaN until a run observed the registry; a lost target is ServiceScrapeTargetAbsent"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-sanctions.md#monitored-subjects-not-fully-screened"
             description: >-
               The candidate search for these registrations reached its bound, so they are not
               covered by ongoing monitoring. The sanctions-service log names the registry rows

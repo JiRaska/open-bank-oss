@@ -56,9 +56,27 @@ object NameTokenScore {
         hitFloor: Double,
     ): Double? = Query(queryNames).decide(trigramScore, entryNames, searchFloor, reviewFloor, hitFloor)
 
+    /**
+     * Scoring work one request may use, counted in part comparisons. A count and not a time, so the
+     * same request always gets the same answer.
+     */
+    class Work(private var left: Int) {
+        /** Set once a candidate was not scored because the work was used up. */
+        var exceeded: Boolean = false
+            private set
+
+        internal fun take(comparisons: Int): Boolean {
+            if (exceeded || comparisons > left) exceeded = true else left -= comparisons
+            return !exceeded
+        }
+    }
+
+    /** What preparing one name of an entry costs, in part comparisons. */
+    const val NAME_WORK = 30
+
     /** The screened side of a comparison, prepared once and scored against many entries. */
-    class Query(queryNames: Collection<String>) {
-        private val spellings = queryNames.flatMap(::variants).distinct()
+    class Query(queryNames: Collection<String>, private val work: Work = Work(Int.MAX_VALUE)) {
+        private val spellings = queryNames.flatMap(::variants).distinct().map { it.map(::Part) }
 
         /** Parts of the longest spelling. */
         val parts: Int = spellings.maxOfOrNull { it.size } ?: 0
@@ -70,11 +88,17 @@ object NameTokenScore {
          * Best part-aligned score against any of [entryNames], over every spelling variant of each
          * name (see [variants]).
          */
-        fun best(entryNames: Collection<String>): Double {
+        fun best(entryNames: Collection<String>): Double = bestWithin(entryNames, Work(Int.MAX_VALUE)) ?: 0.0
+
+        private fun bestOf(entryName: List<Part>): Double =
+            spellings.maxOfOrNull { scoreParts(it, entryName) } ?: 0.0
+
+        /** Null when [work] does not cover this entry. */
+        private fun bestWithin(entryNames: Collection<String>, work: Work): Double? {
+            if (!work.take(entryNames.size * NAME_WORK)) return null
             val entryVariants = entryNames.flatMap(::variants).distinct()
-            var best = 0.0
-            for (qp in spellings) for (ep in entryVariants) best = max(best, score(qp, ep))
-            return best
+            val covered = work.take(spellings.sumOf { it.size } * entryVariants.sumOf { it.size })
+            return if (covered) entryVariants.maxOfOrNull { bestOf(it.map(::Part)) } ?: 0.0 else null
         }
 
         /**
@@ -104,7 +128,8 @@ object NameTokenScore {
             hitFloor: Double,
         ): Double? {
             if (overPartLimit) return trigramScore
-            val structure = best(entryNames)
+            // Not scored is not refuted: the candidate stays, and [Work.exceeded] tells the caller.
+            val structure = bestWithin(entryNames, work) ?: return trigramScore
             val decided = when {
                 structure >= searchFloor -> min(trigramScore, structure)
                 structure >= reviewFloor -> trigramScore
@@ -164,20 +189,25 @@ object NameTokenScore {
     private const val PHONETIC_SCORE = 0.90
     private const val INITIAL_SCORE = 0.85
 
+    /** A name part with what every comparison of it needs, so that it is derived once. */
+    private class Part(val text: String) {
+        val skeleton = skeleton(text)
+
+        /** Without a fused Arabic article; this part itself when it has none. */
+        val bare: Part = withoutArticle(text).let { if (it == text) this else Part(it) }
+    }
+
     /**
      * Two parts' similarity. Jaro-Winkler first; then two cheap rescues for what it scores badly:
      * transliterations that keep the consonants (`adanov`/`adnuf`, `hammam`/`humam`, `wez`/`wazz`)
      * and an initial standing for a name (`j` for `jiri`).
      */
-    internal fun partScore(a: String, b: String): Double {
+    private fun partScore(a: Part, b: Part): Double {
         // A fused Arabic article (`alghamdi` vs `ghamdi`) is tried as an alternative, never
         // imposed: stripping it unconditionally turned `alexei`/`aleksey` (0.82) into
         // `exei`/`eksey` (0.67) and lost the most common Russian given names.
-        var s = rawPartScore(a, b)
-        val sa = withoutArticle(a)
-        val sb = withoutArticle(b)
-        if (sa != a || sb != b) s = max(s, rawPartScore(sa, sb))
-        return s
+        val s = rawPartScore(a, b)
+        return if (a.bare !== a || b.bare !== b) max(s, rawPartScore(a.bare, b.bare)) else s
     }
 
     private fun withoutArticle(part: String): String =
@@ -189,11 +219,10 @@ object NameTokenScore {
 
     private const val ARTICLE_LENGTH = 2
 
-    private fun rawPartScore(a: String, b: String): Double {
-        var s = JaroWinkler.similarity(a, b)
-        val ka = skeleton(a)
-        if (ka.length >= 2 && ka == skeleton(b)) s = max(s, PHONETIC_SCORE)
-        if ((a.length == 1 || b.length == 1) && a[0] == b[0]) s = max(s, INITIAL_SCORE)
+    private fun rawPartScore(a: Part, b: Part): Double {
+        var s = JaroWinkler.similarity(a.text, b.text)
+        if (a.skeleton.length >= 2 && a.skeleton == b.skeleton) s = max(s, PHONETIC_SCORE)
+        if ((a.text.length == 1 || b.text.length == 1) && a.text[0] == b.text[0]) s = max(s, INITIAL_SCORE)
         return s
     }
 
@@ -218,22 +247,27 @@ object NameTokenScore {
         'y' to 'i',
     )
 
-    internal fun score(a: List<String>, b: List<String>): Double {
+    internal fun score(a: List<String>, b: List<String>): Double = scoreParts(a.map(::Part), b.map(::Part))
+
+    /** Pairs the best-scoring parts first; of equal scores the earlier pair wins. */
+    private fun scoreParts(a: List<Part>, b: List<Part>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
-        val pairs = buildList {
-            for (i in a.indices) for (j in b.indices) add(Triple(i, j, partScore(a[i], b[j])))
-        }.sortedByDescending { it.third }
-        val usedA = BooleanArray(a.size)
-        val usedB = BooleanArray(b.size)
+        val scores = DoubleArray(a.size * b.size) { partScore(a[it / b.size], b[it % b.size]) }
+        val pairs = min(a.size, b.size)
         var sum = 0.0
-        for ((i, j, s) in pairs) {
-            if (usedA[i] || usedB[j]) continue
-            usedA[i] = true
-            usedB[j] = true
-            if (s >= PART_FLOOR) sum += s
+        repeat(pairs) {
+            var best = 0
+            for (k in scores.indices) if (scores[k] > scores[best]) best = k
+            if (scores[best] >= PART_FLOOR) sum += scores[best]
+            val row = best / b.size
+            val column = best % b.size
+            for (j in b.indices) scores[row * b.size + j] = USED
+            for (i in a.indices) scores[i * b.size + column] = USED
         }
-        return sum / min(a.size, b.size)
+        return sum / pairs
     }
+
+    private const val USED = -1.0
 }
 
 /** Normalised tokens of a name: diacritics removed, letters folded, initials expanded. */
