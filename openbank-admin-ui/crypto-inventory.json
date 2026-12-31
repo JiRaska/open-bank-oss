@@ -4364,6 +4364,17 @@
       "acknowledged": null
     },
     {
+      "id": "openbao-transit-key:openbank-infra%2Faws%2Fenvs%2Fsandbox-openbao%2Fparty-tax-id.tf:party_tax_id",
+      "category": "at-rest",
+      "kind": "openbao-transit-key",
+      "file": "openbank-infra/aws/envs/sandbox-openbao/party-tax-id.tf",
+      "subject": "party_tax_id",
+      "algorithm": "aes256-gcm96",
+      "cnsaStatus": "compliant",
+      "basis": "CNSA 2.0 symmetric = AES-256",
+      "acknowledged": null
+    },
+    {
       "id": "s3-bucket-sse:openbank-infra%2Faws%2Fbootstrap%2Fmain.tf:state",
       "category": "at-rest",
       "kind": "s3-bucket-sse",
