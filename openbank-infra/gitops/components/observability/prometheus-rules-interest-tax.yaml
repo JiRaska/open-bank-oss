@@ -1,0 +1,46 @@
+# Interest withholding tax resolved to the fail-safe default profile (ADR-0033 C, ADR-0339 B).
+#
+# PartyTaxProfileProvider never fails a resolution: an account or party read that errors or times
+# out yields the default profile, so tax is still withheld and nothing else shows it.
+#
+# THE COUNTER IS LAZY: it does not exist until the first fail-safe resolution of a pod's life, so it
+# is born at 1 and increase() alone misses that first one. The second arm catches a series that has
+# samples in the window and had none before it. A restarted pod has no series until it fails.
+#
+# 5d: monthly capitalisation runs at night on the 1st, which can open a weekend or holiday stretch.
+# The alert stays visible for 5 days after the event, also when the pod is gone.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-interest-tax-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.interest.tax
+      rules:
+        - alert: InterestTaxProfileFailSafe
+          expr: |
+            sum by (namespace) (
+              (increase(openbank_interest_tax_profile_resolution_fail_safe_total[5d]) > 0)
+              or
+              (
+                (last_over_time(openbank_interest_tax_profile_resolution_fail_safe_total[5d]) > 0)
+                unless
+                last_over_time(openbank_interest_tax_profile_resolution_fail_safe_total[1h] offset 5d)
+              )
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            # Capitalisation is monthly; 1d is the longest cadence the window gate can derive from
+            # it. The rule does not depend on the cadence: the event stays in range for 5d.
+            subject_period: 1d
+            summary: "Interest withholding used the default tax profile"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
+            absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+            description: >-
+              At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported.

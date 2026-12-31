@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+# The counter is lazy: a new series starting at 1 is the normal first failure.
+rule_files:
+  - prometheus-rules-interest-tax.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 10m
+    name: "no failed read is silent"
+    input_series:
+    alert_rule_test:
+      - eval_time: 1d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+  - interval: 10m
+    name: "a counter at zero is silent"
+    input_series:
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="a"}'
+        values: "0x1000"
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+  - interval: 10m
+    name: "one failed read on an existing series fires, and clears after 5d"
+    input_series:
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="a"}'
+        values: "0x35 1x900"
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts:
+          - exp_labels: {namespace: interest, severity: warning, team: platform}
+            exp_annotations:
+              subject_period: 1d
+              summary: "Interest withholding used the default tax profile"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
+              absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+              description: "At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported."
+      - eval_time: 4d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts:
+          - exp_labels: {namespace: interest, severity: warning, team: platform}
+            exp_annotations:
+              subject_period: 1d
+              summary: "Interest withholding used the default tax profile"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
+              absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+              description: "At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported."
+      - eval_time: 5d12h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+  - interval: 10m
+    name: "a counter born at 1 fires and stays visible after the pod is gone"
+    input_series:
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="a"}'
+        values: "_x36 1x6 stale"
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts:
+          - exp_labels: {namespace: interest, severity: warning, team: platform}
+            exp_annotations:
+              subject_period: 1d
+              summary: "Interest withholding used the default tax profile"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
+              absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+              description: "At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported."
+      - eval_time: 4d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts:
+          - exp_labels: {namespace: interest, severity: warning, team: platform}
+            exp_annotations:
+              subject_period: 1d
+              summary: "Interest withholding used the default tax profile"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/interest-tax-profile-fail-safe.md
+              absence: "not-applicable:the counter is created only on a first fail-safe resolution, so absence means none since the pod started"
+              description: "At least one withholding-tax profile could not be read, so the statutory default (CZ-resident individual) was applied. Find the warning in the interest-service log and check what was withheld for the account before the period is reported."
+      - eval_time: 5d12h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+  - interval: 10m
+    name: "a restart after an old failure does not fire"
+    input_series:
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="a"}'
+        values: "1x900 stale"
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="b"}'
+        values: "_x901 0x200"
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+      - eval_time: 7d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+  - interval: 10m
+    name: "a restart leaves no series at all and does not fire"
+    input_series:
+      - series: 'openbank_interest_tax_profile_resolution_fail_safe_total{namespace="interest",pod="a"}'
+        values: "1x900 stale"
+    alert_rule_test:
+      - eval_time: 6d8h
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
+      - eval_time: 7d
+        alertname: InterestTaxProfileFailSafe
+        exp_alerts: []
