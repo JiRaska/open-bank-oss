@@ -1195,6 +1195,25 @@ components:
           type: string
         reason:
           type: string
+          deprecated: true
+          description: Historical documentation field. The service uses rejectReason for REJECTED.
+        rejectReason:
+          type: string
+          enum:
+            - INVALID_ACCOUNT_NUMBER
+            - INVALID_BANK_CODE
+            - BENEFICIARY_ACCOUNT_CLOSED
+            - INSUFFICIENT_FUNDS
+            - AMOUNT_LIMIT_EXCEEDED
+            - AML_HOLD
+            - SANCTIONS_HIT
+            - FRAUD_SUSPECTED
+            - DEBTOR_ACCOUNT_BLOCKED
+            - TECHNICAL_ERROR
+          description: Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
+        rejectDetail:
+          type: string
+          description: Optional explanation of the rejection. Omit for all other transitions.
 
     DomesticPaymentResponse:
       type: object
