@@ -255,7 +255,7 @@ paths:
             The payment is recorded and the PSU was asked to approve it on their own device
             (`ASPSP-SCA-Approach: DECOUPLED`). No money has moved: transactionStatus is `RCVD`.
             Body: transactionStatus (ISO 20022), paymentId, _links (self, status, scaStatus).
-        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, a currency the product does not take, a future execution date, or a debtor account that cannot pay; PRODUCT_INVALID — sipo has no payment rail' }
+        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, a currency the product does not take (non-CZK for domestic-cz), a future execution date, or a debtor account that cannot pay; PRODUCT_INVALID — sipo has no payment rail' }
         '401': { description: Missing TPP credentials, or a named consent that does not allow the payment }
         '404': { description: Unknown payment product }
         '409': { $ref: '#/components/responses/IdempotencyConflict' }

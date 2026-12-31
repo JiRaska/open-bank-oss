@@ -100,7 +100,8 @@ class PaymentUpstreams : QuarkusTestResourceLifecycleManager {
         STATE["order"] = body.toString()
         if (STATE.putIfAbsent("paid.$key", "true") == null) {
             val paid = (STATE["rail.total"] ?: "0").toBigDecimal() + body.path("amount").decimalValue()
-            STATE["rail.total"] = paid.toPlainString()
+            // The JSON tree reads 250.00 as 250.0; more than two decimal places throws.
+            STATE["rail.total"] = paid.setScale(2).toPlainString()
         }
         if (STATE.remove("rail.loseAnswer") != null) return 503 to "{}"
         return 201 to """{"id":"${key.substringAfter(':')}","status":"RECEIVED"}"""
