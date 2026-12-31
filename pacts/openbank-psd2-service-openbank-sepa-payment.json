@@ -72,6 +72,21 @@
       }
     },
     {
+      "description": "GET the status of a SEPA payment that psd2-service did not initiate",
+      "providerStates": [
+        {
+          "name": "a SEPA payment initiated by psd2-service exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sepa-payments/c5016001-0000-4000-8000-000000000009"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "GET a SEPA payment by a third-party initiation that created none",
       "providerStates": [
         {

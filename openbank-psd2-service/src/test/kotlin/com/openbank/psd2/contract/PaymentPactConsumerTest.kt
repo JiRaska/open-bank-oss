@@ -84,6 +84,10 @@ class PaymentPactConsumerTest {
     fun domesticNone(builder: PactDslWithProvider) =
         none(builder, "a domestic payment", "/api/v1/domestic-payments/third-party/$ABSENT")
 
+    @Pact(consumer = "openbank-psd2-service", provider = "openbank-domestic-payment")
+    fun domesticRefused(builder: PactDslWithProvider) =
+        refused(builder, "a domestic payment", "/api/v1/domestic-payments/$ABSENT")
+
     @Pact(consumer = "openbank-psd2-service", provider = "openbank-sepa-payment")
     fun sepaCreate(builder: PactDslWithProvider) =
         create(builder, "a SEPA payment", "/api/v1/sepa-payments", sepaOrder, "id")
@@ -99,6 +103,9 @@ class PaymentPactConsumerTest {
     fun sepaNone(builder: PactDslWithProvider) =
         none(builder, "a SEPA payment", "/api/v1/sepa-payments/third-party/$ABSENT")
 
+    @Pact(consumer = "openbank-psd2-service", provider = "openbank-sepa-payment")
+    fun sepaRefused(builder: PactDslWithProvider) = refused(builder, "a SEPA payment", "/api/v1/sepa-payments/$ABSENT")
+
     @Pact(consumer = "openbank-psd2-service", provider = "openbank-sepa-instant")
     fun instantCreate(builder: PactDslWithProvider) =
         create(builder, "an instant payment", "/api/v1/sepa-instant", instantOrder, "paymentId")
@@ -113,6 +120,10 @@ class PaymentPactConsumerTest {
     @Pact(consumer = "openbank-psd2-service", provider = "openbank-sepa-instant")
     fun instantNone(builder: PactDslWithProvider) =
         none(builder, "an instant payment", "/api/v1/sepa-instant/third-party/$ABSENT")
+
+    @Pact(consumer = "openbank-psd2-service", provider = "openbank-sepa-instant")
+    fun instantRefused(builder: PactDslWithProvider) =
+        refused(builder, "an instant payment", "/api/v1/sepa-instant/$ABSENT")
 
     @Pact(consumer = "openbank-psd2-service", provider = "openbank-party-service")
     fun payerName(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -184,6 +195,21 @@ class PaymentPactConsumerTest {
         assertFound(server, SepaInstantRestClient::class, ABSENT, "UNKNOWN")
 
     @Test
+    @PactTestFor(providerName = "openbank-domestic-payment", pactMethod = "domesticRefused")
+    fun `a domestic payment psd2-service did not initiate reads as absent`(server: MockServer) =
+        assertRefused(server, DomesticPaymentRestClient::class)
+
+    @Test
+    @PactTestFor(providerName = "openbank-sepa-payment", pactMethod = "sepaRefused")
+    fun `a SEPA payment psd2-service did not initiate reads as absent`(server: MockServer) =
+        assertRefused(server, SepaPaymentRestClient::class)
+
+    @Test
+    @PactTestFor(providerName = "openbank-sepa-instant", pactMethod = "instantRefused")
+    fun `an instant payment psd2-service did not initiate reads as absent`(server: MockServer) =
+        assertRefused(server, SepaInstantRestClient::class)
+
+    @Test
     @PactTestFor(providerName = "openbank-party-service", pactMethod = "payerName")
     fun `the payer has a name`(server: MockServer) {
         val path = base(PartyServiceRestClient::class) + path(PartyServiceRestClient::class, "payerName")
@@ -249,6 +275,16 @@ class PaymentPactConsumerTest {
         .body(newJsonBody { it.stringType("status", "RECEIVED") }.build())
         .toPact()
 
+    /** Another customer's payment gets the same answer, so its existence is not confirmed. */
+    private fun refused(builder: PactDslWithProvider, what: String, path: String): RequestResponsePact = builder
+        .given("$what initiated by psd2-service exists")
+        .uponReceiving("GET the status of $what that psd2-service did not initiate")
+        .path(path)
+        .method("GET")
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
     private fun assertCreated(server: MockServer, client: KClass<*>, order: String, id: String) {
         val created = given().baseUri(server.getUrl()).contentType(JSON_TYPE).header("Idempotency-Key", KEY)
             .body(order).post(base(client)).then().statusCode(201).extract().path<String>(id)
@@ -260,6 +296,12 @@ class PaymentPactConsumerTest {
             .get(base(client) + path(client, "get").replace("{paymentId}", PAYMENT))
             .then().statusCode(200).extract().path<String>("status")
         assertThat(status).isEqualTo("RECEIVED")
+    }
+
+    private fun assertRefused(server: MockServer, client: KClass<*>) {
+        given().baseUri(server.getUrl())
+            .get(base(client) + path(client, "get").replace("{paymentId}", ABSENT))
+            .then().statusCode(404)
     }
 
     private fun assertFound(server: MockServer, client: KClass<*>, initiation: String, outcome: String) {

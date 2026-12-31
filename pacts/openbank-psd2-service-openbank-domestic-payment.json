@@ -72,6 +72,21 @@
       }
     },
     {
+      "description": "GET the status of a domestic payment that psd2-service did not initiate",
+      "providerStates": [
+        {
+          "name": "a domestic payment initiated by psd2-service exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/domestic-payments/c5016001-0000-4000-8000-000000000009"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "GET a domestic payment by a third-party initiation that created none",
       "providerStates": [
         {
