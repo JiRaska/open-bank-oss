@@ -1,5 +1,5 @@
-# Stateless on purpose: reports are read back by the caller in the same run, so the SQLite database
-# and uploaded packages live in an emptyDir and are discarded with the pod.
+# Reports and UI sessions live in Postgres (postgres.yaml). Uploaded packages and extracted sources
+# stay in an emptyDir on the pod that scanned them and are discarded with it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,8 +9,8 @@ metadata:
     app.kubernetes.io/name: mobsf
     app.kubernetes.io/part-of: platform
 spec:
-  # Two, so a node drain cannot block a release. Each pod has its own database: the route sends
-  # one API key to one pod (httproute.yaml), and a scan cut short by a pod loss is simply re-run.
+  # Two, so a node drain cannot block a release. The files of a scan are on one pod only: the API
+  # route sends one API key to one pod (httproute.yaml), and a scan cut short by a pod loss is re-run.
   replicas: 2
   strategy:
     type: RollingUpdate
@@ -63,6 +63,48 @@ spec:
                 secretKeyRef:
                   name: mobsf-credentials
                   key: password
+            # Both pods must sign sessions with the same key, or a login is valid on one only.
+            - name: MOBSF_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mobsf-credentials
+                  key: secret-key
+            - name: POSTGRES_HOST
+              value: mobsf-db-rw
+            - name: POSTGRES_DB
+              value: mobsf
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mobsf-db-app
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mobsf-db-app
+                  key: password
+            # SAML sign-in against the operator realm. The IdP is described statically, because the
+            # pod has no egress; the certificate is the realm's public signing certificate, so a
+            # realm key rotation must update it here.
+            - name: MOBSF_IDP_ENTITY_ID
+              value: https://kc.open-bank.tech/realms/openbank
+            - name: MOBSF_IDP_SSO_URL
+              value: https://kc.open-bank.tech/realms/openbank/protocol/saml
+            - name: MOBSF_IDP_X509CERT
+              value: MIICnzCCAYcCBgGeedmrczANBgkqhkiG9w0BAQsFADATMREwDwYDVQQDDAhvcGVuYmFuazAeFw0yNjA1MzAxNzA0MjhaFw0zNjA1MzAxNzA2MDhaMBMxETAPBgNVBAMMCG9wZW5iYW5rMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3deCrxPnFA0a88kWeibVUG62IFLAn+LZIzHE7Fk+l7s8MVKPl5JWwZ1034PeXfghYmqB2YXS/OiuTEJjg4NRXssDc4CyN5XiDJGKde1odX6By5ckqAYOLXwuYjgSLHYS/WJkGS0Y3BeEMWWuzHfLOwLJCXQZrQtsgHqvyS7YSmiMFfElbgPXa+vZRYhrRRzHndR9Cb4fjy65bUY/5ssriVI2HNwLBlVjtsznfqzoJ/ywEQHGZKtoUHyyxewC9SGGEviiuQV1Y8YefKLnOa3UcCmsn5qhujl2n+VtBsSidIJ+jwsQG/v+v0UrQ9KkUUPt6Ibt9X1WjO7YkWwf6BxTOQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQAAc007xICRNq4QE88/UrtC+9tj7GvPZaq3slcyGb64oRrgqCGUTibBciFSh2UdIvOAbs4WcE4Ee7fTdyK+2ectBCtkjcf5QhtszE34KnQHa3QorluPUmCkShHmhgKN4htXPN9NeB9LaaJR69af8RRHlNuPGTODcNNbs3y2usYbVdeug4cola/A1y5BUzz6KfbIAacr5Rrt2uc3QgF9bh2sel06IGnuVGNwMx8oCAgLUUfzi+JThcHJWsJ8QeA7vZ4OkmJbE+Hv32oJ0zv3vLy594cP2jPYh9FVvi5si6GfIUVE0HlLp9JgU4AcS27yX99qH4GGtfOOAtbRzs4NBJle
+            - name: MOBSF_SP_HOST
+              value: https://mobsf.open-bank.tech
+            # A SAML user is a Maintainer when a role name contains this, a Viewer otherwise. Who
+            # reaches MobSF at all is decided at the edge (httproute.yaml).
+            - name: MOBSF_IDP_MAINTAINER_GROUP
+              value: mobsf-maintainer
+            - name: MOBSF_IDP_VIEWER_GROUP
+              value: mobsf-viewer
+            # With SSO configured, MobSF refuses password sign-in on the server, so the local
+            # superuser cannot be used from outside. To administer users, set this to "1" for as
+            # long as needed and use a port-forward.
+            - name: MOBSF_SP_ALLOW_PASSWORD
+              value: "0"
             # Egress is denied (egress-policy.yaml); do not wait on lookups that cannot succeed.
             - name: MOBSF_DOMAIN_MALWARE_SCAN
               value: "0"

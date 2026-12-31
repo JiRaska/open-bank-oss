@@ -271,6 +271,12 @@ spec:
         - record: openbank:cnpg_cluster_expected
           expr: vector(1)
           labels:
+            namespace: mobsf
+            cluster: mobsf-db
+            origin: manifest
+        - record: openbank:cnpg_cluster_expected
+          expr: vector(1)
+          labels:
             namespace: notifications
             cluster: notifications-db
             origin: manifest
@@ -717,6 +723,11 @@ spec:
           labels:
             namespace: messaging
             cluster: apicurio-db
+        - record: openbank:cnpg_cluster_instances_declared
+          expr: vector(2)
+          labels:
+            namespace: mobsf
+            cluster: mobsf-db
         - record: openbank:cnpg_cluster_instances_declared
           expr: vector(2)
           labels:
