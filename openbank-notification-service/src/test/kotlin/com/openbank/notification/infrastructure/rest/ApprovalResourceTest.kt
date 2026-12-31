@@ -96,6 +96,7 @@ class ApprovalResourceTest {
     @Test
     fun `a missing or already-consumed approval id is a 404, not a 200 with a null body`(): Unit = runBlocking {
         val store = mockk<ApprovalStore> {
+            coEvery { find("does-not-exist") } returns null
             coEvery { decide("does-not-exist", any(), any()) } returns null
         }
         val resource = resourceWith(store, "checker-1")
