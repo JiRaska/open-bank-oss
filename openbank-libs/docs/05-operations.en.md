@@ -84,3 +84,21 @@ execution as its cause, and these measurements do not certify workload capacity.
   value makes it unparseable, so the fee is not waived.
 - Partition maintenance does not treat a failed default-partition row count as
   zero rows: the pass fails, the caller logs it and records no success.
+
+## Native staff approval (#20857, ADR-0223 D4)
+
+The seventeen commands listed in `NativeFourEyes.actions` across thirteen services require
+a positive policy decision even during the advisory phase. By default
+`AUTHZ_FOUR_EYES_NATIVE=true` requires a verified staff person and strong authentication
+for the maker and an independent checker. The separate `AUTHZ_FOUR_EYES_ENFORCE` rollout
+still controls the other PDP obligations. The signed, service-specific automation paths
+retain only their exact verified client, action and policy grant. The typed account freeze
+proposal and disposition retain their own independent checker to avoid a second queue.
+
+Publish and verify the service-local store and review routes before upgrading the runtime.
+A missing policy or store blocks execution. A parked request returns HTTP 202 with
+`PENDING_APPROVAL` and `approvalId`. Only the original account and person may retry the
+exact request with `X-Approval-Id` after approval. Rejection, stale evidence and a prior
+execution cannot unlock the command. Do not copy review summaries or headers to logs.
+The test-only library disables this rollout for tokenless service simulations. A Quarkus
+approval profile must opt in explicitly and provide real actor and store fixtures.
