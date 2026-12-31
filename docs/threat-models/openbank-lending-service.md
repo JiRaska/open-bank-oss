@@ -1315,6 +1315,57 @@ until they are gone. A partial
 payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
 originated before the order was pinned use the default order.
 
+## 2026-12-24 — Settlement and withdrawal commit their amounts before posting (#20399)
+
+No new caller, action, credential, topic or outbound service. `settle` and `withdrawal` posted to the ledger
+inside the loan transaction and recomputed their amounts on a retry. The ledger answers a repeated reference
+with the first journal and compares no amounts, so a repayment (or, for a withdrawal, a day) between two
+attempts left the older amounts booked.
+
+- **Tampering.** The amounts, references, quote and day are committed to `loan_exit` under the loan row lock
+  before the first posting. A retry replays them and decides nothing again. The primary key allows one exit
+  per loan, and a trigger refuses any later change except the completion and the next recovery time.
+- **Concurrency.** While an exit is open, both repayment endpoints, write-off, reschedule, a backfill void
+  and every other termination step are refused under the same lock, and no interest accrual can start.
+  Two pods that finish the same exit post the same references; only the first completion moves the loan.
+- **Synthetic origin.** Every attempt posts to the ledger with the origin stored when the exit was decided, not
+  that of the request that retries it, so a retry cannot turn a real settlement into a synthetic one. The loan
+  events do not carry the origin: lending writes them as real whatever the request was, for exits as elsewhere.
+- **Older pods.** Triggers on `loan`, `installment` and `loan_repayment` refuse the same changes from a
+  version that does not know the table.
+- **Repudiation.** The row keeps the actor who asked, the time and the bank day. Status changes are
+  attributed to that actor even when the recovery job finishes them.
+- **Expired authority.** The quote's validity and the cooling-off window are checked when the exit is
+  decided. A retry finishes an accepted request later; it cannot start one.
+- **Denial of service.** An open exit freezes its loan. The recovery job retries it, gauges report the number
+  and the age, and `LendingExitOpenTooLong` alerts on the age.
+- **Information disclosure.** An unfinished exit answers a fixed text; the downstream failure is only logged.
+
+Residual: an exit the ledger keeps refusing stays open until the cause is fixed, and there is no manual
+override. While older pods run, one from before V43 debits the borrower before it is refused, and an old
+write-off or reschedule may post before it is refused, so settle and withdraw only once they are gone. Failed
+attempts of the previous version left no record; V45 lists the ledger references to check. If one is retried
+unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
+the reference and counts it, but does not stop. Write-off and
+reschedule still compute their amounts inside the transaction that posts them. A withdrawal counts an
+accrual that has begun on the loan as recognized and is recorded at once, so the borrower's deadline does not
+depend on the ledger. The accrual is finished, always with real origin, before the withdrawal can complete.
+An accrual that recognizes more interest than the days drawn earned is booked in full and not reversed,
+whether it was finished before the withdrawal or by it.
+
+## 2026-12-30 — Settlement finishes a begun accrual before it closes the loan
+
+No new caller, action, credential, topic or outbound service. A settlement used to skip the
+accrual finish that a withdrawal already runs, so an intent the pass had begun could still
+complete after the loan closed, because `complete()` does not re-check the freeze.
+
+- **Tampering / integrity.** Settlement now finishes every begun accrual, always with real
+  origin, before it posts the quoted amounts. The quote itself is unchanged: finishing the
+  accrual books the installment interest the pass already committed, it does not rewrite the
+  settlement principal or compensation.
+- **Concurrency.** The open exit still refuses a new accrual. A retry or the recovery job
+  finishes the same stored intent, then the same settlement references.
+
 ## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
 
 Lending keeps deciding every repayment. A background job decides it again with the signed product IR of the

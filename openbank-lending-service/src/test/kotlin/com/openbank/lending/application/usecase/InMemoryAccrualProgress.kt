@@ -19,7 +19,11 @@ import java.util.UUID
 internal class InMemoryAccrualProgress(private val onAccrued: (UUID) -> Unit) : AccrualProgressPort {
     val intents = mutableMapOf<UUID, AccrualIntent>()
 
-    override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
+    override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = findUnfinished(loanId).map { it.isNotEmpty() }
+
+    /** For tests with one loan: an intent does not name its own. */
+    override fun findUnfinished(loanId: LoanId): Uni<List<AccrualIntent>> =
+        Uni.createFrom().item { intents.values.filter { !it.completed } }
 
     override fun begin(
         installment: LoanInstallment,
