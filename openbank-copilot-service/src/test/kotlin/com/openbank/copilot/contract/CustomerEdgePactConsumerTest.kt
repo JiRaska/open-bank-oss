@@ -12,10 +12,10 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.copilot.infrastructure.client.AccountsPage
-import com.openbank.copilot.infrastructure.client.BalanceDto
 import com.openbank.copilot.infrastructure.client.CardDto
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
 import com.openbank.copilot.infrastructure.client.FxRateDto
@@ -27,6 +27,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -118,7 +120,7 @@ class CustomerEdgePactConsumerTest {
         assertThat(page.data.single().accountNumber).isEqualTo("123456789/0800")
     }
 
-    // --- balances (the bare-array shape #2458 fixed) -------------------------------------------
+    // --- balances -------------------------------------------------------------------------------
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun accountBalancePact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -130,14 +132,15 @@ class CustomerEdgePactConsumerTest {
         .willRespondWith()
         .status(200)
         .headers(mapOf("Content-Type" to "application/json"))
-        // A BARE array — not wrapped in {"balances": [...]}. This is the exact shape #2458 fixed;
-        // pinning it as an object here would silently resurrect the bug this pact exists to guard.
+        // Wrapped in {"balances": [...]}: the edge passes balance-service's body through, and
+        // `BalanceResource.getBalances` answers an object. #2458 pinned a bare array here because
+        // balance-service's openapi.yaml said so; that document was wrong, the service was not.
         .body(
-            LambdaDsl.newJsonArrayMinLike(1) { arr ->
-                arr.`object` { o ->
-                    o.stringType("currency", "CZK")
-                    o.decimalType("bookedAmount", BigDecimal("1000.00"))
-                    o.decimalType("availableAmount", BigDecimal("950.00"))
+            newJsonBody { o ->
+                o.minArrayLike("balances", 1) { b ->
+                    b.stringType("currency", "CZK")
+                    b.decimalType("bookedAmount", BigDecimal("1000.00"))
+                    b.decimalType("availableAmount", BigDecimal("950.00"))
                 }
             }.build(),
         )
@@ -145,16 +148,18 @@ class CustomerEdgePactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountBalancePact")
-    fun `getBalances parses the edge's bare-array balance shape`(mockServer: MockServer) {
+    fun `getBalances reads the edge's wrapped balances`(mockServer: MockServer) {
         val path = balancesPath(ACCOUNT_ID)
         assertClientPathMatches(path, clientDerivedPath("getBalances", ACCOUNT_ID))
 
         val raw = get(mockServer, clientDerivedPath("getBalances", ACCOUNT_ID))
 
-        val balances: List<BalanceDto> = mapper.readValue(raw)
-        assertThat(balances).hasSize(1)
-        assertThat(balances.single().currency).isEqualTo("CZK")
-        assertThat(balances.single().availableAmount).isEqualByComparingTo(BigDecimal("950.00"))
+        // Decoded into the type the client itself declares, not one chosen here: a type named in
+        // this test could agree with the pact while the client disagreed with both.
+        val decoded = mapper.readValue<Any>(raw, mapper.constructType(clientResponseType("getBalances")))
+        val balance = mapper.valueToTree<JsonNode>(decoded).path("balances").single()
+        assertThat(balance.path("currency").asText()).isEqualTo("CZK")
+        assertThat(balance.path("availableAmount").decimalValue()).isEqualByComparingTo(BigDecimal("950.00"))
     }
 
     // --- transactions ---------------------------------------------------------------------------
@@ -413,6 +418,12 @@ class CustomerEdgePactConsumerTest {
                 path = path.replaceFirst(Regex("\\{[^}]+}"), value)
             }
             return path
+        }
+
+        /** `T` of the `Uni<T>` the client method declares: what the REST client decodes a body into. */
+        fun clientResponseType(methodName: String): Type {
+            val method = CustomerEdgeRestClient::class.java.methods.single { it.name == methodName }
+            return (method.genericReturnType as ParameterizedType).actualTypeArguments.single()
         }
     }
 }

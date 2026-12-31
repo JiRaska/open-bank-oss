@@ -97,8 +97,9 @@ class CustomerEdgeContractProviderVerificationTest {
         StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = ownedAccountFixture())
         StubUpstreamResource.stub(
             "/api/v1/balances/$ACCOUNT_ID",
-            // Bare JSON array — balance-service's real shape (issue #2322 / #2458). NOT wrapped.
-            body = """[{"currency":"CZK","bookedAmount":1000.00,"availableAmount":950.00}]""",
+            // `BalanceResource.getBalances` wraps its list. A bare array here kept the pact green
+            // while every real read failed to decode.
+            body = """{"balances":[{"currency":"CZK","bookedAmount":1000.00,"availableAmount":950.00}]}""",
         )
     }
 
