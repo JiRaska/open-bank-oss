@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.domestic.contract.Psd2PaymentPactFixture
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
@@ -170,6 +171,13 @@ class DomesticThirdPartyReadIT {
             .patch("/api/v1/domestic-payments/approvals/${approval.id}").then().statusCode(403)
         val unchanged = runOnSafeVertxContext { approvalStore.find(approval.id) }
         check(unchanged?.status == ApprovalStatus.PENDING && unchanged.decidedBy == null)
+    }
+
+    @Test
+    @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    fun `the pact state creates its payment as psd2-service, whoever the test runs as`() {
+        Psd2PaymentPactFixture.seedPayment(dataSource)
+        read(Psd2PaymentPactFixture.paymentId).statusCode(200)
     }
 
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
