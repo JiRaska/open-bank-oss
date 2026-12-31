@@ -4955,6 +4955,7 @@ autonomous_agent_prs:
 security_sensitive_paths:
   openbank-sepa-payment:
     auth_crypto_payment:
+      - "src/main/kotlin/**/OperatorPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5210,6 +5211,7 @@ security_sensitive_paths:
   openbank-domestic-payment:
     auth_crypto_payment:
       - "src/main/kotlin/**/BusinessPaymentBatchDraftResource.kt"
+      - "src/main/kotlin/**/OperatorPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5254,6 +5256,7 @@ security_sensitive_paths:
   openbank-account-service:
     auth_crypto_payment:
       - "src/main/kotlin/**/elevation/**"   # ADR-0406 slice 2: admin elevation verified against legal-process
+      - "src/main/kotlin/**/AccountLifecycleProposalResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"

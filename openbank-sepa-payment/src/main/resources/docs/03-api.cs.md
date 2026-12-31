@@ -153,3 +153,15 @@ Události jsou append-only; korekce se provádějí kompenzačním stavovým př
 
 - **Verze API v URL** (`/api/v1/...`); breaking změna ⇒ `/api/v2/...` (ADR-0048, klasifikováno z `oasdiff`).
 - **Evoluce událostí** je aditivní (jen volitelná pole); breaking změna ⇒ nový topic.
+
+## Pokyny připravené pracovníkem
+
+Pracovník vloží jeden návrh přes `POST /api/v1/sepa-payments/operator-proposals`. Služba vrátí číslo návrhu a otisk pokynu.
+Další pracovník s odlišnou ověřenou identitou načte kontrolní údaje přes `GET /api/v1/sepa-payments/operator-proposals/{id}`.
+Při rozhodnutí přes `POST /api/v1/sepa-payments/operator-proposals/{id}/decision` zadá stejné údaje ze zdrojového dokladu.
+Oba lidé potřebují ověřený identifikátor osoby a vícefaktorové přihlášení. Schválený pokyn čeká na samostatný podpis
+konkrétní transakce. Služba na těchto cestách peníze neodešle. Při ztrátě odpovědi nejprve ověřte stav ve frontě.
+
+Přes `/approvals/{id}/review` kontrolor načte pozastavenou změnu stavu a potvrdí její otisk, akci a čas vzniku.
+Schválení změny stavu původního příkazu a rozhodnutí o nepodepsaném návrhu používají samostatné postupy.
+Pokud se odpověď ztratí, porovnejte stav ve službě a v záznamu schválení. Neposílejte pokyn znovu naslepo.

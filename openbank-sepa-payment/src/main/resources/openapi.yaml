@@ -30,7 +30,8 @@ info:
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
   # 1.18 -> 1.19 (#19423): additive — the status transition documents its 409, including a payment that
   # may already have been sent to the scheme.
-  version: 1.19.0
+  # Add unsigned staff proposal and independent disposition, isolated from payment creation.
+  version: 1.20.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -250,6 +251,150 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/sepa-payments/operator-proposals:
+    post:
+      tags: [Operator payment proposals]
+      summary: Park one unsigned instruction for a different person
+      operationId: proposeSepaOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSepaPaymentRequest'
+      responses:
+        '202':
+          description: Pending independent review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
+        '503':
+          description: Proposal state unavailable
+
+  /api/v1/sepa-payments/operator-proposals/{id}:
+    get:
+      tags: [Operator payment proposals]
+      summary: Check a pending instruction digest as a different person
+      operationId: inspectSepaOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Unresolved proposal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Reviewed instruction differs or a decision has already been recorded
+        '503':
+          description: Proposal state unavailable
+
+  /api/v1/sepa-payments/operator-proposals/{id}/decision:
+    post:
+      tags: [Operator payment proposals]
+      summary: Record an order-bound second-person decision without payment release
+      operationId: decideSepaOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorPaymentDecision'
+      responses:
+        '200':
+          description: Unsigned disposition recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
+        '503':
+          description: Proposal state unavailable
+
   /api/v1/sepa-payments/approvals:
     get:
       tags: [SEPA Payment Approvals]
@@ -314,6 +459,67 @@ paths:
                 $ref: '#/components/schemas/ApprovalResponse'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/sepa-payments/approvals/{id}/review:
+    get:
+      tags: [SEPA Payments]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to sepaPayment.transitionStatus.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [SEPA Payments]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [sepaPayment.transitionStatus] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   securitySchemes:
@@ -376,6 +582,33 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    OperatorPaymentDecision:
+      type: object
+      required: [approve, order]
+      properties:
+        approve:
+          type: boolean
+        order:
+          $ref: '#/components/schemas/CreateSepaPaymentRequest'
+    PaymentProposalReceipt:
+      type: object
+      required: [approvalId, action, state, orderDigest, released]
+      properties:
+        approvalId:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: ['operator.sepaPayment.create']
+        state:
+          type: string
+          enum: [PENDING, REJECTED, AWAITING_SIGNATURE]
+        orderDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        released:
+          type: boolean
+          enum: [false]
     ApprovalResponse:
       type: object
       description: >-

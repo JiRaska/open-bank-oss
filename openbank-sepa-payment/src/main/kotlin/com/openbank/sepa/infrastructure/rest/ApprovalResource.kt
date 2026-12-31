@@ -7,6 +7,8 @@ package com.openbank.sepa.infrastructure.rest
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.web.ApprovalEndpointSupport
 import com.openbank.libs.approval.web.DecideApprovalRequest
+import com.openbank.libs.approval.web.ReviewedApprovals
+import com.openbank.libs.approval.web.ReviewedDisposition
 import com.openbank.libs.authz.Authorize
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
@@ -42,6 +44,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 class ApprovalResource(approvalStore: ApprovalStore) {
 
     private val support = ApprovalEndpointSupport(approvalStore)
+    private val reviewedApprovals = ReviewedApprovals(approvalStore, "sepaPayment.transitionStatus")
 
     @Inject
     lateinit var identity: SecurityIdentity
@@ -70,4 +73,19 @@ class ApprovalResource(approvalStore: ApprovalStore) {
         // Null body -> 400, unknown id -> 404, maker == checker -> SelfApprovalNotAllowedException
         // from ApprovalStore.decide: all in ApprovalEndpointSupport (libs-runtime).
         support.decide(id, request) { identity }
+
+    @GET
+    @Path("/{id}/review")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    @Authorize(action = "sepaPayment.approval.read", resource = "")
+    @Operation(summary = "Inspect an intact pending request as an independent staff checker")
+    suspend fun inspectApproval(@PathParam("id") id: String): Response = reviewedApprovals.inspect(id, identity)
+
+    @PATCH
+    @Path("/{id}/review")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    @Authorize(action = "sepaPayment.approval.decide", resource = "#id")
+    @Operation(summary = "Record a separate decision on a previously inspected request")
+    suspend fun reviewedDecision(@PathParam("id") id: String, request: ReviewedDisposition?): Response =
+        reviewedApprovals.decide(id, request, identity)
 }

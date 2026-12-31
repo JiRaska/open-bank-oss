@@ -100,6 +100,11 @@ class ApprovalEndpointSupport internal constructor(
         identityProvider: () -> SecurityIdentity,
     ): Response {
         requireNotNull(request) { "request body is required" }
+        // A service-owned proposal requires its typed disposition, which checks the live
+        // target, version and other domain evidence. The generic queue may only list it.
+        if (approvalStore.find(id)?.action?.startsWith("operator.") == true) {
+            throw ForbiddenException("a service-specific operator decision is required")
+        }
         val identity = identityProvider()
         val checker = checkerId(identity)
         val checkerPerson = StaffIdentities.personOf(identity)

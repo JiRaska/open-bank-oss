@@ -449,6 +449,177 @@ public final class com/openbank/libs/approval/web/DecideApprovalRequest {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/approval/web/IndependentProposalGuard {
+	public fun <init> (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/idempotency/IdempotencyStore;Ljava/lang/String;Ljava/time/Clock;)V
+	public synthetic fun <init> (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/idempotency/IdempotencyStore;Ljava/lang/String;Ljava/time/Clock;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun replay (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleDecision {
+	public fun <init> (Ljava/lang/Boolean;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/Boolean;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/Boolean;Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleDecision;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleDecision;Ljava/lang/Boolean;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleDecision;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getApprove ()Ljava/lang/Boolean;
+	public final fun getFingerprint ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleDraft {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleDraft;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleDraft;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleDraft;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getRevision ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleInboxEntry {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleInboxEntry;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleInboxEntry;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleInboxEntry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getApprovalId ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleReceipt {
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/openbank/libs/approval/ApprovalStatus;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getApprovalId ()Ljava/lang/String;
+	public final fun getStatus ()Lcom/openbank/libs/approval/ApprovalStatus;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleReview {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleState;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/UUID;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Lcom/openbank/libs/approval/web/LifecycleState;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleState;Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleReview;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReview;Ljava/lang/String;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleState;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReview;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getApprovalId ()Ljava/lang/String;
+	public final fun getFingerprint ()Ljava/lang/String;
+	public final fun getMakerId ()Ljava/lang/String;
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getResourceId ()Ljava/util/UUID;
+	public final fun getState ()Lcom/openbank/libs/approval/web/LifecycleState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/LifecycleState {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleState;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleState;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRevision ()Ljava/lang/String;
+	public final fun getStatus ()Ljava/lang/String;
+	public final fun getTarget ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/OperatorLifecycle {
+	public static final field Companion Lcom/openbank/libs/approval/web/OperatorLifecycle$Companion;
+	public fun <init> (Lcom/openbank/libs/approval/ApprovalStore;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lio/quarkus/security/identity/SecurityIdentity;)V
+	public final fun decide (Lcom/openbank/libs/approval/web/LifecycleReview;Lcom/openbank/libs/approval/web/LifecycleDecision;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inspect (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pending (Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun propose (Ljava/lang/String;Ljava/util/UUID;Lcom/openbank/libs/approval/web/LifecycleDraft;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun review (Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/approval/web/OperatorLifecycle$Companion {
+	public final fun conflict ()Ljava/lang/Void;
+}
+
+public final class com/openbank/libs/approval/web/OperatorPaymentSupport {
+	public fun <init> (Lcom/openbank/libs/approval/ApprovalStore;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/lang/String;)V
+	public final fun decide (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Boolean;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inspect (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun propose (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/approval/web/PaymentProposalReceipt {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/PaymentProposalState;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/PaymentProposalState;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/PaymentProposalState;Ljava/lang/String;Z)Lcom/openbank/libs/approval/web/PaymentProposalReceipt;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/PaymentProposalReceipt;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/web/PaymentProposalState;Ljava/lang/String;ZILjava/lang/Object;)Lcom/openbank/libs/approval/web/PaymentProposalReceipt;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getApprovalId ()Ljava/lang/String;
+	public final fun getOrderDigest ()Ljava/lang/String;
+	public final fun getReleased ()Z
+	public final fun getState ()Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/approval/web/PaymentProposalState : java/lang/Enum {
+	public static final field AWAITING_SIGNATURE Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public static final field PENDING Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public static final field REJECTED Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/approval/web/PaymentProposalState;
+	public static fun values ()[Lcom/openbank/libs/approval/web/PaymentProposalState;
+}
+
+public final class com/openbank/libs/approval/web/ReviewedApprovals {
+	public fun <init> (Lcom/openbank/libs/approval/ApprovalStore;[Ljava/lang/String;)V
+	public final fun decide (Ljava/lang/String;Lcom/openbank/libs/approval/web/ReviewedDisposition;Lio/quarkus/security/identity/SecurityIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inspect (Ljava/lang/String;Lio/quarkus/security/identity/SecurityIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/approval/web/ReviewedDisposition {
+	public fun <init> (Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/Boolean;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/approval/web/ReviewedDisposition;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/ReviewedDisposition;Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/ReviewedDisposition;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getApprove ()Ljava/lang/Boolean;
+	public final fun getCreatedAt ()Ljava/lang/String;
+	public final fun getRequestFingerprint ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/openbank/libs/audit/AuditChainOutbox {
 	public abstract fun append (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }

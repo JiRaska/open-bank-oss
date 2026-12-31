@@ -161,3 +161,12 @@ Events are append-only; corrections are made via a compensating status transitio
 verified customer-edge workload; anyone else gets 403. It is stored with the payment (immutable,
 V15 trigger), covered by the request fingerprint, and published on the created and status-changed
 events. Identifiers only.
+
+## Staff proposals
+
+[Unsigned proposal and independent disposition](operator-proposals.en.md) documents the isolated maker and checker endpoints.
+
+The native status checker uses `GET /api/v1/sepa-payments/approvals/{id}/review` to inspect the pending bound transition.
+An independent staff member sends a PATCH decision to that same path with its exact action, creation timestamp and fingerprint.
+The domain service checks a live, complete and immutable request. The original maker must retry the status change through
+the ordinary domain gates. The unsigned staff-order queue above has no execution transition.
