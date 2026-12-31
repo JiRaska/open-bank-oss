@@ -246,6 +246,13 @@ class ScaPactProviderVerificationTest {
         Unit
     }
 
+    @State(HeldPaymentApprovalPactFixture.SESSION_STATE)
+    fun stateConsumedSessionPayment() = runOnVertxContext {
+        val existing = challengeRepo.findById(HeldPaymentApprovalPactFixture.sessionChallengeId)
+        challengeRepo.save(HeldPaymentApprovalPactFixture.sessionChallenge(existing?.version ?: 0))
+        Unit
+    }
+
     @State("a COMPLETED DELEGATION_GRANT SCA challenge exists")
     fun stateCompletedDelegationGrantChallengeExists() = runOnVertxContext {
         challengeRepo.save(

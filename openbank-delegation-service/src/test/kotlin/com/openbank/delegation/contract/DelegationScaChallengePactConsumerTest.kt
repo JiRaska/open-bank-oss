@@ -71,6 +71,12 @@ class DelegationScaChallengePactConsumerTest {
         const val PAYMENT_STATE = "a consumed payment APPROVAL SCA challenge exists"
         const val PAYMENT_CHALLENGE = "c1575900-0000-4000-8000-000000000001"
         val PAYMENT_DIGEST = "c".repeat(64)
+
+        // The payer of a payment session signs a mask. customer-edge produces the same literal in
+        // CustomerEdgeDelegationProposalPactConsumerTest.
+        const val SESSION_STATE = "a consumed PAYMENT_INITIATION SCA challenge for a masked payee exists"
+        const val SESSION_CHALLENGE = "c1575900-0000-4000-8000-000000000002"
+        const val SESSION_MASK = "CZ\u20265399"
     }
 
     @Pact(consumer = "openbank-delegation-service", provider = "openbank-sca-service")
@@ -256,6 +262,48 @@ class DelegationScaChallengePactConsumerTest {
             payeeVerificationRail = true,
         )
         assertThat(InitiatorLinking.covers(body.purpose, body.linking, payment)).isTrue()
+    }
+
+    @Pact(consumer = "openbank-delegation-service", provider = "openbank-sca-service")
+    fun getConsumedSessionPaymentPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(SESSION_STATE)
+        .uponReceiving("GET what the initiator of a held payment to a masked payee signed")
+        .path("/api/v1/sca/challenges/$SESSION_CHALLENGE")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { response ->
+                response.stringValue("id", SESSION_CHALLENGE)
+                response.stringValue("partyId", PARTY_ID)
+                response.stringValue("purpose", "PAYMENT_INITIATION")
+                response.stringValue("status", "COMPLETED")
+                response.stringMatcher("consumedAt", "^[0-9T:+.Z-]+$", "2026-12-24T00:00:00Z")
+                response.`object`("linking") { linking ->
+                    linking.stringValue("amount", "120000.00")
+                    linking.stringValue("currency", "CZK")
+                    linking.stringValue("creditorIban", SESSION_MASK)
+                }
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "getConsumedSessionPaymentPact")
+    fun `a signed mask covers only a payee that came from a payment session`(mockServer: MockServer) {
+        val body = given()
+            .baseUri(mockServer.getUrl())
+            .get(ClientRoute.of(ApprovalScaRestClient::class.java, "getChallenge", "id" to SESSION_CHALLENGE))
+            .then()
+            .statusCode(200)
+            .extract().`as`(ApprovalScaChallengeResponse::class.java)
+
+        val typed = InitiatorLink(SigningAmount(BigDecimal("120000"), "CZK"), "CZ6508000000192000145399")
+        assertThat(body.linking?.creditorIban).isEqualTo(SESSION_MASK)
+        assertThat(InitiatorLinking.covers(body.purpose, body.linking, typed)).isFalse()
+        val fromSession = typed.copy(creditorFromPaymentSession = true)
+        assertThat(InitiatorLinking.covers(body.purpose, body.linking, fromSession)).isTrue()
     }
 
     private fun consumeStatutory(mockServer: MockServer, actor: String) =
