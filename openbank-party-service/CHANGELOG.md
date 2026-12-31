@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.38.2](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.1...party-service-v0.38.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **party:** write the subject exports from named fields ([#20590](https://github.com/JiRaska/open-bank-oss/issues/20590)) ([56883e2](https://github.com/JiRaska/open-bank-oss/commit/56883e215b4521f6bc7d3a85218a36f8b2f7d3d7))
+
+## [0.38.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.0...party-service-v0.38.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **party:** make the tax id backfill safe against an unreliable key service ([#20371](https://github.com/JiRaska/open-bank-oss/issues/20371)) ([d210a39](https://github.com/JiRaska/open-bank-oss/commit/d210a39f9951c310a0031883791da46c8f2456a1))
+
 ## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.37.0...party-service-v0.38.0) (2026-12-28)
 
 

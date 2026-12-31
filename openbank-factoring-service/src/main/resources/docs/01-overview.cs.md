@@ -4,7 +4,7 @@ Zkušební verze odkupu pohledávek v sandboxu, nad syntetickými daty v CZK. Ú
 
 ## Průběh
 
-1. Pracovník založí rámec pro dodavatele a limit pro každého odběratele.
+1. Pracovník založí rámec pro dodavatele. Limit odběratele navrhne jeden pracovník a schválí ho druhý.
 2. Faktura se vloží a ověří. Schválit ji musí jiný člověk.
 3. Financování připíše dodavateli zálohu, zaúčtuje poplatek a zbytek drží jako rezervu.
 4. Platba odběratele se přiřadí k faktuře. Po úplném zaplacení dostane dodavatel rezervu.
@@ -15,6 +15,45 @@ Služba posílá každý účetní zápis na `POST /api/v1/journals/factoring`. 
 ## Čtení pro operátora
 
 Pracovník s oprávněním `factoring:view` otevře pracovní plochu ve správě na `/factoring`. Služba vrací přehled portfolia, rámce, limity odběratelů, pohledávky, přijaté platby, stárnutí a ředění. U pohledávky jde přečíst události a účetní operace. Tato čtení neúčtují a neposílají peníze.
+
+## Návrh a schválení limitu odběratele
+
+Následující cesty začínají `/api/v1/factoring`. Limit platí pro odběratele napříč všemi dodavateli.
+Do schválení platí dosavadní limit. Založení dodavatelského rámce je samostatný krok.
+
+1. Operátor nebo administrátor pošle `POST /debtor-limits` s IČO v `debtorIco`, kladným limitem
+   v CZK v `creditLimit` a hlavičkou `Idempotency-Key`. Odpověď 202 potvrzuje příjem návrhu.
+   Uschovejte jeho `id`.
+2. `GET /debtor-limit-reviews` vrátí nejvýše 100 nejstarších čekajících návrhů.
+   Přes `GET /debtor-limit-reviews/{id}` zjistíte také výsledek rozhodnutí nebo vypršení platnosti.
+   Ověřte IČO, původní limit a verzi, navrženou částku, aktuální čerpání a dobu platnosti.
+   Původní limit `null` s verzí nula znamená, že odběratel dosud nemá schválený limit.
+3. Pracovník úvěrového rizika nebo administrátor se přihlásí s vícefaktorovým ověřením.
+   Na `POST /debtor-limit-reviews/{id}/decision` pošle vlastní klíč, pole `decision`
+   s hodnotou `APPROVE` nebo `REJECT` a neprázdné zdůvodnění `reason` (1 až 500 znaků bez řídicích znaků).
+   Oba pracovníci potřebují ověřený účet a jeden údaj `person_id`. Musí se lišit účet i člověk.
+
+Návrh platí 24 hodin. Před schválením služba pod zámkem odběratele znovu ověří čas, verzi
+schváleného limitu a čerpání. Zamítnutí ponechá limit v platnosti. Pokud odpověď nepřijde,
+opakujte požadavek se stejnou identitou, tělem a klíčem. Při odpovědi 409 načtěte stav podle ID.
+Po změně původního limitu nebo vypršení platnosti je nutný nový návrh i nové nezávislé rozhodnutí.
+Pokud čerpání přesahuje návrh, nejdřív zkontrolujte otevřené pohledávky. Při odpovědi 403
+ověřte údaje o pracovníkovi v tokenu, druhý faktor při rozhodování a pravidla faktoringu.
+Změna klíče chybějící oprávnění nevyřeší.
+
+## Ověření firmy při čtení pro pracovníky banky
+
+`GET /api/v1/factoring/companies/{partyId}` přijímá UUID z adresáře. Konzole vyžaduje oprávnění
+k detailu subjektu i ke čtení faktoringu. Služba při každém čtení ověří firmu u KYB.
+Odběratele určí podle ověřeného českého IČO včetně úvodních nul. U dodavatele musí navíc
+existovat platná nezávisle ověřená vazba na rámec pro tentýž případ a verzi. Název dodavatele
+k přiřazení nestačí. Hodnota `null` u vztahu znamená neznámou expozici. Při odpovědi 503
+zkontrolujte [postup ověření v KYB](../../../../../openbank-kyb-service/src/main/resources/docs/09-factoring-identity.cs.md)
+a čtení zopakujte. Starší částku do odpovědi nepřebírejte.
+
+Před přijímáním návrhů aplikujte V9 a poté V10 a odstavte původní přímý zápis. Při výpadku
+mapování identity, pravidel schvalování nebo spojení s KYB pozastavte dotčené příkazy či skryjte
+přehled firmy. Při návratu verze zachovejte číslování revizí, rozhodnutí i doklady o vazbách.
 
 ## Čtení pro zákazníka
 
@@ -33,4 +72,4 @@ zaplacení faktury odběratelem.
 
 ## Co chybí
 
-Platby, bankovní výpisy, kontrola sankcí a firem a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.
+Platby, bankovní výpisy, vlastní kontrola sankcí a firem v rejstříku a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.

@@ -109,6 +109,19 @@ class PrivateCredentialOutputTest(unittest.TestCase):
         self.assertNotIn(b"SYNTHETIC_ROLE_ID", result.stdout + result.stderr)
         self.assertIn(b"SYNTHETIC_ROLE_ID", private)
 
+    def test_runtime_identifiers_are_masked_before_action_headers(self):
+        source = (PRELOAD.parents[1] / "workflows/runtime-digest-rescan.yml").read_text()
+        role = "${{ secrets.RUNTIME_DIGEST_RESCAN_ROLE_ARN }}"
+        bucket = "${{ secrets.RUNTIME_DIGEST_RESCAN_BUCKET }}"
+        self.assertNotIn("vars.RUNTIME_DIGEST_RESCAN_ROLE_ARN", source)
+        self.assertIn("role-to-assume: " + role, source)
+        self.assertIn("RESCAN_ROLE: " + role, source)
+        self.assertIn("mask-aws-account-id: true", source)
+        self.assertIn('--require="${{ github.workspace }}/.github/scripts/private-credential-action-output.cjs"', source)
+        bindings = [line.strip() for line in source.splitlines() if "VULN_FINDINGS_BUCKET:" in line]
+        self.assertEqual(bindings, ["VULN_FINDINGS_BUCKET: " + bucket] * 2)
+        self.assertLess(source.index("::add-mask::"), source.index("uses: aws-actions/configure-aws-credentials@"))
+
     def test_preload_is_scoped_to_the_two_pinned_credential_actions(self):
         source = (PRELOAD.parents[1] / "workflows/platform-tofu.yml").read_text()
         self.assertEqual(source.count("NODE_OPTIONS:"), 2)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.45.1...delegation-service-v0.46.0) (2026-12-30)
+
+
+### Features
+
+* **delegation-service:** bind joint invoice signers to ordered document receipts ([#20762](https://github.com/JiRaska/open-bank-oss/issues/20762)) ([7956c19](https://github.com/JiRaska/open-bank-oss/commit/7956c1932294c488cd46d953cdd953c76e1be4e5))
+
 ## [0.45.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.45.0...delegation-service-v0.45.1) (2026-12-27)
 
 

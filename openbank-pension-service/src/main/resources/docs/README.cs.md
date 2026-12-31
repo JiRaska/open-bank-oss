@@ -230,3 +230,14 @@ ocenění a reportingu. Tyto testy popisují doménové chování i tam, kde pac
 než mutované třídě. Quarkus, Pact, migrační a infrastrukturní suity zůstávají mimo PIT a nadále
 běží v běžném test gate. Lokální měření spustí `./gradlew :openbank-pension-service:pitest`;
 report zapíše do `openbank-pension-service/build/reports/pitest/`.
+
+## Podklady pro výmaz údajů osoby
+
+Testy s PostgreSQL používají zprávy v paměti. Produkční služba neodebírá žádosti o výmaz a nepublikuje výsledky.
+Dotazy pouze počítají přímé vazby na osobu, smlouvy účastníka a jejich záznamy, přiřazené platby, registrace
+a příspěvky zaměstnavatele. Řádek spojený přes obě role se započítá jednou. Samotná vazba na zaměstnavatele
+nezahrnuje zaměstnancovu smlouvu. Pro všechny skupiny se čeká na rozhodnutí (#15755). Před aktivací je podle
+ADR-0334 nutné určit pravidla produktu, typ záznamu, dobu uchování a počátek jejího běhu.
+
+Nulový počet se týká jen uvedených vazeb. Samostatné posouzení vyžadují obmyšlené a oprávněné osoby v cizích
+smlouvách, nepřiřazené platby, dávková podání, uložené odpovědi API a osobní údaje uvnitř datových zpráv.

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 import gzip
+import io
 import hashlib
 import importlib.util
 import json
@@ -18,6 +19,50 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("runtime_digest_rescan", Path(__file__).with_name("runtime-digest-rescan.py"))
 rescan = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rescan)
+
+
+class PublicLogTest(unittest.TestCase):
+    def test_only_fixed_categories_reach_the_public_failure_summary(self):
+        command = ["crane", "manifest", "registry.invalid/private/example@sha256:" + "a" * 64]
+        cases = [
+            (b"UNAUTHORIZED: authentication required", "authentication required"),
+            (b"unexpected status code 403 Forbidden", "access denied"),
+            (b"MANIFEST_UNKNOWN: manifest unknown", "manifest unavailable"),
+            (b"NAME_UNKNOWN: repository name not known", "repository unavailable"),
+            (b"TOOMANYREQUESTS: slow down", "rate limited"),
+            (b"503 Service Unavailable", "registry server error"),
+            (b"x509: certificate error", "TLS error"),
+            (b"lookup example.invalid: no such host", "DNS error"),
+            (b"context deadline exceeded", "request timeout"),
+            (b"connection reset by peer", "connection error"),
+            (b"unrecognized response", "unclassified"),
+            (b"", "unclassified"),
+        ]
+        private = (
+            b"GET https://user:dummy@registry.invalid/repo?signature=hidden\n"
+            b"Authorization: Bearer synthetic-value\n::warning::untrusted\xff"
+        )
+        for message, category in cases:
+            with self.subTest(category=category):
+                stderr = private + message + b": " + private if message else b""
+                result = subprocess.CompletedProcess(command, 1, stdout=private, stderr=stderr)
+                with (
+                    patch.object(rescan.subprocess, "run", return_value=result) as invoke,
+                    patch("sys.stdout", new_callable=io.StringIO) as out,
+                    patch("sys.stderr", new_callable=io.StringIO) as err,
+                    self.assertRaises(rescan.EvidenceError) as error,
+                ):
+                    rescan.run(command)
+                invoke.assert_called_once_with(command, capture_output=True, timeout=600, check=False)
+                self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+                self.assertEqual(str(error.exception), f"crane manifest failed with status 1 ({category})")
+
+    def test_other_commands_keep_the_generic_error(self):
+        command = ["other-tool", "manifest"]
+        result = subprocess.CompletedProcess(command, 2, stdout=b"", stderr=b"DENIED: hidden")
+        with patch.object(rescan.subprocess, "run", return_value=result), self.assertRaises(rescan.EvidenceError) as error:
+            rescan.run(command)
+        self.assertEqual(str(error.exception), "other-tool failed with status 2")
 
 
 class RescanTest(unittest.TestCase):

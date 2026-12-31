@@ -78,7 +78,7 @@ describe('GET /api/security/keys/crypto', () => {
     expect((await GET()).status).toBe(401)
     mocks.auth.mockResolvedValueOnce({ user: { roles: [] } })
     expect((await GET()).status).toBe(403)
-    mocks.auth.mockResolvedValueOnce({ user: { roles: ['ROLE_VIEWER'] } })
+    mocks.auth.mockResolvedValueOnce({ user: { roles: ['ROLE_ADMIN'] } })
     const res = await GET()
     expect(res.status).toBe(200)
     const body = await res.json()

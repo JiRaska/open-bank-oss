@@ -1,5 +1,40 @@
 # Changelog
 
+## [6.16.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.3...admin-ui-v6.16.0) (2026-12-30)
+
+
+### Features
+
+* **admin-ui:** show scheduled jobs and overlapping runs by domain and customer impact ([#20848](https://github.com/JiRaska/open-bank-oss/issues/20848)) ([5b878a8](https://github.com/JiRaska/open-bank-oss/commit/5b878a8380297b086ad56817bb7c320960143b96))
+* **factoring-service:** review debtor limits independently and show verified company exposure ([#20757](https://github.com/JiRaska/open-bank-oss/issues/20757)) ([0975d7b](https://github.com/JiRaska/open-bank-oss/commit/0975d7b893efe84f6e0fefe125af2114dd7b763f))
+
+
+### Security
+
+* **legal-process:** extend admin elevation to account, balance and restricted legal matters ([#20329](https://github.com/JiRaska/open-bank-oss/issues/20329)) ([155ba48](https://github.com/JiRaska/open-bank-oss/commit/155ba48f11b9e4f7222eb4c650f4be04773a1022))
+
+## [6.15.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.2...admin-ui-v6.15.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** deny demo access to remaining vulnerability evidence ([#20825](https://github.com/JiRaska/open-bank-oss/issues/20825)) ([f3ef644](https://github.com/JiRaska/open-bank-oss/commit/f3ef644313dabdc0c2d9d1340f86eb5128f8d222)), refs [#20824](https://github.com/JiRaska/open-bank-oss/issues/20824)
+* **admin-ui:** recover draft submission after session expiry ([#20768](https://github.com/JiRaska/open-bank-oss/issues/20768)) ([5b26831](https://github.com/JiRaska/open-bank-oss/commit/5b26831653fa96930c1055d678c9d7f29e8efd03))
+
+## [6.15.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.1...admin-ui-v6.15.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **admin-ui:** require administrator access for security evidence ([#20810](https://github.com/JiRaska/open-bank-oss/issues/20810)) ([e46ca04](https://github.com/JiRaska/open-bank-oss/commit/e46ca0479b1e82bc07dc9e4d56fa49c7eafe265f))
+
+## [6.15.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.0...admin-ui-v6.15.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** handle empty deadline scans and bound test history memory ([#20802](https://github.com/JiRaska/open-bank-oss/issues/20802)) ([25143a3](https://github.com/JiRaska/open-bank-oss/commit/25143a3a6a718b5384f0f3a89efb429ff1185a70)), refs [#20782](https://github.com/JiRaska/open-bank-oss/issues/20782) [#20360](https://github.com/JiRaska/open-bank-oss/issues/20360)
+
 ## [6.15.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.14.0...admin-ui-v6.15.0) (2026-12-28)
 
 

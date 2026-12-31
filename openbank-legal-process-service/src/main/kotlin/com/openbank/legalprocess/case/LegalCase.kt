@@ -125,6 +125,7 @@ internal data class LegalCaseActor(
     val subject: String,
     val restrictedClearance: Boolean,
     val mailboxNamespaces: List<String> = emptyList(),
+    val restrictedCaseId: UUID? = null,
 )
 
 internal data class LegalVerificationReview(

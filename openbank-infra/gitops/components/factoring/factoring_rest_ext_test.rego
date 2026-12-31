@@ -59,3 +59,40 @@ test_machine_and_customer_do_not_read_the_console_lists if {
 		not rest.allow with input as {"principal": human("customer", "ROLE_CUSTOMER"), "action": action}
 	}
 }
+
+test_limit_change_has_separate_authorities if {
+	rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": "factoring.proposeDebtorLimit"}
+	rest.allow with input as {"principal": human("risk", "ROLE_CREDIT_RISK"), "action": "factoring.decideDebtorLimit"}
+	not rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": "factoring.decideDebtorLimit"}
+	not rest.allow with input as {"principal": human("risk", "ROLE_CREDIT_RISK"), "action": "factoring.proposeDebtorLimit"}
+	not rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": "factoring.setDebtorLimit"}
+	every action in {"factoring.getDebtorLimitReview", "factoring.listDebtorLimitReviews"} {
+		rest.allow with input as {"principal": human("risk", "ROLE_CREDIT_RISK"), "action": action}
+		not rest.allow with input as {"principal": human("reader", "ROLE_VIEWER"), "action": action}
+	}
+}
+
+test_company_requires_both_staff_scopes if {
+	rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": "factoring.company"}
+	rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.company"}
+	not rest.allow with input as {"principal": human("risk", "ROLE_CREDIT_RISK"), "action": "factoring.company"}
+	not rest.allow with input as {"principal": human("kyc", "ROLE_KYC"), "action": "factoring.company"}
+	machine := {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_ADMIN"], "service_account": true}
+	every action in {"factoring.company", "factoring.proposeDebtorLimit", "factoring.decideDebtorLimit"} {
+		not rest.allow with input as {"principal": machine, "action": action}
+	}
+}
+
+test_funding_hold_applies_even_with_other_grants if {
+	every role in {"ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_CREDIT_RISK", "ROLE_VIEWER"} {
+		input_data := {"principal": human("maker", role), "action": "factoring.fund"}
+		rest.prohibited with input as input_data
+		not rest.allow with input as input_data
+	}
+}
+
+test_funding_hold_preserves_cash_application_and_recovery if {
+	every action in {"factoring.receiveCash", "factoring.allocate", "factoring.retryAccounting", "factoring.accountingList"} {
+		rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": action}
+	}
+}

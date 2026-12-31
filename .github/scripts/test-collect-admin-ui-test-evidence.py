@@ -279,6 +279,21 @@ class AggregateSeedTests(unittest.TestCase):
         self.assertEqual(downloads, 1)
         self.assertIn("name=admin-ui-test-intelligence-seed", self.calls[0])
 
+    def test_only_exact_unavailable_bundle_is_treated_as_missing_evidence(self):
+        script = Path(__file__).resolve().parents[2] / "openbank-infra/scripts/build-push-admin-ui.sh"
+        line = next(line for line in script.read_text().splitlines() if '["collector failed"]' in line)
+        self.report = json.loads(line.split("'")[1])
+        seed, count = self.read()
+        self.assertEqual((seed, count), (None, 1))
+        fresh = {"components": [{"component": COMPONENT}], "warnings": []}
+        merged = COLLECTOR.merge_ancillary(fresh, seed)
+        self.assertEqual(merged["components"], [{"component": COMPONENT}])
+        self.assertIn("unknown", merged["warnings"][0])
+        self.assertNotIn("totals", merged)
+        self.report["testCases"] = [{"state": "passed"}]
+        with self.assertRaises(COLLECTOR.CollectionError):
+            self.read()
+
     def test_wrong_workflow_fork_unsuccessful_and_attempt_mismatch_fail_closed(self):
         original = dict(self.run)
         for changed in [{"path": ".github/workflows/other.yml"}, {"head_repository": {"full_name": "fork/repo"}},

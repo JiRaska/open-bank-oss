@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/JiRaska/open-bank-oss/compare/dispute-service-v0.12.0...dispute-service-v0.13.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare retention reports for lending and dispute tests ([#20342](https://github.com/JiRaska/open-bank-oss/issues/20342)) ([204d86b](https://github.com/JiRaska/open-bank-oss/commit/204d86b0c455d7d82a54757eca11a30a280a37a1))
+
 ## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/dispute-service-v0.11.5...dispute-service-v0.12.0) (2026-12-26)
 
 

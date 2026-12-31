@@ -181,19 +181,17 @@ describe('report and permissions', () => {
     expect(buildKeysReport(m, NOW, true).expert?.[0]).toMatchObject({ entryId: 'internal-mtls', name: 'account-service-internal-tls', daysLeft: 40, status: 'ok' })
   })
 
-  it('every department can read the overview; only operators get expert; demo gets neither', () => {
-    for (const r of [ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR, ROLES.SUPERVISOR]) {
-      expect(hasPermission([r], 'keys:view'), r).toBe(true)
-      expect(hasPermission([r], 'keys:expert'), r).toBe(false)
+  it('limits both inventory views to admins', () => {
+    for (const role of Object.values(ROLES)) {
+      expect(hasPermission([role], 'keys:view')).toBe(role === ROLES.ADMIN)
+      expect(hasPermission([role], 'keys:expert')).toBe(role === ROLES.ADMIN)
     }
-    expect(hasPermission([ROLES.OPERATOR], 'keys:expert')).toBe(true)
-    expect(hasPermission([ROLES.DEMO], 'keys:view')).toBe(false)
   })
 
-  it('the route prefix beats the generic /security system:view guard', () => {
+  it('retains the specific key permission inside the admin area', () => {
     expect(permissionForPath('/security/keys')).toBe('keys:view')
     expect(permissionForPath('/api/security/keys')).toBe('keys:view')
-    expect(permissionForPath('/security')).toBe('system:view')
+    expect(permissionForPath('/security')).toBe('security:view')
   })
 })
 

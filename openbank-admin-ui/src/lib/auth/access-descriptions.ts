@@ -65,6 +65,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "lending:risk:view": {"name": {"cs": "Prohlížení úvěrových rizik", "en": "View credit risk"}, "description": {"cs": "Nahlížení do posouzení úvěrového rizika.", "en": "Inspect credit-risk assessments."}},
   "factoring:view": {"name": {"cs": "Prohlížení faktoringu", "en": "View factoring"}, "description": {"cs": "Přehled faktur, plateb a limitů ve faktoringu.", "en": "Inspect factoring invoices, payments and limits."}},
   "factoring:operate": {"name": {"cs": "Zpracování faktoringu", "en": "Process factoring"}, "description": {"cs": "Příjem a ověření faktur, zaúčtování zálohy a přiřazení plateb.", "en": "Accept and verify invoices, book advances and match payments."}},
+  "factoring:company": {"name": {"cs": "Faktoring firmy", "en": "Company factoring"}, "description": {"cs": "Zobrazení faktoringového přehledu v detailu firmy.", "en": "View the factoring summary on a company's detail page."}},
   "factoring:approve": {"name": {"cs": "Schválení financování faktury", "en": "Approve invoice financing"}, "description": {"cs": "Rozhodnutí o financování faktury, kterou ověřil někdo jiný.", "en": "Decide on financing an invoice verified by somebody else."}},
   "lending:decline-review:manage": {"name": {"cs": "Přezkum zamítnutých úvěrů", "en": "Review declined credit applications"}, "description": {"cs": "Čtení a rozhodování o žádostech o lidský přezkum.", "en": "Read and decide requests for human review."}},
   "balance-sheet:view": {"name": {"cs": "Prohlížení rozvahy a rizik", "en": "View balance sheet and risk"}, "description": {"cs": "Nahlížení do rozvahových snímků a křivek.", "en": "Inspect balance-sheet snapshots and curves."}},
@@ -171,6 +172,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "opsmessage:approve": {"name": {"cs": "Schválení zprávy klientovi", "en": "Approve customer message"}, "description": {"cs": "Rozhodnutí o navržené operátorské zprávě.", "en": "Decide on a drafted operator message."}},
   "flaky-test-hunter:view": {"name": {"cs": "Prohlížení nestabilních testů", "en": "View flaky test findings"}, "description": {"cs": "Nahlížení do nálezů nestability testů.", "en": "Inspect test-instability findings."}},
   "flaky-test-hunter:trigger": {"name": {"cs": "Spuštění kontroly nestabilních testů", "en": "Run flaky test check"}, "description": {"cs": "Ruční spuštění hledání nestabilních testů.", "en": "Manually trigger a flaky-test check."}},
+  "jobs:view": { name: { cs: 'Plánované úlohy', en: 'Scheduled jobs' }, description: { cs: 'Přehled úloh v povolených doménách podle role.', en: 'Read the job projection for permitted domains.' } },
   "system:view": {"name": {"cs": "Prohlížení stavu platformy", "en": "View platform status"}, "description": {"cs": "Přístup k provozním a technickým přehledům.", "en": "Access operational and technical platform views."}},
   "agent:view": {"name": {"cs": "Prohlížení agentního pracoviště", "en": "View agent workspace"}, "description": {"cs": "Nahlížení do nástrojů a případů agentů.", "en": "Inspect agent tools and cases."}},
   "communication:view": {"name": {"cs": "Prohlížení komunikačního studia", "en": "View Communication Studio"}, "description": {"cs": "Nahlížení do komunikačních stylů a pravidel.", "en": "Inspect communication styles and rules."}},
@@ -187,12 +189,13 @@ export const PERMISSION_DESCRIPTIONS = {
   "operator-approvals:decide": {"name": {"cs": "Operátorské schválení", "en": "Decide operator approval"}, "description": {"cs": "Rozhodnutí v operátorských schvalovacích postupech.", "en": "Decide within operator approval workflows."}},
   "devops:decide": {"name": {"cs": "Schválení provozního zásahu", "en": "Approve DevOps action"}, "description": {"cs": "Rozhodnutí o navrženém zásahu do platformy.", "en": "Decide on a proposed platform intervention."}},
   "system:config": {"name": {"cs": "Konfigurace systému", "en": "Configure system"}, "description": {"cs": "Přístup k nastavení systémové konfigurace.", "en": "Access system configuration controls."}},
+  "security:view": {"name": {"cs": "Bezpečnost systému", "en": "System security"}, "description": {"cs": "Bezpečnostní kontroly, incidenty a ochrana clusteru.", "en": "Security checks, incidents and cluster hardening."}},
   "keys:view": {"name": {"cs": "Klíče a certifikáty", "en": "Keys & certificates"}, "description": {"cs": "Přehled klíčů a certifikátů banky, k čemu slouží a kolik dní jim zbývá. Bez jakéhokoli klíčového materiálu.", "en": "Overview of the bank's keys and certificates, what each is for and how many days are left. No key material."}},
   "keys:expert": {"name": {"cs": "Klíče a certifikáty — expert", "en": "Keys & certificates — expert"}, "description": {"cs": "Seznam každého změřeného certifikátu podle namespace, názvu a vydavatele.", "en": "List of every measured certificate by namespace, name and issuer."}},
   "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
-  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Přístup k privátním reportům sandboxu.", "en": "Access private sandbox reports."}},
+  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Vyžaduje roli správce i oprávnění ke čtení reportů.", "en": "Requires both admin and the private report viewer grant."}},
 } satisfies Record<Permission, AccessDescription>
 
 /** Search both languages and technical IDs, ignoring case and Czech diacritics. */

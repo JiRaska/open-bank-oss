@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.factoring.infrastructure.client
 
+import com.openbank.factoring.application.DebtorLimitReviewService
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.approveFixtureLimit
 import com.openbank.factoring.application.port.out.FactoringWorkflowPort
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.infrastructure.rest.FactoringPostgresResource
@@ -35,6 +37,9 @@ import java.util.UUID
 class FactoringAccountingSchedulerIT {
     @Inject
     lateinit var service: FactoringService
+
+    @Inject
+    lateinit var reviews: DebtorLimitReviewService
 
     @InjectMock
     lateinit var workflow: FactoringWorkflowPort
@@ -97,7 +102,7 @@ class FactoringAccountingSchedulerIT {
             "facility-$seed",
             "alice",
         )
-        service.setDebtorLimit(debtorIco, Money.czk("100000"), "limit-$seed", "alice")
+        reviews.approveFixtureLimit(debtorIco, Money.czk("100000"), "limit-$seed", "alice")
         val receivable = service.submitReceivable(
             facility.id,
             debtorIco,
