@@ -1282,7 +1282,9 @@ class CustomerEdgeResource(
         // Business multi-signature (#10281): authorising a direct debit on an entity's account is a
         // recurring outflow. sdd-service stores no maximum amount, so the mandate is evaluated
         // against the strictest rule — a client-stated maximum nothing enforces would be a bypass.
-        recurringRefusal(customer, heldMandate(req), scaChallengeId, "sdd.mandates.create")?.let { return it }
+        // A mandate lets a creditor collect, so it never moves money between own accounts: no exemption.
+        val sca = recurringSca(customer, heldMandate(req), scaChallengeId, "sdd.mandates.create") { false }
+        if (sca is RecurringScaDecision.Refused) return sca.response
         return upstream.post("$sddServiceUrl/api/v1/sdd/mandates", customer.partyId.toString(), req.toString())
     }
 
@@ -1312,42 +1314,61 @@ class CustomerEdgeResource(
      * Who must sign a recurring instruction before it is created. A company's signing policy goes
      * first (#10281): an instruction it holds spends the initiator's challenge there and returns.
      * Everything else is created directly and passes the payment routes' SCA gate (#15759), over the
-     * same linking the app signs for a held one. Null: create it.
+     * same linking the app signs for a held one, unless [ownAccount] exempts it.
      */
-    private fun recurringRefusal(
+    private fun recurringSca(
         customer: CustomerIdentity,
         payment: HeldPayment,
         scaChallengeId: String?,
         operation: String,
-    ): Response? {
-        holdForApproval(customer, payment, scaChallengeId, operation)?.let { return it }
+        ownAccount: () -> Boolean,
+    ): RecurringScaDecision {
+        holdForApproval(customer, payment, scaChallengeId, operation)
+            ?.let { return RecurringScaDecision.Refused(it) }
         // `isInitialized`: hand-built test resources only; CDI always injects it.
-        if (!this::recurringPaymentSca.isInitialized) return null
-        return recurringPaymentSca.refusal(operation, scaChallengeId) {
+        if (!this::recurringPaymentSca.isInitialized) return RecurringScaDecision.Create()
+        return recurringPaymentSca.decide(operation, scaChallengeId, ownAccount) {
             scaGate(scaChallengeId, customer, payment.amount, payment.currency, payment.creditor, operation)
         }
     }
 
     /**
-     * [recurringRefusal] for a standing order. A body without a usable amount, currency or creditor
+     * [recurringSca] for a standing order. A body without a usable amount, currency or creditor
      * cannot be signed, so it is refused wherever a signature may be needed; otherwise it goes on to
      * standing-order-service, which validates it.
      */
-    private fun standingOrderRefusal(
+    private fun standingOrderSca(
         customer: CustomerIdentity,
         enriched: String,
         debit: UUID,
         scaChallengeId: String?,
-    ): Response? {
+    ): RecurringScaDecision {
         val held = heldStandingOrder(enriched, debit)
-        if (held != null) return recurringRefusal(customer, held, scaChallengeId, "standingOrders.create")
+        if (held != null) {
+            return recurringSca(customer, held, scaChallengeId, "standingOrders.create") {
+                ownsIban(held.creditor, customer.partyId)
+            }
+        }
         val signatureNeeded = customer.actingFor != null ||
             (this::recurringPaymentSca.isInitialized && recurringPaymentSca.enforced())
         return if (signatureNeeded) {
-            badRequest("Missing or malformed amountMinorUnits/currency/creditorIban")
+            RecurringScaDecision.Refused(badRequest("Missing or malformed amountMinorUnits/currency/creditorIban"))
         } else {
-            null
+            RecurringScaDecision.Create()
         }
+    }
+
+    /**
+     * Did account-service confirm that [iban] is an account of [partyId]? Asked by IBAN and compared
+     * here, never taken from the request; anything but a clear yes is a no.
+     */
+    private fun ownsIban(iban: String?, partyId: UUID): Boolean {
+        val account = iban?.replace(" ", "")?.uppercase()?.takeIf(IBAN_SHAPE::matches) ?: return false
+        val reply = upstream.get("$accountServiceUrl/api/v1/accounts/iban/$account", partyId.toString())
+        if (reply.status != Response.Status.OK.statusCode) return false
+        val json = (reply.entity as? String).orEmpty()
+        return extractTextField(objectMapper, json, "partyId") == partyId.toString() &&
+            extractTextField(objectMapper, json, "accountNumber")?.replace(" ", "")?.uppercase() == account
     }
 
     /**
@@ -4651,7 +4672,10 @@ class CustomerEdgeResource(
         // Business multi-signature (#10281): a standing order for an entity is a recurring outflow
         // and follows the entity's signing policy, banded by its per-execution amount.
         // Created directly, it needs the customer's SCA like a payment (#15759); an edit is a create.
-        standingOrderRefusal(customer, enriched, debit, scaChallengeId)?.let { return it }
+        val evidence = when (val sca = standingOrderSca(customer, enriched, debit, scaChallengeId)) {
+            is RecurringScaDecision.Refused -> return sca.response
+            is RecurringScaDecision.Create -> sca.evidence
+        }
         val resp = upstream.post(
             "$standingOrderServiceUrl/api/v1/standing-orders",
             customer.partyId.toString(),
@@ -4666,7 +4690,7 @@ class CustomerEdgeResource(
             details = mapOf(
                 "creditorIban" to extractTextField(objectMapper, body, "creditorIban"),
                 "frequency" to extractTextField(objectMapper, body, "frequency"),
-            ),
+            ) + evidence,
         )
         return resp
     }
@@ -6936,6 +6960,9 @@ class CustomerEdgeResource(
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 
         private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
+
+        /** Shape only, so that nothing else can enter the lookup path; account-service checks the rest. */
+        private val IBAN_SHAPE = Regex("^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$")
 
         /**
          * The path transaction-service puts in `merchant.logoUrl`, and the path this edge serves it

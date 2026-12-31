@@ -255,6 +255,7 @@ it on, read `openbank_edge_recurring_sca_total` by `operation` and `outcome`:
 |---|---|
 | `would_refuse` | switch off, no challenge was sent |
 | `challenge_not_checked` | switch off, a challenge was sent and left unspent |
+| `exempt` | payee is the customer's own account; no signature needed, in both positions |
 | `authorised`, `refused` | switch on |
 
 A current app sends its first request without a challenge, so `would_refuse` counts it too; it is the volume, not

@@ -379,6 +379,10 @@ With `openbank.edge.recurring-sca.enforce` on (default off), `POST /standing-ord
 customer's signature also when the instruction is created directly: for a person, and for a company that needs one
 signature. A replacement (`replacesStandingOrderId`) is signed like a new order.
 
+An order to the same customer's own account needs no signature, as a transfer between own accounts does not. The edge
+asks account-service who owns the payee's IBAN; without a clear answer the signature is needed. A mandate always is
+signed.
+
 1. Send the request. `403 SCA_REQUIRED` means that nothing was created.
 2. Raise a PAYMENT_INITIATION challenge. For an order it covers the amount in major units (`1500.00`), the currency and
    the creditor IBAN. For a mandate it covers only the creditor identifier.

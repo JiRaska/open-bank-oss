@@ -34,6 +34,7 @@ private const val CONSUME = "/api/v1/sca/challenges/$CHALLENGE/consume"
 private const val EVALUATE = "/api/v1/entities/$FIRM/signing/evaluate"
 private const val ORDERS = "/api/v1/standing-orders"
 private const val MANDATES = "/api/v1/sdd/mandates"
+private const val BY_IBAN = "/api/v1/accounts/iban"
 private const val LANDLORD = "CZ6508000000192000145399"
 private const val OTHER_PAYEE = "CZ1203000000000778120207"
 private const val ENERGY = "CZ12ZZZ12345678"
@@ -68,6 +69,14 @@ internal class RecurringCalls {
         "GET",
         "/api/v1/accounts/$id",
         """{"id":"$id","partyId":"$owner","accountNumber":"CZ5508000000001234567899"}""",
+    )
+
+    /** account-service's answer for the payee's IBAN; without this stub it is a 404. */
+    fun payeeAccountOf(owner: String, iban: String = LANDLORD, status: Int = 200) = BusinessApprovalStubs.stub(
+        "GET",
+        "$BY_IBAN/$LANDLORD",
+        status,
+        """{"id":"$OLD_ORDER","partyId":"$owner","accountNumber":"$iban"}""",
     )
 
     /** sca-service's rule: the owner's challenge is spent once, and only on exactly what the device signed. */
@@ -225,6 +234,42 @@ class RecurringPaymentScaIT {
         assertThat(sent.path("replacesStandingOrderId").asText()).isEqualTo(OLD_ORDER)
     }
 
+    @ParameterizedTest
+    @CsvSource("false,$PERSON", "true,$FIRM")
+    fun `an order to the customer's own account is exempt once the bank confirms it`(firm: Boolean, owner: String) {
+        calls.payeeAccountOf(owner)
+        assertThat(calls.create(ORDER, challenge = false, firm = firm).first).isEqualTo(201)
+        assertThat(calls.created(ORDER)).hasSize(1)
+        assertThat(calls.spends()).isEmpty()
+    }
+
+    @Test
+    fun `a person's own account is not the company's own account`() {
+        calls.payeeAccountOf(PERSON)
+        assertRefused(calls.create(ORDER, challenge = false, firm = true), "SCA_REQUIRED", ORDER)
+    }
+
+    @ParameterizedTest
+    @CsvSource("$STRANGER,$LANDLORD,200", "$PERSON,$OTHER_PAYEE,200", "$PERSON,$LANDLORD,503")
+    fun `anything but a clear confirmation needs the signature`(owner: String, iban: String, status: Int) {
+        calls.payeeAccountOf(owner, iban, status)
+        assertRefused(calls.create(ORDER, challenge = false), "SCA_REQUIRED", ORDER)
+    }
+
+    @Test
+    fun `the request cannot claim the exemption itself`() {
+        val claim = ""","scaExemption":"PSD2_RTS_ART15_OWN_ACCOUNT""""
+        assertRefused(calls.create(ORDER, challenge = false, extra = claim), "SCA_REQUIRED", ORDER)
+    }
+
+    @Test
+    fun `a mandate is never exempt and nobody looks its creditor up`() {
+        calls.payeeAccountOf(PERSON)
+        val body = """{"accountId":"$PERSON_ACCOUNT","creditorName":"Jana","creditorIdentifier":"$LANDLORD"}"""
+        assertRefused(calls.send(MANDATE, body, challenge = false), "SCA_REQUIRED", MANDATE)
+        assertThat(BusinessApprovalStubs.requests("GET", "$BY_IBAN/$LANDLORD")).isEmpty()
+    }
+
     @Test
     fun `an order whose amount cannot be signed is refused before anything is spent`() {
         val body = """{"debitAccountId":"$PERSON_ACCOUNT","creditorIban":"$LANDLORD","creditorName":"P",""" +
@@ -273,6 +318,15 @@ class RecurringPaymentScaSwitchedOffIT {
         assertThat(calls.create(kind, challenge = true).first).isEqualTo(201)
         assertThat(calls.spends()).isEmpty()
         assertThat(counted(kind, "challenge_not_checked") - before).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `an order to an own account is counted as exempt`() {
+        calls.payeeAccountOf(PERSON)
+        val before = counted(ORDER, "exempt")
+
+        assertThat(calls.create(ORDER, challenge = false).first).isEqualTo(201)
+        assertThat(counted(ORDER, "exempt") - before).isEqualTo(1.0)
     }
 
     @Test

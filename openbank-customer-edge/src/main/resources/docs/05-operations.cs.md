@@ -228,6 +228,7 @@ zákazníka. Aplikace jej umí od verze v0.40.0, starší ukáže neúspěšné 
 |---|---|
 | `would_refuse` | vypnuto, výzva nepřišla |
 | `challenge_not_checked` | vypnuto, výzva přišla a nespotřebovala se |
+| `exempt` | příjemcem je vlastní účet zákazníka; podpis není potřeba, v obou polohách |
 | `authorised`, `refused` | zapnuto |
 
 I současná aplikace posílá první požadavek bez výzvy, takže `would_refuse` ukazuje objem, ne počet starých aplikací.

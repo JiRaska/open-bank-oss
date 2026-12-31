@@ -320,6 +320,9 @@ Se zapnutým `openbank.edge.recurring-sca.enforce` (výchozí stav vypnuto) vyž
 `POST /sdd/mandates` podpis zákazníka i tehdy, když se pokyn zakládá přímo: u fyzické osoby a u firmy, které stačí
 jeden podpis. Náhrada příkazu (`replacesStandingOrderId`) se podepisuje jako nový příkaz.
 
+Příkaz na vlastní účet téhož zákazníka podpis nepotřebuje, stejně jako převod mezi vlastními účty. Edge se zeptá
+account-service, komu patří IBAN příjemce; bez jasné odpovědi je podpis nutný. Souhlas s inkasem se podepisuje vždy.
+
 1. Pošlete požadavek. `403 SCA_REQUIRED` znamená, že nic nevzniklo.
 2. Založte výzvu PAYMENT_INITIATION. U příkazu kryje částku v hlavních jednotkách (`1500.00`), měnu a IBAN příjemce,
    u souhlasu s inkasem jen identifikátor příjemce.

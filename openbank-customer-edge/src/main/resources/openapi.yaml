@@ -3617,7 +3617,8 @@ paths:
             403 SCA_REQUIRED. A standing order links amount (in major units), currency and creditorIban;
             a mandate links only its creditorIdentifier, as the creditor. It is spent once. Needed when
             the company's signing policy holds the instruction (#10281), where it is the first
-            signature, and for a directly created one where the environment requires it (#15759).
+            signature, and for a directly created one where the environment requires it (#15759), unless
+            the edge confirms that creditorIban is the same customer's own account.
           schema: {type: string, format: uuid}
         - {name: Idempotency-Key, in: header, required: false, schema: {type: string}, description: Synthesized by the edge when absent}
       requestBody:
