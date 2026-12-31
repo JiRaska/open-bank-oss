@@ -2962,6 +2962,9 @@ class TrainBuilder:
         # #13400: gate code and a regeneration commit never share a train; members held back for that
         # are DEFERRED (no drop notice; the next tick takes them), never dropped.
         self.separate_gate_code = True
+        # A multi-member train that would need a regeneration commit is cut down here (_isolate_regen).
+        # Off only in self-test cases that play a build emitting such a train at publish.
+        self.isolate_regen = True
         # Fleet-wide and scoped members never share a train (FLEET_WIDE_RE); the other class is DEFERRED.
         self.separate_fleet_wide = env_knob("MERGE_TRAIN_FLEET_SPLIT") == 1
         # Mixed-class tie-break inputs: armed time per PR (gh.armed_since, set by mode_build) and a clock.
@@ -3008,7 +3011,45 @@ class TrainBuilder:
             if self.main_drift:
                 log(f"::warning::main drift: main's own generators change {self.main_drift[:5]} on main alone — "
                     f"no member is named for this train's regeneration (derived-artefact-autoheal repairs main)")
+            elif self.isolate_regen and len(applied) > 1:
+                tip, applied, dropped = self._isolate_regen(base, members, applied, dropped, tip)
         return tip, applied, dropped
+
+    def _isolate_regen(self, base: str, members: list[Member], applied: list[int], dropped: list[int],
+                       tip: str) -> tuple[str, list[int], list[int]]:
+        """A batch that needs a regeneration commit can never land (REGEN_UNLANDABLE_DESC), and finding the
+        member by halving carriers costs one CI run per step (#20919, #20929: 5 -> 2 -> 1). Regeneration is
+        local and cheap, so find it here by bisecting prefixes: ship the longest prefix that regenerates
+        clean, or, when the FIRST member already drifts, that member alone, which settle names on its green
+        carrier. Selection only: members are deferred, never dropped or named by this job."""
+        by_number = {m.number: m for m in members}
+        chosen = [by_number[n] for n in applied]
+        clean, dirty = 0, len(chosen)        # prefix lengths: main alone is clean (no main drift), all is dirty
+        best = None                          # (tip, applied, regen) of the longest clean prefix
+        alone = None                         # the same for the one-member prefix, when it drifts
+        while dirty - clean > 1 or (clean == 0 and alone is None):
+            mid = (clean + dirty) // 2 or 1
+            mtip, mapplied, _dropped, regen, _gate = self._build(base, chosen[:mid])
+            if not mapplied:
+                return tip, applied, dropped   # the generators refused this prefix: keep the batch as built
+            if regen:
+                dirty = mid
+                if mid == 1:
+                    alone = (mtip, mapplied, regen)
+            else:
+                clean, best = mid, (mtip, mapplied, regen)
+        tip, kept, self.last_regen = best or alone
+        later = set(applied) - set(kept)
+        # A drop seen after the cut was judged on top of members that no longer ride: defer it, no notice.
+        order = [m.number for m in members]
+        cut = order.index(kept[-1])
+        later |= {n for n in dropped if order.index(n) > cut}
+        dropped = [n for n in dropped if n not in later]
+        self.deferred += [n for n in order if n in later]
+        self.attempted = kept + dropped
+        log(f"build: a regeneration commit would be unlandable — keeping {kept} "
+            f"({'alone, it drifts from main' if self.last_regen else 'clean'}), deferring {sorted(later)}")
+        return tip, kept, dropped
 
     def _fleet_split_choice(self, members: list[Member], fleet: set[int], applied: list[int]) -> tuple[bool, str]:
         """(keep_fleet, reason) for a mixed fleet-wide/scoped train (#18681 follow-up). The oldest-member
@@ -13806,6 +13847,20 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("exfiltration probe: the generator saw no UPDATE_BRANCH_TOKEN (branch-updater App, workflows: write)",
                       rec.get("UPDATE_BRANCH_TOKEN", "missing") == "", str(rec)[:160])
                 reset()
+                # Carriers #20919/#20929 (2026-12-31): one such member inside a batch cost two thrown-away
+                # carriers and halved 5 -> 2 -> 1. Build isolates it instead: the clean members before it ride
+                # together, it rides alone and is named, nothing is halved.
+                for n, br, day in ((1, "p1", 1), (2, "p2", 2), (21, "pR", 3), (4, "p4", 4)):
+                    gh.add_pr(n, br, f"2026-01-{day:02d}")
+                before = len(gh.carriers)
+                drain()
+                halved = [d for entries in gh.statuses.values() for _c, _s, d, _by in entries if BISECT_RE.fullmatch(d)]
+                check("regen isolation: the other members merge, the drifting one is named, nothing is halved",
+                      sorted(gh.merged) == [1, 2, 4] and (21, REGEN_UNLANDABLE_MESSAGE) in gh.comments and not halved,
+                      f"{gh.merged} {halved} {gh.comments}")
+                check("regen isolation: three carriers ([p1, p2], [pR] alone, [p4]), none of them a wasted batch",
+                      len(gh.carriers) - before == 3, f"{len(gh.carriers) - before} carriers, merged {gh.merged}")
+                reset()
             _sc = _scenario(26)
             if _sc:
 
@@ -13932,6 +13987,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 counter[0] += 1
                 bdir = clone("build")
                 b = TrainBuilder(bdir, regen_commands=(f"{sys.executable} -I {SYN_GENERATOR}",), overlay_roots=(".github/scripts",))
+                b.isolate_regen = False   # premise: a build that emits a multi-member regeneration train
                 out = os.path.join(root, f"bundle-{counter[0]}")
                 built = mode_build(gh, Git(bdir), b, "o/r", out, 8)
                 bot_rewrite(1)
@@ -13948,6 +14004,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 counter[0] += 1
                 bdir = clone("build")
                 b = TrainBuilder(bdir, regen_commands=(f"{sys.executable} -I {SYN_GENERATOR}",), overlay_roots=(".github/scripts",))
+                b.isolate_regen = False   # premise: a build that emits a multi-member regeneration train
                 # pE1 touches build-logic/ (fleet-wide): keep the three in ONE train, which is this case's premise.
                 b.separate_fleet_wide = False
                 out = os.path.join(root, f"bundle-{counter[0]}")
@@ -14028,7 +14085,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 bdir = clone("build")
                 b = TrainBuilder(bdir, regen_commands=(f"{sys.executable} -I {SYN_GENERATOR}",), overlay_roots=(".github/scripts",),
                                  untrainable=Untrainable(SYN_INVENTORY))
-                b.separate_gate_code = False
+                b.separate_gate_code = b.isolate_regen = False
                 b.declared_inputs = regen_inventory_fragments(SYN_INVENTORY)
                 out = os.path.join(root, "bundle-gate-regen")
                 mode_build(gh, Git(bdir), b, "o/r", out, 8)
