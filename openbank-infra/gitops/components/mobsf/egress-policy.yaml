@@ -1,0 +1,19 @@
+# Release packages stay in the cluster: the scanner may resolve names and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mobsf-egress-dns-only
+  namespace: mobsf
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mobsf
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}

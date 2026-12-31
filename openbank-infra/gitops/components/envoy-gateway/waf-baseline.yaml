@@ -29,6 +29,7 @@ metadata:
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-pricing}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-mobsf}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-langfuse}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-copilot}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-mcp}
