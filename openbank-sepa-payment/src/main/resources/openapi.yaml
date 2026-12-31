@@ -769,6 +769,24 @@ components:
           enum: [VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         reason:
           type: string
+          deprecated: true
+          description: Historical documentation field. The service uses rejectReason for REJECTED.
+        rejectReason:
+          type: string
+          enum:
+            - INSUFFICIENT_FUNDS
+            - INVALID_IBAN
+            - ACCOUNT_CLOSED
+            - ACCOUNT_FROZEN
+            - INVALID_BIC
+            - AMOUNT_LIMIT_EXCEEDED
+            - AML_HOLD
+            - SANCTIONS_HIT
+            - TECHNICAL_ERROR
+          description: Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
+        rejectDetail:
+          type: string
+          description: Optional explanation of the rejection. Omit for all other transitions.
 
     SepaPaymentResponse:
       type: object
