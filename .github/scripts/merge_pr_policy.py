@@ -23,7 +23,7 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
     # merge-train.py that isolates a regeneration-drift member in build; reviewed with its introducing PR.
-    '396a03859985f8961d614effa2eefb4b9f0af045',
+    '76fc41c5cce670d683365b55dfcdca278f7e5427',
     # merge-train.py that cancels a closed carrier's CI (#20517); reviewed with its introducing PR.
     '0e68c5f301f70845ec1045231e10a25f7dc5ce23',
     # merge-train.py of the fleet-wide carrier livelock fix (#20446); reviewed with its introducing PR.

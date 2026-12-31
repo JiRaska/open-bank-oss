@@ -3027,10 +3027,12 @@ class TrainBuilder:
         clean, dirty = 0, len(chosen)        # prefix lengths: main alone is clean (no main drift), all is dirty
         best = None                          # (tip, applied, regen) of the longest clean prefix
         alone = None                         # the same for the one-member prefix, when it drifts
+        attempted = list(self.attempted)     # _build overwrites it; the fallback below needs the batch's
         while dirty - clean > 1 or (clean == 0 and alone is None):
             mid = (clean + dirty) // 2 or 1
             mtip, mapplied, _dropped, regen, _gate = self._build(base, chosen[:mid])
             if not mapplied:
+                self.attempted = attempted
                 return tip, applied, dropped   # the generators refused this prefix: keep the batch as built
             if regen:
                 dirty = mid
@@ -12824,6 +12826,48 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         check("fleet split: when no scoped member applies, the turn passes back instead of building nothing, "
               "and the conflicting scoped member is reported as dropped, not deferred",
               ap == [1] and _d == [2] and sb.deferred == [], f"{ap} {_d} {sb.deferred}")
+
+        class _IsolateBuilder(TrainBuilder):
+            """build()'s regeneration isolation over stubs: the whole batch carries a regeneration commit."""
+            def __init__(self, drift):   # noqa: no super(): no workdir, no git
+                self.drift, self.isolated = drift, []
+                self.deferred, self.main_drift, self.last_regen, self.attempted = [], [], False, []
+                self.isolate_regen = True
+
+            def _build_split(self, base, members):
+                self.last_regen, self.attempted = True, [m.number for m in members]
+                return "tip", list(self.attempted), []
+
+            def base_drift(self, base):
+                return self.drift
+
+            def _isolate_regen(self, base, members, applied, dropped, tip):
+                self.isolated.append(list(applied))
+                return tip, applied, dropped
+
+        batch = [fm(1, False), fm(2, False), fm(3, False)]
+        sb = _IsolateBuilder(drift=["docs/adr/README.md"])
+        _t, ap, _d = sb.build("b", batch)
+        check("regen isolation: main itself drifts — the batch is not cut down and nobody is deferred",
+              sb.isolated == [] and ap == [1, 2, 3] and sb.deferred == [], f"{sb.isolated} {ap} {sb.deferred}")
+        sb = _IsolateBuilder(drift=[])
+        sb.build("b", batch)
+        check("regen isolation: CONTROL — with main clean the same batch is isolated", sb.isolated == [[1, 2, 3]],
+              str(sb.isolated))
+
+        class _RefusedPrefix(_IsolateBuilder):
+            """The generators refuse the first prefix tried: _build applies nothing and resets attempted."""
+            _isolate_regen = TrainBuilder._isolate_regen
+
+            def _build(self, base, members):
+                self.attempted = []
+                return base, [], [m.number for m in members], False, []
+
+        sb = _RefusedPrefix(drift=[])
+        _t, ap, _d = sb.build("b", batch)
+        check("regen isolation: a refused prefix keeps the batch as built, its attempted list included",
+              _t == "tip" and ap == [1, 2, 3] and sb.attempted == [1, 2, 3] and sb.deferred == [],
+              f"{_t} {ap} {sb.attempted} {sb.deferred}")
 
         class _OutrunGit:
             def __init__(self, fetch=0, tip="c" * 40, ancestor=1):
