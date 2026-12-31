@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.51.1...account-service-v0.52.0) (2026-12-31)
+
+
+### Features
+
+* **account:** reserve per-payment and daily limits across payment rails ([#20698](https://github.com/JiRaska/open-bank-oss/issues/20698)) ([8d3c3ea](https://github.com/JiRaska/open-bank-oss/commit/8d3c3ea4b6cea7480e7e9b2752024afde880cd8e))
+
 ## [0.51.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.51.0...account-service-v0.51.1) (2026-12-28)
 
 

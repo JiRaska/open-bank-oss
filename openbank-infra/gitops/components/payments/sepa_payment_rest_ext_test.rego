@@ -133,3 +133,30 @@ test_standing_order_rule_does_not_admit_the_shared_client if {
 		with input as {"principal": shared, "action": "sepaPayment.create"}
 		with data.rules as rules_mock
 }
+
+# --- #15016: psd2-service's own identity (ROLE_API only) ---
+
+psd2_m2m := {"service_account": true, "client_id": "openbank-psd2", "type": "HUMAN", "id": "service-account-openbank-psd2", "roles": ["ROLE_API"]}
+
+test_psd2_may_initiate_and_read if {
+	every action in {"sepaPayment.create", "sepaPayment.read"} {
+		decision := rest.allow with input as {"principal": psd2_m2m, "action": action}
+			with data.rules as rules_mock
+		decision.allow == true
+		"service-psd2-sepa-payment" in rest.allowed_reasons with input as {"principal": psd2_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+test_psd2_denied_every_other_action if {
+	every action in {"sepaPayment.list", "sepaPayment.handleReturn", "sepaPayment.transitionStatus", "sepaPayment.approval.decide"} {
+		rest.allow == false with input as {"principal": psd2_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+test_person_named_like_psd2_denied if {
+	person := object.union(psd2_m2m, {"service_account": false})
+	rest.allow == false with input as {"principal": person, "action": "sepaPayment.create"}
+		with data.rules as rules_mock
+}
