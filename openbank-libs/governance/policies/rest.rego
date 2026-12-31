@@ -188,6 +188,7 @@ machine_grant_ok if {
 machine_named(name) if {
 	input.principal.id == name
 	machine_grant_ok
+
 	# A present PEP marker is current ABI: bind the fixed name to the client id that the
 	# interceptor derived from azp + preferred_username. A renamed machine remains classified as
 	# a machine, but cannot borrow another client's named grant.
@@ -197,6 +198,7 @@ machine_named(name) if {
 
 machine_named(name) if {
 	input.principal.id == name
+
 	# Phase-1 PEPs do not send these fields; keep their historical name-based grant only while
 	# the marker is absent. A present marker with missing client_id must deny.
 	object.get(input.principal, "service_account", null) == null
@@ -232,7 +234,7 @@ allowed_reasons contains "operator-on-own-tenant" if {
 # gets a rule naming its `service-account-<client>` id in the target service's rest_ext.
 allowed_reasons contains "compliance-read-any" if {
 	input.principal.type == "HUMAN"
-    not startswith(input.principal.id, "service-account-")
+	not startswith(input.principal.id, "service-account-")
 	"ROLE_COMPLIANCE" in input.principal.roles
 	endswith(input.action, ".read")
 
@@ -342,19 +344,19 @@ operator_read_any_excluded(action) if {
 
 # Marketing may prepare drafts, but publication is independently checked by the game store revision.
 allowed_reasons contains "marketing-game-catalog-draft" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_ADMIN", "ROLE_MARKETING"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {"engagement.gameCatalog.read", "engagement.gameCatalog.writeDraft"}
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_ADMIN", "ROLE_MARKETING"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {"engagement.gameCatalog.read", "engagement.gameCatalog.writeDraft"}
 }
 
 # Chapter configuration is an administrator edit, never a machine or customer operation.
 allowed_reasons contains "operator-game-catalog-write" if {
-    input.principal.type == "HUMAN"
-    "ROLE_ADMIN" in input.principal.roles
-    not principal_is_machine
-    input.action == "engagement.gameCatalog.write"
+	input.principal.type == "HUMAN"
+	"ROLE_ADMIN" in input.principal.roles
+	not principal_is_machine
+	input.action == "engagement.gameCatalog.write"
 }
 
 # ADR-0224 D2: staff agent-session lifecycle (issue/read/revoke). Operator/admin only — sessions
@@ -417,15 +419,15 @@ allowed_reasons contains "operator-decide-message-approval" if {
 # identity must never be able to change copy shown to a customer. Publishing is NOT here:
 # the checker is a distinct job function (ADR-0285 D6), see commstemplate-publish below.
 allowed_reasons contains "operator-manage-notification-template" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {
-        "commstemplate.create",
-        "commstemplate.read",
-        "commstemplate.preview",
-    }
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {
+		"commstemplate.create",
+		"commstemplate.read",
+		"commstemplate.preview",
+	}
 }
 
 # ADR-0333 D6 checker side, same role family as commstyle-publish (ADR-0285 D6): publishing
@@ -435,22 +437,22 @@ allowed_reasons contains "operator-manage-notification-template" if {
 # (ManagedTemplateResource.publish and the `created_by <> actor` predicate in the UPDATE);
 # this rule only decides WHO may attempt the call.
 allowed_reasons contains "commstemplate-publish" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action == "commstemplate.publish"
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action == "commstemplate.publish"
 }
 
 # The approver must be able to see the draft it publishes; a lone ROLE_COMMS_APPROVER has no
 # ROLE_OPERATOR, so the maker rule above would not admit it (same reason as
 # commstyle-read-publish-approval).
 allowed_reasons contains "commstemplate-approver-read" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {"commstemplate.read", "commstemplate.preview"}
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {"commstemplate.read", "commstemplate.preview"}
 }
 
 # ADR-0285 D3/D6: publishing a style/playbook version. Own role family (`ROLE_COMMS_APPROVER`),
@@ -581,16 +583,16 @@ allowed_reasons contains "account-catalog-m2m-read" if {
 }
 
 allowed_reasons contains "pension-catalog-m2m-read-approval" if {
-    input.principal.type == "HUMAN"
-    input.principal.id == "service-account-openbank-pension"
-    "ROLE_API" in input.principal.roles
-    "CATALOG_SCOPE_READ" in input.principal.roles
-    input.action in {"catalog.pensionApproval.read", "catalog.revisionApproval.read"}
-    input.resource.id
-    input.attributes.azp == "openbank-pension"
-    input.attributes.preferred_username == "service-account-openbank-pension"
-    is_string(input.attributes.subject)
-    input.attributes.subject != ""
+	input.principal.type == "HUMAN"
+	input.principal.id == "service-account-openbank-pension"
+	"ROLE_API" in input.principal.roles
+	"CATALOG_SCOPE_READ" in input.principal.roles
+	input.action in {"catalog.pensionApproval.read", "catalog.revisionApproval.read"}
+	input.resource.id
+	input.attributes.azp == "openbank-pension"
+	input.attributes.preferred_username == "service-account-openbank-pension"
+	is_string(input.attributes.subject)
+	input.attributes.subject != ""
 }
 
 # Authenticated customers may perform any `customer.*` action (initiate payments, enroll
@@ -918,7 +920,12 @@ prohibited if {
 #  - missing or malformed policy data or elevation attributes deny elevated application actions;
 #  - an expired elevation is refused, whatever the service cached;
 #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, irreversible
-#    erasure) is refused even when elevated;
+#    erasure) is refused even when elevated. One exception: a READ that is also in
+#    admin_elevation.restricted.read_actions, under a live, second-person-approved restricted scope
+#    (ADR-0406 D7, owner decision 2026-12-18). The scope never re-opens anything but a read;
+#  - a restricted scope (the explicit flag, or legal:restricted on the principal) that is not
+#    approved by another person, or is older than admin_elevation.restricted.ttl_minutes, denies
+#    every elevated application action: restricted is never implied by WRITE or by a legal role;
 #  - an action in none of read_actions, write_actions and excluded_actions is refused, so a new
 #    action granted to a legal role is out of reach until someone classifies it. Only what the same
 #    person may do without the elevation is exempt (admin_elevation_own_grant);
@@ -1001,6 +1008,7 @@ prohibited if {
 	admin_elevated
 	not input.action in admin_elevation_lifecycle_actions
 	input.action in data.rules.admin_elevation.excluded_actions
+	not admin_elevation_restricted_open
 }
 
 prohibited if {
@@ -1009,7 +1017,83 @@ prohibited if {
 	not input.action in admin_elevation_lifecycle_actions
 	not input.action in data.rules.admin_elevation.read_actions
 	not admin_elevation_ordinary_read
+	not admin_elevation_restricted_open
 }
+
+# ADR-0406 D7: the restricted (tipping-off) scope. Hard ceiling 30 minutes even if the data says more.
+admin_elevation_restricted_max_ttl_minutes := 30
+
+admin_elevation_restricted_ttl_seconds := ttl * 60 if {
+	ttl := data.rules.admin_elevation.restricted.ttl_minutes
+	is_number(ttl)
+	ttl > 0
+	ttl <= admin_elevation_restricted_max_ttl_minutes
+}
+
+admin_elevation_restricted_requested if input.attributes.admin_elevation_restricted == true
+
+admin_elevation_restricted_requested if "legal:restricted" in input.principal.roles
+
+# Live restricted scope: an ordinary live elevation, explicitly flagged restricted, approved by a
+# second person (in every environment), and still within the restricted TTL from its grant.
+admin_elevation_restricted_live if {
+	admin_elevation_live
+	attrs := input.attributes
+	attrs.admin_elevation_restricted == true
+
+	# The record is server-side. Row-level authorization and case membership stay in legal-process.
+	is_string(attrs.admin_elevation_restricted_case_id)
+	regex.match("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", attrs.admin_elevation_restricted_case_id)
+	attrs.admin_elevation_approved == true
+	is_number(attrs.admin_elevation_granted_at)
+
+	# admin_elevation_live already requires now < expires_at, so bounding expires_at by the ceiling
+	# is what makes "older than the restricted TTL" a deny (a separate now < ceiling would be implied).
+	attrs.admin_elevation_expires_at <= attrs.admin_elevation_granted_at + admin_elevation_restricted_ttl_seconds
+}
+
+# What the scope re-opens: an excluded action, listed as a restricted READ. The list is void as a
+# whole if any entry is not named as a read, so it cannot carry an erasure or another change. That
+# the name tells the truth (only GET or HEAD serves it) is held by check-admin-elevation-actions.py.
+admin_elevation_restricted_open if {
+	admin_elevation_restricted_live
+	readable := data.rules.admin_elevation.restricted.read_actions
+	valid_elevation_list(readable, admin_elevation_action_pattern)
+	every action in readable {
+		endswith(action, ".read")
+	}
+	input.action in readable
+	input.action in data.rules.admin_elevation.excluded_actions
+}
+
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	admin_elevation_restricted_requested
+	not admin_elevation_restricted_live
+}
+
+# A case-bound grant cannot be used to change the evidence that determines its own scope or
+# inspect a mailbox-wide import. Lifecycle actions (including end) stay available.
+prohibited if {
+	admin_elevated
+	input.attributes.admin_elevation_restricted == true
+	not input.action in admin_elevation_lifecycle_actions
+	not case_bound_read
+}
+
+prohibited if {
+	admin_elevated
+	input.attributes.admin_elevation_restricted == true
+	input.action in {"legal.inbox.runs.inspect", "legal.court-notification.unmatched.read"}
+}
+
+case_bound_read if {
+	startswith(input.action, "legal.")
+	input.action in data.rules.admin_elevation.read_actions
+}
+
+case_bound_read if admin_elevation_restricted_open
 
 # Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
 # fails the build for the same gap; this is the refusal if it is ever deployed.
@@ -1023,6 +1107,9 @@ prohibited if {
 admin_elevation_classified if input.action in data.rules.admin_elevation.read_actions
 
 admin_elevation_classified if input.action in data.rules.admin_elevation.write_actions
+
+# Excluded, and then re-opened on purpose by the restricted scope.
+admin_elevation_classified if admin_elevation_restricted_open
 
 # What the admin holds anyway: still allowed once the elevated roles are taken away, so an elevated
 # role can never satisfy it. Legal and protected-account actions never qualify, even where a broad

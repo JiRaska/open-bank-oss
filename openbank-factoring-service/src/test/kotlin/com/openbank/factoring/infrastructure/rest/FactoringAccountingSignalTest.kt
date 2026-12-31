@@ -77,7 +77,7 @@ class FactoringAccountingSignalTest {
             "facility",
             "alice",
         )
-        service.setDebtorLimit("12345678", Money.czk("100000"), "limit", "alice")
+        store.seedLimit("12345678", Money.czk("100000"))
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",

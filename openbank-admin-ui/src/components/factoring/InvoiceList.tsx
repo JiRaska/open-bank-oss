@@ -4,24 +4,30 @@
 
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { FileText, Search } from 'lucide-react'
 import { EmptyState, LoadingState, LoadMoreControl, StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { receivablePageSchema } from './contracts'
+import { scopedQuery, type InvoiceScope } from './invoiceScope'
 import { badge, daysOverdue, daysText, rowHint, VIEWS, viewLabel, type View } from './model'
 import { FactoringUnavailable, useFactoringFormat } from './shared'
 import { usePagedList } from './usePagedList'
 import css from './factoring.module.css'
 
-export function InvoiceList({ view, search, businessDate, canOperate, onView, onSearch, onClear }: {
-  view: View; search: string; businessDate: string; canOperate: boolean; onView: (view: View) => void; onSearch: (text: string) => void; onClear: () => void
+export function InvoiceList({ view, search, scope, businessDate, canOperate, onView, onSearch, onClear }: {
+  view: View; search: string; scope?: InvoiceScope; businessDate?: string; canOperate: boolean; onView: (view: View) => void; onSearch: (text: string) => void; onClear: () => void
 }) {
   const { t } = useLanguage()
   const { money, day } = useFactoringFormat()
   const [text, setText] = useState(search)
-  const list = usePagedList('/receivables', { ...VIEWS[view], ...(search ? { search } : {}) }, receivablePageSchema)
+  // Reject the entire page if an older upstream ignored the company filter, including on load more.
+  const schema = useMemo(() => scope ? receivablePageSchema.refine(page => page.items.every(({ receivable }) =>
+    'facilityId' in scope ? receivable.facilityId === scope.facilityId : receivable.debtorIco === scope.debtorIco,
+  )) : receivablePageSchema, [scope])
+  const list = usePagedList('/receivables', { ...scope, ...VIEWS[view], ...(search ? { search } : {}) }, schema)
+  const returnQuery = scope ? scopedQuery(scope, view, search) : ''
   const submit = (event: FormEvent) => { event.preventDefault(); onSearch(text.trim()) }
 
   return (
@@ -68,11 +74,11 @@ export function InvoiceList({ view, search, businessDate, canOperate, onView, on
               <tbody>
                 {list.items.map(row => {
                   const { receivable } = row
-                  const late = daysOverdue(receivable, businessDate)
+                  const late = businessDate ? daysOverdue(receivable, businessDate) : 0
                   const failed = row.accounting?.status === 'FAILED'
                   return (
                     <tr key={receivable.id}>
-                      <td style={{ minWidth: 108 }}><Link href={`/factoring/invoices/${encodeURIComponent(receivable.id)}`} style={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{receivable.invoiceNumber}</Link></td>
+                      <td style={{ minWidth: 108 }}><Link href={`/factoring/invoices/${encodeURIComponent(receivable.id)}${returnQuery}`} style={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{receivable.invoiceNumber}</Link></td>
                       <td>{receivable.sellerId}</td>{/* raw-id-ok: supplier name entered with the limit, the service holds no other */}
                       <td>{receivable.debtorIco}</td>
                       <td className={css.number}>{money(receivable.originalValue)}</td>

@@ -20,16 +20,16 @@ class PaymentLimitReplayTest {
     }
 
     @Test
+    fun `the SEPA consumer's 401 interaction must stay anonymous`() {
+        val refused = "POST a SEPA payment limit reservation with no M2M identity is refused"
+        assertThat(PaymentLimitReplay.identity("openbank-sepa-payment", refused)).isNull()
+    }
+
+    @Test
     fun `the domestic consumer's 401 interaction must stay anonymous`() {
         val refused = "GET the debtor account with its standing with no M2M identity is refused"
         assertThat(PaymentLimitReplay.identity("openbank-domestic-payment", refused)).isNull()
         assertThat(PaymentLimitReplay.identity("", "POST a confirm of a domestic payment's limit reservation")).isNull()
-    }
-
-    @Test
-    fun `the SEPA consumer's 401 interaction must stay anonymous`() {
-        val refused = "POST a SEPA payment limit reservation with no M2M identity is refused"
-        assertThat(PaymentLimitReplay.identity("openbank-sepa-payment", refused)).isNull()
     }
 
     @Test

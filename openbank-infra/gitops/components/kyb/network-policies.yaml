@@ -65,6 +65,12 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: delegation-service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: factoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: factoring-service
       ports:
         - protocol: TCP
           port: 8443

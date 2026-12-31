@@ -34,18 +34,23 @@ interface LeafLedgerRepository {
     /** Leaves this party has EARNed within the calendar year containing [at] — the cap's input. */
     suspend fun earnedInYearOf(partyId: UUID, at: Instant): Leaves
 
-    /** Appends an EARN lot and its outbox row atomically. */
+    /** Appends an EARN lot and its outbox row atomically. Refuses an erased party with `PartyErasedException`. */
     suspend fun appendEarn(entry: LeafLedgerEntry)
 
     /**
      * Appends the BURN row, debits the named lots' `remaining`, and writes the grant plus the
      * outbox row — all in one transaction. Splitting these would let a party's balance fall for a
      * grant that was never recorded, or a grant exist that nothing paid for.
+     * Refuses an erased party with `PartyErasedException`.
      */
     suspend fun appendBurnAndGrant(entry: LeafLedgerEntry, debits: List<LeafLedger.LotDebit>, grant: BenefitGrant)
 
-    /** Appends EXPIRE rows and zeroes the named lots, atomically with their outbox rows. */
-    suspend fun appendExpiries(entries: List<LeafLedgerEntry>, lotIds: List<UUID>)
+    /**
+     * Appends EXPIRE rows and zeroes the named lots, atomically with their outbox rows.
+     * False when the party was erased since the lots were read: nothing changed, and the next sweep finds the
+     * lots under their new id.
+     */
+    suspend fun appendExpiries(entries: List<LeafLedgerEntry>, lotIds: List<UUID>): Boolean
 
     /** Parties holding at least one lot that has expired unspent as of [at] — the sweep's input. */
     suspend fun partiesWithExpirableLots(at: Instant, limit: Int): List<UUID>

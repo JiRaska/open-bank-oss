@@ -8,6 +8,7 @@ import io.vertx.ext.web.RoutingContext
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.ObservesAsync
 import org.jboss.logging.Logger
+import java.util.UUID
 
 /**
  * ADR-0406 D4: Quarkus evaluates `@RolesAllowed` before any JAX-RS request filter, so a request
@@ -28,13 +29,20 @@ internal class AdminElevationRefusalAudit(private val store: PostgresAdminElevat
                 elevationSubject(identity).orEmpty(),
                 request?.request()?.method()?.name() ?: "UNKNOWN",
                 request?.normalizedPath() ?: "unknown",
+                if (elevation.restricted) caseIdIn(request?.normalizedPath().orEmpty()) else null,
             )
         } catch (e: Exception) {
             log.errorf("admin elevation audit write failed for a refused request: %s", e.javaClass.simpleName)
         }
     }
 
-    private companion object {
-        val log: Logger = Logger.getLogger(AdminElevationRefusalAudit::class.java)
+    internal companion object {
+        private val CASE_PATH = Regex("^/api/v1/legal-cases/([0-9a-fA-F-]{36})(?:/|$)")
+
+        /** The refusal precedes JAX-RS path matching, so the `caseId` segment is read from the path (ADR-0406 D7). */
+        fun caseIdIn(path: String): UUID? = CASE_PATH.find(path)?.groupValues?.get(1)
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+
+        private val log: Logger = Logger.getLogger(AdminElevationRefusalAudit::class.java)
     }
 }

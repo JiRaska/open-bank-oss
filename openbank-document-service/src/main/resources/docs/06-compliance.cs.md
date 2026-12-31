@@ -22,6 +22,17 @@
 - **Smlouva** (čl. 6(1)(b)) — generování a uchovávání smluv/výpisů je nezbytné pro plnění bankovní smlouvy.
 - **Právní povinnost** (čl. 6(1)(c)) — uchovávání dokumentů/důkazů.
 
+### Podklady pro výmaz údajů osoby
+
+Testy s PostgreSQL používají zprávy v paměti. Produkční služba neodebírá žádosti o výmaz a nepublikuje výsledky.
+Dotazy pouze čtou data. Dokumenty vlastníka se počítají jednou, zvlášť s dokončeným podpisovým procesem a bez něj.
+Podpisové procesy se počítají samostatně pro každého signatáře podle přesné shody UUID v `partyRef` bez ohledu
+na velikost písmen. Druhý signatář tím nezískává vlastnictví dokumentu.
+
+Obě skupiny dokumentů i podpisové procesy čekají na rozhodnutí (#15755). Samotné dokončení podpisu neurčuje
+právní účel ani počátek uchování. Před aktivací je třeba pro každý typ záznamu určit dobu a počátek uchování,
+postup u společných důkazů a pokrytí nestrukturovaných metadat. Nulový počet se týká jen uvedených vazeb.
+
 ### Uchovávaná osobní data
 
 | Data | Role | Zdroj |
