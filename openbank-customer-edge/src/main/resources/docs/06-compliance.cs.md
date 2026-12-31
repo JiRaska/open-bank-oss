@@ -40,7 +40,7 @@ Edge je **průchozí processor**: neukládá osobní data (viz [04 — Data](./0
 
 | Právo | Aplikace na edge |
 |---|---|
-| Přístup (čl. 15) | `GET /privacy/gdpr-export` vrací kompletní export přístupu subjektu (party + KYC + karty, ADR-0118 §6); `GET /profile`, `GET /accounts`, … vrací tatáž data po částech (omezeno na party / vynuceno vlastnictví) |
+| Přístup (čl. 15) | `GET /privacy/gdpr-export` vrací vlastní údaje klienta (party, doklady, prohlášení, karty; ADR-0118 §6); `GET /profile`, `GET /accounts`, … vrací tatáž data po částech (omezeno na party / vynuceno vlastnictví) |
 | Oprava (čl. 16) | upstream (party-service) — edge profilová data neukládá |
 | Výmaz (čl. 17) | upstream controllery; AMLD přebíjí kde aplikovatelné (10 let) — edge neukládá nic |
 | Přenositelnost (čl. 20) | `GET /privacy/portability-export` — pouze data na základě souhlasu/smlouvy, IBANy protistran redigované dle čl. 20 odst. 4; přímý přenos dle čl. 20 odst. 2 se nenabízí (ADR-0204 D4) |
@@ -96,11 +96,10 @@ sequenceDiagram
 
 ## Známé mezery / follow-upy
 
-- ⚠️ **`getChallenge` není na edge kontrolován na vlastnictví** — neprůhledné id challenge, odpověď nenese žádná citlivá data kromě status/method/expires; sledováno v threat modelu.
 - ⚠️ **OPA sidecar** — vlastnictví pro čtení účtu/zůstatku se nyní spoléhá na upstream omezení přes `X-Customer-Party-Id` plus edge ochranu; plné vynucení OPA je follow-up fleet sweepu ADR-0034 (ADR-0065 §3).
 - ⚠️ **Hardening proti zneužití onboardingu** — proof-of-work / brána ověření e-mailem na anonymním `POST /onboarding/start` je follow-up Fáze 2 ADR-0069; rate limiting per IP na ingressu je současnou první linií obrany.
 - ⚠️ **Self-creation Keycloak uživatele** — Fáze 1 vytváří KC uživatele operátorským/seed krokem; auto-creation z `POST /onboarding/start` je Fáze 2 ADR-0069.
 
 ## Threat model
 
-Edge **není** money-path, takže brána 2 schválení + povinný threat model (`rules.yaml`) ho nezavazuje. Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-upy `getChallenge` a OPA.
+Edge **není** money-path, takže brána 2 schválení + povinný threat model (`rules.yaml`) ho nezavazuje. Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-up OPA.

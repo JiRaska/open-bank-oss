@@ -83,3 +83,8 @@ Both names are normalised through `MatchKey.normalize` (NFD, strip diacritics, l
 The action prefix is `vop`, matching the module name `openbank-vop-service`, so `money_path_scopes` in the base `rest.rego` derives `"vop"` and **actually matches**. Contrast `openbank-sepa-instant`, whose real prefix is `sctInstPayment` while the derived scope is `sepa-instant` — a mismatch that means `four_eyes_required` silently never fires for that rail (issue #395). Naming this `vop.create` would reintroduce that class of bug.
 
 M2M callers are admitted by the Keycloak `service-account-*` `preferred_username` convention — **not** `principal.type == "SERVICE"`, which is unreachable dead code (`rules.yaml: authz_policy.principal_type_service_unreachable`). The rule is scoped to `vop.verify` alone, never a `vop.` family prefix, so a future write action is not silently pre-authorised.
+
+## Consumer contract
+
+customer-edge's use of this endpoint is a pact, replayed here on every pull request
+(`VopPactProviderVerificationTest`; the missing-identity case in `VopNegativeAuthProviderVerificationTest`).

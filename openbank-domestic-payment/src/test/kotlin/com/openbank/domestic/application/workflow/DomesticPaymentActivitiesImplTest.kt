@@ -13,6 +13,7 @@ import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
@@ -63,16 +64,17 @@ import java.util.UUID
 class DomesticPaymentActivitiesImplTest {
     private lateinit var paymentRepository: DomesticPaymentRepository
     private lateinit var bookingWrites: DomesticBookingWrites
-    private lateinit var eventPublisher: DomesticPaymentEventPublisher
-    private lateinit var screeningPort: SanctionsScreeningPort
-    private lateinit var amlCasePort: AmlCasePort
-    private lateinit var fraudScoringPort: FraudScoringPort
+    private val eventPublisher: DomesticPaymentEventPublisher = mockk()
+    private val screeningPort: SanctionsScreeningPort = mockk()
+    private val amlCasePort: AmlCasePort = mockk()
+    private val fraudScoringPort: FraudScoringPort = mockk()
 
     // Field initialisers run per test: JUnit 5 creates a fresh instance for every test method.
     private val schemeGatewayPort: SchemeGatewayPort = mockk()
     private val settlementPort: SettlementPort = mockk()
-    private lateinit var accountLookupPort: AccountLookupPort
-    private lateinit var customerNotificationPort: CustomerNotificationPort
+    private val accountLookupPort: AccountLookupPort = mockk()
+    private val customerNotificationPort: CustomerNotificationPort = mockk()
+    private val noticeRetry: PaymentFailedNoticeRetryPort = mockk(relaxed = true)
     private val metrics: DomainMetrics = mockk(relaxed = true)
 
     private val ownerPartyId: UUID = UUID.randomUUID()
@@ -84,12 +86,6 @@ class DomesticPaymentActivitiesImplTest {
     fun setUp() {
         paymentRepository = mockk()
         bookingWrites = mockk()
-        eventPublisher = mockk()
-        screeningPort = mockk()
-        amlCasePort = mockk()
-        fraudScoringPort = mockk()
-        accountLookupPort = mockk()
-        customerNotificationPort = mockk()
         activities = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,
@@ -106,6 +102,8 @@ class DomesticPaymentActivitiesImplTest {
             schemeSubmissionEnabled = false,
             fraudEnforcementMetrics = mockk(relaxed = true),
             fraudEnforcementEnabled = false,
+            debtorStanding = debtorStandingCheck(),
+            noticeRetry = mockk(relaxed = true),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -122,7 +120,7 @@ class DomesticPaymentActivitiesImplTest {
         coEvery { paymentRepository.claimSchemeDispatch(any(), any()) } returns true
         coJustRun { paymentRepository.clearSchemeDispatch(any()) }
         coEvery { accountLookupPort.findPartyByAccountId(any()) } returns ownerPartyId
-        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
         activitiesWithScheme = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,
@@ -139,6 +137,8 @@ class DomesticPaymentActivitiesImplTest {
             schemeSubmissionEnabled = true,
             fraudEnforcementMetrics = mockk(relaxed = true),
             fraudEnforcementEnabled = false,
+            debtorStanding = debtorStandingCheck(),
+            noticeRetry = noticeRetry,
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -403,6 +403,7 @@ class DomesticPaymentActivitiesImplTest {
         coVerify {
             accountLookupPort.findPartyByAccountId(validated.debtorAccountId)
             customerNotificationPort.notifyPaymentFailed(
+                validated.id,
                 ownerPartyId,
                 validated.amount.amount,
                 validated.currency,
@@ -420,7 +421,7 @@ class DomesticPaymentActivitiesImplTest {
 
         activitiesWithScheme.submitScheme(validated.id)
 
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     /**
@@ -436,7 +437,7 @@ class DomesticPaymentActivitiesImplTest {
 
         activities.rejectPayment(payment.id)
 
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -450,7 +451,7 @@ class DomesticPaymentActivitiesImplTest {
         val result = activitiesWithScheme.submitScheme(validated.id)
 
         assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     /**
@@ -463,13 +464,27 @@ class DomesticPaymentActivitiesImplTest {
         coEvery { paymentRepository.findById(validated.id) } returns validated
         coEvery { schemeGatewayPort.submit(any()) } returns
             SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
-        coEvery { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) } throws
+        coEvery { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) } throws
             IllegalStateException("kafka down")
+        every { noticeRetry.schedule(any()) } throws IllegalStateException("temporal down")
 
         val result = activitiesWithScheme.submitScheme(validated.id)
 
         assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
         coVerify { paymentRepository.update(match { it.status == DomesticPaymentStatus.REJECTED }, any()) }
+        verify(exactly = 1) { noticeRetry.schedule(validated.id) }
+    }
+
+    @Test
+    fun `a notice that was handed over is not repeated by a notice run`() {
+        val validated = payment(status = DomesticPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(validated.id) } returns validated
+        coEvery { schemeGatewayPort.submit(any()) } returns
+            SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
+
+        activitiesWithScheme.submitScheme(validated.id)
+
+        verify(exactly = 0) { noticeRetry.schedule(any()) }
     }
 
     @Test

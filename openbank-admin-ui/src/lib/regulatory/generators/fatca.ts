@@ -13,7 +13,8 @@ const TAX_CATALOGUE = 'cz-tax-information-exchange'
 /** FATCA — assembled by tax-reporting-service (ADR-0340); this reads or assembles the return. */
 export async function fatca(client: ReportSourceClient, period: string, config: GenerationConfig): Promise<GeneratedTemplate[]> {
   const service = 'tax-reporting-service'
-  const find = async () => rows(service, await client.get(service, '/api/v1/statutory-returns'))
+  const query = { catalogueId: TAX_CATALOGUE, returnCode: 'FATCA', entityId: config.taxEntityId, limit: '200' }
+  const find = async () => rows(service, await client.get(service, '/api/v1/statutory-returns/history', query), 'data')
     .filter(r => str(r, 'catalogueId') === TAX_CATALOGUE && str(r, 'returnCode') === 'FATCA' && str(r, 'period') === period && str(r, 'entityId') === config.taxEntityId)
     .sort((a, b) => (num(b, 'revision') ?? 0) - (num(a, 'revision') ?? 0))[0]
 

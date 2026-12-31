@@ -210,6 +210,17 @@ Section references inside an entry ("the sibling bullet above") mean the root `C
   `Validate manifests`) — new occurrences fail, today's six are baselined against #2945, and a
   baseline entry that becomes covered is reported too (#686, #2945).
 
+- **Code that copies connector settings by prefix receives the quotes too.** Stripping
+  `mp.messaging.connector.smallrye-kafka.` from `Config.propertyNames` yields `"security.protocol"`,
+  quotes included, and a hand-built Kafka client ignores it without an error. The SmallRye channels do
+  not show the problem, because Quarkus also feeds them every `KAFKA_*` variable directly.
+  account-service's restriction-coverage Admin client therefore ran PLAINTEXT against the TLS
+  listener, read TLS bytes as a message length and died with `OutOfMemoryError: Java heap space` on a
+  heap with room to spare; every account without a
+  known active restriction had UNKNOWN standing. The Testcontainers IT was green
+  because its broker is PLAINTEXT. Remove the quotes, and test against the real `application.yaml`
+  plus the deployed variable names (`KafkaAccountRestrictionCoverageConfigTest`).
+
 ## KQ-20
 
 - **A "successful no-op" result and a real success must not share a boolean — an off-by-default

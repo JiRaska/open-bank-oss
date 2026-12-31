@@ -40,6 +40,9 @@ interface PartyRepository {
 
     suspend fun findById(id: UUID): Party?
 
+    /** The party's tax id in clear. The only read that returns it: a loaded [Party] has `taxId == null`. */
+    suspend fun revealTaxId(id: UUID): String?
+
     suspend fun findByEmail(email: String): Party?
 
     /** Pay-to-phone: parties that opted in AND whose phone hash is in [hashes]. */
@@ -64,6 +67,12 @@ interface PartyRepository {
      * transaction back and propagates — use that to re-check a precondition on the locked row.
      */
     suspend fun modify(id: UUID, change: (Party) -> PartyWrite): PartyModification?
+
+    /**
+     * Like [modify] for a merge of [id] into [survivorId]: both rows are locked, and [change] gets both. Without
+     * the second lock the survivor could be erased while the merge runs. Null when either does not exist.
+     */
+    suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification?
 
     suspend fun listAll(page: Int, size: Int): List<Party>
 
@@ -95,12 +104,6 @@ interface PartyRepository {
 
     /** Count parties in a given [status]. Used for funnel KPI tiles (ADR-0068). */
     suspend fun countByStatus(status: PartyStatus): Long
-
-    /** GDPR Art. 17 erasure: anonymize the party's personal data in place. */
-    suspend fun anonymize(id: UUID)
-
-    /** Transactional-outbox counterpart of [anonymize] — see [save] with a [PartyEvent]. */
-    suspend fun anonymize(id: UUID, event: PartyEvent)
 
     suspend fun findByKeycloakSub(sub: String): Party?
 
@@ -166,17 +169,17 @@ class GdprAggregationAuthException(service: String, status: Int) :
 
 /**
  * Outbound port for GDPR Art. 15 aggregation: fetches PII from downstream services
- * on a best-effort basis (null = service unavailable, export proceeds with party PII only).
+ * on a best-effort basis (an unavailable service is reported as such, the export proceeds).
  *
  * Best-effort covers *absence* and *unavailability* only. An authorization rejection throws
  * [GdprAggregationAuthException] rather than degrading — see its KDoc.
  */
 interface GdprAggregationPort {
-    /** Returns the latest KYC case for [partyId], or null if absent/unavailable. */
-    suspend fun fetchKycData(partyId: java.util.UUID): Map<String, Any?>?
+    /** Returns the latest KYC case for [partyId], and whether kyc-service could answer at all. */
+    suspend fun fetchKycData(partyId: java.util.UUID): com.openbank.party.domain.model.KycSection
 
-    /** Returns all cards for [partyId], or empty list if absent/unavailable. */
-    suspend fun fetchCardData(partyId: java.util.UUID): List<Map<String, Any?>>
+    /** Returns all cards for [partyId], empty when it holds none, or null if unavailable. */
+    suspend fun fetchCardData(partyId: java.util.UUID): List<Map<String, Any?>>?
 }
 
 /** consent-service refused or was unreachable — the toggle must not silently appear to succeed. */

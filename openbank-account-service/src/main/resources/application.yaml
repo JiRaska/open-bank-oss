@@ -343,6 +343,13 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
+    # ADR-0406 slice 2: JIT admin elevation into the legal roles for protected-account actions. OFF unless
+    # the deployment turns it on, and the service then refuses to start outside the sandbox
+    # (AdminElevationSettings). The deployment label it checks is deliberately not declared in this
+    # file. Every elevation is verified against legal-process's record over the `m2m` client;
+    # unreachable = no elevation. The block below is pinned by the admin-elevation-prod-disabled gate.
+    admin-elevation:
+      enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
   account:
     onboarding:
       # Catch-up for ACTIVE business parties with no business current account (created before

@@ -14,7 +14,22 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 
 enum class SwiftMessageType { MT103, MT202, MT900, MT910, MT940, MT950, MT199 }
-enum class SwiftStatus { PENDING, VALIDATED, SENT, ACKNOWLEDGED, REJECTED, FAILED, COMPLETED }
+enum class SwiftStatus {
+    PENDING,
+    VALIDATED,
+    SENT,
+    ACKNOWLEDGED,
+    REJECTED,
+    FAILED,
+    COMPLETED,
+    ;
+
+    /** An operator may reject only from here. Every other state already has its result. */
+    val canBeRejected: Boolean get() = this == VALIDATED || this == SENT
+
+    /** Only a message that was sent has an answer to record. Acknowledging a held one would end its hold (#15724). */
+    val canBeAcknowledged: Boolean get() = this == SENT
+}
 enum class SwiftPriority { NORMAL, URGENT, SYSTEM }
 
 data class SwiftMessage(
@@ -52,6 +67,13 @@ data class SwiftMessage(
      * been sent, so it must not be submitted again (#19437).
      */
     val schemeDispatchedAt: Instant? = null,
+    /** The customer who submitted the payment through customer-edge. Null for any other submitter. */
+    val customerPartyId: UUID? = null,
+    /** When a person let a held message go on (#15724). The bounded retry then counts from here. */
+    val releaseWindowStartedAt: Instant? = null,
+    /** Login account that created the message, and its person id if the token named one (#15724). */
+    val createdBy: String? = null,
+    val createdByPerson: String? = null,
 ) {
     /** ISO 4217 code of [amount], upper case — the `currency` column and wire field. */
     val currency: String get() = amount.currency.code
@@ -67,6 +89,10 @@ data class SwiftMessage(
         if (receiverBic.length !in 8..11) add("Invalid receiver BIC: $receiverBic")
         if (transactionReference.isBlank()) add("Transaction reference required")
         if (!amount.isPositive()) add("Amount must be positive")
+        // An MT103 debits a customer account, so the message must name it (#15724).
+        if (messageType == SwiftMessageType.MT103 && orderingCustomerAccountId == null) {
+            add("orderingCustomerAccountId is required for MT103")
+        }
         if (chargeCode !in setOf("OUR", "SHA", "BEN")) add("Invalid charge code: $chargeCode")
         try {
             LocalDate.parse(valueDate, VALUE_DATE_FORMAT)

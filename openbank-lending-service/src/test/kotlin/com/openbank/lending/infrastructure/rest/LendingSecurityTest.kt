@@ -38,6 +38,16 @@ class LendingSecurityTest {
         assertThat(verbs).isEmpty()
     }
 
+    @Test
+    fun `ExposureQualityResource is role-gated and read-only`() {
+        assertNoPermitAll(ExposureQualityResource::class.java)
+        val verbs = ExposureQualityResource::class.java.declaredMethods.flatMap { m ->
+            listOf(POST::class.java, PUT::class.java, DELETE::class.java, PATCH::class.java)
+                .filter { m.getAnnotation(it) != null }
+        }
+        assertThat(verbs).isEmpty()
+    }
+
     private fun assertNoPermitAll(resource: Class<*>) {
         val methods = resource.declaredMethods.filter { m ->
             m.getAnnotation(GET::class.java) != null ||

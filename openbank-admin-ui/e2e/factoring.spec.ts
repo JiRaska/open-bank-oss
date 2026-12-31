@@ -70,6 +70,7 @@ async function mockService(page: Page, start: Partial<typeof base> = {}, operati
       return json({ hasMore: false, items: [{ id: 'receipt-1', externalId: 'VS 20260042', amount: '30000.00', allocatedAmount: '0.00', reservedAmount: '0.00', availableAmount: '30000.00', receivedAt: '2026-12-17T09:30:00Z' }] })
     }
     if (path === '/facilities') return json({ hasMore: false, items: [{ id: 'facility-1', sellerId: 'Pekárna U Mlýna', creditLimit: '500000.00', used: '430000.00', advanceRate: 0.8, feeRate: 0.01 }] })
+    if (path === '/debtor-limit-reviews') return json([])
     if (path === '/debtor-limits') return json({ hasMore: false, items: [{ debtorIco: '12345678', creditLimit: '400000.00', used: '80000.00' }] })
     if (path.endsWith('/availability') && !state.limitsKnown) return json({ message: 'Debtor exposure exceeds its limit' }, 400)
     if (path.endsWith('/availability')) return json({ facilityHeadroom: '420000.00', debtorHeadroom: '320000.00', eligibleAdvance: '80000.00', availableAdvance: '80000.00' })
@@ -121,11 +122,12 @@ test('the overview says what needs a person and each step filters the list', asy
   await shot(page, 'payments')
   await main.getByRole('tab', { name: /Limity|Limits/ }).click()
   await expect(main.getByRole('img', { name: /86/ })).toBeVisible()
+  await expect(main.getByText(/Žádné návrhy nečekají na rozhodnutí|No proposals awaiting a decision/)).toBeVisible()
   await shot(page, 'limits')
   await expectAccessible(page)
 })
 
-test('an operator verifies but cannot approve; credit risk approves but cannot book', async ({ page, context, baseURL }) => {
+test('an operator verifies but cannot approve', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_OPERATOR'])
   const service = await mockService(page)
   await page.goto(`/factoring/invoices/${ID}`)
@@ -138,9 +140,13 @@ test('an operator verifies but cannot approve; credit risk approves but cannot b
   await expect(main.getByRole('button', { name: /Schválit financování|Approve the financing/ })).toHaveCount(0)
   await expect(main.getByText(/Tento krok dělá: kreditní riziko|Done by: credit risk/)).toBeVisible()
   expect(service.posts[0].key).toBeTruthy()
+})
 
+test('credit risk approves but cannot book', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_CREDIT_RISK'])
-  await page.reload()
+  await mockService(page, { status: 'VERIFIED', verifiedBy: 'eva.operator' })
+  await page.goto(`/factoring/invoices/${ID}`)
+  const main = page.locator('main')
   await main.getByRole('button', { name: /Schválit financování|Approve the financing/ }).click({ timeout: 20_000 })
   await main.getByRole('button', { name: /Ano, potvrdit|Yes, confirm/ }).click()
   await expect(main.getByRole('heading', { name: /Zaúčtujte zálohu|Book the advance/ })).toBeVisible()

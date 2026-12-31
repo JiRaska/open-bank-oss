@@ -28,7 +28,7 @@ class EvidenceCollectorTest(unittest.TestCase):
                      '-a${{ github.event.workflow_run.run_attempt }}',
             'cancel-in-progress': False})
         job, = workflow['jobs'].values()
-        self.assertEqual(job['runs-on'], 'ubuntu-latest')
+        self.assertEqual(job['runs-on'], 'ubuntu-slim')
         self.assertEqual(job['environment'], 'ruleset-evidence')
         steps = job['steps']
         self.assertEqual(len(steps), 4)

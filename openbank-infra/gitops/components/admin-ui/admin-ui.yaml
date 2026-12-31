@@ -31,6 +31,8 @@ spec:
       app.kubernetes.io/name: admin-ui
   template:
     metadata:
+      annotations:
+        openbank.tech/policy-checksum: "b4720e06aa93d3b7587fce59a66c90ee33eca4958c418a8b558d3b7dbda9d59b"
       labels:
         app.kubernetes.io/name: admin-ui
     spec:
@@ -87,6 +89,11 @@ spec:
                 secretKeyRef:
                   name: admin-ui-oidc
                   key: client-secret
+            - name: SECURITY_KPI_SCRAPE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: admin-ui-kpi-scrape
+                  key: token
             - name: NEXTAUTH_SECRET
               valueFrom:
                 secretKeyRef:
@@ -209,6 +216,10 @@ spec:
               value: /config/sbom-drift/sbom-drift.json
             - name: SECURITY_SCANNER_URL
               value: http://security-scanner-service.security-scanner.svc:8120
+            # ADR-0408 D4: /api/security/vulns/notes reads the agent's notes from this address.
+            # Unset means localhost, and the notes block then shows "unavailable".
+            - name: VULN_INTEL_WATCHER_URL
+              value: https://vuln-intel-watcher.vuln-intel-watcher.svc:8443
             # Regulatory report generation (/api/regulatory/returns): ATMs the bank operates, for
             # the ECB payment statistics. The platform keeps no ATM register, so the figure is a
             # declared fact; 0 = no own ATM network. REGULATORY_MLRO_CONTACT is deliberately unset
@@ -285,7 +296,39 @@ spec:
             limits:
               cpu: "1"
               memory: 512Mi
+        # The jobs BFF requires a defined decision. Only the local process can call OPA.
+        - name: jobs-opa
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+          args: ["run", "--server", "--addr=127.0.0.1:8181", "--diagnostic-addr=0.0.0.0:8282", "--bundle", "/bundle"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+          readinessProbe:
+            httpGet:
+              path: /health?bundles=true
+              port: 8282
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scheduled-jobs-policy
+              mountPath: /bundle/.manifest
+              subPath: manifest.json
+              readOnly: true
+            - name: scheduled-jobs-policy
+              mountPath: /bundle/scheduled-jobs.rego
+              subPath: scheduled-jobs.rego
+              readOnly: true
       volumes:
+        - name: scheduled-jobs-policy
+          configMap:
+            name: scheduled-jobs-policy-b4720e06aa93d3b7
         - name: tmp
           emptyDir: {}
         - name: next-cache
@@ -1449,3 +1492,37 @@ subjects:
   - kind: ServiceAccount
     name: admin-ui
     namespace: admin-ui
+---
+# The UI and ServiceMonitor use one namespace-local credential. For rotation regenerate
+# the Secret and restart the deployment to pick up the replacement.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: admin-ui-kpi-scrape
+  namespace: admin-ui
+spec:
+  length: 48
+  digits: 12
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: admin-ui-kpi-scrape
+  namespace: admin-ui
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: admin-ui-kpi-scrape
+    creationPolicy: Owner
+    template:
+      data:
+        token: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: admin-ui-kpi-scrape

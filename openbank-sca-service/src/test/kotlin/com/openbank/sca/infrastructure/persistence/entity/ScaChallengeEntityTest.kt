@@ -73,6 +73,30 @@ class ScaChallengeEntityTest {
     }
 
     @Test
+    fun `any single linking field survives a fromDomain-toDomain round trip`() {
+        val none = DynamicLinkingData(null, null, null, null, null)
+        listOf(
+            none.copy(amount = "1.00"),
+            none.copy(currency = "CZK"),
+            none.copy(creditorIban = "CZ6508000000192000145399"),
+            none.copy(creditorName = "Payee"),
+            none.copy(reference = "approval-group:v1:signed"),
+            none.copy(approvalRequestId = "request-1"),
+            none.copy(payloadSha256 = "abc123"),
+        ).forEach { linking ->
+            val challenge = ScaChallenge(
+                partyId = UUID.randomUUID(),
+                purpose = ScaPurpose.DELEGATION_APPROVAL_GROUP,
+                method = ScaMethod.PUSH_NOTIFICATION,
+                expiresAt = now.plusMinutes(5),
+                dynamicLinkingData = linking,
+                createdAt = now,
+            )
+            assertThat(ScaChallengeEntity.fromDomain(challenge).toDomain().dynamicLinkingData).isEqualTo(linking)
+        }
+    }
+
+    @Test
     fun `challenge with no dynamic linking data round-trips to null`() {
         val challenge = ScaChallenge(
             partyId = UUID.randomUUID(),

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vuln-intel-watcher-internal-tls
+  namespace: vuln-intel-watcher
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: vuln-intel-watcher-internal-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  dnsNames:
+    - vuln-intel-watcher.vuln-intel-watcher.svc
+    - vuln-intel-watcher.vuln-intel-watcher.svc.cluster.local
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

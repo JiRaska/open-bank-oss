@@ -4,11 +4,12 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.`in`.AccountBalances
+import com.openbank.psd2.application.port.`in`.ConsentAuthorisation
 import com.openbank.psd2.application.port.`in`.TransactionPage
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.ObAccount
 import com.openbank.psd2.domain.model.ObAmount
-import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObConsentResponse
 import com.openbank.psd2.domain.model.ObTransaction
 import com.openbank.psd2.domain.model.PaymentInitiationResponse
@@ -62,8 +63,7 @@ object BerlinXs2aMappers {
         val links = buildMap<String, Any> {
             put("self", href("$BASE/consents/${c.consentId}"))
             put("status", href("$BASE/consents/${c.consentId}/status"))
-            put("scaStatus", href("$BASE/consents/${c.consentId}/authorisations"))
-            c.links.scaRedirect?.let { put("scaRedirect", href(it)) }
+            c.links.scaStatus?.let { put("scaStatus", href(it)) }
         }
         return mapOf(
             "consentStatus" to consentStatus(c.consentStatus),
@@ -71,6 +71,13 @@ object BerlinXs2aMappers {
             "_links" to links,
         )
     }
+
+    /** 201 response to `POST …/authorisations`: the PSU approves on their own device (decoupled). */
+    fun authorisationStarted(resource: String, a: ConsentAuthorisation): Map<String, Any?> = mapOf(
+        "scaStatus" to a.scaStatus.wire,
+        "authorisationId" to a.authorisationId.toString(),
+        "_links" to mapOf("scaStatus" to href("$resource/authorisations/${a.authorisationId}")),
+    )
 
     /** `GET /v1/consents/{id}` — full consent information response. */
     fun consentInformation(c: ObConsentResponse): Map<String, Any?> = mapOf(
@@ -103,9 +110,9 @@ object BerlinXs2aMappers {
     )
 
     /** `GET /v1/accounts/{id}/balances`. */
-    fun balances(accountId: String, balances: List<ObBalance>): Map<String, Any?> = mapOf(
-        "account" to mapOf("iban" to accountId),
-        "balances" to balances.map { b ->
+    fun balances(result: AccountBalances): Map<String, Any?> = mapOf(
+        "account" to mapOf("iban" to result.iban),
+        "balances" to result.balances.map { b ->
             mapOf(
                 "balanceType" to b.balanceType,
                 "balanceAmount" to amount(b.balanceAmount),
@@ -125,7 +132,7 @@ object BerlinXs2aMappers {
             }
         }
         return mapOf(
-            "account" to mapOf("iban" to accountId),
+            "account" to mapOf("iban" to page.iban),
             "transactions" to tx,
             "_links" to mapOf("account" to href("$BASE/accounts/$accountId")),
         )

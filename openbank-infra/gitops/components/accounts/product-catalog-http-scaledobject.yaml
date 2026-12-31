@@ -58,6 +58,12 @@ spec:
   pathPrefixes:
     - /api/v1/products
     - /api/v1/fees
+    # The v2 reads account-service and billing-service make through the interceptor. A path missing
+    # here gets a 404 from the interceptor itself, which a caller cannot tell from "nothing published":
+    # account opening then refuses every product. Add a prefix with every new route such a caller uses.
+    - /api/v2/legacy-products
+    - /api/v2/qualifying-offerings
+    - /api/v2/revisions
   scaleTargetRef:
     service: product-catalog
     name: product-catalog

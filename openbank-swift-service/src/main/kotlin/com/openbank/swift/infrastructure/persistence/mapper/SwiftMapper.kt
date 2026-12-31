@@ -37,6 +37,10 @@ fun SwiftMessageEntity.toDomain() = SwiftMessage(
     updatedAt,
     version,
     schemeDispatchedAt,
+    customerPartyId,
+    releaseWindowStartedAt,
+    createdBy,
+    createdByPerson,
 )
 
 fun SwiftMessageEntity.applyUpdate(msg: SwiftMessage) {
@@ -76,4 +80,7 @@ fun SwiftMessage.toEntity() = SwiftMessageEntity().also {
     it.updatedAt = updatedAt
     it.version = version
     it.schemeDispatchedAt = schemeDispatchedAt
+    it.customerPartyId = customerPartyId
+    it.createdBy = createdBy
+    it.createdByPerson = createdByPerson
 }

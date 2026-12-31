@@ -30,7 +30,7 @@ class FactoringLedgerHttpIT {
     lateinit var ledger: FactoringLedgerClient
 
     @Test
-    fun `a journal reaches the ledger marked synthetic and with the service token`() {
+    fun `a journal uses the dedicated factoring route with synthetic marker and service token`() {
         // The stub answers 403 without the marker and 401 without the token.
         val response = post("accepted")
 
@@ -59,6 +59,8 @@ class FactoringLedgerHttpIT {
 
     class Profile : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
+            // LedgerStub serves the token and journal endpoints. Keep the real OIDC client and filter active.
+            "quarkus.keycloak.devservices.enabled" to "false",
             "quarkus.oidc-client.enabled" to "true",
             "quarkus.oidc-client.m2m.discovery-enabled" to "false",
             "quarkus.oidc-client.m2m.token-path" to "/token",
@@ -74,7 +76,7 @@ class FactoringLedgerHttpIT {
             server.createContext("/token") {
                 it.answer(200, """{"access_token":"$TOKEN","token_type":"Bearer","expires_in":300}""")
             }
-            server.createContext("/api/v1/journals") { it.journal() }
+            server.createContext("/") { it.journal() }
             server.start()
             val url = "http://${server.address.address.hostAddress}:${server.address.port}"
             return mapOf(
@@ -86,6 +88,8 @@ class FactoringLedgerHttpIT {
         override fun stop() = server.stop(0)
 
         private fun HttpExchange.journal() = when {
+            // HttpServer uses prefix matching. A generic journal must fail this contract.
+            requestMethod != "POST" || requestURI.toASCIIString() != "/api/v1/journals/factoring" -> answer(404, "{}")
             requestHeaders.getFirst("Authorization") != "Bearer $TOKEN" -> answer(401, "{}")
             requestHeaders.getFirst("x-openbank-synthetic") != "true" -> answer(403, "{}")
             requestBody.readAllBytes().decodeToString().contains("refused") ->

@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+# CronJobLatestRunFailed: one alert per CronJob across runs; journey-* belong to the journey rules.
+rule_files:
+  - prometheus-rules-jobs.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "consecutive failures with a run in flight are one alert; recovery and journeys are silent"
+    input_series:
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="t",job_name="broken-1",owner_kind="CronJob",owner_name="broken"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="t",job_name="broken-1"}'
+        values: '100x200'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="t",job_name="broken-1",condition="true"}'
+        values: '1x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="t",job_name="broken-2",owner_kind="CronJob",owner_name="broken"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="t",job_name="broken-2"}'
+        values: '200x200'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="t",job_name="broken-2",condition="true"}'
+        values: '1x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="t",job_name="broken-3",owner_kind="CronJob",owner_name="broken"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="t",job_name="broken-3"}'
+        values: '300x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="t",job_name="recovered-1",owner_kind="CronJob",owner_name="recovered"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="t",job_name="recovered-1"}'
+        values: '100x200'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="t",job_name="recovered-1",condition="true"}'
+        values: '1x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="t",job_name="recovered-2",owner_kind="CronJob",owner_name="recovered"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="t",job_name="recovered-2"}'
+        values: '200x200'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="t",job_name="recovered-2",condition="true"}'
+        values: '1x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="observability",job_name="journey-x-1",owner_kind="CronJob",owner_name="journey-x"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="observability",job_name="journey-x-1"}'
+        values: '100x200'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="observability",job_name="journey-x-1",condition="true"}'
+        values: '1x200'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="observability",job_name="plain-1",owner_kind="CronJob",owner_name="plain"}'
+        values: '1x200'
+      - series: 'kube_job_created{job="kube-state-metrics",namespace="observability",job_name="plain-1"}'
+        values: '100x200'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="observability",job_name="plain-1",condition="true"}'
+        values: '1x200'
+      - series: 'kube_cronjob_annotations{job="kube-state-metrics",namespace="observability",cronjob="journey-x"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: CronJobLatestRunFailed
+        exp_alerts:
+          - exp_labels:
+              namespace: observability
+              owner_name: plain
+              severity: warning
+              team: platform
+            exp_annotations:
+              summary: "CronJob observability/plain: latest run failed"
+              description: >-
+                The most recent finished Job of this CronJob failed. Resolves after a successful run.
+                kubectl -n observability get jobs --sort-by=.status.startTime, then
+                kubectl -n observability logs job/<newest failed> --all-containers
+          - exp_labels:
+              namespace: t
+              owner_name: broken
+              severity: warning
+              team: platform
+            exp_annotations:
+              summary: "CronJob t/broken: latest run failed"
+              description: >-
+                The most recent finished Job of this CronJob failed. Resolves after a successful run.
+                kubectl -n t get jobs --sort-by=.status.startTime, then
+                kubectl -n t logs job/<newest failed> --all-containers

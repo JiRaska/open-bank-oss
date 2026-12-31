@@ -16,7 +16,7 @@ import java.util.Locale
  * (delegation-service) returned: nothing here decides anything, so a wording change can never
  * change who may sign.
  */
-object SigningPolicySummary {
+internal object SigningPolicySummary {
 
     enum class Lang { CS, EN }
 
@@ -145,10 +145,10 @@ object SigningPolicySummary {
     }
 
     /** A money value as either `{amount, currency}` or a bare number/string (then [fallbackCurrency]). */
-    fun money(node: JsonNode, fallbackCurrency: String?): Money? {
+    fun money(node: JsonNode, fallbackCurrency: String?, bounds: DecimalBounds = DecimalBounds.ANY): Money? {
         if (node.isMissingNode || node.isNull) return null
         val raw = if (node.isObject) node.path("amount") else node
-        val amount = raw.asText().toBigDecimalOrNull() ?: return null
+        val amount = bounds.parse(raw) ?: return null
         val currency = if (node.isObject) node.path("currency").textOrNull() ?: fallbackCurrency else fallbackCurrency
         return Money(amount, currency)
     }

@@ -105,3 +105,64 @@ input shape and passes the arithmetic checks; it is not operational evidence or 
 The checker refuses missing reviews, implicit pool caps, insufficient DB budget, excessive replica
 rounding, out-of-order ownership handoff, stale traffic evidence, or missing strict-analysis and
 recovery evidence. A passing result says only that the packet meets these preflight checks.
+
+## Staged capacity packet for domestic-payment (#16630 PR-1)
+
+`native-pilot-capacity.domestic-payment.json` is a REAL capacity-stage packet staged with
+`review.status: "pending"`. Running the preflight against it answers **NO-GO until the capacity/config
+owner completes the review** — that refusal is the gate working, and the completed packet becomes the
+approval artifact. The concrete numbers it stages:
+
+- **Per-pod pool caps: reactive 4 + JDBC 2**, explicit in gitops on the domestic-payment Rollout
+  (`QUARKUS_DATASOURCE_REACTIVE_MAX_SIZE` / `QUARKUS_DATASOURCE_JDBC_MAX_SIZE` in
+  `openbank-infra/gitops/components/payments/payments-services.yaml`), overriding the previous
+  reactive 20 from `application.yaml` and the implicit Quarkus JDBC default of 50. These values are
+  the owner-review subject: the reactive 20→4 reduction is a money-path behavior change, accepted
+  only by the two human approvals, never by the merge of the caps PR itself.
+- **DB budget: 80** = `domestic-payment-db` max_connections 100 (CNPG default, no override in
+  `payments/postgres.yaml`; confirm via `cnpg_pg_settings_setting{name="max_connections"}`) minus a
+  non-pilot reserve of 20 (also review-pending).
+- **Pilot plan: 10 replicas, surge 1** → (10 + 1) × (4 + 2) = **66 ≤ 80**, headroom 14. Ten replicas
+  is the floor for the reviewed 10%/30% checkpoints to map cleanly to whole endpoints; replicas stays
+  1 in git until the handoff window.
+- **Node-capacity ask (separate owner evidence, not covered by the connection formula):** 10 pods ×
+  (250m CPU + 25m OPA sidecar request, 512Mi + 32Mi) ≈ **2.75 CPU / 5.4 Gi requests** at the pilot
+  replica floor, plus surge headroom for one more pod during rollout.
+
+## Sequencing map (#16630)
+
+1. **PR-1 (this artifact):** explicit pool caps in gitops + staged pending capacity packet. No
+   routing, no replicas, no analysis change; pods roll once under the existing legacy analysis.
+2. **PR-2:** replica scale-up to the pilot floor + the handoff manifests (selector-ignore exclusion
+   scoped to the two domestic Services in `apps/payments.yaml`). Owner completes the capacity review
+   before this lands.
+3. **Operator handoff** (cluster, not repo): the seven steps of `HANDOFF_ORDER` in order, Rollout
+   paused, PodTemplate frozen throughout, evidence ref per step; then a handoff-stage packet is
+   validated.
+4. **PR-3:** strict-template flip on domestic-payment (`openbank-money-path-canary-strict`,
+   `podTemplateHashValue: Latest`) as a reviewed baseline migration of the preservation guard —
+   never before traffic and abort/recovery proof exist.
+5. **Arm:** only after a strict-activation-stage packet passes preflight on fresh evidence.
+
+## OWNER ADJUDICATION REQUESTED — traffic source for the strict window
+
+The strict-activation stage needs ≥5 measured canary requests in a 2-minute lookback plus 5
+consecutive non-empty samples. At observed domestic volume this may never arrive from organic
+traffic. The handoff rule says "do not manufacture traffic to make the gate pass"; the adjudication
+is where that line falls:
+
+- **Candidate (permitted?):** ADR-0252 real-path tainted journeys — the staged
+  `journey-synthetic-own-account-transfer` (currently `suspend: true`) exercising the REAL routing
+  path (public edge → customer-edge → domestic-payment) under `x-openbank-synthetic: true`. These are
+  bank-owned production workload exercising the actual controls, which is ADR-0252's thesis, and they
+  land proportionally on the canary under the native replica-weighted model. Pending the
+  `domestic-payment` journey's phase-1 blockers (`journeys.yaml`: provisioned trusted synthetic
+  payment principal + one verified end-to-end run proving FINREP/COREP and AML-baseline exclusion).
+- **Stays prohibited:** direct-to-canary manufactured traffic (hits on the `*-canary` Service or a
+  dedicated load generator) — it proves the pod answers, not that real callers reach the canary, which
+  is the actual #16630 defect.
+
+**Requested ruling:** do ADR-0252 real-path tainted journeys count as the finite-sample traffic
+source for the strict window, or must the pilot wait for organic real traffic only? Record the answer
+and the reviewer/evidence fields in `native-pilot-capacity.domestic-payment.json` (and later stage
+packets) before PR-2 merges.

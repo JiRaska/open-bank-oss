@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.logging.Log
 import jakarta.enterprise.context.ApplicationScoped
@@ -27,6 +28,9 @@ import java.util.concurrent.TimeUnit
  * that is not verified would show them someone else's company. So an unreachable party-service,
  * a non-200, an unparseable body or a missing mandate all answer 403. The personal profile is
  * unaffected: a request without the header never touches this class.
+ *
+ * A CLOSED entity is never a profile: it is left out of both lists, so acting for it gets the same
+ * answer as acting for an entity without a mandate.
  *
  * ## Caching
  *
@@ -78,16 +82,20 @@ class ActingForResolver(
         val node = runCatching { objectMapper.readTree(body) }.getOrNull() ?: return emptyList()
         if (!node.isArray) return emptyList()
         val now = Instant.now(clock)
-        return node.mapNotNull { p ->
+        return node.filterNot(::isClosed).mapNotNull { p ->
             val id = runCatching { UUID.fromString(p.path("partyId").asText()) }.getOrNull() ?: return@mapNotNull null
             cache[agent to id] = Verdict(true, now.plus(positiveTtl))
+            val kyc = CustomerVerificationView.kycStatus(
+                p.path("status").asText(null),
+                p.path("kycStatus").asText(null),
+            )
             mapOf(
                 "partyId" to id,
                 "partyType" to p.path("partyType").asText(null),
                 "legalName" to p.path("legalName").asText(null),
                 "tradingName" to p.path("tradingName").takeIf { !it.isNull }?.asText(),
                 "status" to p.path("status").asText(null),
-                "kycStatus" to p.path("kycStatus").asText(null),
+                "kycStatus" to kyc,
                 "registrationNumber" to p.path("registrationNumber").takeIf { !it.isNull }?.asText(),
                 "registrationCountry" to p.path("registrationCountry").takeIf { !it.isNull }?.asText(),
                 "legalForm" to p.path("legalForm").takeIf { !it.isNull }?.asText(),
@@ -133,7 +141,7 @@ class ActingForResolver(
         val node = runCatching { objectMapper.readTree(body) }.getOrNull()
             ?.takeIf { it.isArray }
             ?: throw jakarta.ws.rs.ServiceUnavailableException("Notification profiles unavailable")
-        return node.map { profile ->
+        return node.filterNot(::isClosed).map { profile ->
             if (deadlineNanos != null && nanoTime() >= deadlineNanos) {
                 throw jakarta.ws.rs.ServiceUnavailableException("Notification profiles unavailable")
             }
@@ -142,6 +150,8 @@ class ActingForResolver(
             mapOf("partyId" to id)
         }
     }
+
+    private fun isClosed(profile: JsonNode): Boolean = profile.path("status").asText() == CLOSED_STATUS
 
     private fun mayActFor(agent: UUID, entity: UUID): Boolean {
         val now = Instant.now(clock)
@@ -165,6 +175,7 @@ class ActingForResolver(
 
     private companion object {
         const val OK = 200
+        const val CLOSED_STATUS = "CLOSED"
         const val MAX_ENTRIES = 10_000
         val positiveTtl: Duration = Duration.ofSeconds(60)
         val negativeTtl: Duration = Duration.ofSeconds(15)

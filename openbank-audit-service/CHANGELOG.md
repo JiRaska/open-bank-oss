@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.39.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.39.0...audit-service-v0.39.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **party:** write the subject exports from named fields ([#20590](https://github.com/JiRaska/open-bank-oss/issues/20590)) ([56883e2](https://github.com/JiRaska/open-bank-oss/commit/56883e215b4521f6bc7d3a85218a36f8b2f7d3d7))
+
+## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.38.0...audit-service-v0.39.0) (2026-12-27)
+
+
+### Features
+
+* **operational-resilience:** model business impact assessments ([#20101](https://github.com/JiRaska/open-bank-oss/issues/20101)) ([fd51559](https://github.com/JiRaska/open-bank-oss/commit/fd5155986ea6ceafccd3772c68a075ec64a19f6d))
+
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.37.0...audit-service-v0.38.0) (2026-12-26)
+
+
+### Features
+
+* **transaction:** refund an unauthorised payment decided in a dispute ([#20385](https://github.com/JiRaska/open-bank-oss/issues/20385)) ([686f47a](https://github.com/JiRaska/open-bank-oss/commit/686f47a6bb7f0cc703eb6a40626f4910b0e5f585))
+
 ## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.36.1...audit-service-v0.37.0) (2026-12-22)
 
 

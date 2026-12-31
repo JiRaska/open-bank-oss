@@ -7,9 +7,10 @@ package com.openbank.domestic.infrastructure.rest
 import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
 import com.openbank.domestic.application.port.`in`.ListDomesticPaymentsQuery
 import com.openbank.domestic.application.port.`in`.PaymentConfirmationUseCase
-import com.openbank.domestic.domain.model.CustomerFacingRejectReason
+import com.openbank.domestic.application.usecase.DomesticPaymentNotFoundException
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
+import com.openbank.domestic.domain.model.InitiatorScope
 import com.openbank.domestic.infrastructure.rest.dto.CreateDomesticPaymentRequest
 import com.openbank.domestic.infrastructure.rest.dto.DomesticPaymentResponse
 import com.openbank.domestic.infrastructure.rest.dto.DomesticPaymentSubmissionLookup
@@ -150,6 +151,7 @@ class DomesticPaymentResource(
                 customerSubmissionScope = customerScope,
                 originalSubmissionKeyDigest = originalDigest,
                 initiationOrigin = origin,
+                initiator = identity.initiator(),
             ),
         )
         val responseBody = result.payment.forCaller(identity)
@@ -207,11 +209,22 @@ class DomesticPaymentResource(
 
     @GET
     @Path("/{paymentId}")
-    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    // ROLE_API is admitted for psd2-service only, and only to payments it initiated (#15016).
+    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
     @Authorize(action = "domestic-payment.read", resource = "#paymentId")
     @Operation(summary = "Get a domestic payment by ID")
-    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response =
-        Response.ok(paymentUseCase.getPayment(paymentId).forCaller(identity)).build()
+    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response {
+        val thirdParty = initiatorScopes.of(identity) is InitiatorScope.ThirdParty
+        if (!thirdParty && PAYMENT_READ_ROLES.none(identity::hasRole)) {
+            throw ForbiddenException("Caller may not read payments")
+        }
+        val payment = paymentUseCase.getPayment(paymentId)
+        // Answered as absent, so another customer's payment is not even confirmed to exist.
+        if (thirdParty && (!payment.initiatedByPsd2 || !InitiatorScope.ThirdParty.permitsKey(payment.idempotencyKey))) {
+            throw DomesticPaymentNotFoundException(paymentId)
+        }
+        return Response.ok(payment.forCaller(identity)).build()
+    }
 
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
@@ -223,6 +236,7 @@ class DomesticPaymentResource(
         @QueryParam("limit") @DefaultValue("50") limit: Int,
         @QueryParam("offset") @DefaultValue("0") offset: Int,
     ): Response {
+        requireNonThirdParty(identity)
         val payments = paymentUseCase.listPayments(
             ListDomesticPaymentsQuery(
                 status = status?.let(DomesticPaymentStatus::valueOf),
@@ -247,6 +261,7 @@ class DomesticPaymentResource(
     @Authorize(action = "domestic-payment.confirmation.read", resource = "#paymentId")
     @Operation(summary = "Download the payment confirmation document for a SETTLED payment")
     suspend fun getConfirmation(@PathParam("paymentId") paymentId: UUID, @QueryParam("lang") lang: String?): Response {
+        requireNonThirdParty(identity)
         val html = confirmationUseCase.getConfirmation(paymentId, lang)
         return Response.ok(html, MediaType.TEXT_HTML_TYPE).build()
     }
@@ -265,6 +280,7 @@ class DomesticPaymentResource(
         @PathParam("paymentId") paymentId: UUID,
         request: TransitionDomesticPaymentStatusRequest,
     ): Response {
+        requireNonThirdParty(identity)
         // Never a reason to refuse: the approval is already spent, so an id this service cannot
         // record must cost the reconciliation evidence and not the transition itself.
         val consumedApprovalId = fourEyesConsumption.get().consumedApprovalId
@@ -275,6 +291,7 @@ class DomesticPaymentResource(
 
     private companion object {
         const val CUSTOMER_EDGE = CUSTOMER_EDGE_PRINCIPAL
+        val PAYMENT_READ_ROLES = listOf("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
         const val ORIGINAL_SUBMISSION_KEY_DIGEST_HEADER = "X-OpenBank-Original-Submission-Key-Digest"
         const val IDEMPOTENCY_KEY_MAX_LENGTH = 128
         val SUBMISSION_DIGEST = Regex("[0-9a-f]{64}")
@@ -285,24 +302,27 @@ class DomesticPaymentResource(
  * The payment as this caller may see it. The customer edge serves the customer, who is not
  * shown that a payment is held (ADR-0374 D13): it reads a hold as RECEIVED on every read of this
  * resource, as on the submission lookup. Nor is the customer told which control rejected a
- * payment: a reason that names one reads as the neutral DECLINED, its detail withheld
+ * payment: a reason that names one reads as the neutral DECLINED, and the detail is always withheld
  * ([com.openbank.domestic.domain.model.CustomerFacingRejectReason]). Every other caller reads
  * the real status, reason and detail.
  */
 internal fun DomesticPayment.forCaller(identity: SecurityIdentity): DomesticPaymentResponse {
     val response = toResponse()
-    return if (ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE_PRINCIPAL)) {
+    return if (ServiceAccountIdentity.isOneOf(identity, CUSTOMER_VIEW_PRINCIPALS)) {
         val shown = rejectReason?.customerFacing
         response.copy(
             status = status.customerFacing.asRailStatus,
             rejectReason = shown?.asRailReason,
-            // The detail explains the real reason; next to a neutral one it would give it away.
-            rejectDetail = rejectDetail.takeIf { shown != null && shown != CustomerFacingRejectReason.DECLINED },
+            // It explains the real reason and can carry the scheme's own code, also next to a reason that is shown.
+            rejectDetail = null,
         )
     } else {
         response
     }
 }
 
-/** The customer edge's service account, the one caller shown the customer view of a payment. */
+/** The customer edge's service account. */
 internal const val CUSTOMER_EDGE_PRINCIPAL = "service-account-openbank-edge"
+
+/** Callers shown the customer view of a payment. A third party must not learn of a hold either (#15016). */
+private val CUSTOMER_VIEW_PRINCIPALS = setOf(CUSTOMER_EDGE_PRINCIPAL, InitiatorScopes.PSD2_PRINCIPAL)

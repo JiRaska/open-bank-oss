@@ -34,13 +34,13 @@ sequenceDiagram
     DR-->>Customer: 200 OK {updated Dispute}
 
     Note over Customer,Consumers: Withdraw
-    Customer->>DR: POST /api/v1/disputes/{id}/withdraw?actor=…
+    Customer->>DR: POST /api/v1/disputes/{id}/withdraw
     DR->>DS: withdraw(id, actor)
     DS->>DS: updateDispute → status=WITHDRAWN, resolution=WITHDRAWN
     DR-->>Customer: 200 OK
 
     Note over Customer,Consumers: Escalate
-    Customer->>DR: POST /api/v1/disputes/{id}/escalate?actor=…
+    Customer->>DR: POST /api/v1/disputes/{id}/escalate
     DR->>DS: escalate(id, actor)
     DS->>DS: updateDispute → status=ESCALATED
     DR-->>Customer: 200 OK

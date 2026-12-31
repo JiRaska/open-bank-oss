@@ -102,6 +102,20 @@ class DriftPlanTest(unittest.TestCase):
         self.assertIn("aws_instance.api: update", decoded)
         self.assertNotIn(CANARY, decoded)
 
+    def test_removal_from_state_is_published_as_forget(self):
+        rc, artifact, output = self.invoke(2, events=[
+            {"type": "planned_change",
+             "change": {"action": "remove", "reason": CANARY,
+                        "resource": {"resource_type": "kubectl_manifest",
+                                     "resource_name": "seed"}}},
+            {"type": "change_summary",
+             "changes": {"operation": "plan", "add": 0, "change": 0, "remove": 0, "forget": 1}},
+        ])
+        self.assertEqual(rc, 0)
+        self.assertIn("kubectl_manifest.seed: forget", artifact)
+        self.assertIn("Plan: 0 to add, 0 to change, 0 to destroy.", artifact)
+        self.assertIn("drift=true\n", output)
+
     def test_instance_addresses_without_static_identity_fail_closed(self):
         events = [
             {"type": "planned_change",

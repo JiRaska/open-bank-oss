@@ -106,6 +106,57 @@ abstract class ApprovalStoreContractTest {
     }
 
     @Test
+    fun `the maker's person cannot decide from a second account`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.createByPerson("sanctions.clear", "check-1", "operator-1", makerPersonId = "EMP-1")
+
+        for (approve in listOf(true, false)) {
+            assertThatThrownBy {
+                runBlocking { store.decideByPerson(pending.id, "operator-1b", "EMP-1", approve) }
+            }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        }
+
+        val after = store.find(pending.id)
+        assertThat(after?.status).isEqualTo(ApprovalStatus.PENDING)
+        assertThat(after?.makerPersonId).isEqualTo("EMP-1")
+        assertThat(store.findPending(100).map { it.id }).containsExactly(pending.id)
+    }
+
+    @Test
+    fun `a different person decides, and the maker's person survives the lifecycle`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.createByPerson("sanctions.clear", "check-1", "operator-1", makerPersonId = "EMP-1")
+
+        val decided = store.decideByPerson(pending.id, "operator-2", "EMP-2", approve = true)
+
+        assertThat(decided?.status).isEqualTo(ApprovalStatus.APPROVED)
+        assertThat(decided?.makerPersonId).isEqualTo("EMP-1")
+        assertThat(store.markExecuted(pending.id)?.makerPersonId).isEqualTo("EMP-1")
+    }
+
+    @Test
+    fun `without a person on both sides the accounts are compared`(): Unit = runBlocking {
+        val store = newStore()
+        for ((maker, checker) in listOf(null to "EMP-1", "EMP-1" to null, null to null)) {
+            val pending = store.createByPerson("sanctions.clear", null, "operator-1", makerPersonId = maker)
+            assertThatThrownBy {
+                runBlocking { store.decideByPerson(pending.id, "operator-1", checker, approve = true) }
+            }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+            assertThat(store.decideByPerson(pending.id, "operator-2", checker, approve = true)?.status)
+                .isEqualTo(ApprovalStatus.APPROVED)
+        }
+    }
+
+    @Test
+    fun `different persons on one account are still one account`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.createByPerson("sanctions.clear", null, "operator-1", makerPersonId = "EMP-1")
+        assertThatThrownBy {
+            runBlocking { store.decideByPerson(pending.id, "operator-1", "EMP-2", approve = true) }
+        }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+    }
+
+    @Test
     fun `the self-approval guard is checked before the status guard`(): Unit = runBlocking {
         // Order is not arbitrary: if status were checked first, a maker re-deciding their own
         // settled approval would be told "wrong state" instead of "you may not decide your own

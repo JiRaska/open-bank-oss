@@ -184,21 +184,25 @@ class SwiftBookingClockIT {
     }
 
     @Test
-    fun `missing account no-op and unavailable provider retain pending clock across ACK and reject`() {
-        val missing = send(account = null)
+    fun `unproven booking and unavailable provider retain pending clock across ACK and reject`() {
+        val missing = send()
         assertThat(row(missing)["booking_first_due_at"]).isNotNull()
         assertThat(row(missing)["booking_proven_at"]).isNull()
         behavior = { throw SettlementUnavailableException("controlled provider refusal") }
         val id = send()
-        val before = row(id)["booking_first_due_at"]
-        operator(id, "ack", "ackRef")
-        operator(id, "reject", "reason")
-        val after = row(id)
-        assertThat(after["status"]).isEqualTo("REJECTED")
-        assertThat(after["booking_first_due_at"]).isEqualTo(before)
-        assertThat(after["booking_proven_at"]).isNull()
+        mapOf(missing to "ack", id to "reject").forEach { (message, decision) ->
+            val before = row(message)["booking_first_due_at"]
+            operator(message, decision, if (decision == "ack") "ackRef" else "reason")
+            val after = row(message)
+            assertThat(after["status"]).isEqualTo(if (decision == "ack") "ACKNOWLEDGED" else "REJECTED")
+            assertThat(after["booking_first_due_at"]).isEqualTo(before)
+            assertThat(after["booking_proven_at"]).isNull()
+            assertThat(completedEvents(message)).isZero()
+        }
+        given().contentType("application/json").body(mapOf("reason" to "controlled"))
+            .post("/api/v1/swift/$missing/reject").then().statusCode(409)
+        assertThat(row(missing)["status"]).isEqualTo("ACKNOWLEDGED")
         assertThat(onContext { query.bookingAgeSnapshot() }.oldestDueAt).isNotNull()
-        assertThat(completedEvents(id)).isZero()
     }
 
     @Test
@@ -335,17 +339,13 @@ class SwiftBookingClockIT {
         assertThat(eligible.oldestDueAt).isEqualTo(baseline.oldestDueAt)
     }
 
-    private fun send(
-        account: UUID? = UUID.randomUUID(),
-        messageType: SwiftMessageType = SwiftMessageType.MT103,
-    ): UUID {
+    private fun send(messageType: SwiftMessageType = SwiftMessageType.MT103): UUID {
         val idempotencyKey = UUID.randomUUID()
-        val accountJson = account?.let { "\"$it\"" } ?: "null"
         val body = """
             {"idempotencyKey":"$idempotencyKey","messageType":"${messageType.name}","senderBic":"OPBKCZPP",
             "receiverBic":"DEUTDEFF","transactionReference":"BK-${idempotencyKey.toString().take(10)}",
             "valueDate":"20261022","currency":"EUR","amountMinorUnits":125000,
-            "orderingCustomerAccount":"DE89370400440532013000","orderingCustomerAccountId":$accountJson,
+            "orderingCustomerAccount":"DE89370400440532013000","orderingCustomerAccountId":"${UUID.randomUUID()}",
             "orderingCustomerName":"Alice","beneficiaryAccount":"GB33BUKB20201555555555",
             "beneficiaryName":"Bob","chargeCode":"SHA","priority":"NORMAL"}
         """.trimIndent()

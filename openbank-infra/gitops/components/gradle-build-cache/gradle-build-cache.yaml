@@ -118,7 +118,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: nginx
-          image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/nginx@sha256:9184c745697b8b73e7e6ae2c7b847c6e825f34aad850aa1ecf9a6ddc375d3372
           ports:
             - containerPort: 8080
           volumeMounts:
@@ -177,7 +177,7 @@ spec:
         # FinOps: $0. No extra storage, no extra node — the PVC stays 50Gi and
         # this replaces the growth that would otherwise have forced it up.
         - name: evictor
-          image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/nginx@sha256:9184c745697b8b73e7e6ae2c7b847c6e825f34aad850aa1ecf9a6ddc375d3372
           command: ["/bin/sh", "-c"]
           args:
             - |

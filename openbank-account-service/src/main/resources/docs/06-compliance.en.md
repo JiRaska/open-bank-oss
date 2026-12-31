@@ -126,3 +126,23 @@ Endpoint for audit query: `audit-service /api/v1/audit/events?aggregateId=acc-..
 - ⬜ Secrets: **no `BootstrapVerifier` exists** — nothing fails startup on a dev placeholder. The property is held by `POSTGRES_PASSWORD` arriving through `secretKeyRef` from ESO/OpenBao in the deployed manifest (ADR-0007), which carries no placeholder. Configuration, not a boot-time control (#8426)
 - ✅ Audit: every state change → audit-service via event
 - ⚠️ Tokenisation (PCI-like for IBAN): not implemented yet, tracked as a risk in the regulatory audit
+
+## Time-limited administrator elevation (ADR-0406)
+
+An administrator can hold a legal role for a limited time and use it for protected-account actions.
+This is off by default. Where a deployment turns it on, the service refuses to start unless that
+deployment is labelled as the sandbox. ADR-0406 D5 describes the switch and the label.
+
+- **Source of truth.** legal-process holds the elevation. For each request by a human administrator
+  this service asks it for a live record for the token's `sub`, as `service-account-openbank-account`.
+  Nothing is taken from a request header or a token claim.
+- **Audit first.** legal-process records each elevated request in the elevation's hash chain before
+  the request is handled. A refused record returns 403.
+- **Fail closed.** If legal-process is unavailable at verification, no legal role is added. If it is
+  unavailable when the use is recorded, the request returns 503 and is not handled.
+- **Refused by role.** A request refused by `@RolesAllowed` is recorded after the refusal. If that
+  write fails it is logged, because nothing was served.
+- **Scope.** A READ elevation opens reads, such as protection status and the list of client documents
+  (ids, kinds and times, no content). Changes, such as handing a document over, need WRITE. Erasing a
+  client document is never available under an elevation; compliance or counsel does it in their own role.
+- **Four eyes.** Unchanged. The person who made a request cannot approve it, elevated or not.

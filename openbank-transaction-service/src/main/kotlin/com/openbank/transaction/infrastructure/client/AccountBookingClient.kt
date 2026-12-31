@@ -45,6 +45,7 @@ data class AccountBookingView(
     val bookingContext: BookingContext? = null,
     val currencyCode: String? = null,
     val standing: AccountStandingBookingView? = null,
+    val partyId: UUID? = null,
 )
 
 @ApplicationScoped
@@ -58,23 +59,14 @@ class AccountBookingAdapter(@RestClient private val client: AccountBookingClient
         return account.bookingContext
     }
 
+    override suspend fun ownerOf(accountId: UUID, synthetic: Boolean): UUID =
+        readOrUnavailable(accountId, synthetic).partyId ?: throw Unavailable(
+            clientMessage = "Account owner is temporarily unavailable",
+            internalDetail = "Account $accountId answered without partyId",
+        )
+
     override suspend fun requireTargetCreditable(accountId: UUID, synthetic: Boolean) {
-        val account = try {
-            read(accountId, synthetic)
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Unavailable) {
-            throw ex
-        } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-            // Any failed account read is unavailability: a 404, a timeout and a broken body all
-            // mean standing was not established, and a credit must not be booked on that.
-            throw Unavailable(
-                clientMessage = "Account standing is temporarily unavailable",
-                internalDetail = "Account standing lookup failed for $accountId",
-                cause = ex,
-            )
-        }
-        check(account.id == accountId) { "Account booking response is bound to a different account" }
+        val account = readOrUnavailable(accountId, synthetic)
         when (account.standing?.mayCredit) {
             true -> Unit
             false -> throw RuleViolation(
@@ -104,6 +96,24 @@ class AccountBookingAdapter(@RestClient private val client: AccountBookingClient
                 errorCode = TransactionBookingErrorCode.TARGET_ACCOUNT_NOT_CREDITABLE,
             )
         }
+    }
+
+    private suspend fun readOrUnavailable(accountId: UUID, synthetic: Boolean): AccountBookingView {
+        val account = try {
+            read(accountId, synthetic)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
+            // Any failed account read is unavailability: a 404, a timeout and a broken body all
+            // mean standing was not established, and a credit must not be booked on that.
+            throw ex as? Unavailable ?: Unavailable(
+                clientMessage = "Account standing is temporarily unavailable",
+                internalDetail = "Account standing lookup failed for $accountId",
+                cause = ex,
+            )
+        }
+        check(account.id == accountId) { "Account booking response is bound to a different account" }
+        return account
     }
 
     private suspend fun read(accountId: UUID, synthetic: Boolean): AccountBookingView =

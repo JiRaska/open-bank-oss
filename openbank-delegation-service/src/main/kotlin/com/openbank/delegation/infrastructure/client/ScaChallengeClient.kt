@@ -66,9 +66,23 @@ interface ScaServiceRestClient {
 class ResilientScaChallengeClient @Inject constructor(@RestClient private val client: ScaServiceRestClient) :
     ScaChallengeClient {
 
+    // An unknown challenge is an answer, not an outage. Counting it would let a few made-up ids open
+    // the breaker and refuse every customer's ceremony (#19337).
     @Timeout(2000)
-    @Retry(maxRetries = 2, delay = 200, jitter = 100, retryOn = [Exception::class])
-    @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
+    @Retry(
+        maxRetries = 2,
+        delay = 200,
+        jitter = 100,
+        retryOn = [Exception::class],
+        abortOn = [NotFoundException::class],
+    )
+    @CircuitBreaker(
+        requestVolumeThreshold = 10,
+        failureRatio = 0.5,
+        delay = 5000,
+        successThreshold = 2,
+        skipOn = [NotFoundException::class],
+    )
     override suspend fun getChallenge(challengeId: UUID): ScaChallengeSnapshot = try {
         client.getChallenge(challengeId).toSnapshot()
     } catch (e: WebApplicationException) {

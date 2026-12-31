@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.38.2](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.1...party-service-v0.38.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **party:** write the subject exports from named fields ([#20590](https://github.com/JiRaska/open-bank-oss/issues/20590)) ([56883e2](https://github.com/JiRaska/open-bank-oss/commit/56883e215b4521f6bc7d3a85218a36f8b2f7d3d7))
+
+## [0.38.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.0...party-service-v0.38.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **party:** make the tax id backfill safe against an unreliable key service ([#20371](https://github.com/JiRaska/open-bank-oss/issues/20371)) ([d210a39](https://github.com/JiRaska/open-bank-oss/commit/d210a39f9951c310a0031883791da46c8f2456a1))
+
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.37.0...party-service-v0.38.0) (2026-12-28)
+
+
+### Features
+
+* **gdpr:** erase or report party data in consent and campaign ([#20340](https://github.com/JiRaska/open-bank-oss/issues/20340)) ([54953bb](https://github.com/JiRaska/open-bank-oss/commit/54953bb9c0a0376063c0f49a2368c85e6d4e9b4e))
+
+## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.1...party-service-v0.37.0) (2026-12-27)
+
+
+### Features
+
+* **party:** refuse an unsafe erasure and make a missing service visible ([#20336](https://github.com/JiRaska/open-bank-oss/issues/20336)) ([eef874d](https://github.com/JiRaska/open-bank-oss/commit/eef874dceebdd9bede6a735d712053caee5b3aa0))
+
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.0...party-service-v0.36.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **party:** store a document without a scan status as PENDING ([#20603](https://github.com/JiRaska/open-bank-oss/issues/20603)) ([7872567](https://github.com/JiRaska/open-bank-oss/commit/787256755e17e2f4fabdc980672b0d85b1542242)), refs [#16898](https://github.com/JiRaska/open-bank-oss/issues/16898)
+
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.1...party-service-v0.36.0) (2026-12-26)
+
+
+### Features
+
+* **lending:** let party-service ask whether a party has open credit ([#20334](https://github.com/JiRaska/open-bank-oss/issues/20334)) ([e7c2eb3](https://github.com/JiRaska/open-bank-oss/commit/e7c2eb35a6f646c7cdb4007eade45f93ad29a195))
+* **party:** seal the tax id with a key bound to its party (expand step) ([#20333](https://github.com/JiRaska/open-bank-oss/issues/20333)) ([eefc914](https://github.com/JiRaska/open-bank-oss/commit/eefc914d31264f22825d1ea590f259e92837b990))
+
+
+### Bug Fixes
+
+* **party:** refuse encrypted PDFs and incompletely scanned documents ([#20473](https://github.com/JiRaska/open-bank-oss/issues/20473)) ([d201804](https://github.com/JiRaska/open-bank-oss/commit/d20180445bb624aa4fd730f49931ae6bf76df178)), refs [#19230](https://github.com/JiRaska/open-bank-oss/issues/19230)
+
 ## [0.35.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.0...party-service-v0.35.1) (2026-12-23)
 
 

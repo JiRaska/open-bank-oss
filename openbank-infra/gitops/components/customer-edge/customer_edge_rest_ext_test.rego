@@ -141,3 +141,48 @@ test_protected_account_denies_staff_and_service_accounts if {
 		}
 	}
 }
+
+factoring_input(principal, attrs) := {
+	"action": "customer.business.factoring.read",
+	"principal": principal,
+	"attributes": attrs,
+}
+
+factoring_customer := {"type": "HUMAN", "roles": ["ROLE_CUSTOMER"], "service_account": false}
+
+test_factoring_read_requires_direct_customer_session if {
+	every client in {"openbank-app", "openbank-edge-webauthn"} {
+		rest.allow with input as factoring_input(factoring_customer, {"token_azp": client, "token_act": false})
+	}
+}
+
+test_factoring_refuses_exchanged_unidentified_and_other_clients if {
+	every attrs in [
+		{"token_azp": "other-app", "token_act": false},
+		{"token_azp": "openbank-app", "token_act": true},
+		{"token_azp": "openbank-edge-webauthn", "token_act": true},
+		{"token_azp": "openbank-app"},
+		{},
+	] {
+		not rest.allow with input as factoring_input(factoring_customer, attrs)
+	}
+}
+
+test_factoring_refuses_staff_machine_and_missing_classification if {
+	every principal in [
+		{"type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": false},
+		{"type": "HUMAN", "roles": ["ROLE_CUSTOMER"], "service_account": true},
+		{"type": "HUMAN", "roles": ["ROLE_CUSTOMER"]},
+		{"type": "SERVICE", "roles": ["ROLE_CUSTOMER"], "service_account": true},
+	] {
+		not rest.allow with input as factoring_input(principal, {"token_azp": "openbank-app", "token_act": false})
+	}
+}
+
+test_factoring_read_cannot_authorize_future_commands if {
+	not rest.allow with input as {
+		"action": "customer.business.factoring.accept",
+		"principal": factoring_customer,
+		"attributes": {"token_azp": "openbank-app", "token_act": false},
+	}
+}

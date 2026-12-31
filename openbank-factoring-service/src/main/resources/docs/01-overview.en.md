@@ -4,18 +4,70 @@ A sandbox proof of concept for buying receivables, on synthetic data in CZK. It 
 
 ## Flow
 
-1. Staff create a seller facility and a limit for each debtor.
+1. Staff create a seller facility. One employee proposes the buyer limit and a different employee approves it.
 2. An invoice is submitted and verified. A different person approves it.
 3. Funding pays the seller the advance, books the fee and holds the rest as a reserve.
 4. Cash from the debtor is allocated to the invoice. When the invoice is fully paid, the reserve goes to the seller.
 5. A credit note is paid from the reserve. Recourse gives the unpaid invoice back to the seller; it is switched off by default.
 
-The receivable changes only when its ledger journal exists. A refused journal blocks the receivable until an operator retries the operation.
+The service sends each journal to `POST /api/v1/journals/factoring`. The ledger checks the caller and the synthetic data marker before posting. The receivable changes only when its ledger journal exists. A refused journal blocks the receivable until an operator retries the operation.
 
 ## Operator reads
 
 Staff with `factoring:view` can open the admin workbench at `/factoring`. The service answers read requests for the portfolio overview, facilities, debtor limits, receivables, receipts, aging and dilution. A receivable page lists its events and accounting operations. These reads do not post journals or move money.
 
+## Propose and decide a buyer limit
+
+Use the following routes under `/api/v1/factoring`. A proposal affects the buyer across all suppliers.
+The approved limit stays in force until the new one is approved. Creating a supplier facility is a separate action.
+
+1. An operator or administrator sends `POST /debtor-limits` with `debtorIco`, a positive CZK
+   `creditLimit` and an `Idempotency-Key`. HTTP 202 acknowledges the proposal. Save its `id`.
+2. Read `GET /debtor-limit-reviews` for the oldest 100 pending proposals at most. Use
+   `GET /debtor-limit-reviews/{id}` for a specific result, including a decision or expiry.
+   Check the IČO, previous limit and version, requested amount, current usage and expiry.
+   A null baseline and version zero mean the buyer has no approved limit yet.
+3. A credit risk officer or administrator signs in with MFA and sends
+   `POST /debtor-limit-reviews/{id}/decision` with a separate key, `APPROVE` or `REJECT` in
+   `decision` and a non-blank `reason` (1–500 characters, no control characters). Both callers need a verified
+   subject and one `person_id`. The two subjects and the two people must differ.
+
+A proposal expires after 24 hours. The service rechecks time, the approved version and current
+exposure under the buyer lock before approval. A rejection leaves the limit unchanged.
+After a timeout, retry with the same identity, body and key. On 409, read the review by ID.
+A changed baseline or an expired proposal requires a fresh proposal and a new independent decision.
+If exposure exceeds the target, reconcile the open receivables before proposing another amount.
+For a 403, check the issued staff claims, MFA on decisions, and the factoring policy. Changing
+the key cannot fix a missing permission.
+
+## Verify the company on a staff inquiry
+
+`GET /api/v1/factoring/companies/{partyId}` uses the party UUID. The console requires both
+party-detail and factoring read permissions. The service checks KYB on each read. A buyer
+matches the verified Czech registration number including leading zeroes. A seller needs a
+current, independently attested facility link for the same case and revision. Never match
+on a seller label. Missing relationships are null, so the operator cannot infer zero exposure.
+On 503 check the [KYB evidence procedure](../../../../../openbank-kyb-service/src/main/resources/docs/09-factoring-identity.en.md)
+and retry a fresh read. Do not copy an earlier balance into the response.
+
+Apply V9 before V10 and drain old direct writers before accepting proposals. If claim mapping,
+review policy or KYB access fails, stop the affected commands or hide the company view.
+Keep revisions, review decisions and evidence links for reconciliation during rollback.
+
+## Customer reads
+
+The customer edge supplies the verified business in `X-Customer-Party-Id` and the person
+acting for it in `X-Factoring-Actor-Id`. The service checks the edge identity and resolves
+that pair to a seller and facility through an independent read mandate. Access stays
+closed until the bank provides this binding and enables the policy for the edge.
+
+`GET /api/v1/factoring/customer/receivables` matches both the invoice and its facility
+to the seller before sorting or paging. `GET /api/v1/factoring/customer/receivables/{id}/estimate`
+checks the same scope and uses the facility's current terms and remaining seller
+capacity. Only submitted, verified or approved invoices awaiting funding qualify for
+an illustration. The estimate leaves the shared debtor limit untouched. The seller
+receives the reserve only after the debtor pays in full.
+
 ## Not included
 
-Payments, bank statements, sanctions and company checks, and reading invoices with AI. The AI endpoint always abstains.
+Payments, bank statements, independent registry or sanctions screening, and reading invoices with AI. The AI endpoint always abstains.

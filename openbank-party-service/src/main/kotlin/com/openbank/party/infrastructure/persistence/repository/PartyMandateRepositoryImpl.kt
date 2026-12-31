@@ -34,7 +34,7 @@ class PartyMandateRepositoryImpl(
             mandateId = mandate.id
             createdAt = mandate.createdAt
         }.fill(mandate)
-        Panache.withTransaction {
+        storeForParty(mandate.principalPartyId, mandate.agentPartyId) {
             persist(e).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
         }.awaitSuspending()
         return mandate

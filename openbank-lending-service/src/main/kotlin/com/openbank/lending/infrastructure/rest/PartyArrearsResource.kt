@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.rest
 
+import com.openbank.lending.application.port.`in`.PartyOpenCreditUseCase
 import com.openbank.lending.application.port.`in`.ServicingUseCase
 import com.openbank.libs.authz.Authorize
 import io.smallrye.mutiny.Uni
@@ -28,7 +29,7 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Lending", description = "Loan origination, servicing, collateral and IFRS 9 provisioning")
 @RolesAllowed("ROLE_API")
-class PartyArrearsResource(private val servicing: ServicingUseCase) {
+class PartyArrearsResource(private val servicing: ServicingUseCase, private val openCredit: PartyOpenCreditUseCase) {
 
     @GET
     @Path("/{partyId}/arrears")
@@ -36,4 +37,15 @@ class PartyArrearsResource(private val servicing: ServicingUseCase) {
     @Operation(summary = "Whether any open loan of this party is past due on the bank accounting day")
     fun arrears(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
         servicing.partyHasOverdueLoan(partyId).map { overdue -> mapOf("overdue" to overdue) }
+
+    /**
+     * Party-service asks this before a GDPR Art. 17 erasure (#15755) and refuses when it gets no answer.
+     * One boolean, for the same reason as [arrears].
+     */
+    @GET
+    @Path("/{partyId}/open-credit")
+    @Authorize(action = "lending.openCredit.read", resource = "")
+    @Operation(summary = "Whether this party has a loan, a loan application or a decline review that is not finished")
+    fun openCredit(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
+        openCredit.partyHasOpenCredit(partyId).map { open -> mapOf("open" to open) }
 }

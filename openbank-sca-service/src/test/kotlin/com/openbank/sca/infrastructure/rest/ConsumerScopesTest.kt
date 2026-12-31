@@ -18,6 +18,12 @@ class ConsumerScopesTest {
     }
 
     @Test
+    fun `the psd2 client is scoped to the psd2 namespace`() {
+        assertThat(ConsumerScopes.forPrincipal("service-account-openbank-psd2"))
+            .isEqualTo(ConsumerScope.Reserved(ReservedNamespace.PSD2))
+    }
+
+    @Test
     fun `every other caller is a general consumer`() {
         listOf(
             "service-account-openbank-services",
@@ -26,6 +32,7 @@ class ConsumerScopesTest {
             "service-account-openbank-keycloak-mcp-x",
             "openbank-keycloak-mcp",
             "openbank-pension",
+            "openbank-psd2",
             "00000000-0000-0000-0000-000000000099",
             null,
         ).forEach { assertThat(ConsumerScopes.forPrincipal(it)).`as`(it.toString()).isEqualTo(ConsumerScope.General) }

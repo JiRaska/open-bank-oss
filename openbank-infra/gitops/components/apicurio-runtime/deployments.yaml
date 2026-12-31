@@ -1,4 +1,4 @@
-# Apicurio Registry on SQL storage (the -sql image, not -mem). Datasource URL
+# Apicurio Registry 3.x on SQL storage. Datasource URL
 # is static (CNPG's stable -rw Service); credentials are injected from the
 # CNPG-generated app secret, so no password is ever written into git or state.
 apiVersion: apps/v1
@@ -36,34 +36,35 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-apicurio:2.6.2.Final-69012d31044b-r50765972278-1-n858@sha256:ed77d5cba5de6d02848e4491daaf4bda98c4e7004ae73de1f50f837d7f14eb41
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-apicurio:3.4.1-def702edc652-r52009804189-1-n942@sha256:814ce0bd89dd5275c5401ced8eca0dc1f26fbe714380153a823c4640902c3493
           ports:
             - name: http
               containerPort: 8080
-          # Apicurio 2.x (-sql image) reads REGISTRY_DATASOURCE_*; the SQL
-          # storage kind is implied by the image variant. (The APICURIO_* /
-          # APICURIO_STORAGE_KIND names are 3.x only.)
+          # Apicurio 3.x reads the APICURIO_* names and needs the storage kind stated.
+          # It has its own database: the 2.x schema in `registrydb` is not upgraded in place.
           env:
-            - name: REGISTRY_DATASOURCE_URL
-              value: jdbc:postgresql://apicurio-db-rw.messaging.svc:5432/registrydb
-            - name: REGISTRY_DATASOURCE_USERNAME
+            - name: APICURIO_DATASOURCE_URL
+              value: jdbc:postgresql://apicurio-db-rw.messaging.svc:5432/registrydb_v3
+            - name: APICURIO_DATASOURCE_USERNAME
               valueFrom:
                 secretKeyRef:
                   name: apicurio-db-app
                   key: username
-            - name: REGISTRY_DATASOURCE_PASSWORD
+            - name: APICURIO_DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: apicurio-db-app
                   key: password
+            - name: APICURIO_STORAGE_KIND
+              value: sql
+            - name: APICURIO_STORAGE_SQL_KIND
+              value: postgresql
             - name: QUARKUS_HTTP_PORT
               value: "8080"
             # OIDC SSO via Keycloak (realm openbank) — same pattern as Grafana.
             # Anonymous READ stays open so schema consumers (e.g. analytics-sink)
-            # keep working without a token; UI + writes require an SSO login.
+            # keep working without a token; writes require a token.
             # The `apicurio-registry` client is public+PKCE (SPA flow), so no secret.
-            - name: AUTH_ENABLED
-              value: "true"
             - name: QUARKUS_OIDC_TENANT_ENABLED
               value: "true"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
@@ -72,23 +73,25 @@ spec:
               value: ES256
             - name: QUARKUS_OIDC_CLIENT_ID
               value: apicurio-registry
-            - name: REGISTRY_AUTH_ANONYMOUS_READ_ACCESS_ENABLED
+            - name: APICURIO_AUTH_ANONYMOUS_READ_ACCESS_ENABLED
               value: "true"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
+          # Health is served on the 9000 management listener. The port is not declared by name:
+          # `management` marks a fleet service scraped at /q/metrics, which this image does not serve.
           readinessProbe:
             httpGet:
               path: /health/ready
-              port: http
+              port: 9000
             initialDelaySeconds: 15
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health/live
-              port: http
+              port: 9000
             initialDelaySeconds: 30
             periodSeconds: 15
           resources:

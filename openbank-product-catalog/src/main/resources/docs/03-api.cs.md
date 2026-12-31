@@ -23,9 +23,11 @@ Odstranění ani úprava položky v souboru existující revizi nezmění.
 
 Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna,
 úroková sazba a počítání dnů se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
-publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
-`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
-produkt pro sandbox a ve výchozím nastavení se nenačítá.
+publikovat jen přes `publish-ir` se simulací a podpisem. Poplatky v IR se musí shodovat s cenovými
+položkami s rolí `FEE` v kódu, částce i periodě. Soubor vybírá
+`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje dva syntetické
+produkty pro sandbox, jeden s úrokem a jeden s měsíčním poplatkem, a ve výchozím nastavení
+se nenačítá.
 
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
@@ -196,7 +198,7 @@ jako chyba.
 
 `POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain` vysvětlí, proč revize vydala pro jeden účet dané instrukce. Tělo je `{"portfolio": {...}, "accountId", "from", "to"}` se stejnou gramatikou a limity jako backtest. Služba přehraje jeden účet stejným čistým interpretem a vrátí kanonický dokument `openbank.product-explain.v1`: pro každý den s výstupem každou instrukci s jejím `ruleId` a `irPath` (JSON pointer pravidla v kanonickém IR) a `rules`, mapu všech použitých pravidel. Studio dokument jen zobrazuje, IR samo nevyhodnocuje. Oprávnění, kódy chyb a limit dvou souběžných běhů jsou stejné jako u backtestu; `accountId`, které v portfoliu není, je `400`.
 
-**Simulační brána na `publish-ir` (ADR-0352 §11.4).** Před podpisem publish-ir přehraje syntetické portfolio pod platnou publikovanou revizí (baseline) a pod kandidátem. Portfolio generuje katalog sám a volající ho nemůže zvolit ani zmenšit: má 250 účtů na jeden rok od dneška (UTC) a seed je odvozený z offeringu a obou hashů, takže stejné vstupy dají vždy stejný verdikt. Druhy verdiktu:
+**Simulační brána na `publish-ir` (ADR-0352 §11.4).** Před podpisem publish-ir přehraje syntetické portfolio pod platnou publikovanou revizí (baseline) a pod kandidátem. Portfolio generuje katalog sám a volající ho nemůže zvolit ani zmenšit: má 250 účtů na jeden rok od dneška (UTC) a seed je odvozený z offeringu a obou hashů, takže stejné vstupy dají vždy stejný verdikt. Pokud kandidát nebo baseline rozděluje splátky, jsou účty úvěry s dlužnými poplatky, sankcí, úrokem a jistinou, splácené částečně, úplně i nad dlužnou částku; některé zůstanou nedoplacené, aby se změna pořadí splácení projevila. Mezi dvěma takovými revizemi je `thresholdCrossed` vždy 0, protože materialita počítá jen vkladové zůstatky; sledujte `changedAccounts`. Vkladová revize porovnávaná s úvěrovou se přehrává také na úvěrech, což ji prověří jen slabě. Druhy verdiktu:
 
 - `FIRST_PUBLISH` (bez IR baseline): simulace musí být jen platná.
 - `NEW_CONTRACTS`: potvrzení je nutné, když se výsledky liší nebo některý účet překročí materialitu.

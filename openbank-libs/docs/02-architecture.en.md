@@ -36,8 +36,8 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 `AuthorizeInterceptor` (`openbank-libs-runtime`, ADR-0155) parks an operation OPA flags `four_eyes_required`, answers 202 with an `approvalId`, and binds the approval to a fingerprint of the exact request (endpoint + arguments, #11675). It also stores a human-readable `summary` for the checker.
 
-- **Default:** a service without a renderer gets the generic summary — action, endpoint, resource and the arguments with credential-like fields (`password`, `token`, `pin`, …) redacted, control characters flattened, capped at 1024 characters.
-- **`ApprovalSummaryRenderer` (optional):** a service may supply a CDI bean with `suspend fun render(action, resourceId, arguments): String?`. The interceptor passes it the same business arguments the request fingerprint covers, and its output (flattened and capped the same way) replaces the generic summary. It runs whenever a request is bound (a retry with `X-Approval-Id` included) but is stored only when the approval is created, so the checker reads the summary of what was bound, never a re-derived one. Returning `null` keeps the generic summary for actions the renderer does not cover.
+- **Default:** a service without a renderer gets the generic summary — action, endpoint, resource and the arguments with credential-like fields (`password`, `token`, `pin`, …) redacted, control characters flattened. It is never cut: a request whose summary exceeds the store's limit (8192 characters in Redis, 1024 in the Postgres stores) is refused with 422.
+- **`ApprovalSummaryRenderer` (optional):** a service may supply a CDI bean with `suspend fun render(action, resourceId, arguments): String?`. The interceptor passes it the same business arguments the request fingerprint covers, and its output (flattened and limited the same way) replaces the generic summary. It runs whenever a request is bound (a retry with `X-Approval-Id` included) but is stored only when the approval is created, so the checker reads the summary of what was bound, never a re-derived one. Returning `null` keeps the generic summary for actions the renderer does not cover.
 - **Failure:** a renderer exception refuses the call (503, `PolicyDecisionException`): no approval is issued with a missing summary or with the generic argument dump the renderer exists to replace.
 - **Informational only:** the fingerprint alone decides whether a retry matches, never the summary text.
 - **PII:** operators read the summary, so include only what the checker needs to recognise the target. Mask accounts and IBANs (e.g. last 4 characters), never print key material (a short SHA-256 prefix is enough), no secrets, and shape-check caller-supplied values rather than echoing them. Worked example: `ScaApprovalSummaryRenderer` in sca-service.
@@ -54,9 +54,24 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 ## Temporary legal-role elevation (ADR-0406)
 
-The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the five declared management actions so an administrator can end an elevation even when its configuration is invalid.
+The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the declared management actions so an administrator can end an elevation even when its configuration is invalid. READ access limits only what the elevation adds: an action named `.read`, `.list` or `.search` that the same person may perform without the elevated roles stays allowed. Account and Balance hold no record of their own; they ask Legal Process to verify each ordinary elevation and to record each use.
 
 The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
+
+For a restricted elevation (ADR-0406 D7), `AuthorizeInterceptor` forwards the restricted flag,
+the second administrator's approval, grant time and `admin_elevation_restricted_case_id` from
+the trusted record. The requester provides one UUID as `caseId`. The approver must confirm
+`restricted: true` and that exact UUID. Policy checks the binding, approval and 30-minute cap.
+Legal Process then restricts reads to the approved case. The service must prove that a related
+row or attachment belongs to that case alone, before pagination, counting or download. A shared
+or unlinked receipt never qualifies. Court notifications and unmatched obligations stay hidden.
+A court trigger alone cannot establish the link. Ordinary role rules are unchanged.
+
+The audit chain records `scope_case_id` even for a list. The separate `case_id` comes only from
+the URL. Account and Balance receive neither the scope nor the roles of a case grant.
+Both internal routes, `live` and `uses`, refuse it. End existing grants and resolve pending requests
+before upgrading. Keep elevation disabled until every reader enforces the binding. An older
+replica may still interpret it as global. A legacy restricted grant without a case grants nothing.
 
 ## Optional object-store backend
 

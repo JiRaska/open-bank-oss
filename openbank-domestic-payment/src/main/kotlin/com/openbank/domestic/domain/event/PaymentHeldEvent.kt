@@ -15,9 +15,9 @@ import java.util.UUID
  * [caseKey]. The rail calls no case endpoint for a hold.
  *
  * Rail-neutral on purpose: [eventType] is the same value on every rail and [rail] says which one,
- * so the case intake is one consumer and not one per rail. It carries no name: the debtor is a
- * party id and an account reference already present on this topic, and the evidence holds list
- * entries and scores, never the screened names.
+ * so the case intake is one consumer and not one per rail. It carries no customer name: the
+ * debtor is a party id and an account reference already present on this topic, and the evidence holds
+ * list entries and scores, never the screened names. The creator is a login account and a person id.
  */
 data class PaymentHeldEvent(
     val paymentId: UUID,
@@ -30,6 +30,9 @@ data class PaymentHeldEvent(
     /** The account's owning party when the standing step could read it; aml-service resolves it otherwise. */
     val debtorPartyId: UUID?,
     val customerReference: String,
+    /** Account that created the payment, and its person id when known: that person does not decide the hold. */
+    val initiatedBy: String,
+    val initiatorPersonId: String?,
     /** Why a human is needed: the reason codes of the steps that decided the hold. */
     val reasons: List<String>,
     val steps: List<HeldStep>,

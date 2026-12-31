@@ -23,6 +23,7 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
+import com.openbank.libs.security.FieldProtectionException
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -73,6 +74,41 @@ class IrFeeDeciderTest {
         val above = decider({ signed(it) }).decide(ShadowFixtures.input("5000.00", listOf(ShadowFixtures.charged())))
         val charges = (above as IrFeeOutcome.Decided).charges
         assertThat(charges.getValue("MAINT").signum()).isZero()
+    }
+
+    @Test
+    fun `a monthly fee beside a monthly capitalisation is decided, not refused`(): Unit = runBlocking {
+        val json = ShadowFixtures.IR
+            .replace(
+                "\"fees\":",
+                """"interest":{"ruleId":"interest.base","rateType":"FIXED","rate":"0.01","dayCount":"ACT_365_FIXED",
+                "accrualCadence":"DAILY","capitalisationCadence":"MONTHLY","accrualRounding":"INTEREST_ACCRUAL",
+                "postingRounding":"LEDGER_POSTING"},"fees":""",
+            )
+            .replace(
+                "\"onOpen\":[",
+                """"onOpen":[{"ruleId":"open.cap","action":{"type":"SCHEDULE","hook":"scheduled","tag":"CAP",
+                "cadence":"MONTHLY"}},""",
+            )
+            .replace(
+                "\"scheduled\":[",
+                """"scheduled":[{"ruleId":"scheduled.cap","trigger":"CAP","action":{"type":"CAPITALISE_INTEREST"}},""",
+            )
+        fun revision(id: String) = StoredRevisionIr(
+            id,
+            true,
+            ProductIrParser.parse(json).revisionHash,
+            json,
+            signer.sign(ShadowFixtures.pin(id, json)),
+            ShadowFixtures.identity(id, json),
+        )
+        val base = ShadowFixtures.input("500.00", listOf(ShadowFixtures.waived()))
+        val input = base.copy(
+            expectedRevision = ShadowFixtures.identity(base.productRevisionId, json),
+            scheduledTrigger = null,
+        )
+        val decided = decider(::revision).decide(input)
+        assertThat((decided as IrFeeOutcome.Decided).charges.getValue("MAINT")).isEqualByComparingTo("4.90")
     }
 
     @Test
@@ -132,6 +168,14 @@ class IrFeeDeciderTest {
         val manual = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
             .copy(scheduledCadence = null, scheduledTrigger = null)
         assertThat(decider({ signed(it) }).decide(manual)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_INPUT_UNKNOWN"))
+    }
+
+    @Test
+    fun `a failed verifier login refuses the fee and is retried, never decided on another path`(): Unit = runBlocking {
+        val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+        val loginFails = IrSignatureVerifierPort { _, _ -> throw FieldProtectionException("login refused") }
+        assertThat(decider({ signed(it) }, loginFails).decide(input))
+            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE", retry = true))
     }
 
     @Test

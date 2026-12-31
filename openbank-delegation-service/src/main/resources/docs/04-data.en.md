@@ -39,6 +39,10 @@ A 404 from the owning service is a definite answer, not a failed lookup: an unkn
 or a refused connection is `UNVERIFIABLE`. Decide by the HTTP status: the REST client throws the same
 exception type for every error status, never `NotFoundException` (#19315).
 
+The same holds for two other lookups (#19337). A party unknown to pid-service is ineligible, so an
+offer to it is refused with 422. An SCA challenge unknown to sca-service is asked for once and does
+not count as a failure in the circuit breaker.
+
 | resource type | asked of | status |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (a savings goal is keyed on its owning account, ADR-0153) | resolved |
@@ -351,3 +355,12 @@ no mandate and are refused with `MANDATE_REQUIRED` until the customer sets one i
 `PUT /api/v1/delegations/mcp/grants/{grantId}/validity` moves one grant's `valid_to` earlier (never
 later, never into the past). The V54 trigger clamps the mandate in the same transaction, and
 `McpGrantValidityShortened` is published.
+
+## Assignment mandates and evidence deadlines (V68–V69)
+
+The draft stores a bank mandate, ordered signer reservations and verified receipt references.
+It seeds no mandate and enables no writer. If a writer waits for the mandate lock past the
+exclusive deadline, PostgreSQL refuses the insert (SQLSTATE `23514`), even for a timely signature.
+The receipt and approval cursor roll back together. The check concerns acceptance of evidence,
+not the time the transaction commits. Keep previous evidence intact and reconcile the signed
+document before any new ceremony. A failed import does not cancel a signature at its source.

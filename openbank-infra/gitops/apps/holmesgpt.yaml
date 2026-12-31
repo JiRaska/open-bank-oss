@@ -26,13 +26,19 @@ spec:
   source:
     repoURL: https://robusta-charts.storage.googleapis.com
     chart: holmes
-    targetRevision: 0.48.0
+    targetRevision: 0.50.0
     helm:
       valuesObject:
         # Chart renders the image as `<registry>/<image>`; the chart default
         # `registry: robustadev` is a bare docker.io ref that bypasses the Kyverno
         # rewrite-docker-hub rule (matches `^docker\.io/` only) and pulls via NAT.
-        registry: docker.io/robustadev
+        registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/robustadev
+        image: "holmes:0.50.0@sha256:77d6e822803481193c64504233fc18c998e50ec891b3372ba785db0ccfe83008"
+        # The chart defaults for both assume clients and policies this cluster does not have.
+        apiAuth:
+          enabled: false
+        networkPolicy:
+          enabled: false
         # NVIDIA NIM (OpenAI-compatible) via litellm. Key projected from the
         # holmes-llm-secrets ExternalSecret (components/external-secrets/
         # es-holmes-llm.yaml) which reuses the copilot-service NIM key.

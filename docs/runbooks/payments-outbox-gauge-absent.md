@@ -59,9 +59,11 @@ Same failure outside the payments namespace:
 | `BillingOutboxGaugeAbsent` | `openbank_outbox_dead_lettered{service="billing"}` | `billing-service` (`billing`) | `BillingOutboxDeadLettered`, `BillingOutboxDeadLetteredNew` |
 | `LendingGaugeAbsent` | `openbank_outbox_backlog{service="lending"}` | `lending-service` (`lending`) | `LendingOutboxBacklogStuck` |
 | `LendingGaugeAbsent` | `openbank_lending_provisioning_unresolved_prior_days{service="lending"}` | `lending-service` (`lending`) | `LendingProvisioningPriorDayUnresolved` |
+| `LendingGaugeAbsent` | `openbank_lending_repayment_pending_oldest_age_seconds{service="lending"}` | `lending-service` (`lending`) | `LendingRepaymentPendingTooLong` |
 
 Query `/q/metrics` for the gauge. Beans: `BillingOutboxDeadLetterGauge` and
 `LendingOutboxBacklogGauge` register in `@PostConstruct` of a `@Startup` bean;
-`ProvisioningCycleScheduler` registers its gauges in a `StartupEvent` observer. Meanwhile, watch
-the billing outbox `DEAD` rows, the lending outbox backlog, and the provisioning run for the
-prior day directly.
+`ProvisioningCycleScheduler` registers its gauges in a `StartupEvent` observer;
+`LoanRepaymentRecoveryScheduler` registers them when its `@Startup` bean is constructed. Meanwhile,
+watch the billing outbox `DEAD` rows, the lending outbox backlog, the provisioning run for the prior
+day, and the `PENDING` rows of `loan_repayment` directly.

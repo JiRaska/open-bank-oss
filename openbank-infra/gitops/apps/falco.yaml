@@ -43,22 +43,21 @@ spec:
       valuesObject:
         fullnameOverride: falco
 
-        # Pull falco + falcoctl from our ECR Public mirror, not Docker Hub. Neither
+        # Pull the rebuilt falco + falcoctl straight from our registry, not Docker Hub. Neither
         # falcosecurity/falco nor falcosecurity/falcoctl is a Docker Official Image,
         # so the anonymous docker-hub ECR pull-through rate-limited falcoctl to
         # NotFound on fresh nodes (2026-06-27, falco DaemonSet stuck on init).
-        # Kyverno rewrite-ecr-public turns these refs into the ecr-public pull-
-        # through. Keep tags in lockstep with the chart targetRevision above and the
+        # Keep tags in lockstep with the chart targetRevision above and the
         # mirror entries in scripts/mirror-ci-base-images.sh.
         image:
-          registry: public.ecr.aws/d7v4f3x6
-          repository: falco
-          tag: "0.45.2@sha256:1562a643953f938e02f47319b5214d93a235f11f646d60e9b8a516fd5a64698e"
+          registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+          repository: ecr-public/d7v4f3x6/falco
+          tag: "0.45.2@sha256:42d31ae5b860577639714a7a52e18df8003aa704a634f51361018f604615249d"
         falcoctl:
           image:
-            registry: public.ecr.aws/d7v4f3x6
-            repository: falcoctl
-            tag: "0.14.3@sha256:2230fb4802aafe09455b58d38f8f1faedd8f09f042e9a18fffd397e63488c023"
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: ecr-public/d7v4f3x6/falcoctl
+            tag: "0.14.3@sha256:b42f79ebb8bb540b4c84ca736f5a57a6e31fef63d665527e9928eb8ece5c317f"
 
         driver:
           kind: modern_ebpf

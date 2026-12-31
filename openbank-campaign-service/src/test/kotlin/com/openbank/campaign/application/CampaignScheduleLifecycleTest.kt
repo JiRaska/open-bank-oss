@@ -133,7 +133,9 @@ class CampaignScheduleLifecycleTest {
                     existingEnrolments.filter { it.campaignId == campaignId }
                 override suspend fun listByParty(partyId: UUID): List<Enrolment> = emptyList()
                 override suspend fun countAllByCampaign() = emptyList<CampaignEnrolmentCount>()
-                override suspend fun save(enrolment: Enrolment): Enrolment = enrolment
+                override suspend fun enrol(enrolment: Enrolment) = true
+                override suspend fun update(enrolment: Enrolment) = true
+                override suspend fun isErased(partyId: UUID) = false
             },
             segments = object : SegmentRegistry {
                 override suspend fun load(name: String, version: Int): Segment = segment

@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "40de9642be204cc9"
+        openbank.tech/policy-checksum: "68b9923701a51e55"
     spec:
       serviceAccountName: account-service
       securityContext:
@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-33750f58@sha256:6503b7ddfdb47b9d54d938e49f5a368bde6ee4e771b05755e43e4bc3fcc259ed
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-1240d299@sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -218,6 +218,14 @@ spec:
             # already attached to this Rollout) aborts on an error-rate/latency regression.
             - name: AUTHZ_ENFORCE
               value: "true"
+            # ADR-0406 slice 2: sandbox only. An ADMIN may act on protected accounts under a JIT
+            # elevation verified against legal-process's record (never a client header); the
+            # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,
+            # and the service refuses to boot with elevation on unless the label says sandbox.
+            # SANDBOX ONLY: there is no per-environment overlay here, so reusing this path for another
+            # cluster turns elevation ON there. Delete these two entries first (the default is off).
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
             # #686 / #2945: load the party-events-in / delegation-events-in group.id override
             # (account-service-msg-override ConfigMap, mounted below) as an external Quarkus
             # config source, so the dotted YAML keys' declared values actually reach the Kafka
@@ -287,7 +295,7 @@ spec:
         # account-service (account.create/read/list/search/update/close/freeze/
         # unfreeze/authorize). Bundle mounted from account-opa-bundle ConfigMap.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

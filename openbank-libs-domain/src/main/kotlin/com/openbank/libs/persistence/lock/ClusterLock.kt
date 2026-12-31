@@ -30,6 +30,13 @@ interface ClusterLock {
      *
      * Not a queue: a losing pod does not wait for the lock and does not retry within this call —
      * the job's own next scheduled tick is the retry.
+     *
+     * **All or nothing.** [block] runs in the lock's own transaction, and transactions it opens
+     * join that one. An exception must escape [block] to roll it back reliably. After a failed SQL
+     * statement the database discards the transaction anyway, but any other failure caught inside
+     * [block] lets the writes made before it commit. Catch around this call instead, and record
+     * success there too, only after it returned non-null — inside [block] nothing is committed yet.
+     * [block] must not itself return `null`, which means "not acquired".
      */
     suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T?
 }

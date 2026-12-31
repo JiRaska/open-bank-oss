@@ -13,6 +13,7 @@ import com.openbank.legalprocess.isds.query
 import com.openbank.legalprocess.isds.update
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.review.IsdsEnvelopeExtraction
+import com.openbank.legalprocess.review.receiptVisibilitySql
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
@@ -30,6 +31,7 @@ internal data class ReplyActor(
     val restrictedClearance: Boolean,
     /** Recorded on triage so this person keeps sight of a receipt they restrict (ADR-0406 D7). */
     val triagerSub: String? = null,
+    val restrictedCaseId: UUID? = operator.restrictedCaseId,
 ) {
     val subject: String get() = operator.subject
     val machine: Boolean get() = ReplyRules.isMachineSubject(operator.subject)
@@ -239,11 +241,13 @@ internal class PostgresReplyStore(
     fun forReceipt(receiptId: UUID, actor: ReplyActor): List<ReplyView> = transaction { db ->
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
-                "WHERE r.receipt_id = ? AND i.source_namespace = ANY(?) AND (? OR NOT $EFFECTIVE_RESTRICTED) " +
+                "WHERE r.receipt_id = ? AND i.source_namespace = ANY(?) AND $VISIBLE " +
                 "ORDER BY r.created_at DESC LIMIT 100",
             receiptId,
             mailboxes(db, actor),
+            actor.restrictedCaseId,
             actor.restrictedClearance,
+            actor.restrictedCaseId,
         ) { buildList { while (next()) add(getObject(1, UUID::class.java)) } }
         ids.map { id -> view(db, id).also { audit(db, id, actor.subject, "READ", it.version) } }
     }
@@ -257,10 +261,12 @@ internal class PostgresReplyStore(
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
                 "WHERE r.status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND i.source_namespace = ANY(?) " +
-                "AND (? OR NOT $EFFECTIVE_RESTRICTED) AND ${PostgresCourtNotifications.ACTIONABLE_REPLY} " +
+                "AND $VISIBLE AND ${PostgresCourtNotifications.ACTIONABLE_REPLY} " +
                 "ORDER BY r.due_date, r.reply_id LIMIT 51 OFFSET ?",
             mailboxes(db, actor),
+            actor.restrictedCaseId,
             actor.restrictedClearance,
+            actor.restrictedCaseId,
             offset,
         ) { buildList { while (next()) add(getObject(1, UUID::class.java)) } }
         db.update(
@@ -495,14 +501,18 @@ internal class PostgresReplyStore(
     ) { buildSet { while (next()) add(getString(1)) } }
 
     private fun visible(db: Connection, replyId: UUID, actor: ReplyActor, lock: Boolean): ReplyView {
-        val sql = "SELECT $EFFECTIVE_RESTRICTED FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
-            "WHERE r.reply_id = ? AND i.source_namespace = ANY(?)" + if (lock) " FOR UPDATE OF r" else ""
-        val restricted = db.query(sql, replyId, mailboxes(db, actor)) {
+        val sql = "SELECT 1 FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
+            "WHERE r.reply_id = ? AND i.source_namespace = ANY(?) AND $VISIBLE" + if (lock) " FOR UPDATE OF r" else ""
+        db.query(
+            sql,
+            replyId,
+            mailboxes(db, actor),
+            actor.restrictedCaseId,
+            actor.restrictedClearance,
+            actor.restrictedCaseId,
+        ) {
             if (!next()) throw ReplyMissing()
-            getBoolean(1)
         }
-        // Tipping-off: without clearance a restricted reply does not exist.
-        if (restricted && !actor.restrictedClearance) throw ReplyMissing()
         return view(db, replyId)
     }
 
@@ -543,6 +553,13 @@ internal class PostgresReplyStore(
         const val EFFECTIVE_RESTRICTED =
             "(r.restricted OR EXISTS (SELECT 1 FROM legal_receipt_classification c " +
                 "WHERE c.receipt_id = r.receipt_id AND c.restricted))"
+
+        // A statutory notice also discloses an account event not bound to the approved case.
+        private val VISIBLE = receiptVisibilitySql(
+            "r.receipt_id",
+            "? OR NOT $EFFECTIVE_RESTRICTED",
+            "NOT EXISTS (SELECT 1 FROM legal_court_notification_reply n WHERE n.reply_id = r.reply_id)",
+        )
 
         /** dmSenderIdent: unique per reply, the key that finds a send whose outcome was lost. */
         fun senderIdent(replyId: UUID): String = "OB-$replyId"

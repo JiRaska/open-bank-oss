@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v2.0.2...tax-reporting-service-v2.1.0) (2026-12-26)
+
+
+### Features
+
+* **tax-reporting:** report missed deadlines and the returns that cannot be judged ([#20368](https://github.com/JiRaska/open-bank-oss/issues/20368)) ([b155408](https://github.com/JiRaska/open-bank-oss/commit/b15540879f28ccde3a1c517f237e6d65ad906e05))
+
 ## [2.0.2](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v2.0.1...tax-reporting-service-v2.0.2) (2026-12-23)
 
 

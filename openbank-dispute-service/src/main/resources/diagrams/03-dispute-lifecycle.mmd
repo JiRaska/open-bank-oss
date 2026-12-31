@@ -12,15 +12,15 @@ stateDiagram-v2
 
     PENDING_MERCHANT --> UNDER_REVIEW : PUT status=UNDER_REVIEW\n(merchant responded)\ntimeline: STATUS_CHANGED
 
-    OPEN --> WITHDRAWN : POST /withdraw?actor=…\nresolution=WITHDRAWN\ntimeline: STATUS_CHANGED
+    OPEN --> WITHDRAWN : POST /withdraw\nresolution=WITHDRAWN\ntimeline: STATUS_CHANGED
 
-    UNDER_REVIEW --> WITHDRAWN : POST /withdraw?actor=…\nresolution=WITHDRAWN\ntimeline: STATUS_CHANGED
+    UNDER_REVIEW --> WITHDRAWN : POST /withdraw\nresolution=WITHDRAWN\ntimeline: STATUS_CHANGED
 
-    UNDER_REVIEW --> ESCALATED : POST /escalate?actor=…\ntimeline: STATUS_CHANGED
+    UNDER_REVIEW --> ESCALATED : POST /escalate\ntimeline: STATUS_CHANGED
 
-    PENDING_CUSTOMER --> ESCALATED : POST /escalate?actor=…\ntimeline: STATUS_CHANGED
+    PENDING_CUSTOMER --> ESCALATED : POST /escalate\ntimeline: STATUS_CHANGED
 
-    PENDING_MERCHANT --> ESCALATED : POST /escalate?actor=…\ntimeline: STATUS_CHANGED
+    PENDING_MERCHANT --> ESCALATED : POST /escalate\ntimeline: STATUS_CHANGED
 
     UNDER_REVIEW --> RESOLVED_CUSTOMER : PUT status=RESOLVED_CUSTOMER\nresolution=CHARGEBACK | REPRESENTMENT\ntimeline: STATUS_CHANGED
 

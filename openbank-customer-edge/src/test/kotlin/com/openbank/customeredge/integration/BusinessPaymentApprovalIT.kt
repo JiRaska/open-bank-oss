@@ -44,6 +44,8 @@ private const val DOMESTIC_RAIL = "/api/v1/domestic-payments"
 private const val SEPA_RAIL = "/api/v1/sepa-payments"
 private const val CONSUME = "/api/v1/sca/challenges/$SCA/consume"
 
+private val json = ObjectMapper()
+
 /**
  * #10281 business multi-signature payments over real HTTP, every upstream on a loopback stub.
  *
@@ -59,8 +61,6 @@ private const val CONSUME = "/api/v1/sca/challenges/$SCA/consume"
 @QuarkusTest
 @QuarkusTestResource(BusinessApprovalStubs::class, restrictToAnnotatedClass = true)
 class BusinessPaymentApprovalIT {
-
-    private val json = ObjectMapper()
 
     @Inject
     lateinit var paymentSessions: PaymentSessionStore
@@ -142,8 +142,6 @@ class BusinessPaymentApprovalIT {
             body = detailBody("APPROVED", """[{"partyId":"$INITIATOR"},{"partyId":"$COSIGNER"}]"""),
         )
     }
-
-    private fun readJson(body: String): JsonNode = json.readTree(body)
 
     // ── hold ───────────────────────────────────────────────────────────────────────────────
 
@@ -321,6 +319,7 @@ class BusinessPaymentApprovalIT {
         assertThat(consume.path("creditor").asText()).isEqualTo(mask)
         val claim = readJson(BusinessApprovalStubs.requests("POST", CLAIM_SUBMISSION).single().body)
         assertThat(claim.path("payload").path("creditorIban").asText()).isEqualTo(DOMESTIC_IBAN)
+        assertCreatedWithSessionCreditor(DOMESTIC_IBAN)
         assertThat(BusinessApprovalStubs.requests("POST", DOMESTIC_RAIL)).isEmpty()
     }
 
@@ -422,6 +421,7 @@ class BusinessPaymentApprovalIT {
         assertThat(consumed.path("creditor").asText()).isEqualTo(CREDITOR)
         val created = readJson(BusinessApprovalStubs.requests("POST", CREATE).single().body)
         assertThat(created.path("kind").asText()).isEqualTo("PAYMENT")
+        assertThat(created.has("creditorFromPaymentSession")).isFalse()
         assertThat(created.path("initiatorSignature").path("partyId").asText()).isEqualTo(INITIATOR)
         assertThat(created.path("initiatorSignature").path("scaChallengeId").asText()).isEqualTo(SCA)
         assertThat(created.path("payload").path("rail").asText()).isEqualTo("SEPA")
@@ -734,4 +734,12 @@ class BusinessPaymentApprovalIT {
             BusinessApprovalStubs.requests("GET", path).single().header("X-Customer-Party-Id"),
         ).isEqualTo(COSIGNER)
     }
+}
+
+private fun readJson(body: String): JsonNode = json.readTree(body)
+
+private fun assertCreatedWithSessionCreditor(iban: String) {
+    val created = readJson(BusinessApprovalStubs.requests("POST", CREATE).single().body)
+    assertThat(created.path("creditorFromPaymentSession").asBoolean()).isTrue()
+    assertThat(created.path("payload").path("creditorIban").asText()).isEqualTo(iban)
 }

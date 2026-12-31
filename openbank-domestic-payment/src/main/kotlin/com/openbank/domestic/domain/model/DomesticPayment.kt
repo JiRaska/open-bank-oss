@@ -214,6 +214,10 @@ data class DomesticPayment(
     val customerSubmissionScope: String? = null,
     /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
     val initiationOrigin: InitiationOrigin? = null,
+    /** The account that created the payment and its person. Null when no creator is stored. */
+    val initiator: PaymentInitiator? = null,
+    /** Written only on creation under the verified PSD2 service identity. Never inferred from a key. */
+    val initiatedByPsd2: Boolean = false,
     /**
      * When the admission chain first HELD this payment (ADR-0374 D3), kept after the hold ends. The
      * hold's expiry and its age are measured from here. Null for a payment that was never held.

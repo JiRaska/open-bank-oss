@@ -28,6 +28,6 @@ class FakeTppRegistryRestClient : TppRegistryRestClient {
         }
 
     companion object {
-        const val AUTHORIZED_TPP = "TPP-IT-AUTHORIZED"
+        const val AUTHORIZED_TPP = "PSDCZ-CNB-ITAUTHORIZED"
     }
 }

@@ -19,6 +19,7 @@
 | V4 | `V4__enrolled_devices.sql` | `sca_enrolled_devices` table + index on `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentials are re-enrollable from the device) |
 | V13 | `V13__durable_device_decisions.sql` | `sca_device_decisions` table + index on `decided_at`; `challenge_id` is its primary key and a foreign key to `sca_challenges`. Rollback: keep the table and its evidence |
 | V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, the device a `DEVICE_REVOCATION` challenge revokes. Additive; roll the binary back before dropping the column |
+| V19 | `V19__operator_approval_persons.sql` | `sca_operator_approvals.maker_person_id` and `decided_by_person_id`, the persons behind the maker and the checker of an operator approval, with a check that they differ. Nullable, not backfilled. Rollback: an abort during the canary returns to the earlier image; after the full rollout, roll forward. Keep `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true`, the columns and the check |
 
 **Never rewrite an applied migration** (CLAUDE.md / Flyway gotcha) — add a new versioned migration instead.
 
@@ -63,6 +64,7 @@ Standard outbox table: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_id UUI
 | `dynamic_device_id` | challenges | pseudonymous identifier | not a direct identifier; the id of a device in `sca_enrolled_devices`, linked to the person through `party_id` |
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (payment context) | retained for dynamic-linking evidence; never logged in clear |
 | `public_key_spki` | devices | non-secret (public key) | safe to persist; the matching private key stays on-device |
+| `maker_person_id` / `decided_by_person_id` | `sca_operator_approvals` | pseudonymous staff identifier | not logged, not in the API or the approval event; kept and deleted with the approval row |
 | OTP | Redis only | secret, transient | 300 s TTL, invalidated on success, never persisted to Postgres |
 | signed device decision: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); copied into the `SCA_DEVICE_DECIDED` outbox event without `deciding_party_id`, but with the challenge's `partyId` | PII (authentication evidence) | holds the signature and the exact bytes the device signed (Base64, not encrypted). For a payment these include the amount and the creditor IBAN; for a device revocation, the id of the device being removed |
 | `SCA_DEVICE_DECIDED` event: both fields above, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; copied to audit-service; stored by analytics-sink without the signature and the signed bytes | PII (authentication evidence) | for a device revocation the event carries the id of the removed device, as the `DEVICE_REVOKED` event does (`aggregateId`). Retention is below |
@@ -74,6 +76,7 @@ Overall data classification (`governance.yaml`): **restricted**.
 | Data | Retention |
 |---|---|
 | `sca_device_decisions` | `openbank.sca.decision-retention-days` after `decided_at` (default **1826** days, 5 years), then deleted daily by `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, default `true`) |
+| `sca_operator_approvals` | `openbank.sca.approval-retention-days` after `expires_at` (default **1826** days, 5 years), then deleted daily by `OperatorApprovalPurgeScheduler`; includes the person ids of the maker and the checker |
 | `sca_challenges`, `sca_enrolled_devices` | **5 years** intended (`governance.yaml: retentionPolicy`), consistent with PSD2/AMLD authentication-evidence keeping. **Not enforced yet:** no job deletes these rows (#19286) |
 | `sca_outbox` | `SENT` rows are deleted after **7 days** by default; other rows are never deleted automatically (see below) |
 | Published events | Kafka topic `openbank.sca.events`: **7 days**; stored by audit-service: **10 years**; stored by analytics-sink: **10 years** |

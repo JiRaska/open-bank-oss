@@ -26,6 +26,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 @Path("/api/v1/accounts")
@@ -54,14 +55,25 @@ interface AccountServiceRestClient {
     ): io.smallrye.mutiny.Uni<AccountBalanceDto>
 }
 
-data class AccountDto(val id: String, val partyId: String, val standing: AccountStandingDto? = null)
+data class AccountDto(
+    val id: String,
+    val partyId: String,
+    val standing: AccountStandingDto? = null,
+    val status: String? = null,
+)
 
 /** account-service's `AccountStandingResponse`; the rail reads whether the account may be debited. */
 data class AccountStandingDto(
     val mayDebit: Boolean? = null,
     val mayCredit: Boolean? = null,
     val reason: String? = null,
+    val restrictionReason: String? = null,
 )
+
+/** account-service answers `mayDebit: false` with this when it could not establish the standing. */
+private const val STANDING_NOT_ESTABLISHED = "ACCOUNT_RESTRICTION_UNKNOWN"
+
+private const val STATUS_ACTIVE = "ACTIVE"
 
 data class AccountBalanceDto(
     val availableBalance: BigDecimal? = null,
@@ -84,12 +96,20 @@ private fun Response.saysAccountNotFound(): Boolean = status == HTTP_NOT_FOUND &
     runCatching { readEntity(AccountErrorDto::class.java)?.code }.getOrNull() == ACCOUNT_NOT_FOUND
 
 /**
- * What an account lookup says about standing. A response with no `standing`, or a `standing` with
- * no `mayDebit`, is NOT "may debit": it is an answer the rail cannot use (ADR-0374 D4).
+ * What an account lookup says about standing (ADR-0374 D4). A response about another account, with no
+ * `standing`, or with no `mayDebit`, is NOT "may debit": it is an answer the rail cannot use. Nor is a `false`
+ * that says a restriction could not be established: the payment waits, it is not refused. An account whose
+ * status is known and not ACTIVE may not be debited whatever is unknown about its restrictions.
  */
-fun AccountDto.toStandingLookup(): AccountStandingLookup {
-    val mayDebit = standing?.mayDebit ?: return AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
-    return AccountStandingLookup.Known(UUID.fromString(partyId), mayDebit, standing.reason)
+fun AccountDto.toStandingLookup(accountId: UUID): AccountStandingLookup {
+    if (id != accountId.toString()) return AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
+    val owner = UUID.fromString(partyId)
+    val established = standing?.takeUnless { it.restrictionReason == STANDING_NOT_ESTABLISHED }
+    if (status != null && status != STATUS_ACTIVE) {
+        return AccountStandingLookup.Known(owner, mayDebit = false, established?.reason ?: "ACCOUNT_$status")
+    }
+    val mayDebit = established?.mayDebit ?: return AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
+    return AccountStandingLookup.Known(owner, mayDebit, established.reason)
 }
 
 @ApplicationScoped
@@ -100,6 +120,11 @@ class AccountServiceClient(
         defaultValue = "http://account-service.accounts.svc:8100",
     )
     private val baseUrl: String,
+    // The builder below does not read these keys by itself; without them a read may take 30 seconds.
+    @ConfigProperty(name = "quarkus.rest-client.account-service.connect-timeout", defaultValue = "2000")
+    private val connectTimeoutMs: Long,
+    @ConfigProperty(name = "quarkus.rest-client.account-service.read-timeout", defaultValue = "5000")
+    private val readTimeoutMs: Long,
 ) : AccountLookupPort,
     AccountStandingPort,
     AccountBalancePort {
@@ -109,6 +134,8 @@ class AccountServiceClient(
     private val httpClient by lazy {
         org.eclipse.microprofile.rest.client.RestClientBuilder.newBuilder()
             .baseUri(java.net.URI.create(baseUrl))
+            .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
             .build(AccountServiceRestClient::class.java)
     }
 
@@ -146,20 +173,22 @@ class AccountServiceClient(
 
     /**
      * Standing, read with the account (ADR-0374 D4). Every way of not getting a usable answer is
-     * [AccountStandingLookup.Unavailable], never "may debit": an unknown account, a response
+     * [AccountStandingLookup.Unavailable], never "may debit": a 404 without account-service's code, a response
      * without `standing` (an account-service older than the field) and a failed call alike.
      */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun debtorStanding(accountId: UUID): AccountStandingLookup = try {
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
-        httpClient.getById("Bearer $token", accountId.toString()).awaitSuspending().toStandingLookup().also {
+        httpClient.getById("Bearer $token", accountId.toString()).awaitSuspending().toStandingLookup(accountId).also {
             if (it is AccountStandingLookup.Unavailable) {
-                log.warnf("Account lookup answered without standing — treating standing as unavailable")
+                log.warnf("Account lookup gave no usable standing — treating standing as unavailable")
             }
         }
+    } catch (ex: CancellationException) {
+        throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
-        if (ex.response.status == HTTP_NOT_FOUND) {
-            AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
+        if (ex.response.saysAccountNotFound()) {
+            AccountStandingLookup.NoSuchAccount
         } else {
             log.warnf("Standing lookup failed with HTTP %d", ex.response.status)
             AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN)

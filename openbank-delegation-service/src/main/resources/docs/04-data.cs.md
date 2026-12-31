@@ -24,6 +24,10 @@ Odpověď 404 od vlastnící služby je jasná odpověď, ne nepovedené dohled�
 odmítnuté spojení je `UNVERIFIABLE`. Rozhoduje HTTP stav: REST klient vyhazuje pro všechny chybové
 stavy stejný typ výjimky, nikdy `NotFoundException` (#19315).
 
+Totéž platí pro další dvě dohledání (#19337). Klient, kterého pid-service nezná, není způsobilý, takže
+nabídka pro něj skončí odmítnutím 422. Na SCA challenge, kterou sca-service nezná, se služba zeptá jen
+jednou a circuit breaker to nepočítá jako chybu.
+
 | typ zdroje | kdo odpovídá | stav |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (spořicí cíl je klíčovaný vlastnícím účtem, ADR-0153) | vyřešeno |
@@ -237,3 +241,12 @@ výsledky, čísla účtů, IP adresy ani otisky klíčů. Zapisuje ji pouze mcp
 `mcp_connect_requests` má nově `client_name` (zachycen při aktivaci) a `last_used_at` (zapisován
 nejvýše jednou za 5 minut). Retence 90 dní; událost `PARTY_ERASED` aktivitu klienta smaže (kanál
 `party-events-in`, zapíná `OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED`).
+
+## Mandáty k postoupení pohledávky a lhůta pro důkazy (V68–V69)
+
+Návrh uchovává mandát banky, rezervace v pořadí podpisů a odkazy na ověřené doklady.
+Migrace nevkládá mandát ani nezapíná zápis. Pokud čekání na zámek mandátu skončí při vypršení
+lhůty nebo později, PostgreSQL odmítne vložení (SQLSTATE `23514`) i u včasného podpisu.
+Zápis dokladu a posun počtu schválení se vrátí společně. Lhůta se kontroluje při přijetí
+důkazu, nikoliv při potvrzení transakce. Před novým podpisovým procesem zachovejte předchozí
+důkazy a ověřte stav podepsaného dokumentu. Chyba importu neruší podpis u zdroje.

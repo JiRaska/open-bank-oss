@@ -8,7 +8,8 @@ import { useSession } from 'next-auth/react'
 import { ShortId } from '@/components/ui/HumanReference'
 import { principalNameFromToken } from '@/lib/auth/principal'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { statusLabel, stepLabel, subjectLabel } from './registerLabels'
+import { statusLabel, stepLabel, subjectLabel, uncheckedLabel } from './registerLabels'
+import type { UncheckedReturn } from './statutoryReturns'
 
 /**
  * The ids a service may have recorded for the signed-in person: tax-reporting keeps the token
@@ -40,9 +41,9 @@ export function StatusText({ status }: { status: string }) {
   return <span title={status}>{t(label.cs, label.en)}</span>
 }
 
-export function StepText({ kind }: { kind: string }) {
+export function StepText({ kind, detail }: { kind: string; detail?: string | null }) {
   const { t } = useLanguage()
-  const label = stepLabel(kind)
+  const label = stepLabel(kind, detail)
   return <span title={kind}>{t(label.cs, label.en)}</span>
 }
 
@@ -50,4 +51,15 @@ export function SubjectText({ id }: { id: string }) {
   const { t } = useLanguage()
   const label = subjectLabel(id)
   return label.cs === id ? <ShortId value={id} copyLabel={t('Kopírovat ID subjektu', 'Copy entity ID')} /> : <span title={id}>{t(label.cs, label.en)}</span>
+}
+
+/** The returns a deadline check could not judge, grouped by its reason; renders nothing when it judged all. */
+export function UncheckedText({ items }: { items: UncheckedReturn[] }) {
+  const { t } = useLanguage()
+  const reasons = [...new Set(items.map(i => i.reason))]
+  return <>{reasons.map(reason => {
+    const label = uncheckedLabel(reason)
+    const codes = items.filter(i => i.reason === reason).map(i => i.returnCode).join(', ')
+    return <p key={reason}>{t('Nezačaté výkazy nelze zkontrolovat', 'Returns nobody has started cannot be checked')} ({t(label.cs, label.en)}): {codes}.</p>
+  })}</>
 }

@@ -40,6 +40,11 @@ data class PendingApproval(
     /** Bounded, human-readable description of the paused request for the checker; `null` when unbound. */
     val summary: String? = null,
     val makerActorKind: MakerActorKind = MakerActorKind.UNKNOWN,
+    /**
+     * The verified person behind [makerId] ([com.openbank.libs.governance.StaffIdentity.person]);
+     * `null` when the token carried none or the store does not keep it.
+     */
+    val makerPersonId: String? = null,
 )
 
 /**
@@ -55,9 +60,20 @@ data class ApprovalRequestBinding(val fingerprint: String, val summary: String?)
     }
 
     companion object {
-        const val MAX_SUMMARY_LENGTH = 1024
+        /** Ceiling for any store; the store in use may hold less ([ApprovalStore.maxSummaryLength]). */
+        const val MAX_SUMMARY_LENGTH = 8192
     }
 }
+
+/**
+ * What the checker would be shown for [action] is longer than the store can hold. The approval is not
+ * issued: a cut summary would hide part of what the approval binds.
+ */
+class ApprovalSummaryTooLongException(val action: String, val length: Int, val limit: Int) :
+    IllegalStateException(
+        "the request for action '$action' is too long to be shown to an approver in full " +
+            "($length characters, limit $limit); shorten it",
+    )
 
 /**
  * The maker already holds [limit] PENDING approvals for [action]. Bounds how many open records one
@@ -81,6 +97,10 @@ class InvalidApprovalStateException(id: String, expected: ApprovalStatus, actual
     IllegalStateException("approval '$id' must be $expected for this operation, but is $actual")
 
 interface ApprovalStore {
+    /** Longest [ApprovalRequestBinding.summary] this store keeps unchanged. */
+    val maxSummaryLength: Int
+        get() = DEFAULT_MAX_SUMMARY_LENGTH
+
     /**
      * Records a new PENDING approval.
      *
@@ -97,6 +117,22 @@ interface ApprovalStore {
         binding: ApprovalRequestBinding? = null,
         makerActorKind: MakerActorKind = MakerActorKind.UNKNOWN,
     ): PendingApproval
+
+    /**
+     * [create], also recording the verified person behind [makerId]. The default is for a store that
+     * cannot keep a person id: the record then has no [PendingApproval.makerPersonId], which is how a
+     * caller sees that the decision will compare accounts only.
+     */
+    @Suppress("LongParameterList") // the parameters of [create] plus the person
+    suspend fun createByPerson(
+        action: String,
+        resourceId: String?,
+        makerId: String,
+        makerPersonId: String?,
+        ttlSeconds: Long = 86400,
+        binding: ApprovalRequestBinding? = null,
+        makerActorKind: MakerActorKind = MakerActorKind.UNKNOWN,
+    ): PendingApproval = create(action, resourceId, makerId, ttlSeconds, binding, makerActorKind)
 
     suspend fun find(id: String): PendingApproval?
 
@@ -124,6 +160,18 @@ interface ApprovalStore {
     suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval?
 
     /**
+     * [decide], also refusing with [SelfApprovalNotAllowedException] when the approval records a maker
+     * person and it equals [decidedByPersonId]: one person holding two accounts is one pair of eyes.
+     * The account comparison always applies as well. The default is for a store that keeps no person id.
+     */
+    suspend fun decideByPerson(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        approve: Boolean,
+    ): PendingApproval? = decide(id, decidedBy, approve)
+
+    /**
      * One-time consumption: an EXECUTED approval can never be replayed. APPROVED -> EXECUTED is
      * one atomic step, so of N concurrent calls exactly one succeeds.
      *
@@ -131,4 +179,9 @@ interface ApprovalStore {
      *   e.g. a concurrent second consumption attempt on the same approval.
      */
     suspend fun markExecuted(id: String): PendingApproval?
+
+    companion object {
+        /** What a store holds unless it says otherwise; the Postgres stores' summary column width. */
+        const val DEFAULT_MAX_SUMMARY_LENGTH = 1024
+    }
 }

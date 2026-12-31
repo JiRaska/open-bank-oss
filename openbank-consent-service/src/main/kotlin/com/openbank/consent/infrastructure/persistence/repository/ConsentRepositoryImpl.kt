@@ -4,13 +4,11 @@
 
 package com.openbank.consent.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.openbank.consent.application.port.out.ConsentOutboxRepository
 import com.openbank.consent.application.port.out.ConsentRepository
 import com.openbank.consent.domain.model.Consent
+import com.openbank.consent.domain.model.ConsentStatus
 import com.openbank.consent.infrastructure.persistence.entity.ConsentEntity
 import com.openbank.libs.domain.event.DomainEvent
-import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.PanacheRepository
 import io.smallrye.mutiny.Uni
@@ -20,17 +18,15 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 @ApplicationScoped
-class ConsentRepositoryImpl(
-    private val outboxRepository: ConsentOutboxRepository,
-    private val objectMapper: ObjectMapper,
-) : ConsentRepository,
+class ConsentRepositoryImpl(private val writer: ConsentWriter) :
+    ConsentRepository,
     PanacheRepository<ConsentEntity> {
 
     // merge, not persist: the consent aggregate carries an application-assigned @Id, so persist()
     // schedules an INSERT even for an existing row and fails on the PK for every lifecycle
     // transition (activate/reject/revoke). merge is the upsert the transitions need.
     override suspend fun save(consent: Consent): Consent =
-        Panache.withTransaction { mergeConsent(consent) }.awaitSuspending().toDomain()
+        Panache.withTransaction { writer.merge(consent) }.awaitSuspending().toDomain()
 
     // Aggregate state change + outbox row in ONE transaction: the bare persist() inside
     // persistInTransaction joins this @WithTransaction session (transactional outbox, ADR-0126 §D3).
@@ -43,28 +39,24 @@ class ConsentRepositoryImpl(
     ): Consent = Panache.withTransaction {
         // Every merge and every outbox row joins THIS transaction, so the activation and the
         // retirement of the rows it replaces commit together or not at all (#6487).
-        superseded.fold(Uni.createFrom().voidItem()) { chain, (old, oldEvent) ->
-            chain.flatMap {
-                mergeConsent(old).flatMap {
-                    outboxRepository.persistInTransaction(outboxMessage(oldEvent))
-                }
-            }.replaceWithVoid()
-        }.flatMap {
-            mergeConsent(consent).flatMap { merged ->
-                outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(merged)
-            }
-        }
+        writer.retire(superseded).flatMap { writer.mergeWithEvent(consent, event) }
     }.awaitSuspending().toDomain()
 
-    private fun mergeConsent(consent: Consent): Uni<ConsentEntity> =
-        Panache.getSession().flatMap { session -> session.merge(ConsentEntity.fromDomain(consent)) }
-
-    private fun outboxMessage(event: DomainEvent): OutboxMessage = OutboxMessage(
-        aggregateId = event.aggregateId,
-        eventType = event.eventType,
-        payload = objectMapper.writeValueAsString(event),
-        createdAt = event.occurredAt,
-    )
+    override suspend fun saveDecision(
+        decided: Consent,
+        event: DomainEvent,
+        superseded: List<Pair<Consent, DomainEvent>>,
+    ): Consent? = Panache.withTransaction {
+        // The conditional update takes the row lock, so a concurrent transition either commits first
+        // and leaves nothing to update here, or waits for this transaction.
+        writer.moveStatus(decided, ConsentStatus.PENDING_SCA).flatMap { moved ->
+            if (moved) {
+                writer.retire(superseded).flatMap { writer.mergeWithEvent(decided, event) }
+            } else {
+                Uni.createFrom().nullItem<ConsentEntity>()
+            }
+        }
+    }.awaitSuspending()?.toDomain()
 
     override suspend fun findById(id: UUID): Consent? =
         Panache.withSession { find("id", id).firstResult<ConsentEntity>() }.awaitSuspending()?.toDomain()
@@ -94,7 +86,7 @@ class ConsentRepositoryImpl(
                 id,
             ).flatMap { count ->
                 if (count > 0L) {
-                    outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(true)
+                    writer.enqueue(event).replaceWith(true)
                 } else {
                     Uni.createFrom().item(false)
                 }

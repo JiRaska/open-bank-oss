@@ -70,8 +70,8 @@ class MarketingConsentEventConsumer(
             EventRetry.withRetry(log, "marketing consent projection", partyId) {
                 when (node.path("eventType").asText()) {
                     "ConsentGranted" -> {
-                        projectionUseCase.applyGranted(partyId, consentId, occurredAt)
-                        log.infof("Marketing consent GRANTED projected for party %s", partyId)
+                        val applied = projectionUseCase.applyGranted(partyId, consentId, occurredAt)
+                        log.infof("Marketing consent GRANTED for party %s: applied=%s", partyId, applied)
                     }
                     "ConsentRevoked", "ConsentExpired" -> {
                         val applied = projectionUseCase.applyRevokedOrExpired(partyId, consentId, occurredAt)

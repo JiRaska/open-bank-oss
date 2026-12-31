@@ -122,6 +122,15 @@ class DomesticPaymentEntity : PanacheEntity() {
     @Column(name = "initiated_by_party_id")
     var initiatedByPartyId: UUID? = null
 
+    @Column(name = "initiated_by_account", updatable = false)
+    var initiatedByAccount: String? = null
+
+    @Column(name = "initiator_person_id", updatable = false)
+    var initiatorPersonId: String? = null
+
+    @Column(name = "initiated_by_psd2", updatable = false, nullable = false)
+    var initiatedByPsd2: Boolean = false
+
     @Column(name = "request_fingerprint", length = 64)
     var requestFingerprint: String? = null
 

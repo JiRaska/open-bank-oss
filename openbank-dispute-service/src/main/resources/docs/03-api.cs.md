@@ -22,8 +22,12 @@ REST kontrakt je popsán v [`openapi.yaml`](../openapi.yaml) (OpenAPI **3.1.0**,
 | `GET` | `/api/v1/disputes/account/{accountId}` | jakákoli role | Seznam reklamací pro účet |
 | `POST` | `/api/v1/disputes/{id}/evidence` | OPERATOR/ADMIN/SERVICE | Přidat důkaz → `201` |
 | `GET` | `/api/v1/disputes/{id}/evidence` | jakákoli role | Seznam důkazů |
-| `POST` | `/api/v1/disputes/{id}/withdraw?actor=` | OPERATOR/ADMIN/SERVICE | Stáhnout reklamaci |
-| `POST` | `/api/v1/disputes/{id}/escalate?actor=` | OPERATOR/ADMIN/SERVICE | Eskalovat reklamaci |
+| `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Stáhnout reklamaci |
+| `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Eskalovat reklamaci |
+| `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Schválit vrácení, o kterém rozhodla jiná osoba |
+| `POST` | `/api/v1/disputes/{id}/refund/correct` | OPERATOR/ADMIN | Opravit reklamovanou částku a měnu na téže reklamaci |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Zaznamenat vrácení zaplacené pracovníkem |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment/confirm` | OPERATOR/ADMIN | Potvrdit ruční vrácení, které zaznamenala jiná osoba |
 | `GET` | `/api/v1/disputes/{id}/timeline` | jakákoli role | Získat časovou osu reklamace |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Ověřit řetězec hashů důkazů chránící proti manipulaci |
 
@@ -70,7 +74,25 @@ Legacy záznamy smějí tvořit pouze počáteční část řetězce; legacy zá
 { "status": "RESOLVED_CUSTOMER", "resolution": "CHARGEBACK", "chargebackAmount": 129.90, "resolvedBy": "operator-42" }
 ```
 
+Částka v požadavku je kladná, nejvýše se 16 číslicemi před desetinnou čárkou a 4 za ní. Cokoli jiného je `400`, u `.../refund/correct` je to `422`.
+
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Dosažení `RESOLVED_*` nebo `WITHDRAWN` orazítkuje `resolvedAt`.
+
+## Vrácení neautorizované platby
+
+Reklamace typu `UNAUTHORIZED` nese objekt `refund` se zákonnou lhůtou: konec pracovního dne následujícího po oznámení (směrnice 2015/2366, čl. 73).
+
+1. `POST /api/v1/disputes/{id}/resolve` s výsledkem `UPHELD` nebo `PARTIAL` ji převede do `AWAITING_APPROVAL`.
+2. `POST /api/v1/disputes/{id}/refund/approve` provede přihlášená osoba, která o vrácení nerozhodla ani je neopravila, a pošle `refund.revision`, kterou kontrolovala. Stav se změní na `REQUESTED` a transaction-service dostane pokyn vrácení zaúčtovat.
+3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`; jiná osoba to potvrdí přes `.../manual-payment/confirm` s revizí. Pokud se od té revize něco změnilo, obě volání vrátí `409`.
+
+Odmítnutý nárok (`REFUSED`) se špatnou částkou nebo měnou se opraví přes `POST /api/v1/disputes/{id}/refund/correct` na téže reklamaci, takže lhůta dál běží od prvního oznámení. Oprava je nové rozhodnutí a vrací se do kroku 2.
+
+Reklamace typu `UNAUTHORIZED` otevřená dřív, než vracení existovalo, dostane stejný objekt se lhůtou od původního data oznámení. Pokud byl nárok už uznán, je vrácení ve stavu `REFUSED` s důvodem `DECIDED_BEFORE_REFUNDS`, dokud o něm pracovníci nerozhodnou znovu.
+
+`POST /api/v1/disputes` a `GET /api/v1/disputes/account/{accountId}` vracejí zákaznický pohled: bez jmen pracovníků, bez interních důvodů a u vrácení jen `IN_PROGRESS`, `PAID` nebo `NOT_DUE`. Ostatní čtení jsou pro pracovníky.
+
+Znovuotevření, eskalace nebo rozhodnutí ve prospěch obchodníka před krokem 2 ruší předchozí rozhodnutí. Po kroku 2 už reklamaci nelze stáhnout ani změnit. `RESOLVED_CUSTOMER` nelze u tohoto typu nastavit přes `PUT`.
 
 ## Idempotence
 

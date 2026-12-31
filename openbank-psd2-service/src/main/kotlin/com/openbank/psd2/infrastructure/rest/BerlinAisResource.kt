@@ -9,7 +9,6 @@ import com.openbank.psd2.application.port.`in`.AccountInformationUseCase
 import com.openbank.psd2.application.port.`in`.GetAccountsQuery
 import com.openbank.psd2.application.port.`in`.GetBalancesQuery
 import com.openbank.psd2.application.port.`in`.GetTransactionsQuery
-import com.openbank.psd2.domain.model.BookingStatus
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
@@ -21,7 +20,6 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import java.time.LocalDate
 
 /**
  * Berlin Group NextGenPSD2 XS2A 1.3.12 — Account Information (AIS) endpoints (ADR-0090 P1).
@@ -39,11 +37,12 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
     suspend fun getAccounts(
         @HeaderParam("Consent-ID") consentId: String?,
         @HeaderParam("X-Request-ID") xRequestId: String?,
+        @HeaderParam("PSU-IP-Address") psuIpAddress: String?,
         @Context ctx: ContainerRequestContext,
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (consentId.isNullOrBlank()) return missingConsentId()
-        val accounts = ais.getAccounts(GetAccountsQuery(consentId, tppId))
+        val accounts = ais.getAccounts(GetAccountsQuery(consentId, tppId, AisRequestParams.psuPresent(psuIpAddress)))
         return echo(xRequestId).entity(BerlinXs2aMappers.accountList(accounts)).build()
     }
 
@@ -54,12 +53,14 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
         @PathParam("accountId") accountId: String,
         @HeaderParam("Consent-ID") consentId: String?,
         @HeaderParam("X-Request-ID") xRequestId: String?,
+        @HeaderParam("PSU-IP-Address") psuIpAddress: String?,
         @Context ctx: ContainerRequestContext,
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (consentId.isNullOrBlank()) return missingConsentId()
-        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId))
-        return echo(xRequestId).entity(BerlinXs2aMappers.balances(accountId, balances)).build()
+        val psuPresent = AisRequestParams.psuPresent(psuIpAddress)
+        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId, psuPresent))
+        return echo(xRequestId).entity(BerlinXs2aMappers.balances(balances)).build()
     }
 
     @GET
@@ -70,6 +71,7 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
         @PathParam("accountId") accountId: String,
         @HeaderParam("Consent-ID") consentId: String?,
         @HeaderParam("X-Request-ID") xRequestId: String?,
+        @HeaderParam("PSU-IP-Address") psuIpAddress: String?,
         @QueryParam("dateFrom") dateFrom: String?,
         @QueryParam("dateTo") dateTo: String?,
         @QueryParam("bookingStatus") bookingStatus: String?,
@@ -84,11 +86,12 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
                 consentId = consentId,
                 tppId = tppId,
                 accountId = accountId,
-                dateFrom = dateFrom?.let { LocalDate.parse(it) },
-                dateTo = dateTo?.let { LocalDate.parse(it) },
-                bookingStatus = bookingStatus?.let { BookingStatus.valueOf(it.uppercase()) } ?: BookingStatus.BOOKED,
+                dateFrom = AisRequestParams.date("dateFrom", dateFrom),
+                dateTo = AisRequestParams.date("dateTo", dateTo),
+                bookingStatus = AisRequestParams.bookingStatus(bookingStatus),
                 limit = limit ?: 50,
                 afterCursor = afterCursor,
+                psuPresent = AisRequestParams.psuPresent(psuIpAddress),
             ),
         )
         return echo(xRequestId).entity(BerlinXs2aMappers.transactions(accountId, page)).build()

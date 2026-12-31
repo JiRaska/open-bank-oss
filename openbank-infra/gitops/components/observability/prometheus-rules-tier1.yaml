@@ -179,9 +179,11 @@ spec:
         # for that service — quiet, not broken, and check-alert-metric-emitted knows the code.
         - alert: OutboxOldestRowStale
           # The alert OutboxBacklogStuck cannot be: a backlog of 99 rows that are three days
-          # old never crosses `> 100`. Age is measured from created_at of the oldest row that
-          # is eligible RIGHT NOW (a FAILED row waiting on its backoff is not yet eligible), so
-          # a row that is merely scheduled does not page. Re-derived at t = 0 on a cold pod:
+          # old never crosses `> 100`. Age is measured from created_at of the oldest row that is
+          # neither SENT nor DEAD. A claimed row and a row waiting on its backoff both count:
+          # while the broker is down nearly every row is in one of those states. So one row that
+          # keeps failing also pages once it has been undelivered for about 15 minutes, before it
+          # is parked DEAD. Re-derived at t = 0 on a cold pod:
           # AbstractOutboxOldestAgeGauge starts at 0 and is set only from a real query — there
           # is no timestamp sentinel in the path (the WorkflowLivenessStale lesson, #4208).
           expr: openbank_outbox_oldest_age_seconds > 300
@@ -191,8 +193,8 @@ spec:
           annotations:
             # No subject_period: a plain gauge comparison carries no range window, and the
             # alert-window gate rejects a declaration it cannot verify.
-            summary: "Outbox oldest eligible row stale on {{ $labels.service }}"
-            description: "{{ $labels.service }} has had an eligible outbox row older than 5m for >10m — the dispatcher is not draining (ADR-0327 D10). Value: {{ $value | humanizeDuration }}."
+            summary: "Outbox oldest unsent row stale on {{ $labels.service }}"
+            description: "{{ $labels.service }} has had an undelivered outbox row older than 5m for >10m — the dispatcher is not draining, the broker is unavailable, or a row keeps failing (ADR-0327 D10). Value: {{ $value | humanizeDuration }}."
         - alert: OutboxClaimSlow
           # The early signal of the finding-5 plan collapse returning: the kernel's claim over
           # the partial indexes is milliseconds; a Seq Scan + sort over the SENT majority is

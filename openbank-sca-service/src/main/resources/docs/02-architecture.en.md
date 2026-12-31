@@ -28,7 +28,7 @@
 
 ### Domain (`com.openbank.sca.domain.model`)
 Pure Kotlin, no framework. Holds the invariants:
-- `ScaChallenge` — state machine helpers `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`. `fail` only flips to `FAILED` (and records `failedAt`/`failureReason`) once `attemptCount + 1 >= maxAttempts` (default 3); earlier failures stay `PENDING`.
+- `ScaChallenge` — state machine helpers `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`, `deny()`. `deny` (the customer refused on their device) is `FAILED` at once. `fail` only flips to `FAILED` (and records `failedAt`/`failureReason`) once `attemptCount + 1 >= maxAttempts` (default 3); earlier failures stay `PENDING`.
 - `EnrolledDevice`, `DeviceApprovalDecision`, `SignatureAlgorithm` (ES256 / ED25519), `DeviceDecisionType` (APPROVED / DENIED).
 - `ScaChallenge.dynamicLinkingPayload(decision)` — the exact bytes the device must sign (RTS Art. 5 dynamic linking): `id | decision | amount | currency | creditorIban | reference`. Null linking fields collapse to empty segments so login/consent challenges keep a stable format.
 
@@ -84,6 +84,14 @@ nothing. `service-account-openbank-pension` is
 anything except that namespace. A refused attempt answers 403 before the compare-and-consume, so it
 never burns the challenge. `rules.yaml: scoped_sca_consumers` declares the scope, and
 `ConsumerScopesRulesParityTest` holds the code to it. Flyway V17 widens the approval id column.
+
+## Third-party consents and payments (#15016)
+
+`service-account-openbank-psd2` is `Reserved(PSD2)`. It raises and consumes challenges of its
+own namespace and can touch no other: `psd2-consent:<id>` is a `CONSENT_GRANT` whose `reference`
+repeats the id, so the device signature covers it; `psd2-payment:<id>` is an `APPROVAL` that carries
+the amount. A mismatch of id and purpose is refused 403 at initiate, and nobody else may raise or
+spend a `psd2-` challenge.
 
 ## MCP client connect (ADR-0385 D3)
 

@@ -11,6 +11,8 @@ import com.openbank.campaign.application.usecase.BulkRunStore
 import com.openbank.campaign.application.usecase.ClaimedBulkRun
 import com.openbank.campaign.application.usecase.EnrolmentPageOutcome
 import com.openbank.campaign.application.usecase.RecipientAdmissionState
+import com.openbank.libs.gdpr.ErasedParties
+import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.Row
@@ -22,8 +24,18 @@ import java.util.UUID
 @Suppress("TooManyFunctions") // Run, snapshot and recipient writes share one database lease.
 class PgBulkRunStore(private val pool: PgPool) : BulkRunStore {
     private companion object {
-        const val FIRST_PARTY_PARAMETER = 3
+        val APPEND_AUDIENCE = """
+            INSERT INTO campaign_bulk_recipients (run_id, party_id)
+            SELECT CAST(:runId AS uuid), CAST(party AS uuid)
+            FROM unnest(string_to_array(:partyIds, ',')) AS party
+            WHERE EXISTS (
+                SELECT 1 FROM campaign_bulk_runs
+                WHERE id = :runId AND state = 'PREPARING' AND lease_owner = :owner AND lease_until > now()
+            )
+            ON CONFLICT (run_id, party_id) DO NOTHING
+        """.trimIndent()
     }
+
     override suspend fun claimManual(owner: UUID): Boolean = pool.preparedQuery(
         """
         UPDATE campaign_admission_budget
@@ -114,19 +126,17 @@ class PgBulkRunStore(private val pool: PgPool) : BulkRunStore {
 
     override suspend fun appendAudience(claim: ClaimedBulkRun, partyIds: List<UUID>) {
         require(partyIds.size in 1..SegmentPage.MAX_PAGE_SIZE)
-        val values = partyIds.indices.joinToString(", ") { "($${it + FIRST_PARTY_PARAMETER}::uuid)" }
-        val sql = """
-            INSERT INTO campaign_bulk_recipients (run_id, party_id)
-            SELECT $1, value.party_id FROM (VALUES $values) AS value(party_id)
-            WHERE EXISTS (
-                SELECT 1 FROM campaign_bulk_runs
-                WHERE id = $1 AND state = 'PREPARING' AND lease_owner = $2 AND lease_until > now()
-            )
-            ON CONFLICT (run_id, party_id) DO NOTHING
-        """.trimIndent()
-        val args = Tuple.tuple().addValue(claim.run.id).addValue(claim.leaseOwner)
-        partyIds.forEach { args.addValue(it) }
-        pool.preparedQuery(sql).execute(args).awaitSuspending()
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                ErasedParties.erasedAmong(session, partyIds).chain { erased ->
+                    session.createNativeQuery<Any>(APPEND_AUDIENCE)
+                        .setParameter("runId", claim.run.id)
+                        .setParameter("owner", claim.leaseOwner)
+                        .setParameter("partyIds", (partyIds - erased).joinToString(","))
+                        .executeUpdate()
+                }
+            }
+        }.awaitSuspending()
         check(leaseValid(claim)) { "audience snapshot lease was lost" }
     }
 
@@ -186,7 +196,8 @@ class PgBulkRunStore(private val pool: PgPool) : BulkRunStore {
             )
             """.trimIndent(),
         ).execute(Tuple.of(claim.run.id, partyId, state.name, claim.leaseOwner)).awaitSuspending()
-        check(result.rowCount() == 1) { "recipient admission lease was lost" }
+        // With the lease still held, only an erasure removes a row of a running snapshot. There is nothing to record.
+        check(result.rowCount() == 1 || leaseValid(claim)) { "recipient admission lease was lost" }
     }
 
     private suspend fun leaseValid(claim: ClaimedBulkRun): Boolean = pool.preparedQuery(

@@ -409,7 +409,7 @@ tests:
               for_zero_reason: "One admitted request is a security signal even during otherwise quiet periods. Alert on the first evaluation that observes it."
               absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
               summary: "An ADMIN is acting under a legal elevation (WRITE)"
-              description: "1 legal-process request(s) passed elevation admission in the last 5 minutes with WRITE access. Check the reason, ticket, actor and expiry in legal_admin_elevation_log."
+              description: "1 request(s) to legal-process, account-service or balance-service passed elevation admission in the last 5 minutes with WRITE access. Check the reason, ticket, actor, path and expiry in legal_admin_elevation_log."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationinuse"
       - eval_time: 10m
         alertname: LegalAdminElevationInUse
@@ -423,6 +423,42 @@ tests:
     alert_rule_test:
       - eval_time: 8m
         alertname: LegalAdminElevationInUse
+        exp_alerts: []
+
+  - interval: 1m
+    name: "one restricted request fires LegalAdminElevationRestrictedInUse as critical, naming nothing"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_restricted_requests_total{pod="p1"}'
+        values: "0 0 0 0 0 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LegalAdminElevationRestrictedInUse
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LegalAdminElevationRestrictedInUse
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              subject_period: "continuous"
+              for_zero_reason: "A single restricted read under an admin elevation is a security event. Alert on the first evaluation that observes it."
+              absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
+              summary: "Restricted legal access is in use under an admin elevation"
+              description: "A second-person-approved restricted admin elevation was used. Review legal_admin_elevation_log; this alert intentionally carries no case or person details."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationrestrictedinuse"
+      - eval_time: 10m
+        alertname: LegalAdminElevationRestrictedInUse
+        exp_alerts: []
+
+  - interval: 1m
+    name: "no restricted request keeps LegalAdminElevationRestrictedInUse silent"
+    input_series:
+      - series: 'openbank_legal_admin_elevation_restricted_requests_total{pod="p1"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LegalAdminElevationRestrictedInUse
         exp_alerts: []
 
   - interval: 1m

@@ -286,7 +286,7 @@ function EntryDetail({ entry, onChanged, onClose }: { entry: RegisterEntry; onCh
         : timeline.length === 0 ? <p>{t('Bez záznamu.', 'No record.')}</p>
         : <ol>{timeline.map((e, i) => (
           <li key={`${e.kind}-${i}`}>
-            <time dateTime={e.at}>{e.at.replace('T', ' ').slice(0, 19)}</time> · <strong><StepText kind={e.kind} /></strong>
+            <time dateTime={e.at}>{e.at.replace('T', ' ').slice(0, 19)}</time> · <strong><StepText kind={e.kind} detail={e.detail} /></strong>
             {e.actor ? <> · <Actor value={e.actor} /></> : null}{e.detail ? ` · ${e.detail}` : ''}
           </li>))}</ol>}
 

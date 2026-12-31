@@ -117,12 +117,32 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 | --- | --- | --- |
 | A caller assumes another administrator's grant or gains a legal role from browser data | The server binds the database grant to the authenticated human administrator's token subject. Only the server-created identity attribute supplies elevation details to policy. | `AdminElevationHttpTest`, `AdminElevationAttributesTest` |
 | An elevated request proceeds when policy data is absent or invalid | Policy checks the required elevation configuration and validates the granted roles, scope and expiry before admitting application actions. The existing administrator lifecycle authorization covers ending a grant. | Shared and Legal Process OPA policy tests |
+| A READ elevation writes because OPA is advisory | Startup refuses an enabled elevation unless the authorization interceptor enforces decisions. | `AdminElevationBootTest`, `AdminElevationSettingsTest`, `rest_test.rego` |
 | An elevated request proceeds using a stale grant after revocation or expiry | Admission confirms the current grant and records its audit event in the same transaction, serialized with revocation. A failed eligibility check refuses the request before the resource handler. | `AdminElevationStoreTest`, `AdminElevationHttpTest` |
 | An administrator keeps an elevated capability active in production | The feature defaults off. With it on, the service refuses to start unless the deployment label is exactly `sandbox`, and refuses production ISDS configuration. The manifest guard makes any change to the flag, the label or the boot check visible in review. | `AdminElevationBootTest`, `AdminElevationSettingsTest`, `admin-elevation-prod-disabled`, `AdminElevationDisabledHttpTest` |
+| An elevation reaches an action nobody has decided on | Every action is listed as READ, WRITE or excluded. The policy refuses an elevated request for an unlisted one unless the same person may perform it without the elevated roles; the build fails for the same gap. | `rest_test.rego` (`test_elevation_unclassified_action_is_denied`, `test_elevation_own_grant_ignores_the_elevated_role`), `admin-elevation-actions` |
+| An elevated administrator approves a reply they drafted | The service compares the approver with the drafter for every approval, whichever role or elevation either step used. | `ElevatedReplyApprovalHttpTest` |
 | The sandbox manifest directory is reused for another cluster and brings elevation with it | **Not prevented by a technical control.** The flag, the label and approval-off sit in the one shared component, so the boot check is satisfied there too. A comment beside the settings and ADR-0406 D5 require moving or removing them first; the Argo CD application review is the control. | ADR-0406 D5 |
-| An elevated admin, or legal staff without clearance, learns of a tipping-off restricted receipt | Inbox list, detail, originals, extraction, assignment, attestation and reply drafting treat it as missing (404; absent from the list, offsets and audit counts). Who may see one is the rule in ADR-0406 D7. | `RestrictedReceiptHttpTest`, `LegalReplyHttpTest` |
+| An elevated admin, or legal staff without clearance, learns of a tipping-off restricted receipt | A restricted elevation only admits reads of receipts tied exclusively to the approved case. The service checks the whole instrument history, including later links or reclassification. A missing, shared or out-of-scope receipt returns 404 and contributes nothing to pages or counts. Ordinary staff keep the D7 visibility rules. | `RestrictedReceiptHttpTest`, `AdminElevationRestrictedInboxHttpTest`, `LegalReplyHttpTest` |
 | An elevated request refused by `@RolesAllowed` leaves no trace, since that check precedes the audit filter | The authorization-failure event records the attempt after the refusal. Best effort: nothing was served, so a failed write is logged. | `AdminElevationHttpTest` |
 | A rolled-back append or a late redelivery stops the external audit anchor | The sequence is the locked head plus one. audit-service keeps each accepted link, ignores an exact redelivery at any position and refuses a different one (dead-letter alert). | `AdminElevationStoreTest`, audit-service `AdminElevationAnchorIT` |
+| Tipping-off under elevation: an administrator learns of, or reveals, a criminal seizure, an AML-restricted case or an unmatched court notification (ADR-0406 D7) | The stored grant binds one UUID for at most 30 minutes. Legal Process verifies the case for each direct read and derives it for replies, attachments and restriction effects. Neither a court trigger nor a shared receipt proves a unique link. Court notifications, unmatched duties and mailbox-wide run history stay hidden. Filter before pagination, counts and downloads. Both remote routes refuse the scoped grant for Account and Balance. Ordinary elevations still work. | `RestrictedClearanceHttpTest`, `AdminElevationRestrictedInboxHttpTest`, `AdminElevationRestrictedScopeTest`, `AdminElevationHttpTest`, `test_restricted_*` OPA tests, `LegalAdminElevationRestrictedInUse` promtool test |
+| The tipping-off signal leaks through the alert or audit trail itself | The critical alert uses an unlabelled counter and static text. The hash chain includes the approved `scope_case_id` even on lists. `case_id` records only the case in the URL, if present. The access-controlled log holds the path and numeric offset, never the request body or result rows. | `legal_process_alerts_test.yaml`, `AdminElevationRestrictedScopeTest` |
+| The restricted scope re-opens an excluded action that erases or changes data | The scope has one list, for reads. The policy ignores the whole list if an entry is not named as a read, and re-opens only an excluded action. The build fails if an entry is not excluded or is served by anything but GET or HEAD. | `test_restricted_never_reopens_an_excluded_erasure`, `test_restricted_list_reopens_only_excluded_reads`, `admin-elevation-actions` |
+| The second administrator approves tipping-off access without knowing it | A different administrator must confirm both `restricted: true` and the exact `caseId` shown in the pending request. A missing or mismatched acknowledgement returns 409. A legacy grant without a case cannot authorise a read or be approved. | `AdminElevationRestrictedApprovalHttpTest` |
+
+Residual risks of the restricted scope:
+
+- **Mixed versions.** An older replica can interpret a single-case grant as global. End all grants
+  and dispose of pending requests before upgrading. Keep elevation disabled across services until
+  every reader enforces the binding. Keep legacy hash links intact and never invent a scope.
+- **The approver inbox exposes the UUID, reason and ticket to administrators.** A UUID can
+  identify a sensitive matter when combined with other knowledge. Keep names and case details out
+  of free text and restrict access to the inbox and the audit log.
+- **One person with two administrator accounts** can request and approve alone. The check compares
+  token subjects; only account governance prevents it.
+- **A list audit row records the authorised scope and offset, not the result set.** Admission
+  does not prove which items the caller received. A later change to a link can narrow visibility.
 
 ## 3. Known gaps (follow-ups)
 
@@ -155,3 +175,19 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
   personal and a second staff account) defeats it; preventing that is an identity-governance
   control in the realm (one human, one staff identity), not something this service can see.
 - Reconciliation relies on ISDS listing the sent message within the retry delay (10 min).
+
+## 2026-12-18 — Elevation verification for account and balance, approver inbox (ADR-0406 slice 2)
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| Any machine reads who is elevated, or records a use under someone's elevation | `/api/v1/internal/admin-elevations/*` is identity-pinned to service-account-openbank-account and service-account-openbank-balance in code (`ServiceAccountIdentity.isPrincipal`) and OPA (`machine_named`, client id bound). Humans, the elevated admin included, are refused. The live read returns no reason or ticket. | `AdminElevationVerificationHttpTest`, `legal_process_rest_ext_test.rego` |
+| A use is recorded against a spoofed or foreign elevation id | `recordRemoteUse` admits only the id's own subject, live, under the row lock that serialises end and expiry; the chained path is prefixed with the calling service. | `AdminElevationVerificationHttpTest` |
+| The requester approves or rejects their own elevation | Approve and the new reject compare the decider's `sub` to the requester and refuse (409); the table CHECK still forbids `approved_by = subject`. The inbox marks own rows `requestedByCaller` so the UI withholds the controls. | `AdminElevationApprovalHttpTest`, admin-ui `admin-legal-elevation.test.tsx` |
+| An old, forgotten request is approved long after its reason passed | A pending request expires after 60 minutes: absent from the inbox, and refused (409) and closed as `system:expiry` under the row lock on approve or reject. | `AdminElevationStoreTest` |
+| The approver is misled about who is asking, through a re-issued username | The inbox shows the username captured from the verified token together with the `sub`. The username is display only and is never compared. It is staff personal data, visible to ADMIN only, kept with the elevation record. | `AdminElevationApprovalHttpTest` |
+| A rejection is read as a withdrawal in the audit log | It is logged as `REJECTED` with the rejecting admin; the event name is hashed. | `AdminElevationApprovalHttpTest` |
+| Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
+| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |
+
+The sandbox grants ordinary requests without a second approver, so they never reach the inbox there; tests prove that path.
+Restricted requests always wait in it for a second administrator, in the sandbox too, and expire after 60 minutes.

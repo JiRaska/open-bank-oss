@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -19,7 +20,7 @@ import { securityKpiSnapshotReader } from '@/lib/security/kpiSnapshot'
 // in prometheus-rules-security-kpis.yaml.
 //
 // House rules honored here:
-//   * ADR-0056 graceful degradation: ALWAYS HTTP 200. A missing/corrupt snapshot
+//   * ADR-0056 graceful degradation: HTTP 200 for authorized scrapes. A missing/corrupt snapshot
 //     or an unavailable collector means the series is OMITTED, never rendered as
 //     0 — a 0 would read as "no overdue credentials" and silence the very alert
 //     (SecurityKpiSnapshotStale) that exists to catch a dead pipeline. Absence is
@@ -130,7 +131,15 @@ function gaugesFromSnapshot(snapshot: ReturnType<typeof parseSecurityKpis>): Gau
   return out
 }
 
-export async function GET(): Promise<NextResponse> {
+// The ServiceMonitor has its own credential. A browser session cannot authorize a scrape.
+export async function GET(request: Request): Promise<NextResponse> {
+  const token = process.env.SECURITY_KPI_SCRAPE_TOKEN
+  const supplied = Buffer.from(request.headers.get('authorization') ?? '')
+  const expected = Buffer.from(`Bearer ${token}`)
+  if (!token || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return new NextResponse(null, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+  }
+
   let gauges: Gauge[] = []
   const published = await securityKpiSnapshotReader.read()
   if (published.snapshot) {
@@ -160,6 +169,6 @@ export async function GET(): Promise<NextResponse> {
   }
   return new NextResponse(lines.join('\n') + '\n', {
     status: 200,
-    headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' },
+    headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' },
   })
 }

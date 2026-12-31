@@ -325,7 +325,7 @@ class GraphTest(unittest.TestCase):
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(callers), 4 * len(modules))
+        self.assertEqual(len(callers), 4 * len(modules) + 2 * len(graph.LANES))
         for lane in graph.LANES:
             self.assertIn(graph.job_id('openbank-products', lane), callers)
         self.assertEqual(results.verify(['openbank-libs'],
@@ -341,7 +341,11 @@ class GraphTest(unittest.TestCase):
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
         for key, job in jobs.items():
-            if key.startswith(('publish_', 'contract_')):
+            if key.startswith('coverage_plan_'):
+                self.assertEqual(job['permissions'], {'actions': 'read'})
+            elif key.startswith('codecov_'):
+                self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read'})
+            elif key.startswith(('publish_', 'contract_')):
                 self.assertEqual(job['permissions'], {'contents': 'read', 'id-token': 'write'})
             else:
                 self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
@@ -467,7 +471,7 @@ class GraphTest(unittest.TestCase):
         import yaml
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(jobs), 4 * len(modules))
+        self.assertEqual(len(jobs), 4 * len(modules) + 2 * len(graph.LANES))
         for module in modules:
             build = graph.job_id(module, 'other')
             evidence = jobs['publish_' + build]
@@ -482,7 +486,8 @@ class GraphTest(unittest.TestCase):
                 job = jobs[graph.job_id(module, branch)]
                 self.assertIn('!cancelled()', job['if'])
                 self.assertEqual(job['with']['service'], module)
-                self.assertEqual(job['uses'], './' + graph.CALLEES[branch])
+                expected_callee = graph.CALLEES[branch]
+                self.assertEqual(job['uses'], './' + expected_callee)
                 self.assertEqual(job['needs'][:2], ['changes', 'publication-ready'])
                 self.assertLessEqual(len(job['needs']), 4)
                 if branch == 'other':
@@ -548,7 +553,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['compile-provider-pact-test.sh'] = ('build', 'Compile providerPactTest (:${{ inputs.service }})', 'c4aa4401517837eb90861555057d956e4dad709eed91bab280fd0f665061be27', {'SERVICE': '${{ inputs.service }}'})
     BODIES['render-coverage-report.sh'] = ('build', 'Generate Kover XML report', '4b082884e67f8c0dc025e49383f8edb2f7147f944f3d00798b99b3657635bdbd', {'SERVICE': '${{ inputs.service }}'})
-    BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': '${{ vars.GRADLE_CACHE_URL }}', 'H': '${{ inputs.ref }}'})
+    BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': "${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}", 'H': '${{ inputs.ref }}'})
     # ADR-0363: moved out of _service-ci.yml to keep the expanded workflow under GitHub's size cap.
     BODIES['normalize-docker-host.sh'] = ('build', 'Normalize DOCKER_HOST for Testcontainers (#873)', 'cf2a15eb444b685022dee8e51ff33ee6e272deff6c0cf3906ef6bed59896d40d', {})
     BODIES['prewarm-public-images.sh'] = (
@@ -575,6 +580,11 @@ class ThinCalleeTest(unittest.TestCase):
             'PACT_CONSUMER': '${{ inputs.consumer }}',
             'SERVICE': '${{ inputs.service }}',
         },
+    )
+
+    BODIES['prepare-hosted-arm-java.sh'] = (
+        'build', 'Verify the hosted ARM Temurin cache',
+        'a65b51070ae9f630d1a869eb474e87eff008e090ed92a20ccfbdfb0425446681', {},
     )
 
     def test_exact_bodies_and_explicit_environment(self):
@@ -1192,7 +1202,7 @@ sys.exit(int(os.environ['RESULT']))
             'if-no-files-found': 'error', 'retention-days': 30,
         })
         self.assertEqual(codecov['name'], 'Upload coverage to Codecov')
-        self.assertEqual(codecov['if'], "always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success'")
+        self.assertEqual(codecov['if'], "always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success' && inputs.defer-codecov != 'true'")
         self.assertTrue(codecov['continue-on-error'])
         self.assertEqual(codecov['uses'], 'codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5')
         self.assertEqual(codecov['with'], {

@@ -190,15 +190,18 @@ jobs:
           # The COUNT decides whether an issue is opened, and it is derived from the
           # same output the issue body carries — not recomputed, so the two cannot
           # disagree about what was found.
-          due=$(grep -cE '  (due within|due in|ALREADY (PASSED|EXPIRED))' /tmp/horizon.md || true)
-          # Urgent = already passed, or an ISO date on a due line within URGENT_DAYS.
+          # Count each finding once. A clean scan must emit both zeros under pipefail.
           urgent_by="$(date -u -d "+${URGENT_DAYS} days" +%Y-%m-%d)"
-          urgent=$(grep -E '  (due within|due in|ALREADY (PASSED|EXPIRED))' /tmp/horizon.md \
-            | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' \
-            | awk -v u="$urgent_by" '$0 <= u' | wc -l | tr -d ' ')
           {
-            echo "due=$due"
-            echo "urgent=$urgent"
+            awk -v cutoff="$urgent_by" '
+              /  ALREADY (PASSED|EXPIRED)/ { due++; urgent++; next }
+              /  due (within|in) / {
+                due++
+                if (match($0, /[0-9]{4}-[0-9]{2}-[0-9]{2}/) && substr($0, RSTART, RLENGTH) <= cutoff)
+                  urgent++
+              }
+              END { print "due=" due+0; print "urgent=" urgent+0 }
+            ' /tmp/horizon.md
             echo "urgent_days=$URGENT_DAYS"
             echo "warn_days=$WARN_DAYS"
           } >> "$GITHUB_OUTPUT"

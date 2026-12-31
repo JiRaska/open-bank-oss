@@ -11,8 +11,14 @@ import com.openbank.factoring.domain.model.ReceivableStatus
 import java.time.Instant
 import java.time.LocalDate
 
+/** Exposure reads use either the debtor identifier or an independently verified company. */
+interface CompanyExposureQueries {
+    fun debtorUsage(identifiers: List<String>): Map<String, Money>
+    fun company(verified: VerifiedCompany): CompanyUsage
+}
+
 /** Read-only lists for the operator console. Nothing here changes state. */
-interface FactoringOverviewStore {
+interface FactoringOverviewStore : CompanyExposureQueries {
     fun stages(): List<StageTotal>
     fun accountingToWatch(): AccountingWatch
     fun overdue(today: LocalDate): CountedAmount
@@ -39,6 +45,8 @@ data class ReceivableFilter(
     /** Only open funded receivables due before this day. */
     val dueBefore: LocalDate? = null,
     val search: String? = null,
+    val facilityId: String? = null,
+    val debtorIco: String? = null,
 )
 
 data class CountedAmount(val count: Long, val amount: Money)
@@ -50,6 +58,7 @@ data class StageTotal(
     val funded: Money,
 )
 data class AccountingWatch(val failed: Long, val inProgress: Long)
+data class CompanyUsage(val facility: FacilityUsage?, val debtor: DebtorUsage?)
 data class FacilityUsage(val facility: Facility, val used: Money)
 data class DebtorUsage(val limit: DebtorLimit, val used: Money)
 

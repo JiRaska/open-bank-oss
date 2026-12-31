@@ -95,6 +95,19 @@ Symptom: every proxied call returns `{"error":"upstream unavailable"}`.
 
 This is the IDOR guard working as designed: the `accountId` did not resolve to the JWT party. Confirm the account belongs to the calling party in account-service; a 403 is returned (not 404) deliberately, to avoid an existence oracle.
 
+### CustomerEdgeClosedPartyLookupFailing
+
+The edge asks party-service for the status of a caller's party and refuses a closed one. The lookups have failed
+for ten minutes. Requests go on without the check, so customers are not locked out, but a closed party can be
+served until the lookups work again.
+
+1. Check party-service: readiness, restarts, latency of `GET /api/v1/parties/{id}`. The edge gives up after one
+   second, so a slow party-service is enough.
+2. If it is healthy, check the path from the edge: network policy, the edge's service token, and the edge log line
+   `party status could not be read`.
+3. Nothing has to be repaired afterwards. A failed lookup is tried again after 30 seconds, and the alert ends
+   when no lookup has failed for five minutes.
+
 ## Unified notification inbox timeouts
 
 `GET` on the combined notification inbox is bounded by one 10-second aggregate deadline across all of the caller's party feeds. If any feed is slow or fails, or the deadline expires, the response is `502` with `{"code":"NOTIFICATIONS_UNAVAILABLE"}` and no partial inbox is returned; the cause is logged as `Unified notification feed unavailable`. Check notification-service latency first. Concurrency is capped per replica (16 in flight, 128 queued), so a saturated replica can also surface as this 502.
@@ -120,6 +133,8 @@ The onboarding funnel, feedback and credit funnel events now carry a producer-mi
 ## Consumer contract verification
 
 The delegated-payment Pact test checks the authorization request sent to account-service. It constructs the edge with an in-memory payment-session store for the contract run; this is test-only, while the running service uses Redis. Run that contract with `./gradlew :openbank-customer-edge:consumerPactTest --tests '*CustomerEdgeDelegatedPaymentPactConsumerTest*'`.
+
+The edge returns dispute answers unchanged. `CustomerDisputeViewTest` reads the contract that dispute-service publishes and checks that its customer view names no staff and gives no internal reason.
 
 ## Tech stack
 
@@ -222,3 +237,26 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 ## Audit event identity
 
 `EdgeAuditPublisher` mints one UUIDv7 `eventId` per audit event (`Ids.newId()`) and serialises it into the single body sent to `openbank.customer.audit`. audit-service uses a producer `eventId` as the immutable audit entry id (it wins over `ce-id` and over the Kafka topic/partition/offset address), so a broker redelivery or a body-only dead-letter replay lands on the same row instead of appending a duplicate to the append-only store. A `details` entry named `eventId` is ignored; the minted id cannot be overridden by a caller.
+
+## Payee verification switch (#15759)
+
+`PAYEE_VERIFICATION_ENFORCE` (default `false`) and `PAYEE_VERIFICATION_TIMEOUT_MS` (default `4000`). Turn it on only
+after the customer app sends `payeeConfirmation` and signs the returned `scaLinking`: an older app cannot send a SEPA
+payment while it is on. vop-service must count its limit per customer first. Watch the share of
+`outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.
+
+## Raising the minimum app version
+
+The values behind `GET /customer/v1/app/version-policy` are environment variables of the `customer-edge` container in `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. All are optional. `ANDROID` takes the place of `IOS` for the other platform.
+
+| Variable | Value |
+|---|---|
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION` | the lowest supported version, `x.y.z`; unset means no minimum |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | the version in the store, `x.y.z`; information only |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https address of the store page |
+
+Quote the values in YAML. Raise a minimum only when that version is in the store for everybody: customers below it cannot use the app until they update. A minimum needs the latest version of the same platform, so that a mistyped minimum above it is caught. An empty value means the same as no value: no minimum.
+
+A malformed version, a minimum without the latest version or above it, or a store address that is not https stops the new pod at startup. The rollout then does not proceed and the running pods keep the old values. A misspelled variable name is not detected; read the public route after the rollout.
+
+The change takes effect after the merge, the Argo CD sync and the canary rollout, which pauses for five minutes with one new pod beside an old one. Until it ends, the answer depends on the pod. Clients may then keep a cached answer for five more minutes. Lowering or removing a minimum takes the same way. Installed app versions without this check are not affected by it.

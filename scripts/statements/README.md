@@ -5,7 +5,9 @@ search results over the same windows as the #17819 detector. It keeps entries
 sourced from Transaction and makes no service calls or writes. The operator must
 first arrange an authorized, complete historical capture in the owning environment.
 The standard 35-day sweep and its WARN lines are insufficient for this historical
-window. The report never authorizes or applies a backfill.
+window. The report itself never authorizes or applies a backfill; the
+[owner-run apply](#owner-run-apply-17825) below records to the existing endpoint
+under separate owner authority.
 The [partial owner-side extracts](owner-export/README.md) cover the Statement
 registry snapshot, Billing assessed-fee receipt and Interest capitalization receipt.
 
@@ -80,4 +82,78 @@ historical journals without origin. The operator must not infer ownership from a
 description or from the shape of an ID. If any required read is unverified, the
 report withholds all `ready_for_owner_review` classifications. A ready classification
 requires fresh authoritative rechecks and separate approval before an owner takes
-action. It does not generate a write payload or restatement request.
+action. It does not generate a write payload or restatement request; the apply tool
+below builds those payloads from the same capture and classification.
+
+## Owner-run apply (#17825)
+
+`historical_backfill_apply.py` is the apply half. It reuses the report's
+classification and coverage logic and forks none of it, then turns each
+`ready_for_owner_review` finding into the exact
+`POST /api/v1/transactions/record-only` body. Default mode is dry-run: it prints
+every request body with the journal-derived booking and value dates and makes
+zero HTTP calls. Run the dry-run first, privately. `--apply` executes those
+POSTs idempotently against the existing record-only endpoint. It is owner-only:
+the tokens are per-producer service-account credentials and the writes land on
+a deployed transaction-service.
+
+```sh
+python3 scripts/statements/historical_backfill_apply.py capture.json
+python3 scripts/statements/historical_backfill_apply.py capture.json --apply
+python3 -m unittest discover -s .github/scripts/tests -p 'test_historical_backfill_apply.py' -v
+```
+
+Token and target environment (values are never printed):
+`OPENBANK_BACKFILL_TOKEN_INTEREST` and `OPENBANK_BACKFILL_TOKEN_BILLING` hold
+the interest and billing service-account tokens; `OPENBANK_BACKFILL_BASE_URL`
+(or `--base-url`) names the transaction-service base URL. `--private-details`
+adds the plan finding row to each printed request — run only where those values
+can be handled privately. `--timeout-seconds` bounds each request.
+
+The producer is the authenticated client id, never a body field. The recorded
+type follows the producer (interest `INTEREST`, billing `FEE`), matching each
+producer's own record-only outbox dispatcher. Descriptions are reconstructed
+only from producer receipts by the merged plan tool's `producer_description`
+convention — `Fee charge: {feeName}` for billing, `Interest capitalization
+{start} to {end}` for interest. The owner sees the exact description in the
+dry-run before any apply. Booking and value dates are derived by the service
+from the journal, so a backfilled row lands in its own period; the tool never
+calls the ledger and never posts anything but the record-only endpoint.
+
+Idempotency and stop semantics:
+
+| HTTP result | Behavior |
+| --- | --- |
+| 201 | Recorded |
+| 200 | Already recorded (replay of identical facts) |
+| 409 or 422 | Terminal: printed state, remainder aborted |
+| other 4xx | Terminal: auth and validation faults do not retry |
+| 5xx or network | Up to 3 attempts (2s, 4s backoff), then aborted |
+
+A second `--apply` run records nothing: every already-recorded transaction
+replays as 200. Exit codes: 0 completed; 2 capture rejected; 3 apply refused;
+4 terminal HTTP refusal aborted the remainder; 5 retries exhausted.
+
+Before any request is produced, the apply side re-enforces two gates of its
+own, independently of the classification: a COMPLETED transaction id seen
+anywhere in the capture vetoes recording in both modes (nothing is printed as
+a request, the run refuses), and an incomplete-coverage capture refuses
+`--apply` while the dry-run stays readable for inspection, carrying an
+`applyRefused` note. FX legs are excluded — the
+read-time representation fix #19052 covers historical rows, nothing is
+recorded for them. `completed_movement_mismatch_review` findings are excluded
+and stay manual review.
+
+Precondition and hard timing coupling: the apply targets the existing endpoint
+while `openbank.transaction.record-only.require-journal-origin=false`. Check
+the value in gitops AND in the running pod's resolved config before applying.
+The coupling is absolute: once the flag flips true, origin-less historical
+journals are terminally refused with 422 `journal_not_owned` forever, so the
+apply must precede the flip. The flip itself is separately gated (seven quiet
+days of the `RecordOnlyJournalOriginMissing` alert, deployed ledger #17855,
+producers sending origin) and is out of this tool's scope.
+
+Producing the real capture (the owner-export SQL extracts plus service reads),
+executing `--apply` and collecting the close-run evidence are owner-run
+against the deployed environment. They are not part of this repository change
+and CI never exercises them.

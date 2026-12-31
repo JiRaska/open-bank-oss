@@ -1,0 +1,309 @@
+# SPDX-License-Identifier: Apache-2.0
+# Journey alerts: one alert per journey (not per Job), quiet only for the planned scale-down.
+# time() starts at Thu 1970-01-01 00:00 UTC, so eval 2h is inside the night window and 12h outside it.
+rule_files:
+  - prometheus-rules-journey.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "two failed Jobs of one journey are ONE alert; a passing journey is silent"
+    input_series:
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-public-edge-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-public-edge-1"}'
+        values: '42300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-public-edge-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-public-edge-2"}'
+        values: '42900x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-product-catalog-read-1"}'
+        values: '0x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-product-catalog-read-1"}'
+        values: '42900x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-public-edge"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-public-edge"}'
+        values: '0x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-product-catalog-read"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-product-catalog-read"}'
+        values: '0+60x1500'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: JourneyRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              subject_period: 5m
+              summary: "Journey journey-public-edge: a run failed"
+              description: >-
+                A synthetic journey run failed its thresholds against production. One alert per
+                journey, not per Job: it stays firing while runs keep failing. k6 prints which
+                check failed — read the newest failed Job's logs (kubectl -n observability get
+                jobs). JourneyFailing pages if it is sustained, and then inhibits this one.
+                Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 12h
+        alertname: JourneyFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              summary: "Journey journey-public-edge has not succeeded in 15m"
+              description: >-
+                The last successful run of journey-public-edge is more than 15 minutes (three
+                schedule intervals) behind its last scheduled run — the journey's assertions are
+                failing against production, or its pods cannot start. Read the Job logs: k6
+                prints which check failed. Treat as a customer-visible defect until shown
+                otherwise. Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 12h
+        alertname: JourneyStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              summary: "Journey journey-public-edge has not succeeded for an hour"
+              description: >-
+                No successful run of journey-public-edge in the last hour. Either it is failing
+                (see JourneyFailing), it is suspended, or its schedule is not firing. A journey
+                that is not running is not evidence of anything, and looks exactly like a healthy
+                one from every other angle.
+  - interval: 1m
+    name: "night scale-down: journeys whose subject has zero replicas are silent, others still alert"
+    input_series:
+      - series: 'kube_replicaset_spec_replicas{namespace="fx",replicaset="fx-service-abc123"}'
+        values: '0x1500'
+      - series: 'kube_replicaset_spec_replicas{namespace="party",replicaset="party-service-abc123"}'
+        values: '0x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '6300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '6900x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-customer-authentication-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-customer-authentication-1"}'
+        values: '6300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-customer-authentication-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-customer-authentication-2"}'
+        values: '6900x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-public-edge-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-public-edge-1"}'
+        values: '6300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-public-edge-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-public-edge-2"}'
+        values: '6900x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-customer-authentication"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-customer-authentication"}'
+        values: '0x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-public-edge"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-public-edge"}'
+        values: '0x1500'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: JourneyRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              subject_period: 5m
+              summary: "Journey journey-public-edge: a run failed"
+              description: >-
+                A synthetic journey run failed its thresholds against production. One alert per
+                journey, not per Job: it stays firing while runs keep failing. k6 prints which
+                check failed — read the newest failed Job's logs (kubectl -n observability get
+                jobs). JourneyFailing pages if it is sustained, and then inhibits this one.
+                Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 2h
+        alertname: JourneyFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              summary: "Journey journey-public-edge has not succeeded in 15m"
+              description: >-
+                The last successful run of journey-public-edge is more than 15 minutes (three
+                schedule intervals) behind its last scheduled run — the journey's assertions are
+                failing against production, or its pods cannot start. Read the Job logs: k6
+                prints which check failed. Treat as a customer-visible defect until shown
+                otherwise. Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 2h
+        alertname: JourneyStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-public-edge
+            exp_annotations:
+              summary: "Journey journey-public-edge has not succeeded for an hour"
+              description: >-
+                No successful run of journey-public-edge in the last hour. Either it is failing
+                (see JourneyFailing), it is suspended, or its schedule is not firing. A journey
+                that is not running is not evidence of anything, and looks exactly like a healthy
+                one from every other angle.
+  - interval: 1m
+    name: "night outage: replicas desired but the journey fails still alerts"
+    input_series:
+      - series: 'kube_replicaset_spec_replicas{namespace="fx",replicaset="fx-service-abc123"}'
+        values: '1x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '6300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '6900x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0x1500'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: JourneyRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              subject_period: 5m
+              summary: "Journey journey-fx-rates-read: a run failed"
+              description: >-
+                A synthetic journey run failed its thresholds against production. One alert per
+                journey, not per Job: it stays firing while runs keep failing. k6 prints which
+                check failed — read the newest failed Job's logs (kubectl -n observability get
+                jobs). JourneyFailing pages if it is sustained, and then inhibits this one.
+                Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 2h
+        alertname: JourneyFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              summary: "Journey journey-fx-rates-read has not succeeded in 15m"
+              description: >-
+                The last successful run of journey-fx-rates-read is more than 15 minutes (three
+                schedule intervals) behind its last scheduled run — the journey's assertions are
+                failing against production, or its pods cannot start. Read the Job logs: k6
+                prints which check failed. Treat as a customer-visible defect until shown
+                otherwise. Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 2h
+        alertname: JourneyStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              summary: "Journey journey-fx-rates-read has not succeeded for an hour"
+              description: >-
+                No successful run of journey-fx-rates-read in the last hour. Either it is failing
+                (see JourneyFailing), it is suspended, or its schedule is not firing. A journey
+                that is not running is not evidence of anything, and looks exactly like a healthy
+                one from every other angle.
+  - interval: 1m
+    name: "a daytime scale-to-zero is not planned and still alerts"
+    input_series:
+      - series: 'kube_replicaset_spec_replicas{namespace="fx",replicaset="fx-service-abc123"}'
+        values: '0x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-1"}'
+        values: '42300x1500'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '1x1500'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-2"}'
+        values: '42900x1500'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0+60x1500'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="observability",cronjob="journey-fx-rates-read"}'
+        values: '0x1500'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: JourneyRunFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              subject_period: 5m
+              summary: "Journey journey-fx-rates-read: a run failed"
+              description: >-
+                A synthetic journey run failed its thresholds against production. One alert per
+                journey, not per Job: it stays firing while runs keep failing. k6 prints which
+                check failed — read the newest failed Job's logs (kubectl -n observability get
+                jobs). JourneyFailing pages if it is sustained, and then inhibits this one.
+                Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 12h
+        alertname: JourneyFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              summary: "Journey journey-fx-rates-read has not succeeded in 15m"
+              description: >-
+                The last successful run of journey-fx-rates-read is more than 15 minutes (three
+                schedule intervals) behind its last scheduled run — the journey's assertions are
+                failing against production, or its pods cannot start. Read the Job logs: k6
+                prints which check failed. Treat as a customer-visible defect until shown
+                otherwise. Catalog: openbank-libs/governance/journeys.yaml.
+      - eval_time: 12h
+        alertname: JourneyStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              cronjob: journey-fx-rates-read
+            exp_annotations:
+              summary: "Journey journey-fx-rates-read has not succeeded for an hour"
+              description: >-
+                No successful run of journey-fx-rates-read in the last hour. Either it is failing
+                (see JourneyFailing), it is suspended, or its schedule is not firing. A journey
+                that is not running is not evidence of anything, and looks exactly like a healthy
+                one from every other angle.
+  - interval: 1m
+    name: "the run that hit a starting pod at scale-up stays quiet for its whole recency window"
+    input_series:
+      - series: 'kube_replicaset_spec_replicas{namespace="fx",replicaset="fx-service-abc123"}'
+        values: '0x359 1x300'
+      - series: 'kube_job_status_failed{namespace="observability",job_name="journey-fx-rates-read-360"}'
+        values: '_x360 1x300'
+      - series: 'kube_job_status_start_time{namespace="observability",job_name="journey-fx-rates-read-360"}'
+        values: '_x360 21600x300'
+    alert_rule_test:
+      - eval_time: 6h40m
+        alertname: JourneyRunFailed
+        exp_alerts: []
+      - eval_time: 6h59m
+        alertname: JourneyRunFailed
+        exp_alerts: []

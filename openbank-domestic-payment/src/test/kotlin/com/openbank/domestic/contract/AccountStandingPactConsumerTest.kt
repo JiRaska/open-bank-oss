@@ -66,6 +66,7 @@ class AccountStandingPactConsumerTest {
                 o.uuid("id", UUID.fromString(ACCOUNT_ID))
                 o.uuid("partyId", UUID.fromString(OWNER_PARTY_ID))
                 o.`object`("standing") { s -> s.booleanValue("mayDebit", true) }
+                o.stringValue("status", "ACTIVE")
             }.build(),
         )
         .toPact()
@@ -97,6 +98,8 @@ class AccountStandingPactConsumerTest {
         .method("GET")
         .willRespondWith()
         .status(404)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(newJsonBody { o -> o.stringValue("code", "ACCOUNT_NOT_FOUND") }.build())
         .toPact()
 
     /**
@@ -154,7 +157,7 @@ class AccountStandingPactConsumerTest {
             .get(accountPathOnClient(ACCOUNT_ID))
             .then().statusCode(200).extract().asString()
 
-        val lookup = mapper.readValue(body, AccountDto::class.java).toStandingLookup()
+        val lookup = mapper.readValue(body, AccountDto::class.java).toStandingLookup(UUID.fromString(ACCOUNT_ID))
 
         assertThat(lookup)
             .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), mayDebit = true, reason = null))
@@ -176,10 +179,12 @@ class AccountStandingPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountMissingPact")
-    fun `an unknown debtor account answers 404`(mockServer: MockServer) {
-        given().baseUri(mockServer.getUrl()).accept("application/json")
+    fun `an unknown debtor account answers 404 with ACCOUNT_NOT_FOUND`(mockServer: MockServer) {
+        val body = given().baseUri(mockServer.getUrl()).accept("application/json")
             .get(accountPathOnClient(MISSING_ACCOUNT_ID))
-            .then().statusCode(404)
+            .then().statusCode(404).extract().asString()
+
+        assertThat(mapper.readTree(body).path("code").asText()).isEqualTo("ACCOUNT_NOT_FOUND")
     }
 
     @Test

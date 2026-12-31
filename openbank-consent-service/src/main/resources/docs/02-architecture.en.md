@@ -54,19 +54,24 @@ The service follows the OpenBank hexagonal architecture (ADR 0002): a framework-
 
 ## SCA-gated activation flow
 
+psd2-service calls with its own identity and is confined to third-party consents: grantee type `TPP`,
+PSD2 scopes only, any other consent answers as not found. Its activation needs the challenge that
+names the consent (`approvalRequestId = psd2-consent:<id>`); a challenge that names one third-party
+consent activates no other, whoever calls.
+
 Activation is the security-critical transition (ADR 0021 — *no auto-approve*):
 
 ```
 POST /consents/{id}/activate?scaSessionId=S
    → load consent (404 if missing)
-   → reject if already ACTIVE (409)
+   → already ACTIVE with this S: return it; any status but PENDING_SCA: 409
    → ScaChallengeClient.getChallenge(S)        (REST → sca-service)
        · NotFound        → 422 SCA challenge not found
        · other error     → 503 verification unavailable
    → require challenge.partyId == consent.partyId
         AND challenge.purpose == "CONSENT_GRANT"  (else 422 mismatch)
    → require challenge.status == "COMPLETED"       (else 422 not completed)
-   → consent.activate(S); save; publish ConsentGranted
+   → consent.activate(S); save only if the row is still PENDING_SCA (else 409); publish ConsentGranted
 ```
 
 The SCA client is hardened with `@Timeout(2000)`, `@Retry(maxRetries=2)` and `@CircuitBreaker` so a flaky SCA service degrades to a clean 503 rather than a hang.

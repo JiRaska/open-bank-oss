@@ -65,7 +65,9 @@ class AuditResourceProjectionTest {
 
     @Test
     fun `the customer access log projects metadata only, never the chain-hashed payload`(): Unit = runBlocking {
-        coEvery { repo.findByAggregateId("party-1", any()) } returns listOf(entry())
+        val shown = CustomerAccessLogView.CATEGORIES.keys
+        coEvery { repo.findByAggregateId("party-1", any(), shown) } returns
+            listOf(entry(eventType = "CUSTOMER_PAYMENT_INITIATED"))
 
         val rows = rowsOf(resource.getCustomerAccessLog("party-1", 100))
 
@@ -78,23 +80,39 @@ class AuditResourceProjectionTest {
             "occurredAt",
         )
         assertThat(rows.first()["occurredAt"]).isEqualTo("2026-06-01T10:00:00Z")
+        assertThat(rows.first()["eventType"]).isEqualTo("PAYMENT")
+        assertThat(rows.first()["actorType"]).isNull()
+        assertThat(rows.first()["sourceService"]).isEqualTo("openbank")
+    }
+
+    @Test
+    fun `only the listed event types have a category`() {
+        assertThat(CustomerAccessLogView.CATEGORIES.keys).doesNotContain(
+            "KYC_STATUS_CHANGED",
+            "PARTY_PII_REVEALED",
+            "PARTY_FULL_RECORD_EXPORTED",
+            "AccountStatusChanged",
+            "CUSTOMER_PAYMENT_HELD",
+            "CUSTOMER_PAYMENT_REFUSED",
+            "UNKNOWN",
+        )
     }
 
     @Test
     fun `a caller-supplied limit is clamped to the page bounds, in both directions`(): Unit = runBlocking {
-        coEvery { repo.findByAggregateId(any(), any()) } returns emptyList()
+        coEvery { repo.findByAggregateId(any(), any(), any()) } returns emptyList()
 
         resource.getCustomerAccessLog("party-1", 0)
         resource.getCustomerAccessLog("party-1", -5)
         resource.getCustomerAccessLog("party-1", 100_000)
 
-        coVerify(exactly = 2) { repo.findByAggregateId("party-1", 1) }
-        coVerify(exactly = 1) { repo.findByAggregateId("party-1", 500) }
+        coVerify(exactly = 2) { repo.findByAggregateId("party-1", 1, any()) }
+        coVerify(exactly = 1) { repo.findByAggregateId("party-1", 500, any()) }
     }
 
     @Test
     fun `the audit trail and actor trail clamp their limits too`(): Unit = runBlocking {
-        coEvery { repo.findByAggregateId(any(), any()) } returns emptyList()
+        coEvery { repo.findByAggregateId(any(), any(), any()) } returns emptyList()
         coEvery { repo.findByActorId(any(), any(), any()) } returns emptyList()
 
         resource.getAuditTrail("acct-1", 9999)

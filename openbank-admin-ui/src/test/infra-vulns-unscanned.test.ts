@@ -7,12 +7,16 @@
 // "0 vulnerabilities". The tell that this matters is a placeholder that is NOT empty - a stale
 // snapshot with `scannedAt` stripped, or one populated by hand - which used to read as a clean scan.
 
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
 
+const auth = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth }))
+
 import { GET } from '@/app/api/infra/lifecycle/route'
+import { ROLES } from '@/lib/auth/roles'
 
 type View = { vulnScannedAt: string | null; components: { id: string; cve: { scanned: boolean; total: number } }[] }
 
@@ -23,6 +27,7 @@ afterEach(() => {
 })
 
 async function viewWith(vulns: unknown): Promise<View> {
+  auth.mockResolvedValue({ user: { roles: [ROLES.ADMIN] } })
   const dir = mkdtempSync(path.join(tmpdir(), 'infra-vulns-'))
   dirs.push(dir)
   const file = path.join(dir, 'infra-vulns.json')
@@ -34,6 +39,24 @@ async function viewWith(vulns: unknown): Promise<View> {
 }
 
 describe('infra vulnerability view: placeholder vs scan', () => {
+  it('redacts CVE evidence for a demo session that still has system:view', async () => {
+    auth.mockResolvedValue({ user: { roles: [ROLES.VIEWER, ROLES.DEMO] } })
+    const dir = mkdtempSync(path.join(tmpdir(), 'infra-vulns-'))
+    dirs.push(dir)
+    const file = path.join(dir, 'infra-vulns.json')
+    writeFileSync(file, JSON.stringify({
+      schema: 'openbank.infra-vulns/v1',
+      scannedAt: '2026-12-29T00:00:00Z',
+      images: { valkey: { critical: 2, high: 1, medium: 0, low: 0, total: 3, top: [{ id: 'CVE-DEMO' }] } },
+    }))
+    process.env.OPENBANK_INFRA_VULNS = file
+    const res = await GET()
+    expect(res.status).toBe(200)
+    const view = await res.json() as View
+    expect(view.vulnScannedAt).toBeNull()
+    expect(view.components.every(component => component.cve.scanned === false && component.cve.total === 0)).toBe(true)
+  })
+
   it('reads "not scanned" for the shipped placeholder', async () => {
     const view = await viewWith({ schema: 'openbank.infra-vulns/v1', scannedAt: null, images: {} })
     expect(view.vulnScannedAt).toBeNull()

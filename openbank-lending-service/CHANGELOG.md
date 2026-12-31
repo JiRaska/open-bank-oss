@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.58.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.57.0...lending-service-v0.58.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare retention reports for lending and dispute tests ([#20342](https://github.com/JiRaska/open-bank-oss/issues/20342)) ([204d86b](https://github.com/JiRaska/open-bank-oss/commit/204d86b0c455d7d82a54757eca11a30a280a37a1))
+
+## [0.57.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.56.0...lending-service-v0.57.0) (2026-12-28)
+
+
+### Features
+
+* **finrep:** derive F 18.00 and F 19.00 from recorded credit quality ([#20649](https://github.com/JiRaska/open-bank-oss/issues/20649)) ([80fe6c5](https://github.com/JiRaska/open-bank-oss/commit/80fe6c5bcf212d5ec66d6b53078efe0b22fd4e73))
+* **lending:** repay an amount by the loan's pinned allocation order ([#20365](https://github.com/JiRaska/open-bank-oss/issues/20365)) ([4131b71](https://github.com/JiRaska/open-bank-oss/commit/4131b71602a2c3ee4cb703d10c8a7764e7e32f25))
+
+## [0.56.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.3...lending-service-v0.56.0) (2026-12-26)
+
+
+### Features
+
+* **lending:** let party-service ask whether a party has open credit ([#20334](https://github.com/JiRaska/open-bank-oss/issues/20334)) ([e7c2eb3](https://github.com/JiRaska/open-bank-oss/commit/e7c2eb35a6f646c7cdb4007eade45f93ad29a195))
+
+## [0.55.3](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.2...lending-service-v0.55.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **lending:** take the quote party from the verified customer scope ([#20266](https://github.com/JiRaska/open-bank-oss/issues/20266)) ([9351b26](https://github.com/JiRaska/open-bank-oss/commit/9351b26f7c46adfd597b23a143ed5c3e5eaf87f7))
+
 ## [0.55.2](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.1...lending-service-v0.55.2) (2026-12-23)
 
 

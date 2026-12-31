@@ -114,7 +114,8 @@ data class AddDocumentCommand(
     val expiryDate: String?,
 )
 
-data class ErasePartyCommand(val id: UUID)
+/** [survivorId]: the surviving party of a merge, when the caller states that it is to be erased as well. */
+data class ErasePartyCommand(val id: UUID, val survivorId: UUID? = null)
 
 data class SavePayeeCommand(val partyId: UUID, val name: String, val iban: String, val bic: String?)
 
@@ -180,8 +181,11 @@ interface PartyUseCase {
     suspend fun addDocument(cmd: AddDocumentCommand): PartyDocument
     suspend fun listDocuments(partyId: UUID): List<PartyDocument>
 
-    /** GDPR Art. 15 (Right of Access): all party-service-direct PII for the subject (ADR-0118 §6). */
+    /** The complete record for authorised staff (ADR-0118 §6). Never handed to the subject. */
     suspend fun exportPartyData(id: UUID): PartyGdprExport
+
+    /** GDPR Art. 15 (Right of Access): what the subject receives, section by section. */
+    suspend fun exportSubjectData(id: UUID): PartySubjectExport
 
     /**
      * GDPR Art. 20 (Right to Data Portability): the scoped, filtered projection of the Art. 15
@@ -201,7 +205,9 @@ interface PartyUseCase {
      * enabling the onboarding cockpit KPI tiles and per-stage board views (ADR-0068).
      */
     suspend fun listParties(page: Int, size: Int, status: PartyStatus? = null): Map<String, Any>
-    suspend fun eraseParty(cmd: ErasePartyCommand)
+
+    /** Erases every id that merges have tied to this party, and returns them. */
+    suspend fun eraseParty(cmd: ErasePartyCommand): Set<UUID>
 
     /**
      * ADR-0179: retire a duplicate identity into a surviving party. Returns the retired party.

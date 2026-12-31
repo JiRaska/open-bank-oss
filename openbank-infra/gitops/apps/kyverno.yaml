@@ -18,7 +18,7 @@ spec:
   source:
     repoURL: https://kyverno.github.io/kyverno/
     chart: kyverno
-    targetRevision: 3.9.1
+    targetRevision: 3.9.2
     helm:
       valuesObject:
         # Sandbox FinOps: single replica for the background, reports and cleanup
@@ -49,7 +49,16 @@ spec:
                 matchLabels:
                   app.kubernetes.io/component: admission-controller
                   app.kubernetes.io/instance: kyverno
+          initContainer:
+            image:
+              registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+              repository: reg-kyverno/kyvernopre
+              tag: "v1.19.2@sha256:04b1dc149306e7a45491f63ff97d6c330db02ae253a54d276f030b676775fdfd"
           container:
+            image:
+              registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+              repository: reg-kyverno/kyverno
+              tag: "v1.19.2@sha256:964a477122e9d3ca15234da03336ecf0438b0670c4df495400866a6849673222"
             # Image-verify cache (cmd/internal/flag.go, Kyverno 1.19.1): on by
             # default, TTL 60m, --imageVerifyCacheMaxSize 1000. That "size" is a
             # ristretto MaxCost, and since 1.19 an entry carrying attestation
@@ -100,6 +109,10 @@ spec:
                 value: /.sigstore
         backgroundController:
           replicas: 1
+          image:
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: reg-kyverno/background-controller
+            tag: "v1.19.2@sha256:111af8937a08210c6a7f503c51c39fd5da73bfb862eec3108aba486755c7aaef"
           resources:
             requests:
               cpu: 50m
@@ -109,6 +122,10 @@ spec:
               memory: 256Mi
         reportsController:
           replicas: 1
+          image:
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: reg-kyverno/reports-controller
+            tag: "v1.19.2@sha256:39ef2e6d58887888f0fe1b6c3426e2a9ef4cca50329a1be3a38aca9a99bb7683"
           resources:
             requests:
               cpu: 50m
@@ -118,6 +135,10 @@ spec:
               memory: 256Mi
         cleanupController:
           replicas: 1
+          image:
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: reg-kyverno/cleanup-controller
+            tag: "v1.19.2@sha256:d1f63ffe14dffcf8a2e7b6ac4ffd4084bd24e4dd6222d368e68e30879c23c1eb"
         # Chart 3.9.1 (Kyverno 1.19) has no cleanupJobs any more (report cleanup moved
         # into the controllers), and policyReportsCleanup/webhooksCleanup no longer
         # run kubectl: the 1.18 cleanup binary dropped it. The bitnamilegacy/kubectl

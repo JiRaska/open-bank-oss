@@ -2,6 +2,13 @@
 
 All notable changes to this service are documented here.
 
+## [0.8.0](https://github.com/JiRaska/open-bank-oss/compare/referral-service-v0.7.0...referral-service-v0.8.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare loyalty and referral erasure with test-only delivery ([#20344](https://github.com/JiRaska/open-bank-oss/issues/20344)) ([f4cc64f](https://github.com/JiRaska/open-bank-oss/commit/f4cc64f13a36b70f7f2badf440d14831cb8992c1))
+
 ## [0.7.0](https://github.com/JiRaska/open-bank-oss/compare/referral-service-v0.6.0...referral-service-v0.7.0) (2026-10-16)
 
 

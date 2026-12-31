@@ -15,6 +15,7 @@ import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 
 /**
  * One journal the ledger backfill would post (#10746). [reference] is EXACTLY the reference the live
@@ -75,7 +76,7 @@ data class BackfillPlan(
  *
  *  - `loan:<id>:disbursement`               DISBURSEMENT          ([LendingService.disburse])
  *  - `loan:<id>:inst:<n>:accrual`           INTEREST_ACCRUAL      (accrual pass, interest_accrued rows)
- *  - `loan:<id>:inst:<n>:principal`         PRINCIPAL_REPAYMENT   (recordRepayment, paid rows)
+ *  - `loan:<id>:inst:<n>:principal`         PRINCIPAL_REPAYMENT   (repayment, paid rows)
  *  - `loan:<id>:inst:<n>:interest`          INTEREST_SETTLEMENT when the row was accrued, else INTEREST
  *  - `loan:<id>:provisioning:<period>`      PROVISIONING, the signed ECL delta vs the prior period
  *
@@ -85,10 +86,14 @@ data class BackfillPlan(
  * exists). Backfilling it would create customer balances that no customer ever received.
  *
  * Shapes the live flow reaches only through other postings (reschedule forgiveness/capitalisation,
- * write-off, termination, allowance release) are NOT reconstructed: such a loan is reported as
+ * write-off, termination, allowance release, a repayment with a receipt) are NOT reconstructed: such a loan is reported as
  * unsupported and the whole plan is refused, rather than approximated.
  */
 object LedgerBackfillPlanner {
+
+    /** A receipt's split was posted under its own references; the ones above would book it twice. */
+    private const val REPAID_LIVE =
+        "the loan has a repayment receipt: its postings are live and carry the receipt's references"
 
     /** Statuses whose only ledger history is the five leg kinds above. */
     private val SUPPORTED = setOf(LoanStatus.ACTIVE)
@@ -97,9 +102,10 @@ object LedgerBackfillPlanner {
         cutoverDate: LocalDate,
         book: List<Triple<Loan, List<LoanInstallment>, List<LoanProvisioningRecord>>>,
         zone: ZoneId,
+        repaidLive: Set<UUID> = emptySet(),
     ): BackfillPlan {
         val loans = book.sortedBy { it.first.id.value }.map { (loan, schedule, provisioning) ->
-            planLoan(loan, schedule, provisioning, zone)
+            planLoan(loan, schedule, provisioning, zone, loan.id.value in repaidLive)
         }
         val tieOut = loans.filter { it.unsupportedReason == null }
             .groupBy { it.currency }
@@ -120,12 +126,13 @@ object LedgerBackfillPlanner {
         schedule: List<LoanInstallment>,
         provisioning: List<LoanProvisioningRecord>,
         zone: ZoneId,
+        repaidLive: Boolean = false,
     ): LoanBackfillPlan {
         val id = loan.id.value
         val ccy = loan.principal.currency.code
         val rows = schedule.sortedBy { it.number }
-        val unpaid = rows.filterNot { it.paid }.sumOf { it.principal.amount }
-        val unsupported = unsupportedReason(loan, rows)
+        val unpaid = rows.filterNot { it.paid }.sumOf { it.outstandingPrincipal().amount }
+        val unsupported = if (repaidLive) REPAID_LIVE else unsupportedReason(loan, rows)
         if (unsupported != null) {
             return LoanBackfillPlan(id.toString(), ccy, loan.status.name, emptyList(), unpaid, unsupported)
         }
@@ -181,6 +188,10 @@ object LedgerBackfillPlanner {
     }
 
     private fun java.time.OffsetDateTime.dateIn(zone: ZoneId): LocalDate = atZoneSameInstant(zone).toLocalDate()
+
+    /** Whether two plans of one loan book the same legs, whatever day they are booked into. */
+    fun sameLegs(a: LoanBackfillPlan, b: LoanBackfillPlan): Boolean =
+        hash(LocalDate.EPOCH, listOf(a)) == hash(LocalDate.EPOCH, listOf(b))
 
     /** Binds an approval to the exact legs and cut-over; any change in lending's book changes it. */
     fun hash(cutoverDate: LocalDate, loans: List<LoanBackfillPlan>): String {

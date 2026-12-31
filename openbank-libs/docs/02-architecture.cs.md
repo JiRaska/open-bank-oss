@@ -36,8 +36,8 @@ Sdílené knihovny a služby používají Quarkus **3.40.1.1 LTS** ze stejného 
 
 `AuthorizeInterceptor` (`openbank-libs-runtime`, ADR-0155) pozdrží operaci, kterou OPA označí `four_eyes_required`, vrátí 202 s `approvalId` a schválení naváže na otisk přesného požadavku (endpoint + argumenty, #11675). Ke schválení ukládá i čitelné `summary` pro schvalovatele.
 
-- **Výchozí chování:** služba bez vlastního rendereru dostane obecné shrnutí — akci, endpoint, resource a argumenty s redigovanými poli podobnými přihlašovacím údajům (`password`, `token`, `pin` …), s odstraněnými řídicími znaky a zkrácené na 1024 znaků.
-- **`ApprovalSummaryRenderer` (volitelné):** služba může dodat CDI bean s `suspend fun render(action, resourceId, arguments): String?`. Interceptor mu předá tytéž obchodní argumenty, které pokrývá otisk požadavku, a jeho výstup (opět zploštěný a zkrácený) nahradí obecné shrnutí. Volá se při každém navázání požadavku (i při opakování s `X-Approval-Id`), uloží se ale jen při vytvoření schválení — schvalovatel tedy čte shrnutí toho, co bylo navázáno, nikdy znovu odvozené. `null` ponechá obecné shrnutí pro akce, které renderer nepokrývá.
+- **Výchozí chování:** služba bez vlastního rendereru dostane obecné shrnutí — akci, endpoint, resource a argumenty s redigovanými poli podobnými přihlašovacím údajům (`password`, `token`, `pin` …), s odstraněnými řídicími znaky. Nikdy se nezkracuje: požadavek, jehož shrnutí přesáhne limit úložiště (8192 znaků v Redis, 1024 v úložištích nad Postgres), se odmítne (422).
+- **`ApprovalSummaryRenderer` (volitelné):** služba může dodat CDI bean s `suspend fun render(action, resourceId, arguments): String?`. Interceptor mu předá tytéž obchodní argumenty, které pokrývá otisk požadavku, a jeho výstup (zploštěný a se stejným limitem) nahradí obecné shrnutí. Volá se při každém navázání požadavku (i při opakování s `X-Approval-Id`), uloží se ale jen při vytvoření schválení — schvalovatel tedy čte shrnutí toho, co bylo navázáno, nikdy znovu odvozené. `null` ponechá obecné shrnutí pro akce, které renderer nepokrývá.
 - **Selhání:** výjimka z rendereru volání odmítne (503, `PolicyDecisionException`) — schválení se nevydá s chybějícím shrnutím ani s obecným výpisem argumentů, který renderer nahrazuje.
 - **Shrnutí je informativní:** o shodě opakovaného požadavku rozhoduje pouze otisk, nikdy text shrnutí.
 - **Osobní údaje:** shrnutí vidí operátoři, takže v něm smí být jen to, co schvalovatel potřebuje k rozpoznání cíle. Účty a IBAN maskujte (např. poslední 4 znaky), klíče nikdy nevypisujte (stačí krátký otisk SHA-256), žádná tajemství, hodnoty od volajícího ověřte podle očekávaného tvaru, jinak je nevypisujte. Příklad: `ScaApprovalSummaryRenderer` v sca-service.
@@ -51,6 +51,26 @@ Sdílené knihovny a služby používají Quarkus **3.40.1.1 LTS** ze stejného 
 ## Producenti zapínaní při buildu
 
 `RedisApprovalStoreProducer` (`ApprovalStore` pro čtyři oči, zapíná `openbank.approval.store: redis`) a `OpaPolicyDecisionPointProducer` (PDP pro OPA sidecar, zapíná `openbank.authz.opa-pdp-producer.enabled: true`) jsou podmíněné `@IfBuildProperty` a bez vlastnosti vypnuté. Ani jeden není `@DefaultBean`: služba, která je zapne a zároveň si ponechá vlastního producenta, neprojde `quarkusBuild` kvůli nejednoznačné závislosti. Na přítomnosti beanu záleží, protože `AuthorizeInterceptor` zapíná čtyři oči, jakmile `ApprovalStore` existuje.
+
+## Dočasné povýšení do právních rolí (ADR-0406)
+
+Augmentor identity v Legal Process připojí povýšení uložené v databázi k bezpečnostní identitě na straně serveru. `AuthorizeInterceptor` předá do OPA id povýšení, konec platnosti, role a režim přístupu. Sdílená politika tyto atributy ověří a přístup s povýšením omezí na nastavené role a akce. Povýšení READ omezuje jen to, co samo přidává: akce s názvem `.read`, `.list` nebo `.search`, kterou tatáž osoba smí i bez povýšených rolí, zůstává povolená. Account a Balance vlastní záznam nemají. Každé běžné povýšení si ověřují u Legal Process a nechávají tam zapsat každé použití.
+
+Při omezeném povýšení (ADR-0406 D7) předává `AuthorizeInterceptor` z ověřeného záznamu
+příznak omezení, souhlas druhého administrátora, čas udělení a `admin_elevation_restricted_case_id`.
+Žadatel uvádí v poli `caseId` UUID jednoho spisu. Schvalovatel musí potvrdit `restricted: true`
+a přesně toto UUID. Politika ověřuje vazbu na spis, schválení a lhůtu nejvýše 30 minut.
+Služba Legal Process pak povolí jen čtení schváleného spisu. Před stránkováním, započtením
+výsledků nebo stažením přílohy musí prokázat, že daná položka patří výhradně k tomuto spisu.
+Doručenky společné více spisům nebo bez vazby, soudní oznámení a nespárované povinnosti
+zůstanou skryté. Samotný podnět soudu k prokázání vazby nestačí. Pravidla běžných rolí se nemění.
+
+Řetězec auditních záznamů zahrnuje `scope_case_id` i u seznamu. Samostatné `case_id` pochází
+výhradně z URL. Služby Account a Balance při povýšení pro jeden spis neobdrží rozsah ani role.
+Interní operace `live` i `uses` odmítnou povýšení vázané na spis. Před aktualizací ukončete
+stávající povýšení a vyřiďte čekající žádosti. Ponechte funkci vypnutou, dokud vazbu na jeden
+spis nevynucují všechny komponenty, které oprávnění čtou. Starší replika by mohla zpřístupnit
+všechny spisy. Staré omezené povýšení bez vazby na spis neposkytuje žádný přístup.
 
 ## Volitelný backend úložiště objektů
 

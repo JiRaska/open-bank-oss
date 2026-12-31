@@ -55,7 +55,7 @@ class PartyAmlProfileRepositoryImpl(
         event: PartyEvent,
     ): PartyAmlProfile {
         val row = profile.toEntity()
-        Panache.withTransaction {
+        storeForParty(profile.partyId) {
             // Demote first and flush: the partial unique index allows one current row per party,
             // and a concurrent declaration that loses the race fails here rather than stacking.
             update("isCurrent = false where partyId = ?1 and isCurrent = true", profile.partyId)

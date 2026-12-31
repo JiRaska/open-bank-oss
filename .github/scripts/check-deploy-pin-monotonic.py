@@ -84,9 +84,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import itertools
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -232,18 +234,25 @@ def ancestry_local(root: str, old: str, new: str) -> str | None:
     for sha in (old, new):
         if git(root, "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode != 0:
             return None
-    if git(root, "merge-base", "--is-ancestor", old, new, check=False).returncode == 0:
-        return OK
-    if git(root, "merge-base", "--is-ancestor", new, old, check=False).returncode == 0:
-        return DOWNGRADE
-    # A NEGATIVE answer is only evidence in a complete history. In a shallow checkout (the gates run
-    # at fetch-depth 1 plus a few targeted fetches) both commits can be present as objects while the
-    # path between them is cut at the shallow boundary, so `--is-ancestor` answers "no" in BOTH
-    # directions for a plain forward move — which used to be reported as DIVERGED (#16696:
-    # ec4e56af -> 19698b6d, a forward move on main). Unproven is not diverged: defer to the API.
-    if is_shallow(root):
-        return None
-    return DIVERGED
+    # A POSITIVE answer is proof in any checkout. A NEGATIVE one is evidence only in a complete history.
+    # In a shallow checkout (the gates run at fetch-depth 1 plus a few targeted fetches) both commits can
+    # be present as objects while the path between them is cut at the shallow boundary, so
+    # `--is-ancestor` answers "no" in BOTH directions for a plain forward move — which used to be
+    # reported as DIVERGED (#16696: ec4e56af -> 19698b6d, a forward move on main).
+    # Completeness is therefore read on BOTH sides of the answers it vouches for: another gate of the
+    # shard may complete this shared checkout at any moment, or cut it with a `--depth=1` fetch. A check
+    # made only afterwards vouched for answers given while the history was still cut (#20654, #20656). If
+    # it was cut on either side, ask once more: the history may be complete by now. Still cut is not
+    # diverged: defer to the API.
+    for _attempt in range(2):
+        complete = not is_shallow(root)
+        if git(root, "merge-base", "--is-ancestor", old, new, check=False).returncode == 0:
+            return OK
+        if git(root, "merge-base", "--is-ancestor", new, old, check=False).returncode == 0:
+            return DOWNGRADE
+        if complete and not is_shallow(root):
+            return DIVERGED
+    return None
 
 
 def is_shallow(root: str) -> bool:
@@ -837,6 +846,88 @@ def self_test() -> int:
         check("full history: true divergence is DIVERGED", ancestry_local(root, c2, side) == DIVERGED)
         check("shallow, unproven ancestry is NOT reported as DIVERGED locally", ancestry_local(shallow, c2, c3) is None,
               str(ancestry_local(shallow, c2, c3)))
+        # #20654, #20656: gates of one shard share a checkout, and deploy-pin-branch-contract unshallows it.
+        # When that lands after a negative ancestry answer but before the completeness check, the "no" of a
+        # cut history used to be confirmed by the now complete one: a forward move reported as DIVERGED.
+        # Real git, history completed right before the Nth git call, for every N the check can make; and the
+        # opposite race, a complete history cut there by another gate's `fetch --depth=1`.
+        subprocess.run(["git", "-C", shallow, "fetch", "-q", "--depth=1", "origin", side], check=True,
+                       capture_output=True, env=env)
+        real_git = git
+
+        def interfere_before(clone: str, nth: int, calls: list[str], command: tuple[str, ...]) -> Callable:
+            """`git`, but another process runs `command` in `clone` right before this process's nth call."""
+            def wrapped(where: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+                calls.append(args[0])
+                if len(calls) == nth:
+                    subprocess.run(["git", "-C", clone, *command], check=True, capture_output=True, env=env)
+                return real_git(where, *args, check=check)
+            return wrapped
+
+        full = os.path.join(root, "full")
+        subprocess.run(["git", "clone", "-q", f"file://{root}", full], check=True, capture_output=True, env=env)
+        check("full fixture is complete", not is_shallow(full))
+        unshallow = ("fetch", "-q", "--unshallow", "origin", "main", side)
+        for (race, start, command), (label, old, new, truth) in itertools.product(
+                (("completed", shallow, unshallow), ("cut", full, None)),
+                (("forward", c2, c3, OK), ("rollback", c3, c1, DOWNGRADE), ("divergence", c2, side, DIVERGED))):
+            # A cut must hit the commit whose ancestry the answer walks: the newer one of a linear pair.
+            command = command or ("fetch", "-q", "--depth=1", "origin", old if label == "rollback" else new)
+            proven = 0
+            for nth in range(1, 13):
+                clone = os.path.join(root, f"race-{race}-{label}-{nth}")
+                shutil.copytree(start, clone, symlinks=True)
+                calls: list[str] = []
+                with patch.dict(globals(), {"git": interfere_before(clone, nth, calls, command)}):
+                    seen = ancestry_local(clone, old, new)
+                # None = "not proven here", which the compare API then decides; any other answer must be true.
+                check(f"history {race} before git call {nth}: {label} is never misjudged", seen in (truth, None),
+                      f"{seen} after {calls}")
+                proven += seen == truth
+                shutil.rmtree(clone)
+                if len(calls) < nth:
+                    break   # the check ended before call nth: every interleaving has been tried
+            else:
+                check(f"every interleaving of the {race} {label} case was tried", False, "more git calls than expected")
+            check(f"{label}: a history {race} during the check still gives a proven answer", proven > 0)
+
+        # The same race through the whole gate: exit 0 for the forward move, 1 for the real rollback, and 1
+        # with NOT_EVALUATED when the history cannot be completed and the compare API does not answer.
+        for label, new, completes, want_rc, want_text in (
+                ("forward move", c3, True, 0, "all forward"),
+                ("rollback", c1, True, 1, "is DOWNGRADE"),
+                ("history that cannot be completed", c3, False, 1, "NOT_EVALUATED")):
+            pr(new[:8])
+            clone = os.path.join(root, "race-gate")
+            subprocess.run(["git", "clone", "-q", "--depth=2", "--branch", "pr", f"file://{root}", clone],
+                           check=True, capture_output=True, env=env)
+            for sha in (c1, c2, c3):
+                subprocess.run(["git", "-C", clone, "fetch", "-q", "--depth=1", "origin", sha], check=True,
+                               capture_output=True, env=env)
+            done: list[str] = []
+            asked: list[str] = []
+
+            def racing(where: str, *args: str, check: bool = True, clone: str = clone,
+                       completes: bool = completes, done: list[str] = done, asked: list[str] = asked) -> subprocess.CompletedProcess:
+                # Complete the history between the last negative ancestry answer and the next completeness check.
+                if completes and not done and args[0] == "rev-parse" and "--is-shallow-repository" in args and asked:
+                    subprocess.run(["git", "-C", clone, "fetch", "-q", "--unshallow", "origin", "main"],
+                                   check=True, capture_output=True, env=env)
+                    done.append("completed")
+                if args[0] == "merge-base":
+                    asked.append(args[2])
+                return real_git(where, *args, check=check)
+
+            buf = io.StringIO()
+            with patch.dict(globals(), {"git": racing, "ancestry_api": lambda _r, _o, _n: UNKNOWN,
+                                        "hydrate_main_history": lambda *_a: False}), contextlib.redirect_stdout(buf):
+                rc = gate(root=clone, live_pins=lambda path, clone=clone: full_pins_at(clone, base, path),
+                          live_tree=lambda clone=clone: tree_pins(clone, base), live_main_sha=base)
+            check(f"whole gate, {label}: rc {want_rc}", rc == want_rc and want_text in buf.getvalue()
+                  and "is DIVERGED" not in buf.getvalue(), f"rc={rc} {buf.getvalue()}")
+            check(f"whole gate, {label}: the race really was staged", bool(done) == completes)
+            shutil.rmtree(clone)
+
         api_calls: list[tuple[str, str]] = []
 
         def api_says(status: str) -> Callable[[str, str, str], str]:

@@ -9,6 +9,7 @@ import com.openbank.libs.persistence.outbox.OutboxTableShape
 import com.openbank.swift.application.port.out.SwiftOutboxMessage
 import com.openbank.swift.application.port.out.SwiftOutboxRepository
 import com.openbank.swift.infrastructure.persistence.entity.SwiftOutboxEntity
+import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -24,7 +25,7 @@ import java.time.Clock
  * the message row and its outbox row in one commit (#8353).
  */
 @ApplicationScoped
-class SwiftOutboxRepositoryImpl(clock: Clock) :
+class SwiftOutboxRepositoryImpl(clock: Clock, private val customerNotice: CustomerNoticeSwitch) :
     AbstractPanacheOutboxRepository<SwiftOutboxEntity>(
         OutboxTableShape("swift_outbox"),
         SwiftOutboxEntity::class.java,
@@ -37,8 +38,25 @@ class SwiftOutboxRepositoryImpl(clock: Clock) :
         persist(message.toEntity()).awaitSuspending()
     }
 
+    override suspend fun countDead(): Long = Panache.withSession {
+        count("status = ?1", OutboxStatus.DEAD.name)
+    }.awaitSuspending()
+
     fun persistWithinCurrentTransaction(message: SwiftOutboxMessage): Uni<SwiftOutboxEntity> =
         persist(message.toEntity())
+
+    /**
+     * The status event and, if there is one, the customer notice, in the caller's transaction. The one
+     * place that writes a notice, and only while the switch is on.
+     */
+    fun persistRows(outbox: SwiftOutboxMessage, notice: SwiftOutboxMessage?): Uni<Void> =
+        persistWithinCurrentTransaction(outbox).chain { _ ->
+            if (notice != null && customerNotice.enabled) {
+                persistWithinCurrentTransaction(notice).replaceWithVoid()
+            } else {
+                Uni.createFrom().voidItem()
+            }
+        }
 
     private fun SwiftOutboxMessage.toEntity() = SwiftOutboxEntity().also {
         it.eventId = eventId

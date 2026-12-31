@@ -131,7 +131,17 @@ Several upstreams scope only by `accountId` (the party header is advisory there)
 - `CustomerHoldingsResource` (`/holdings/{holdingId}`) — wealth-service acts on a holding id alone, so the edge reads the holding and confirms `ownerPartyId == resolved party` before every read, revaluation or withdrawal. A non-owned, unknown or malformed id returns **404** for all three, so the answer is the same and reveals nothing; only the canonical UUID goes upstream. The valuation source is set by the edge (`CUSTOMER_DECLARED`), never read from the body.
 - Payment debtor id is parsed with Jackson (last-wins, matching the upstream) to close a double-key IDOR bypass; `cursor` is URL-encoded so it cannot inject extra query params.
 
-**Known limitation:** `getChallenge` is not ownership-checked at the edge (opaque challenge id, no sensitive data beyond status/method/expires) — tracked in the threat model. Full OPA-sidecar enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
+### A merged party
+
+`PartyMergeResolver` reads from party-service whether the party in the token was merged and uses the surviving party on every route. Per replica, a merge is kept for an hour, "not merged" for five minutes and a failed read for thirty seconds. When party-service does not answer, a merge that an earlier read established is still followed; without one the party in the token is used. If two reads in a row fail, the one that got further in a chain of merges counts. Parallel requests of one party share one lookup, and each read gives up after two seconds.
+
+### A closed party
+
+`ClosedPartyFilter` runs on every route and refuses a caller whose party is `CLOSED` with 403 `SERVICE_NOT_AVAILABLE`. Passkey enrolment, sign-in and session refresh carry no customer token, so they ask `ClosedPartyGuard` themselves before they hand out a session. Only ending a session stays possible. A merge is followed first, also from a duplicate that was closed after the merge, so the surviving party decides. A closed company cannot be acted for under `X-Acting-For`. Any status other than `CLOSED` passes, and so does a caller without a party record.
+
+The lookup gives up after one second. When it fails, the request goes on and `openbank_edge_closed_party_lookup_failed_total` grows; `CustomerEdgeClosedPartyLookupFailing` fires after ten minutes. `CLOSED` is cached for good, any other status for five minutes per replica.
+
+A customer reads only their own SCA challenge; any other id answers `404`. **Known limitation:** full OPA-sidecar enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
 
 ## Principles
 
@@ -143,7 +153,7 @@ Several upstreams scope only by `accountId` (the party header is advisory there)
 
 ## Delegated card actions ask for the action's own capability (ADR-0375 D7)
 
-A shared card is reached through `mayControlCard(id, party, capability)`: the holder and the account
+A shared card is reached through `cardAccess(id, party, capability)`: the holder and the account
 owner pass outright, anyone else needs an ACTIVE delegation grant carrying **that action's**
 capability. Which capability each action asks for is the whole control, and it used to be the same
 one for everything:

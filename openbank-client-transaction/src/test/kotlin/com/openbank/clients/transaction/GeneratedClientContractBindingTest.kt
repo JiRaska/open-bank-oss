@@ -43,6 +43,7 @@ class GeneratedClientContractBindingTest {
     fun `generated operations resolve to the literal provider routes`() {
         assertThat(route("initiateTransaction")).isEqualTo("POST /api/v1/transactions")
         assertThat(route("listTransactions")).isEqualTo("GET /api/v1/transactions")
+        assertThat(route("searchTransactions")).isEqualTo("GET /api/v1/transactions/search")
         assertThat(route("reverseTransaction")).isEqualTo("POST /api/v1/transactions/{transactionId}/reverse")
         assertThat(route("getTransaction")).isEqualTo("GET /api/v1/transactions/{transactionId}")
     }

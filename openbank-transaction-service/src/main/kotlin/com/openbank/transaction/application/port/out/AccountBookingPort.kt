@@ -10,6 +10,9 @@ import java.util.UUID
 interface AccountBookingPort {
     suspend fun context(accountId: UUID, synthetic: Boolean, currency: CurrencyCode): BookingContext?
 
+    /** The party that owns the account. An account that cannot be read, or names no owner, is unavailable. */
+    suspend fun ownerOf(accountId: UUID, synthetic: Boolean): UUID
+
     /**
      * Refuses a credit when account-service says the target may not be credited (#19363).
      * A missing or unreadable standing is unavailable, not a permanent refusal.

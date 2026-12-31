@@ -515,10 +515,26 @@ spec:
             absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
             summary: "An ADMIN is acting under a legal elevation ({{ $labels.access }})"
             description: >-
-              {{ $value }} legal-process request(s) passed elevation admission in the last
-              5 minutes with {{ $labels.access }} access. Check the reason, ticket, actor and
-              expiry in legal_admin_elevation_log.
+              {{ $value }} request(s) to legal-process, account-service or balance-service passed
+              elevation admission in the last 5 minutes with {{ $labels.access }} access. Check the
+              reason, ticket, actor, path and expiry in legal_admin_elevation_log.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationinuse"
+
+        # ADR-0406 D7: a restricted (tipping-off) scope in use pages as CRITICAL. The counter has no
+        # labels and the summary and description are static: a page must never name the case, the
+        # subject or the person, because the page itself would then be the tipping-off.
+        - alert: LegalAdminElevationRestrictedInUse
+          expr: sum(increase(openbank_legal_admin_elevation_restricted_requests_total[5m])) > 0
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            subject_period: continuous
+            for_zero_reason: "A single restricted read under an admin elevation is a security event. Alert on the first evaluation that observes it."
+            absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
+            summary: "Restricted legal access is in use under an admin elevation"
+            description: "A second-person-approved restricted admin elevation was used. Review legal_admin_elevation_log; this alert intentionally carries no case or person details."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationrestrictedinuse"
 
         - alert: LegalAdminElevationAnchorVerificationFailed
           expr: max by (outcome) (openbank_legal_admin_elevation_anchor_verification_status{outcome=~"integrity_failure|unavailable"}) == 1
