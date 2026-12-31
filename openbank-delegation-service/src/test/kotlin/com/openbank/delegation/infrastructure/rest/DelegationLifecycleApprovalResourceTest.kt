@@ -20,12 +20,11 @@ class DelegationLifecycleApprovalResourceTest {
     private val commands: DelegationLifecycleApprovalUseCase = mockk()
     private val operator = Principal { "checker" }
 
-    private fun resource(enabled: Boolean) =
-        DelegationLifecycleApprovalResource(commands, mockk(), enabled).apply {
-            identity = mockk {
-                every { principal } returns operator
-            }
+    private fun resource(enabled: Boolean) = DelegationLifecycleApprovalResource(commands, mockk(), enabled).apply {
+        identity = mockk {
+            every { principal } returns operator
         }
+    }
 
     @Test
     fun `emergency stop leaves capabilities readable and stops both writes`() {
