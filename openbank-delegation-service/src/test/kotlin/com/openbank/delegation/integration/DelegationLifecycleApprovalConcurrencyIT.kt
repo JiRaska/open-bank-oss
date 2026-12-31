@@ -8,9 +8,10 @@ import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
-import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.ClaimType
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import io.restassured.http.ContentType
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
@@ -24,12 +25,6 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class LifecycleApprovalEnabledProfile : QuarkusTestProfile {
-    override fun getConfigOverrides(): Map<String, String> = mapOf(
-        "openbank.delegation.lifecycle-approvals.mutations-enabled" to "true",
-    )
-}
-
 /**
  * Real-Postgres proof for the lifecycle approval execution boundary.
  *
@@ -38,8 +33,16 @@ class LifecycleApprovalEnabledProfile : QuarkusTestProfile {
  * one transaction. Legacy proposal rows without an observed revision remain fail-closed.
  */
 @QuarkusTest
-@TestProfile(LifecycleApprovalEnabledProfile::class)
 @TestSecurity(user = "checker", roles = ["ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "azp", value = "openbank-admin-ui"),
+        Claim(key = "sub", value = "checker"),
+        Claim(key = "preferred_username", value = "checker"),
+        Claim(key = "person_id", value = "staff-checker"),
+        Claim(key = "amr", value = "[\"pwd\",\"otp\"]", type = ClaimType.JSON_ARRAY),
+    ],
+)
 @QuarkusTestResource(DelegationLifecycleApprovalConcurrencyIT.InMemoryKafkaResource::class)
 @QuarkusTestResource(PostgresTestResource::class)
 class DelegationLifecycleApprovalConcurrencyIT {
@@ -70,12 +73,17 @@ class DelegationLifecycleApprovalConcurrencyIT {
                 """.trimIndent(),
             )
             .post(url)
+        val unbound = RestAssured.given().contentType(ContentType.JSON)
+            .body("""{"approve":true,"reason":"checked"}""").post(url)
+        assertThat(unbound.statusCode).isEqualTo(HTTP_CONFLICT)
         assertThat(vote("different", 0).statusCode).isEqualTo(HTTP_CONFLICT)
         assertThat(vote("maker", 1).statusCode).isEqualTo(HTTP_CONFLICT)
         assertThat(text("select state from delegation_lifecycle_approvals where id = ?", seeded.approvalId))
             .isEqualTo("PROPOSED")
         val accepted = vote("maker", 0)
         assertThat(accepted.statusCode).isEqualTo(HTTP_OK)
+        assertThat(accepted.jsonPath().getBoolean("makerVerified")).isTrue()
+        assertThat(accepted.body.asString()).doesNotContain("staff-checker", "staff-maker")
         assertThat(accepted.jsonPath().getString("decidedBy")).isEqualTo("checker")
         assertThat(accepted.jsonPath().getString("state")).isEqualTo("EXECUTED")
         assertThat(vote("maker", 1).statusCode).isEqualTo(HTTP_CONFLICT)
@@ -139,7 +147,15 @@ class DelegationLifecycleApprovalConcurrencyIT {
             .isEqualTo("PROPOSED")
     }
 
-    private fun seedApproval(maker: String): Seeded {
+    @Test
+    fun `another account of the checker cannot supply an independent decision`() {
+        val seeded = seedApproval("checker-alias", "staff-checker")
+        assertThat(decide(seeded.approvalId, approve = true, reason = "reviewed")).isEqualTo(HTTP_FORBIDDEN)
+        assertThat(text("select state from delegation_lifecycle_approvals where id = ?", seeded.approvalId))
+            .isEqualTo("PROPOSED")
+    }
+
+    private fun seedApproval(maker: String, person: String = "staff-maker"): Seeded {
         val grantId = seedGrant()
         val approvalId = UUID.randomUUID()
         jdbc().use { connection ->
@@ -147,14 +163,15 @@ class DelegationLifecycleApprovalConcurrencyIT {
                 """
                 insert into delegation_lifecycle_approvals
                     (id, delegation_id, operation, requested_reason, request_key,
-                     proposed_by, proposed_at, expected_lifecycle_revision, state)
-                values (?, ?, 'SUSPEND', 'fraud signal reviewed', ?, ?, now(), 0, 'PROPOSED')
+                     proposed_by, maker_person, proposed_at, expected_lifecycle_revision, state)
+                values (?, ?, 'SUSPEND', 'fraud signal reviewed', ?, ?, ?, now(), 0, 'PROPOSED')
                 """.trimIndent(),
             ).use { statement ->
                 statement.setObject(1, approvalId)
                 statement.setObject(2, grantId)
                 statement.setString(3, "it-$approvalId")
                 statement.setString(4, maker)
+                statement.setString(5, person)
                 statement.executeUpdate()
             }
         }
@@ -201,7 +218,12 @@ class DelegationLifecycleApprovalConcurrencyIT {
 
     private fun decide(approvalId: UUID, approve: Boolean, reason: String): Int = RestAssured.given()
         .contentType(ContentType.JSON)
-        .body("""{"approve":$approve,"reason":"$reason"}""")
+        .body(
+            """
+            {"approve":$approve,"reason":"$reason",
+             "reviewed":{"proposedBy":"maker","expectedLifecycleRevision":0}}
+            """.trimIndent(),
+        )
         .post("/api/v1/delegations/approvals/$approvalId/decision")
         .statusCode
 

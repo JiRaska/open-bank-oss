@@ -43,7 +43,7 @@ class DelegationLifecycleApprovalConflict(message: String) : RuntimeException(me
 /**
  * Durable maker-checker workflow for bank-side delegation lifecycle actions.
  *
- * The mutation REST edge is default-off. Proposal and decision evidence are durable and
+ * Proposal and decision evidence are durable and
  * idempotent. Execution verifies the proposal's observed lifecycle revision while the grant is
  * locked, then hands a transition plus its event to the repository's single transaction.
  */
@@ -67,11 +67,12 @@ class DelegationLifecycleApprovalService(
 
     override suspend fun propose(command: ProposeDelegationLifecycleCommand): DelegationLifecycleApproval {
         val actor = command.proposedBy.trim()
+        require(command.makerPerson.isNotBlank()) { "Verified proposer required" }
         val requestKey = command.requestKey.trim()
         val reason = command.reason.trim()
         val action = DelegationLifecycleAction(command.delegationId, command.operation, reason)
         approvals.findByRequestKey(requestKey)?.let { existing ->
-            requireSameProposal(existing, action, actor, requestKey)
+            requireSameProposal(existing, action, actor, requestKey, command.makerPerson)
             return existing
         }
         val grant = delegations.findById(command.delegationId)
@@ -83,6 +84,7 @@ class DelegationLifecycleApprovalService(
             action = action,
             requestKey = requestKey,
             proposedBy = actor,
+            makerPerson = command.makerPerson,
             proposedAt = clock.instant(),
             expectedLifecycleRevision = grant.lifecycleRevision,
         )
@@ -91,7 +93,7 @@ class DelegationLifecycleApprovalService(
 
             is LifecycleApprovalCreateOutcome.Replayed -> {
                 val existing = outcome.approval
-                requireSameProposal(existing, candidate.action, candidate.proposedBy, candidate.requestKey)
+                requireSameProposal(existing, action, actor, requestKey, command.makerPerson)
                 existing
             }
         }
@@ -109,7 +111,7 @@ class DelegationLifecycleApprovalService(
         val at = clock.instant()
 
         return approvals.decideAtomically(command.approvalId) { approval, lockedGrant ->
-            if (checker == approval.proposedBy) {
+            if (checker.equals(approval.proposedBy, ignoreCase = true)) {
                 throw SelfApprovalNotAllowedException(approval.proposedBy)
             }
             checkReview(command, approval)
@@ -138,7 +140,7 @@ class DelegationLifecycleApprovalService(
                     requireActionCanStart(approval.action, grant)
                     val executedAt = clock.instant()
                     val transitioned = transition(approval.action, grant, executedAt)
-                    val executed = approval.withProposal(
+                    val executed = approval.copy(checkerPerson = command.checkerPerson).withProposal(
                         approval.toProposal().approve(checker, at, reason).markExecuted(executedAt),
                     )
                     LifecycleApprovalDecision.Executed(
@@ -147,7 +149,8 @@ class DelegationLifecycleApprovalService(
                         lifecycleEvent(approval.action, transitioned, executedAt),
                     )
                 } else {
-                    val rejected = approval.withProposal(approval.toProposal().reject(checker, at, reason))
+                    val rejected = approval.copy(checkerPerson = command.checkerPerson)
+                        .withProposal(approval.toProposal().reject(checker, at, reason))
                     LifecycleApprovalDecision.Rejected(rejected)
                 }
             }
@@ -165,8 +168,9 @@ class DelegationLifecycleApprovalService(
         action: DelegationLifecycleAction,
         proposedBy: String,
         requestKey: String,
+        makerPerson: String,
     ) {
-        if (existing.action != action || existing.proposedBy != proposedBy) {
+        if (existing.action != action || existing.proposedBy != proposedBy || existing.makerPerson != makerPerson) {
             throw DelegationLifecycleApprovalConflict(
                 "X-Request-ID '$requestKey' already belongs to another lifecycle proposal",
             )
@@ -287,11 +291,16 @@ private fun mcpLifecycleEvent(
 
 // Bind both a first vote and a replay to the inspected row under the service lock.
 private fun checkReview(command: DecideDelegationLifecycleCommand, approval: DelegationLifecycleApproval) {
-    command.reviewed?.let { evidence ->
-        if (evidence.proposedBy != approval.proposedBy ||
-            evidence.expectedLifecycleRevision != approval.expectedLifecycleRevision
-        ) {
-            throw DelegationLifecycleApprovalConflict("The reviewed lifecycle evidence no longer matches")
-        }
+    val maker = approval.makerPerson?.takeIf { it.isNotBlank() }
+        ?: throw DelegationLifecycleApprovalConflict("Unverified legacy proposal requires a new review")
+    if (command.checkerPerson.isBlank() || maker.equals(command.checkerPerson, ignoreCase = true)) {
+        throw SelfApprovalNotAllowedException(approval.proposedBy)
+    }
+    val evidence = command.reviewed
+    val sameChecker = approval.state == ProposalState.PROPOSED || command.checkerPerson == approval.checkerPerson
+    val matches = evidence != null && evidence.proposedBy == approval.proposedBy &&
+        evidence.expectedLifecycleRevision == approval.expectedLifecycleRevision
+    if (!matches || !sameChecker) {
+        throw DelegationLifecycleApprovalConflict("The reviewed lifecycle evidence no longer matches")
     }
 }
