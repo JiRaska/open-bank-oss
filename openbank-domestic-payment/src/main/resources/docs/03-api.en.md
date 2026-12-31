@@ -264,12 +264,3 @@ only from the verified customer-edge workload; anyone else gets 403. It is store
 (immutable, V24 trigger), included in the idempotency fingerprint, and published on the created and
 status-changed events, so disputes and fraud can see that a connected assistant's approved proposal
 originated the payment. Identifiers only: no payee, amount or reference is duplicated.
-
-## Staff proposals
-
-[Unsigned proposal and independent disposition](operator-proposals.en.md) documents the isolated maker and checker endpoints.
-
-The native status checker uses `GET /api/v1/domestic-payments/approvals/{id}/review` to inspect the pending bound transition.
-An independent staff member sends a PATCH decision to that same path with its exact action, creation timestamp and fingerprint.
-The domain service checks a live, complete and immutable request. The original maker must retry the status change through
-the ordinary domain gates. The unsigned staff-order queue above has no execution transition.
