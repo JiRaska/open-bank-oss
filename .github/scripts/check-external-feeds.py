@@ -394,6 +394,7 @@ NOT_PROBED = [
     ("https://glitchtip.open-bank.tech", "our own GlitchTip ingress"),
     ("https://langfuse.open-bank.tech", "our own Langfuse ingress"),
     ("https://pact.open-bank.tech", "our own Pact Broker ingress"),
+    ("https://mobsf.open-bank.tech", "our own MobSF ingress (release scanner API and SSO UI); SAML entry point and OIDC redirect, not a feed"),
     ("https://posture-sandbox.open-bank.tech", "our own sandbox report site; admin-ui only compares its origin and never fetches it"),
     ("https://status.open-bank.tech", "our own public status page and API, covered by dedicated blackbox probes"),
 ]
