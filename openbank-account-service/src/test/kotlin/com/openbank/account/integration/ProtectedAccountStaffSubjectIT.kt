@@ -231,6 +231,14 @@ class ProtectedAccountStaffSubjectIT {
         ).forEach { statement ->
             assertThatThrownBy { db.sql(statement, id) }.describedAs(statement).hasMessageContaining("_sub")
         }
+        // Nor the username that first took a step which was taken again.
+        listOf(
+            "UPDATE protected_account_requests SET court_notice_superseded_recorded_by = 'legal-maker' WHERE id = ?",
+            "UPDATE protected_account_requests SET redesignation_superseded_requested_by = 'r', " +
+                "redesignation_confirmed_by = 'r' WHERE id = ?",
+        ).forEach { statement ->
+            assertThatThrownBy { db.sql(statement, id) }.describedAs(statement).hasMessageContaining("superseded")
+        }
 
         // What an older replica writes: the username alone.
         val withdrawing = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "intake-w")

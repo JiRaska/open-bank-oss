@@ -254,6 +254,22 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
+    fun `who first recorded a notice stays excluded after someone else records it again`() {
+        val legacy = open("2026-11-30", notice()).copy(subjects = StaffSubjects())
+        val again = legacy.receiveCourtNotice(notice().copy(recordedBy = "intake-new"), by("intake-new"), cz)
+        assertThat(again.courtNotice?.recordedBy).isEqualTo("intake-new")
+
+        assertThatThrownBy { again.proposeOpening(by("intake-c")) }.isInstanceOf(SameMakerCheckerException::class.java)
+        assertThatThrownBy { again.requestWithdrawal(by("intake-c"), "r", "d", at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        val proposed = again.proposeOpening(by("officer-a"))
+        assertThatThrownBy { proposed.approveOpening(by("intake-c"), true, evidenceVersion) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        assertThat(proposed.approveOpening(by("approver-b"), true, evidenceVersion).status)
+            .isEqualTo(ProtectedAccountRequestStatus.OPENING)
+    }
+
+    @Test
     fun `a renamed recorder can still verify the notice, which keeps the name it was recorded under`() {
         val original = notice(verification = NoticeVerification.UNVERIFIED)
         val verified = original.copy(recordedBy = "intake-new", verification = NoticeVerification.VERIFIED)

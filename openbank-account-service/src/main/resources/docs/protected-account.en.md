@@ -79,6 +79,9 @@ A step recorded before migration V50 has no `sub`. A decision that rests on it i
 | Approval of an interrupted opening | An approver rejects it. The request returns to READY; the notice is recorded again if its recorder has no `sub`, then a new proposal and approval follow. An account already opened for the request is kept: the new approval completes on it, and the request cannot be withdrawn. |
 | Approval of a completed opening | Nothing to do: the account stays established. Only repeating the approval call answers 422. |
 
+Whoever recorded the notice or issued the call first stays excluded, by username, from proposing,
+approving, withdrawing or confirming.
+
 The same applies to an officer whose username changed since the previous re-designation cycle: the
 first call of the next cycle is stored without a `sub`. Send the same call once more before the
 designation is recorded.

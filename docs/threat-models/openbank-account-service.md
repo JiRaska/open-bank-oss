@@ -1751,7 +1751,7 @@ grants, so there only the `sub` counts. A token without a `sub` changes nothing 
 trigger clears a `sub` when only the username beside it changed (an older replica during the rollout).
 **R:** a step recorded before V50 has no `sub` and is not backfilled. A decision that rests on it is refused;
 rejecting, declining or recording the same facts again leads on. Recording the same
-facts again may name a second person; the first username stays in the event already sent. An interrupted
+facts again may name a second person; the first one is kept and stays excluded by username (domain and CHECK). An interrupted
 opening whose approver has no `sub` is rejected back to READY, proposed and approved afresh; an account
 it already opened stays with the request, which then cannot be withdrawn. During a rolling update, and after a rollback, a replica on the earlier version still compares
 usernames only. **I:** the `sub` is in no API response,

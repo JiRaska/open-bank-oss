@@ -108,7 +108,10 @@ data class ProtectedAccountRequest(
             return copy(courtNotice = notice.copy(recordedBy = checkNotNull(courtNotice).recordedBy))
         }
         if (recorderIdentified(notice)) {
-            return copy(courtNotice = notice, subjects = recorded)
+            return copy(
+                courtNotice = notice,
+                subjects = recorded.copy(supersededNoticeRecorder = courtNotice?.recordedBy),
+            )
         }
         check(status == ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE) {
             "court notice already recorded for protected-account request $id"
@@ -147,7 +150,7 @@ data class ProtectedAccountRequest(
             "protected-account request $id cannot be proposed from $status"
         }
         check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
-        requireOther(by, listOf(noticeStep("the maker recorded the court notice")), completes = true)
+        requireOther(by, noticeSteps("the maker recorded the court notice"), completes = true)
         return copy(
             status = ProtectedAccountRequestStatus.PENDING_APPROVAL,
             proposedBy = by.username,
@@ -303,6 +306,7 @@ data class ProtectedAccountRequest(
             redesignationRequester = by.subject,
             designationRecorder = null,
             redesignationConfirmer = null,
+            supersededRedesignationRequester = null,
         )
         val unnamed = redesignation?.takeIf {
             it.status == RedesignationStatus.REQUESTED &&
@@ -310,7 +314,12 @@ data class ProtectedAccountRequest(
                 it.letterReference == letterReference &&
                 it.requestedOn == requestedOn
         }
-        if (unnamed != null) return copy(redesignation = unnamed.copy(requestedBy = by.username), subjects = called)
+        if (unnamed != null) {
+            return copy(
+                redesignation = unnamed.copy(requestedBy = by.username),
+                subjects = called.copy(supersededRedesignationRequester = unnamed.requestedBy),
+            )
+        }
         check(redesignation?.open != true) { "protected-account request $id already has an open re-designation" }
         return copy(
             subjects = called,
@@ -482,19 +491,19 @@ private fun ProtectedAccountRequest.requireOther(actor: StaffActor, steps: List<
     }
 }
 
-private fun ProtectedAccountRequest.noticeStep(why: String) =
-    EarlierStep(courtNotice?.recordedBy, subjects.noticeRecorder, why)
+private fun ProtectedAccountRequest.noticeSteps(why: String) = listOf(
+    EarlierStep(courtNotice?.recordedBy, subjects.noticeRecorder, why),
+    EarlierStep(subjects.supersededNoticeRecorder, null, why, superseded = true),
+)
 
 private fun ProtectedAccountRequest.openingSteps() = listOf(
     EarlierStep(proposedBy, subjects.proposer, "the approver proposed the opening"),
-    noticeStep("the approver recorded the court notice"),
-)
+) + noticeSteps("the approver recorded the court notice")
 
 private fun ProtectedAccountRequest.withdrawalSteps(pending: WithdrawalRequest? = null) = listOf(
     EarlierStep(pending?.by, subjects.withdrawalRequester, "the confirmer recorded the withdrawal"),
     EarlierStep(proposedBy, subjects.proposer, "the proposer cannot withdraw the request"),
-    noticeStep("the court-notice recorder cannot withdraw the request"),
-)
+) + noticeSteps("the court-notice recorder cannot withdraw the request")
 
 private fun ProtectedAccountRequest.redesignationSteps(cycle: Redesignation) = listOf(
     EarlierStep(
@@ -506,6 +515,12 @@ private fun ProtectedAccountRequest.redesignationSteps(cycle: Redesignation) = l
         cycle.requestedBy,
         subjects.redesignationRequester,
         "the confirmer issued the re-designation call",
+    ),
+    EarlierStep(
+        subjects.supersededRedesignationRequester,
+        null,
+        "the confirmer issued the re-designation call",
+        superseded = true,
     ),
 )
 

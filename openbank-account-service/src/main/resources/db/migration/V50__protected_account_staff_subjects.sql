@@ -7,6 +7,8 @@
 -- refuses to complete a decision that rests on such a step. Ways on: reject the proposal (also in
 -- status OPENING when the approver has no `sub`), decline the withdrawal or reject the designation,
 -- then take the step again; record the same court notice, or the same re-designation call, again.
+-- Who recorded that notice or issued that call first is kept in the *_superseded_* columns and stays
+-- excluded by username.
 --
 -- Rollback: additive only. Return to the earlier image with
 -- QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true (set in a rollout of its own before this migration
@@ -23,6 +25,15 @@ ALTER TABLE protected_account_requests
     ADD COLUMN redesignation_requested_by_sub VARCHAR(255),
     ADD COLUMN redesignation_designated_by_sub VARCHAR(255),
     ADD COLUMN redesignation_confirmed_by_sub VARCHAR(255),
+    ADD COLUMN court_notice_superseded_recorded_by VARCHAR(255),
+    ADD COLUMN redesignation_superseded_requested_by VARCHAR(255),
+    ADD CONSTRAINT chk_protected_account_superseded_recorder CHECK (
+        proposed_by <> court_notice_superseded_recorded_by
+        AND approved_by <> court_notice_superseded_recorded_by
+        AND withdrawal_requested_by <> court_notice_superseded_recorded_by
+        AND withdrawal_confirmed_by <> court_notice_superseded_recorded_by),
+    ADD CONSTRAINT chk_protected_account_superseded_caller CHECK (
+        redesignation_confirmed_by <> redesignation_superseded_requested_by),
     -- The same pairs as the username checks of V39 and V44. A NULL side passes: the application, not
     -- the table, refuses a decision that rests on an unidentified step.
     ADD CONSTRAINT chk_protected_account_maker_sub CHECK (proposed_by_sub <> court_notice_recorded_by_sub),

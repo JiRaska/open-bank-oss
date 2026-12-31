@@ -234,6 +234,13 @@ class ProtectedAccountRequestEntity {
     @Column(name = "redesignation_confirmed_by_sub")
     var redesignationConfirmedBySub: String? = null
 
+    // Usernames of who first took a step that was taken again for want of a `sub`.
+    @Column(name = "court_notice_superseded_recorded_by")
+    var noticeSupersededRecordedBy: String? = null
+
+    @Column(name = "redesignation_superseded_requested_by")
+    var redesignationSupersededRequestedBy: String? = null
+
     @Version
     @Column(name = "version", nullable = false)
     var version: Long = 0
@@ -303,6 +310,8 @@ class ProtectedAccountRequestEntity {
         redesignationRequester = redesignationRequestedBySub,
         designationRecorder = redesignationDesignatedBySub,
         redesignationConfirmer = redesignationConfirmedBySub,
+        supersededNoticeRecorder = noticeSupersededRecordedBy,
+        supersededRedesignationRequester = redesignationSupersededRequestedBy,
     )
 
     private fun redesignationToDomain(status: RedesignationStatus): Redesignation {
@@ -371,6 +380,8 @@ class ProtectedAccountRequestEntity {
         redesignationRequestedBySub = s.redesignationRequester
         redesignationDesignatedBySub = s.designationRecorder
         redesignationConfirmedBySub = s.redesignationConfirmer
+        noticeSupersededRecordedBy = s.supersededNoticeRecorder
+        redesignationSupersededRequestedBy = s.supersededRedesignationRequester
     }
 
     /** Copy every mutable fact of [d] onto this (possibly managed) entity; the version is untouched. */

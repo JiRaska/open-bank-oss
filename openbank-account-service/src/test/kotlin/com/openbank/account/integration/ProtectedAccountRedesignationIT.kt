@@ -96,6 +96,7 @@ class ProtectedAccountRedesignationIT {
 
         assertThat(stored("redesignation_requested_by_sub")).isEqualTo("legal-rd")
         assertThat(stored("redesignation_requested_by")).isEqualTo("legal-rd")
+        assertThat(stored("redesignation_superseded_requested_by")).isEqualTo("legal-former")
         assertThat(stored("redesignation_due_by")).isEqualTo(due)
         call("LTR-1").statusCode(422)
     }

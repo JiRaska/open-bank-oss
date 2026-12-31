@@ -192,8 +192,10 @@ class ProtectedAccountRedesignationTest {
         val named = open.requestRedesignation(by("officer-e"), "LTR-1", calledOn, later, at)
         assertThat(named.redesignation?.requestedBy).isEqualTo("officer-e")
         assertThat(named.redesignation?.dueBy).isEqualTo(deadline.dueBy)
-        val done = named.recordDesignation(newSource, by("intake-c"), "SIGNED-7", at)
-            .confirmRedesignation(by("approver-d"), on, at)
-        assertThat(done.enforcedAccountId).isEqualTo(newSource)
+        val ready = named.recordDesignation(newSource, by("intake-c"), "SIGNED-7", at)
+        // Who issued the call first stays excluded, by username.
+        assertThatThrownBy { ready.confirmRedesignation(by("officer-b"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        assertThat(ready.confirmRedesignation(by("approver-d"), on, at).enforcedAccountId).isEqualTo(newSource)
     }
 }

@@ -29,14 +29,23 @@ data class StaffSubjects(
     val redesignationRequester: String? = null,
     val designationRecorder: String? = null,
     val redesignationConfirmer: String? = null,
+    /** USERNAME of who first recorded a notice, or issued a call, that was then taken again for want of a `sub`. */
+    val supersededNoticeRecorder: String? = null,
+    val supersededRedesignationRequester: String? = null,
 )
 
 /** An earlier step the acting person must not have taken: who took it, and [why] that matters. */
-internal class EarlierStep(private val username: String?, private val subject: String?, val why: String) {
+internal class EarlierStep(
+    private val username: String?,
+    private val subject: String?,
+    val why: String,
+    /** Taken again since by an identified person: still excludes who took it first, by username. */
+    private val superseded: Boolean = false,
+) {
     /** The same person when EITHER identifier matches. */
     fun takenBy(actor: StaffActor): Boolean =
         username != null && (username == actor.username || subject == actor.subject)
 
     /** The step was taken, but not by anyone the token `sub` can tell apart. */
-    val unidentified: Boolean get() = username != null && subject == null
+    val unidentified: Boolean get() = !superseded && username != null && subject == null
 }
