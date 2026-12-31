@@ -164,6 +164,10 @@ Série (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `openbank_product_shadow_completed_total{outcome}` počítá každý dokončený řádek fronty jednou (vstupy se
   s ním sesouhlasí); `openbank_product_shadow_persist_failed_total` počítá řádky, které nešlo zapsat (lease je
   vrátí s dalším pokusem). Dokončené řádky se mažou po `retention-days` (90).
+- Alert `ProductShadowEvidenceLost`: řádek po 12 pokusech skončil s příponou `_EXHAUSTED`, takže o tomto otevření
+  není žádný verdikt. Alert `ProductShadowOutcomeNotWritten`: řádek nešlo zapsat nebo se ztratil nárok na něj a
+  proces po 15 minutách stále běží. `ProductShadowStalled` může znamenat i to, že každý pokus končí jako
+  `TRANSIENT_FAILURE`, nejen že scheduler neběží.
 - `openbank_product_shadow_verifier_config_failed_total` nad nulou: ověření je špatně nastavené (neznámý režim,
   `hmac` v produkci, chybějící secret, nečitelný CA soubor). Služba přesto startuje a otevírání účtů to
   neovlivní, shadow ale nic neporovnává, dokud se konfigurace neopraví.

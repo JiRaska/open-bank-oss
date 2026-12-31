@@ -364,3 +364,6 @@ běh, a neúspěšná prodloužení záboru.
 
 Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
 alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.
+`ProductShadowEvidenceLost` se spustí, když vstup skončí s příponou `_EXHAUSTED`; `ProductShadowOutcomeNotWritten`,
+když se výsledek nezapsal nebo se ztratil zábor a proces po 15 minutách stále běží. `ProductShadowStalled` může
+znamenat i to, že se každý pokus opakuje, nejen že úloha neběží.

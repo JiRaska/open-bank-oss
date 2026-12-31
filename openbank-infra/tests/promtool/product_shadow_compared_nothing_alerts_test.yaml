@@ -14,6 +14,8 @@ tests:
   # 1. An IR was met and nothing was compared.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verification_disabled"}'
         values: "0+1x60"
     promql_expr_test:
@@ -26,6 +28,8 @@ tests:
   # 2. The three reasons nobody can repair stay quiet, also together.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="no_ir"}'
         values: "0+1x60"
       - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_unknown"}'
@@ -40,6 +44,8 @@ tests:
   # 3. Something was compared as well.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="rule_unmapped"}'
         values: "0+1x60"
       - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
@@ -52,6 +58,8 @@ tests:
   # 4. An incomplete identity is a defect of the revision, so it is not one of the quiet reasons.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_incomplete"}'
         values: "0+1x60"
     promql_expr_test:
@@ -64,6 +72,8 @@ tests:
   # 5. Every input is still being retried: no final outcome yet, and nothing compared either.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_retried_total{consumer="lending",reason="verifier_unavailable"}'
         values: "0+1x60"
     promql_expr_test:
@@ -76,6 +86,8 @@ tests:
   # 6. Retries beside successful comparisons are routine.
   - interval: 5m
     input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0+1x60"
       - series: 'openbank_product_shadow_retried_total{consumer="lending",reason="verifier_unavailable"}'
         values: "0+1x60"
       - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
@@ -120,4 +132,115 @@ tests:
     promql_expr_test:
       - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope"})
         eval_time: 9d
+        exp_samples: []
+
+  # 10. The first event of a process: the series is born at 1, so increase() stays 0. It clears after the window.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "_x12 1x300"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verification_failed"}'
+        values: "_x12 1x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 3h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 24h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 26h
+        exp_samples: []
+
+  # 11. The first comparison is born at 1 too. Missing it would raise a false "compared nothing".
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "_x12 2x300"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verifier_unavailable"}'
+        values: "_x12 1x300"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "_x12 1x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 3h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 12h
+        exp_samples: []
+
+  # 12. A series that has stood at 1 since before the window is not a new event.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "1x500"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verification_failed"}'
+        values: "1x500"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 30h
+        exp_samples: []
+
+  # 13. Scale-down: compared at 1h, one failure at 10h, stopped at 11h. From 25h only the failure is in the window.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0x12 1x120 stale"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "0x12 1x120 stale"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verifier_unavailable"}'
+        values: "0x120 1x12 stale"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 20h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 28h
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 32h
+        exp_samples: []
+
+  # 14. Restart: the old process compared, the new one has only failed so far.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending",instance="old"}'
+        values: "0x6 1x30 stale"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r",instance="old"}'
+        values: "0x6 1x30 stale"
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending",instance="new"}'
+        values: "_x40 1x100"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verifier_unavailable",instance="new"}'
+        values: "_x40 1x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 6h
+        exp_samples: []
+
+  # 15. Only out of scope, and that single decision is born at 1.
+  - interval: 1h
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "_x24 1x240"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope",alertstate="firing",consumer="lending"})
+        eval_time: 3d
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 16. The first comparison, born at 1, is evidence.
+  - interval: 1h
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "_x24 1x240"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "_x48 1x216"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope"})
+        eval_time: 4d
         exp_samples: []

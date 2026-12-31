@@ -136,6 +136,7 @@ what the legacy code decided.
 | `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` | Unix timestamp of the most recent disagreement reported by this process for the given consumer, product and rule. The first disagreement creates the series and subsequent agreements leave it alone. |
 | `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it), pin unknown (the contract is older than the IR pin, so its IR is not known and not guessed), pin incomplete (the revision had an IR without a complete signed identity, a defect of the revision), out of scope (the legacy operation has no rule in the IR, whatever IR the contract is pinned to), or processing failed (the comparator itself failed until the attempts ran out). `ProductShadowComparedNothing` ignores no IR and pin unknown, which met no IR, and out of scope, which has its own alert. A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 | `openbank_product_shadow_retried_total{reason}` | attempts that will be made again. lending records it and counts not-comparable once per input, at the final outcome; billing, interest and account count not-comparable at every attempt. `ProductShadowComparedNothing` reads both |
+| `openbank_product_shadow_last_evidence_lost_timestamp_seconds{cause}` | Unix time this process last lost evidence, 0 = never. `cause` is an outcome ending `_exhausted`, `persist_failed` or `lost_lease`. A consumer registers every cause it can report with `ProductShadowRecorder.registerLosses(...)` |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
@@ -150,6 +151,22 @@ Prometheus scrape already sees a nonzero counter. A sampled disagreement stays
 visible for the remainder of that hour after the reporting process restarts.
 When the timestamp series is absent, use comparison volume and the
 not-comparable reasons to establish whether the shadow has meaningful evidence.
+
+The other windowed alerts read counters whose first event Prometheus may also see
+only as a series that starts at 1. They count the value of a series that did not
+exist when the window began. `ProductShadowStalled` and `ProductShadowComparedNothing`
+hold only while the consumer reports, so a service stopped overnight raises neither.
+
+### When shadow evidence is lost
+
+| Alert | Fires when | What to do |
+|---|---|---|
+| `ProductShadowEvidenceLost` | an input was closed in the last hour because its attempts ran out (`cause` ends `_exhausted`) | The input has no verdict and is not agreement. Repair what `cause` names: catalog (`revision_unavailable`), OpenBao (`verifier_unavailable`), a verification that keeps failing (`verification_failed`, billing), any other failure (`transient_failure`, see the service log), or a worker that keeps dying (`claim_exhausted`). Then follow the consumer's operations page on reopening rows |
+| `ProductShadowOutcomeNotWritten` | in the last hour a result could not be written (`persist_failed`) or another run took the claim over (`lost_lease`), and the process still runs 15 minutes later | The lease offers the input again, one attempt older. Check the service's database for `persist_failed`, and run duration against the 15-minute lease for `lost_lease`. If it persists, the input ends as `claim_exhausted` |
+
+`ProductShadowStalled` can mean a dead scheduler, or a live one whose every attempt fails for a
+transient reason. In billing, interest and account such an attempt adds to no counter when the
+failure is a `TRANSIENT_FAILURE`; read the outcome on the queue rows and the service log.
 
 ## Authoring surfaces and the toolkit (phase 5a)
 

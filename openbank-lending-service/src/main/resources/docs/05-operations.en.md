@@ -380,3 +380,6 @@ over, and lease renewals that failed.
 
 None of the reasons counts as agreement. The job reports as workflow `lending-product-shadow`; the shared
 alerts `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` and `ProductShadowDiverged` cover it by label.
+`ProductShadowEvidenceLost` fires when an input ends `_EXHAUSTED`; `ProductShadowOutcomeNotWritten` when an
+outcome was not written or a claim was lost and the process still runs 15 minutes later. `ProductShadowStalled`
+can also mean that every attempt is being retried, not only that the job is dead.

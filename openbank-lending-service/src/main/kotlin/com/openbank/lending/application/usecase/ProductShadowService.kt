@@ -36,6 +36,16 @@ class ProductShadowService(
 ) {
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
+    init {
+        // Every series an alert reads must be 0, not absent, until its first event.
+        ShadowNotComparable.entries.forEach { recorder.registerEagerly(it) }
+        recorder.registerRetried(RETRIED_OUTCOMES)
+        recorder.registerLosses(
+            RETRIED_OUTCOMES.map { "$it$EXHAUSTED_SUFFIX" } + CLAIM_EXHAUSTED +
+                ProductShadowRecorder.CAUSE_PERSIST_FAILED + ProductShadowRecorder.CAUSE_LOST_LEASE,
+        )
+    }
+
     /** Processes one batch; returns how many inputs were claimed. One input's failure never stops the batch. */
     suspend fun runOnce(limit: Int): Int {
         val batch = queue.claim(limit)
@@ -44,6 +54,7 @@ class ProductShadowService(
                 // Its lease ran out too often: whatever it is, it keeps stopping the run that claims it.
                 Outcome.Done(RepaymentShadowCompletion(CLAIM_EXHAUSTED, false)) {
                     recorder.notComparable(ShadowNotComparable.PROCESSING_FAILED)
+                    recorder.evidenceLost(CLAIM_EXHAUSTED)
                 }
             } else {
                 when (renew(item)) {
@@ -69,13 +80,13 @@ class ProductShadowService(
     /** True = the claim is still ours, false = it was taken over, null = the renewal itself failed. */
     private suspend fun renew(item: QueuedRepaymentShadow): Boolean? = runCatching { queue.touch(item) }.fold(
         onSuccess = { held ->
-            if (!held) count(LOST_LEASE)
+            if (!held) count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
             held
         },
         onFailure = { e ->
             e.rethrowIfFatal()
             log.warnf("product shadow: lease renewal of %s failed (%s)", item.id, e.javaClass.simpleName)
-            count(TOUCH_FAILED)
+            count(TOUCH_FAILED, lossCause = null)
             null
         },
     )
@@ -89,18 +100,21 @@ class ProductShadowService(
             when (outcome) {
                 is Outcome.Done -> queue.complete(item, outcome.completion) to outcome.emit
                 is Outcome.Retry -> if (item.attempts + 1 >= maxAttempts) {
-                    queue.complete(item, RepaymentShadowCompletion("${outcome.label}$EXHAUSTED_SUFFIX", false)) to
-                        { recorder.notComparable(outcome.reason) }
+                    val exhausted = "${outcome.label}$EXHAUSTED_SUFFIX"
+                    queue.complete(item, RepaymentShadowCompletion(exhausted, false)) to {
+                        recorder.notComparable(outcome.reason)
+                        recorder.evidenceLost(exhausted)
+                    }
                 } else {
                     queue.retryLater(item, outcome.label) to { recorder.retried(outcome.label) }
                 }
             }
         }.onSuccess { (written, emit) ->
-            if (written) emit() else count(LOST_LEASE)
+            if (written) emit() else count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
         }.onFailure { e ->
             e.rethrowIfFatal()
             log.warnf("product shadow: input %s, outcome not written (%s)", item.id, e.javaClass.simpleName)
-            count(PERSIST_FAILED)
+            count(PERSIST_FAILED, ProductShadowRecorder.CAUSE_PERSIST_FAILED)
         }
     }
 
@@ -126,8 +140,9 @@ class ProductShadowService(
         if (this is CancellationException || this is Error) throw this
     }
 
-    private fun count(name: String) {
+    private fun count(name: String, lossCause: String?) {
         Counter.builder(name).tag("consumer", SHADOW_CONSUMER).register(meters).increment()
+        lossCause?.let { recorder.evidenceLost(it) }
     }
 
     private suspend fun process(item: QueuedRepaymentShadow): Outcome {
@@ -191,6 +206,13 @@ class ProductShadowService(
         const val TRANSIENT_FAILURE = "TRANSIENT_FAILURE"
         const val CLAIM_EXHAUSTED = "CLAIM_EXHAUSTED"
         const val EXHAUSTED_SUFFIX = "_EXHAUSTED"
+
+        /** Every outcome that is retried, so each can also end with [EXHAUSTED_SUFFIX]. */
+        private val RETRIED_OUTCOMES = listOf(
+            ShadowNotComparable.REVISION_UNAVAILABLE.name,
+            ShadowNotComparable.VERIFIER_UNAVAILABLE.name,
+            TRANSIENT_FAILURE,
+        )
 
         // The same series account-service records.
         /** A row whose outcome could not be written; its lease offers it again. */

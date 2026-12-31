@@ -37,6 +37,8 @@ import java.io.IOException
 import java.math.BigDecimal
 import java.util.UUID
 
+private const val LAST_LOST = "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
+
 class ProductShadowServiceTest {
 
     private val registry = SimpleMeterRegistry()
@@ -151,6 +153,43 @@ class ProductShadowServiceTest {
     }
 
     private fun count(name: String, vararg tags: String) = registry.find(name).tags(*tags).counter()?.count() ?: 0.0
+
+    /** Unix time the evidence was last lost for [cause]; fails if the series is absent (absent is not 0). */
+    private fun lastLost(cause: String): Double {
+        val gauge = registry.find(LAST_LOST).tags("cause", cause).gauge()
+        assertThat(gauge).describedAs("evidence lost series for %s", cause).isNotNull()
+        return gauge!!.value()
+    }
+
+    @Test
+    fun `every series the alert rules read is registered at zero before the first input`() {
+        service(Queue(), { signed(it) })
+
+        assertThat(registry.find(ProductShadowRecorder.INPUTS).counters().map { it.count() }).containsExactly(0.0)
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters().map { it.id.getTag("reason") })
+            .containsExactlyInAnyOrder(
+                "no_ir",
+                "revision_unavailable",
+                "verification_disabled",
+                "verification_failed",
+                "verifier_unavailable",
+                "rule_unmapped",
+                "ir_evaluation_failed",
+                "input_unknown",
+                "ir_fact_unsupported",
+            )
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters().sumOf { it.count() }).isZero()
+        val losses = registry.find(LAST_LOST).gauges()
+        assertThat(losses.map { it.id.getTag("cause") to it.value() }).containsExactlyInAnyOrder(
+            "claim_exhausted" to 0.0,
+            "persist_failed" to 0.0,
+            "lost_lease" to 0.0,
+            "revision_unavailable_exhausted" to 0.0,
+            "verifier_unavailable_exhausted" to 0.0,
+            "transient_failure_exhausted" to 0.0,
+            "verification_failed_exhausted" to 0.0,
+        )
+    }
 
     @Test
     fun `a verified revision is compared per rule, agreement and divergence counted apart`(): Unit = runBlocking {
@@ -478,6 +517,8 @@ class ProductShadowServiceTest {
         assertThat(queue.retries).isEqualTo(2 - 1)
         assertThat(queue.completed.values).containsExactly("TRANSIENT_FAILURE_EXHAUSTED")
         assertThat(count(ProductShadowService.COMPLETED, "outcome", "TRANSIENT_FAILURE_EXHAUSTED")).isEqualTo(1.0)
+        assertThat(lastLost("transient_failure_exhausted")).isPositive()
+        assertThat(lastLost("claim_exhausted")).isZero()
     }
 
     @Test
@@ -491,6 +532,7 @@ class ProductShadowServiceTest {
         assertThat(queue.completed.values).containsExactly("AGREED")
         assertThat(count(ProductShadowRecorder.COMPARED)).isEqualTo(1.0)
         assertThat(count(ProductShadowService.PERSIST_FAILED, "consumer", "billing")).isEqualTo(1.0)
+        assertThat(lastLost("persist_failed")).isPositive()
     }
 
     @Test
@@ -508,6 +550,7 @@ class ProductShadowServiceTest {
         assertThat(early.completed.keys + late.completed.keys + early.retried.keys + late.retried.keys).isEmpty()
         assertThat(count(ProductShadowRecorder.COMPARED)).isZero()
         assertThat(count(ProductShadowService.LOST_LEASE)).isEqualTo(2.0)
+        assertThat(lastLost("lost_lease")).isPositive()
     }
 
     @Test
@@ -516,6 +559,7 @@ class ProductShadowServiceTest {
         queue.pending += QueuedShadowInput(UUID.randomUUID(), ShadowFixtures.input("1.00", emptyList()), attempts = 2)
         service(queue, { error("must not be processed") }).runOnce(10)
         assertThat(queue.completed.values).containsExactly("CLAIM_EXHAUSTED")
+        assertThat(lastLost("claim_exhausted")).isPositive()
     }
 
     @Test

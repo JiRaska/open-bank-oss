@@ -83,7 +83,9 @@ enum class ShadowNotComparable {
  * - `openbank_product_shadow_not_comparable_total{consumer,reason}` — decisions that could not be
  *   compared, by [ShadowNotComparable];
  * - `openbank_product_shadow_retried_total{consumer,reason}` — attempts that ended in a retry, for a consumer
- *   that counts `not_comparable` only at an input's final outcome (lending). Never a decision of its own.
+ *   that counts `not_comparable` only at an input's final outcome (lending). Never a decision of its own;
+ * - `openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer,cause}` — last time an input was closed
+ *   without a verdict (`*_exhausted`), or its outcome was not written by the claim that produced it.
  *
  * Cardinality is bounded by construction: `product` is a product code and `rule_id` an IR rule id
  * declared in a revision (at most a few dozen per product); no account, contract or amount is ever
@@ -95,17 +97,14 @@ enum class ShadowNotComparable {
 class ProductShadowRecorder(private val registry: MeterRegistry?, private val consumer: String) {
 
     private val lastDivergence = ConcurrentHashMap<Pair<String, String>, AtomicLong>()
+    private val lastLoss = ConcurrentHashMap<String, AtomicLong>()
 
     init {
         require(CONSUMER.matches(consumer)) { "consumer must be a lower-case service short name" }
     }
 
     fun inputQueued() {
-        val reg = registry ?: return
-        Counter.builder(INPUTS).tag(TAG_CONSUMER, consumer)
-            .description(
-                "Legacy decisions queued for comparison with the product IR (ADR-0352)",
-            ).register(reg).increment()
+        counter(INPUTS, INPUTS_HELP)?.increment()
     }
 
     /** One legacy decision compared with the IR rule [ruleId] of product [productCode]. */
@@ -131,30 +130,58 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
     }
 
     fun notComparable(reason: ShadowNotComparable) {
-        notComparableCounter(reason)?.increment()
+        counter(NOT_COMPARABLE, NOT_COMPARABLE_HELP, reason.tag)?.increment()
     }
 
     /** One attempt that will be made again; [reason] is a fixed label, never free text. */
     fun retried(reason: String) {
-        val reg = registry ?: return
-        Counter.builder(RETRIED).tag(TAG_CONSUMER, consumer).tag("reason", reason.lowercase())
-            .description("Shadow comparison attempts that ended in a retry, by reason (ADR-0352)")
-            .register(reg).increment()
+        counter(RETRIED, RETRIED_HELP, reason.lowercase())?.increment()
     }
 
     /**
-     * Registers the series for [reasons] at zero, so a reason an alert reads is present before its first
-     * occurrence: an absent series and a zero one are different answers (ADR-0252 phase 0).
+     * Records that evidence was lost now. [cause] is a fixed label: an outcome ending `_EXHAUSTED`,
+     * [CAUSE_PERSIST_FAILED] or [CAUSE_LOST_LEASE]. A time and not a count, because Prometheus sees no increase
+     * in a counter it first scrapes at one.
      */
-    fun registerEagerly(vararg reasons: ShadowNotComparable) {
-        reasons.forEach { notComparableCounter(it) }
+    fun evidenceLost(cause: String) {
+        val reg = registry ?: return
+        lossTime(cause).accumulateAndGet(reg.config().clock().wallTime(), ::maxOf)
     }
 
-    private fun notComparableCounter(reason: ShadowNotComparable): Counter? {
+    /**
+     * Registers the inputs series and the series for [reasons] at zero, so a reason an alert reads is present
+     * before its first occurrence: an absent series and a zero one are different answers (ADR-0252 phase 0).
+     */
+    fun registerEagerly(vararg reasons: ShadowNotComparable) {
+        counter(INPUTS, INPUTS_HELP)
+        reasons.forEach { counter(NOT_COMPARABLE, NOT_COMPARABLE_HELP, it.tag) }
+    }
+
+    /** Registers [retried] at zero for [reasons]; only for a consumer that calls it. */
+    fun registerRetried(reasons: Iterable<String>) {
+        reasons.forEach { counter(RETRIED, RETRIED_HELP, it.lowercase()) }
+    }
+
+    /** Registers [evidenceLost] at zero ("never") for every cause in [causes] the consumer can report. */
+    fun registerLosses(causes: Iterable<String>) {
+        causes.forEach { lossTime(it) }
+    }
+
+    private fun lossTime(cause: String): AtomicLong = lastLoss.computeIfAbsent(cause.lowercase()) { tag ->
+        val timestamp = AtomicLong(0)
+        registry?.let { reg ->
+            Gauge.builder(LAST_EVIDENCE_LOST_TIMESTAMP_SECONDS, timestamp) { it.get() / MILLIS_PER_SECOND }
+                .tag(TAG_CONSUMER, consumer).tag("cause", tag)
+                .description("Unix time shadow evidence was last lost, by cause; 0 = never (ADR-0352)")
+                .register(reg)
+        }
+        timestamp
+    }
+
+    private fun counter(name: String, help: String, reason: String? = null): Counter? {
         val reg = registry ?: return null
-        return Counter.builder(NOT_COMPARABLE).tag(TAG_CONSUMER, consumer).tag("reason", reason.tag)
-            .description("Legacy decisions the shadow could not compare, by reason (ADR-0352)")
-            .register(reg)
+        val builder = Counter.builder(name).tag(TAG_CONSUMER, consumer).description(help)
+        return (if (reason == null) builder else builder.tag("reason", reason)).register(reg)
     }
 
     companion object {
@@ -164,6 +191,19 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
         private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
         const val NOT_COMPARABLE = "openbank_product_shadow_not_comparable_total"
         const val RETRIED = "openbank_product_shadow_retried_total"
+        private const val LAST_EVIDENCE_LOST_TIMESTAMP_SECONDS =
+            "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
+
+        /** [evidenceLost]: a row whose outcome could not be written; its lease offers it again. */
+        const val CAUSE_PERSIST_FAILED = "persist_failed"
+
+        /** [evidenceLost]: a claim another worker took over, so this one's work was thrown away. */
+        const val CAUSE_LOST_LEASE = "lost_lease"
+        private const val INPUTS_HELP = "Legacy decisions queued for comparison with the product IR (ADR-0352)"
+        private const val NOT_COMPARABLE_HELP =
+            "Legacy decisions the shadow could not compare, by reason (ADR-0352)"
+        private const val RETRIED_HELP =
+            "Shadow comparison attempts that ended in a retry, by reason (ADR-0352)"
         private const val MILLIS_PER_SECOND = 1000.0
         private const val TAG_CONSUMER = "consumer"
         private const val TAG_PRODUCT = "product"

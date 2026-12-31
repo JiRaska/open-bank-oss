@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+# PromQL unit tests for ProductShadowStalled (prometheus-rules-product-shadow.yaml, ADR-0352 §6).
+# Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
+evaluation_interval: 1m
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+
+tests:
+  # 1. The first input of a process is born at 1 and nothing processes it.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "_x100 1x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing",consumer="lending"})
+        eval_time: 145m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 2. Healthy: the first input and its comparison are both born at 1.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "_x100 1x300"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "_x103 1x297"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 145m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 3. Healthy: a pod that just started and queued nothing.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "_x100 0x300"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="no_ir"}'
+        values: "_x100 0x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 4. Restart: the old process queued the input, the new one classified it.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending",instance="old"}'
+        values: "0x90 1x10 stale"
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending",instance="new"}'
+        values: "_x103 0x300"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="no_ir",instance="new"}'
+        values: "_x103 1x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 150m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 5. Scale-down: the service stopped before the next tick. The input waits for the morning; nobody is stalled.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0x90 1x3 stale"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 130m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 6. The same input with the service still up is a stall.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="lending"}'
+        values: "0x90 1x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing",consumer="lending"})
+        eval_time: 130m
+        exp_samples:
+          - labels: '{}'
+            value: 1
