@@ -31,6 +31,7 @@ import javax.sql.DataSource
     claims = [
         Claim(key = "azp", value = "openbank-edge"),
         Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        Claim(key = "sub", value = "edge-service-account"),
     ],
 )
 class CustomerReadGrantIT {
@@ -97,6 +98,8 @@ class CustomerReadGrantIT {
 
     @Test
     fun `another person, another company and withdrawn KYB evidence are refused`() {
+        // Without this the refusals below would also pass on a route that is closed to everyone.
+        read().statusCode(200)
         read(actor = UUID.randomUUID()).statusCode(403)
         read(business = UUID.randomUUID()).statusCode(403)
         attest(UUID.randomUUID().toString())
