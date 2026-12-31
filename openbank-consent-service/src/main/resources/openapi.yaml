@@ -123,6 +123,27 @@ paths:
             idempotency key where applicable. Normal authorization still applies.
           schema: {type: string}
         - $ref: '#/components/parameters/consentId'
+        - name: partyId
+          in: query
+          # Preserve the published v1 client signature. The existing server checks this input.
+          required: false
+          x-required-at-runtime: true
+          description: Required by the service. Supply the UUID of the party who granted this consent.
+          schema: {type: string, format: uuid}
+        - name: granteeId
+          in: query
+          required: false
+          description: Required for third-party service callers. Human operators omit it.
+          schema: {type: string}
+      requestBody:
+        # Existing callers must still send the reason. Keep the v1 generated signature additive.
+        required: false
+        x-required-at-runtime: true
+        description: Required by the service. The owning service refuses a missing rationale.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeConsentRequest'
       responses:
         '202':
           description: >-
@@ -137,6 +158,12 @@ paths:
                 properties:
                   status: {type: string, enum: [PENDING_APPROVAL]}
                   approvalId: {type: string}
+        '200':
+          description: Updated consent after revocation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentResponse'
         '204':
           description: Consent revoked
         '403':
@@ -687,6 +714,13 @@ components:
           description: >-
             Berlin Group transaction id — the idempotency key for this creation. A retry carrying
             the same value replays the first response (ADR-0293).
+    RevokeConsentRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Reason for revoking the active consent.
     ConsentResponse:
       type: object
       properties:
