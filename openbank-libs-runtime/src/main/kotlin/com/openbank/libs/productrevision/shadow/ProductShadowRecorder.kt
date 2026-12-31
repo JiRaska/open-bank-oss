@@ -85,7 +85,7 @@ enum class ShadowNotComparable {
  * - `openbank_product_shadow_retried_total{consumer,reason}` — attempts that ended in a retry, for a consumer
  *   that counts `not_comparable` only at an input's final outcome (lending). Never a decision of its own;
  * - `openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer,cause}` — last time an input was closed
- *   without a verdict (`*_exhausted`), or its outcome was not written by the claim that produced it.
+ *   without a verdict (`*_exhausted`, `facts_expired`), or its outcome was not written by the claim that produced it.
  *
  * Cardinality is bounded by construction: `product` is a product code and `rule_id` an IR rule id
  * declared in a revision (at most a few dozen per product); no account, contract or amount is ever
@@ -140,7 +140,7 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
 
     /**
      * Records that evidence was lost now. [cause] is a fixed label: an outcome ending `_EXHAUSTED`,
-     * [CAUSE_PERSIST_FAILED] or [CAUSE_LOST_LEASE]. A time and not a count, because Prometheus sees no increase
+     * `FACTS_EXPIRED`, [CAUSE_PERSIST_FAILED] or [CAUSE_LOST_LEASE]. A time and not a count, because Prometheus sees no increase
      * in a counter it first scrapes at one.
      */
     fun evidenceLost(cause: String) {

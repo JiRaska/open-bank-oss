@@ -7,6 +7,7 @@ package com.openbank.billing.shadow
 import com.openbank.billing.application.port.out.CatalogRevisionIrPort
 import com.openbank.billing.application.port.out.CatalogRevisionMismatchException
 import com.openbank.billing.application.port.out.CatalogRevisionUnavailableException
+import com.openbank.billing.application.port.out.ErasedFacts
 import com.openbank.billing.application.port.out.ProductShadowQueuePort
 import com.openbank.billing.application.port.out.QueuedShadowInput
 import com.openbank.billing.application.port.out.RevisionIrCopyPort
@@ -35,6 +36,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.math.BigDecimal
+import java.time.Duration
 import java.util.UUID
 
 private const val LAST_LOST = "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
@@ -92,7 +94,8 @@ class ProductShadowServiceTest {
             retried[item.id] = outcome
             return true
         }
-        override suspend fun eraseExpiredFacts(maxAge: java.time.Duration, limit: Int) = 0
+        var erased = ErasedFacts(0, 0)
+        override suspend fun eraseExpiredFacts(maxAge: java.time.Duration, limit: Int) = erased
     }
 
     private class Copies : RevisionIrCopyPort {
@@ -182,6 +185,7 @@ class ProductShadowServiceTest {
         val losses = registry.find(LAST_LOST).gauges()
         assertThat(losses.map { it.id.getTag("cause") to it.value() }).containsExactlyInAnyOrder(
             "claim_exhausted" to 0.0,
+            "facts_expired" to 0.0,
             "persist_failed" to 0.0,
             "lost_lease" to 0.0,
             "revision_unavailable_exhausted" to 0.0,
@@ -189,6 +193,21 @@ class ProductShadowServiceTest {
             "transient_failure_exhausted" to 0.0,
             "verification_failed_exhausted" to 0.0,
         )
+    }
+
+    @Test
+    fun `an erasure is a loss only when it closed an input without a verdict`(): Unit = runBlocking {
+        val queue = Queue()
+        val service = service(queue, { signed(it) })
+        fun lost() = registry.get(LAST_LOST).tags("cause", "facts_expired").gauge().value()
+
+        queue.erased = ErasedFacts(rows = 5, unfinished = 0)
+        assertThat(service.eraseExpiredFacts(Duration.ofDays(30), 10)).isEqualTo(5)
+        assertThat(lost()).isZero()
+
+        queue.erased = ErasedFacts(rows = 5, unfinished = 1)
+        assertThat(service.eraseExpiredFacts(Duration.ofDays(30), 10)).isEqualTo(5)
+        assertThat(lost()).isPositive()
     }
 
     @Test

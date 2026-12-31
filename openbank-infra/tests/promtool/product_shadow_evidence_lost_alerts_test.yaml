@@ -143,3 +143,33 @@ tests:
       - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
         eval_time: 140m
         exp_samples: []
+
+  # 8. Facts erased at their retention age before the input was compared.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="billing",cause="facts_expired"}'
+        values: "_x100 0x20 7200x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 119m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing"})
+        eval_time: 123m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 185m
+        exp_samples: []
+
+  # 9. A consumer that does not record the gauge raises nothing here, also when it runs normally.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "_x100 1x200"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 150m
+        exp_samples: []

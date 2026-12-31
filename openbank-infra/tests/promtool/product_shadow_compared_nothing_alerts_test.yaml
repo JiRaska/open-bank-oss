@@ -244,3 +244,35 @@ tests:
       - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope"})
         eval_time: 4d
         exp_samples: []
+
+  # 17. A consumer that registers nothing at boot failed, then restarted. Only its liveness gauge reports now.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account",instance="old"}'
+        values: "_x12 1x24 stale"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="account",reason="verifier_unavailable",instance="old"}'
+        values: "_x12 1x24 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow",instance="old"}'
+        values: "0x36 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow",instance="new"}'
+        values: "_x38 0x200"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing"})
+        eval_time: 6h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 18. The same, but it stays stopped.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "_x12 1x24 stale"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="account",reason="verifier_unavailable"}'
+        values: "_x12 1x24 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0x36 stale"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 6h
+        exp_samples: []

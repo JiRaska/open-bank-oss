@@ -86,3 +86,237 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1
+
+  # 7. Healthy: the first input had no fee to compare. Neither compared nor not_comparable will ever count it.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "0x100 1x500"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "_x103 1x497"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 140m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 470m
+        exp_samples: []
+
+  # 8. The same input next to one that is stuck.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "0x100 2x500"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "_x103 1x497"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 140m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 9. Both series older than the window: one more input, one more NO_FEES.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "50x500 51x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "50x503 51x297"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 540m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 800m
+        exp_samples: []
+
+  # 10. Both older than the window, two more inputs and one NO_FEES.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "50x500 52x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "50x503 51x297"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 540m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 11. A large batch with nothing to compare. An extrapolated count would differ by a few inputs.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "700x500 3700x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "0x500 0+100x30 3000x270"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 600m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 800m
+        exp_samples: []
+
+  # 12. An input whose attempts ran out was not processed.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "0x100 1x500"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="TRANSIENT_FAILURE_EXHAUSTED"}'
+        values: "_x103 1x497"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 140m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 13. Finished inputs of before the window do not hide a stuck one, nor do inputs that were compared then.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "100x500 101x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "60x800"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="AGREED"}'
+        values: "40x800"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 540m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 14. Restart: the old process queued the input, the new one finished it with nothing to compare.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing",instance="old"}'
+        values: "0x90 1x10 stale"
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing",instance="new"}'
+        values: "_x103 0x400"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES",instance="new"}'
+        values: "_x105 1x398"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 150m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 15. The container restarted under the same labels, so both counters fell back to 0. Then one healthy input.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "40x450 0x20 1x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "1x450 0x22 1x298"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 520m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 700m
+        exp_samples: []
+
+  # 16. The same restart, and the input after it is stuck.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "40x450 0x20 1x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "1x450 0x320"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 520m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 17. A consumer that registers nothing at boot: first input born at 1 and stuck.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "_x100 1x300"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0+60x400"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 140m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 18. The same consumer, restarted before anything processed the input. Only its liveness gauge reports now.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account",instance="old"}'
+        values: "0x60 1x40 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow",instance="old"}'
+        values: "0+60x100 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow",instance="new"}'
+        values: "_x103 0+60x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 150m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 19. The same consumer, healthy: the first input is compared, or finishes with nothing to compare.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "_x100 1x300"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0x400"
+      - series: 'openbank_product_shadow_compared_total{consumer="account",product="P",rule_id="r"}'
+        values: "_x103 1x297"
+      - series: 'openbank_product_shadow_inputs_total{consumer="interest"}'
+        values: "_x100 1x300"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="interest-product-shadow"}'
+        values: "0x400"
+      - series: 'openbank_product_shadow_completed_total{consumer="interest",outcome="SOURCE_MISSING"}'
+        values: "_x103 1x297"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 140m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 20. The same consumer, stopped for the night with an input waiting.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "0x90 1x3 stale"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0x93 stale"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 130m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowStalled"})
+        eval_time: 300m
+        exp_samples: []
+
+  # 21. The container restarted with an input waiting, after others had finished. Neither count has moved since.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing"}'
+        values: "5x450 6x5 0x300"
+      - series: 'openbank_product_shadow_completed_total{consumer="billing",outcome="NO_FEES"}'
+        values: "5x456 stale"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowStalled",alertstate="firing"})
+        eval_time: 500m
+        exp_samples:
+          - labels: '{}'
+            value: 1
