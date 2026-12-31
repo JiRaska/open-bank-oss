@@ -88,14 +88,7 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                 ) {
                     throw RestrictionEffectConflict("stale revision")
                 }
-                if (existing.confirmedRevision != existing.currentRevision &&
-                    terms(db, existing, existing.currentRevision).second.identified
-                ) {
-                    throw RestrictionEffectConflict("the previous revision is not confirmed yet")
-                }
-                require(existing.confirmedRevision != null || command.disposition == RestrictionDisposition.HOLD) {
-                    "Only a confirmed restriction can be released"
-                }
+                requireSettledRevision(db, existing, command.disposition)
                 if (existing.released) throw RestrictionEffectConflict("a released restriction is final")
                 require(command.scope == null || command.scope == existing.scope) { "Scope never changes" }
                 require(existing.instrumentId == command.instrumentId) { "Instrument never changes" }
@@ -126,6 +119,21 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             )
             audit(db, terms.caseId, actor, "PROPOSE_RESTRICTION", terms.revision)
             view(db, terms.restrictionId)
+        }
+    }
+
+    /**
+     * The next revision waits for the confirmation of the current one, unless that proposal has no
+     * proposer `sub`: it can never be confirmed, so it is proposed over. Never by a first release.
+     */
+    private fun requireSettledRevision(db: Connection, state: RestrictionRow, next: RestrictionDisposition) {
+        if (state.confirmedRevision != state.currentRevision &&
+            terms(db, state, state.currentRevision).second.identified
+        ) {
+            throw RestrictionEffectConflict("the previous revision is not confirmed yet")
+        }
+        require(state.confirmedRevision != null || next == RestrictionDisposition.HOLD) {
+            "Only a confirmed restriction can be released"
         }
     }
 
