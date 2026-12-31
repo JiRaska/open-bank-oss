@@ -87,6 +87,9 @@ nc -z -w 5 <database host as configured> <port> && echo "STOP: database reachabl
 nc -z -w 5 <running OpenBao IP address> 8203 && echo "STOP: OpenBao reachable"
 ```
 
+**Run OpenBao directly on this machine, not in a container.** The rule covers the machine's own traffic only. Traffic
+from a container is forwarded and would pass by it, while the tests above still look right.
+
 Do not start the server while the policy is not `drop` or any line says `STOP`. Keep the rules until the machine is
 destroyed.
 
