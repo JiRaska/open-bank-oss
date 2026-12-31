@@ -11,6 +11,9 @@ import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateTerms
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
+import com.openbank.lending.domain.model.ProductIrState
 import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.lending.infrastructure.persistence.entity.CollateralEntity
 import com.openbank.lending.infrastructure.persistence.entity.InstallmentEntity
@@ -23,6 +26,7 @@ import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.product.ir.RepaymentComponent
 import jakarta.enterprise.context.ApplicationScoped
+import java.util.UUID
 
 @ApplicationScoped
 class LendingMapper {
@@ -68,6 +72,12 @@ class LendingMapper {
         it.catalogContentHash = a.catalogSnapshot?.contentHash
         it.catalogSchemaVersion = a.catalogSnapshot?.schemaVersion
         it.catalogAllocationOrder = a.catalogSnapshot?.allocationOrder?.toColumn()
+        val ir = a.catalogSnapshot?.productIr
+        it.catalogIrState = ir.toStateColumn()
+        it.catalogIrProductCode = ir?.identity?.productCode
+        it.catalogIrRevisionNumber = ir?.identity?.revisionNumber
+        it.catalogIrVersion = ir?.identity?.irVersion
+        it.catalogIrHash = ir?.identity?.revisionHash
         it.signatureArtefactHash = a.signatureArtefactHash
         it.signatureRecordedAt = a.signatureRecordedAt
         it.predecessorApplicationId = a.predecessorApplicationId
@@ -120,6 +130,13 @@ class LendingMapper {
         it.createdAt = l.createdAt
         it.contractNumber = l.contractNumber
         it.allocationOrder = l.allocationOrder?.toColumn()
+        val ir = l.productIr?.identity
+        it.productIrState = l.productIr.toStateColumn()
+        it.productIrProductCode = ir?.productCode
+        it.productIrRevisionId = ir?.revisionId
+        it.productIrRevisionNumber = ir?.revisionNumber
+        it.productIrVersion = ir?.irVersion
+        it.productIrHash = ir?.revisionHash
     }
 
     fun toDomain(e: LoanEntity) = Loan(
@@ -131,6 +148,14 @@ class LendingMapper {
         noticeEndsOn = e.noticeEndsOn, terminatedBy = e.terminatedBy, terminatedAt = e.terminatedAt,
         version = e.version, createdAt = e.createdAt, contractNumber = e.contractNumber,
         allocationOrder = e.allocationOrder?.toAllocationOrder(),
+        productIr = productIrPin(
+            e.productIrState,
+            e.productIrProductCode,
+            e.productIrRevisionId,
+            e.productIrRevisionNumber,
+            e.productIrVersion,
+            e.productIrHash,
+        ),
     )
 
     fun toEntity(i: LoanInstallment) = InstallmentEntity().also {
@@ -235,7 +260,37 @@ private fun LoanApplicationEntity.toCatalogSnapshot(): CatalogLoanSnapshot? {
         contentHash,
         schemaVersion,
         catalogAllocationOrder?.toAllocationOrder(),
+        productIrPin(
+            catalogIrState,
+            catalogIrProductCode,
+            revisionId,
+            catalogIrRevisionNumber,
+            catalogIrVersion,
+            catalogIrHash,
+        ),
     )
+}
+
+internal fun ProductIrPin?.toStateColumn(): String? = this?.state?.name
+
+/** Null is unknown. A recorded state whose identity does not read back whole is incomplete, never "no IR". */
+@Suppress("LongParameterList") // the pin's own columns, one each
+internal fun productIrPin(
+    state: String?,
+    productCode: String?,
+    revisionId: UUID?,
+    revisionNumber: Long?,
+    irVersion: Int?,
+    revisionHash: String?,
+): ProductIrPin? = when (state) {
+    null -> null
+    ProductIrState.NONE.name -> ProductIrPin.NO_IR
+    ProductIrState.SIGNED.name -> runCatching {
+        ProductIrPin.signed(
+            ProductIrIdentity(productCode!!, revisionId!!, revisionNumber!!, irVersion!!, revisionHash!!),
+        )
+    }.getOrDefault(ProductIrPin.INCOMPLETE)
+    else -> ProductIrPin.INCOMPLETE
 }
 
 internal fun List<RepaymentComponent>.toColumn(): String = joinToString(",") { it.name }

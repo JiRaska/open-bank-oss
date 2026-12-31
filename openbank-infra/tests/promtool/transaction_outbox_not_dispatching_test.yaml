@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+# TransactionOutboxNotDispatching: a small backlog with no dispatch fires; an empty outbox, a
+# backlog that clears in time and steady traffic with dispatches stay silent. Claimed rows leave
+# the gauge for about two minutes at a time; that must not restart the `for:`.
+rule_files:
+  - payments-openbank-transaction-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "two rows wait, nothing dispatched -> fires after 1h; the workers' zero does not hide it"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "2x120"
+      - series: 'openbank_outbox_backlog{service="transaction", pod="worker"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts:
+          - exp_labels: {service: transaction, severity: warning}
+            exp_annotations:
+              absence: "covered-by:PaymentsOutboxGaugeAbsent"
+              subject_period: continuous
+              summary: "transaction outbox is not dispatching"
+              description: "2 transaction event(s) wait in the outbox and none was dispatched for >1h. Check OPENBANK_OUTBOX_DISPATCH_ENABLED on the API Rollout, then the Kafka producer."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/transaction-outbox-v2-cutover.md"
+  - interval: 1m
+    name: "empty outbox, no traffic -> silent"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "0x180"
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts: []
+  - interval: 1m
+    name: "backlog clears after 40m -> silent"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "2x40 0x140"
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts: []
+  - interval: 1m
+    name: "steady traffic: every sample sees a row, events flow -> silent"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "1x180"
+      - series: 'openbank_outbox_dispatched_total{service="transaction", event_type="a", pod="api"}'
+        values: "0+5x180"
+    alert_rule_test:
+      - eval_time: 170m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts: []
+  - interval: 1m
+    name: "dispatch stops after one hour of traffic -> fires"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "1x300"
+      - series: 'openbank_outbox_dispatched_total{service="transaction", event_type="a", pod="api"}'
+        values: "0+5x60 300x240"
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts: []
+      - eval_time: 200m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts:
+          - exp_labels: {service: transaction, severity: warning}
+            exp_annotations:
+              absence: "covered-by:PaymentsOutboxGaugeAbsent"
+              subject_period: continuous
+              summary: "transaction outbox is not dispatching"
+              description: "1 transaction event(s) wait in the outbox and none was dispatched for >1h. Check OPENBANK_OUTBOX_DISPATCH_ENABLED on the API Rollout, then the Kafka producer."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/transaction-outbox-v2-cutover.md"
+  - interval: 1m
+    name: "rows are claimed again and again but never sent, so the gauge dips to 0 -> fires"
+    input_series:
+      - series: 'openbank_outbox_backlog{service="transaction", pod="api"}'
+        values: "2x20 0x1 2x20 0x1 2x20 0x1 2x20"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: TransactionOutboxNotDispatching
+        exp_alerts:
+          - exp_labels: {service: transaction, severity: warning}
+            exp_annotations:
+              absence: "covered-by:PaymentsOutboxGaugeAbsent"
+              subject_period: continuous
+              summary: "transaction outbox is not dispatching"
+              description: "2 transaction event(s) wait in the outbox and none was dispatched for >1h. Check OPENBANK_OUTBOX_DISPATCH_ENABLED on the API Rollout, then the Kafka producer."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/transaction-outbox-v2-cutover.md"

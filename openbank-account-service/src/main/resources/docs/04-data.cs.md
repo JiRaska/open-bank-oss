@@ -89,6 +89,7 @@ Flyway, neměnné historické skripty, forward-only:
 | `account_authorization` | trvale (logical delete přes `revoked_at`) | audit, dispute resolution |
 | `account_balance` | trvale (cache, ne primary) | rebuild z balance-service kdykoliv |
 | `account_outbox` | 30 dní po PUBLISHED | troubleshooting, replay |
+| `account_payment_limit_reservations` | 7 let; mazací úloha zatím neexistuje | viz [Rezervace platebních limitů](#rezervace-platebních-limitů-v49) |
 
 Cleanup outboxu: scheduled job v `AccountOutboxDispatcher.purgePublished()` — denně 03:00 UTC.
 
@@ -199,3 +200,21 @@ Výmaz odstraní obsah, jeho odvozený otisk a název souboru a volný text refe
 Řádky `RESERVED` a `CONFIRMED` se počítají do pražského kalendářního dne z `reserved_at`, řádky
 `RELEASED` ne. Rezervace nejdřív zamkne řádek účtu, takže dvě platby nemohou použít stejnou část
 limitu. Poznámka k rollbacku je v hlavičce migrace.
+
+**Co se ukládá.** Id platby, id účtu, částka, měna, identita volající platební služby, stav a čas
+rezervace a vypořádání. Řádek neobsahuje jméno, IBAN ani id klienta, ale id účtu ho váže na klienta,
+takže jde o osobní údaje.
+
+**Proč.** Řádky `RESERVED` a `CONFIRMED` z aktuálního dne tvoří denní součet. Řádek zůstává i potom,
+aby jedno id platby nemohlo rezervovat dvakrát, uvolněné id zůstalo uzavřené, otevřenou rezervaci šlo
+ještě vypořádat a bylo vidět, která služba částku rezervovala a kdy byla vypořádána.
+
+**Jak dlouho.** 7 let: `retentionPolicy`, kterou tato služba deklaruje v `governance.yaml`, stejně jako
+tři platební služby, které tyto operace volají. Repozitář pro tuto tabulku neurčuje, od jakého data
+lhůta běží, a žádná úloha řádky zatím nemaže, takže zůstávají, dokud nevznikne. Obojí je potřeba
+rozhodnout před zapnutím v kterékoli platební službě. Lhůta 10 let z ADR-0118 platí pro transakce
+a zápisy v účetní knize; tato tabulka není ani jedno.
+
+**Výmaz.** `PARTY_ERASED` tyto řádky nemaže ani nemění. Účet, na který odkazují, zůstává a pole se jménem
+a volným textem se v něm vymažou. Zálohy databáze se řídí dobou uchování záloh databáze (30 dní
+v `postgres.yaml`).

@@ -7,11 +7,14 @@ package com.openbank.lending.infrastructure.persistence.repository
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.AllocatedComponent
+import com.openbank.lending.domain.model.LoanExit
+import com.openbank.lending.domain.model.LoanExitPart
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentLine
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
 import com.openbank.lending.domain.model.SettledAmounts
+import com.openbank.lending.infrastructure.persistence.entity.LoanExitEntity
 import com.openbank.lending.infrastructure.persistence.entity.LoanRepaymentAllocationEntity
 import com.openbank.lending.infrastructure.persistence.entity.LoanRepaymentEntity
 import com.openbank.lending.infrastructure.persistence.entity.LoanRepaymentLineId
@@ -138,6 +141,31 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         }.map { it.toSet() }
     }
 
+    override fun findOpenExit(loanId: LoanId): Uni<LoanExit?> = sf.withSession { s ->
+        s.createQuery(OPEN_EXIT, LoanExitEntity::class.java).setParameter("loan", loanId.value).singleResultOrNull
+    }.map { it?.toDomain() }
+
+    override fun startExit(exit: LoanExit): Uni<LoanExit> = sf.withTransaction { s ->
+        s.persist(exit.toEntity()).flatMap { s.flush() }.replaceWith(exit)
+    }
+
+    override fun completeExit(loanId: LoanId, at: OffsetDateTime): Uni<Int> = sf.withTransaction { s ->
+        s.createMutationQuery(COMPLETE_EXIT).setParameter("loan", loanId.value).setParameter("at", at).executeUpdate()
+    }
+
+    override fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>> =
+        sf.withTransaction { s ->
+            s.createNativeQuery(CLAIM_EXITS, UUID::class.java)
+                .setParameter("now", now).setParameter("next", next).setParameter("limit", limit).resultList
+        }.flatMap { ids ->
+            Multi.createFrom().iterable(ids).onItem().transformToUniAndConcatenate { findOpenExit(LoanId(it)) }
+                .collect().asList()
+        }.map { it.filterNotNull() }
+
+    override fun openExitBacklog(): Uni<PendingRepayments> = sf.withSession { s ->
+        s.createQuery(EXIT_BACKLOG, Array<Any?>::class.java).singleResult
+    }.map { PendingRepayments(it[0] as Long, it[1]?.let { oldest -> oldest as OffsetDateTime }) }
+
     override fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>> =
         if (loanIds.isEmpty()) {
             Uni.createFrom().item(emptyMap())
@@ -203,6 +231,16 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         const val BACKLOG = "SELECT count(r), min(r.requestedAt) FROM LoanRepaymentEntity r WHERE r.status = :pending"
         const val START_VOID = "INSERT INTO loan_ledger_void (loan_id, void_request_id, started_at) " +
             "VALUES (:loan, :request, :at) ON CONFLICT (loan_id) DO NOTHING"
+        const val OPEN_EXIT = "FROM LoanExitEntity e WHERE e.loanId = :loan AND e.completedAt IS NULL"
+        const val COMPLETE_EXIT = "UPDATE LoanExitEntity SET completedAt = :at " +
+            "WHERE loanId = :loan AND completedAt IS NULL"
+        const val CLAIM_EXITS = """
+            UPDATE loan_exit SET next_recovery_at = :next WHERE loan_id IN (
+                SELECT loan_id FROM loan_exit WHERE completed_at IS NULL AND next_recovery_at <= :now
+                ORDER BY next_recovery_at LIMIT :limit FOR UPDATE SKIP LOCKED
+            ) RETURNING loan_id
+        """
+        const val EXIT_BACKLOG = "SELECT count(e), min(e.requestedAt) FROM LoanExitEntity e WHERE e.completedAt IS NULL"
         const val SETTLED = "SELECT a.installmentId, r.currency, a.component, a.amount " +
             "FROM LoanRepaymentAllocationEntity a, LoanRepaymentEntity r WHERE r.id = a.id.repaymentId " +
             "AND r.loanId IN :loans AND r.status = :completed AND r.finishedAt < :before"
@@ -273,4 +311,33 @@ private fun LoanRepaymentEntity.toDomain(lines: List<LoanRepaymentAllocationEnti
     finishedAt = finishedAt,
     refusalCode = refusalCode,
     refusalReason = refusalReason,
+)
+
+private fun LoanExit.toEntity() = LoanExitEntity().also {
+    it.loanId = loanId.value
+    it.kind = kind
+    it.settlementQuoteId = quoteId
+    it.currency = principal.amount.currency.code
+    it.principalAmount = principal.amount.amount
+    it.principalReference = principal.postingReference
+    it.chargeAmount = charge.amount.amount
+    it.chargeReference = charge.postingReference
+    it.businessDate = businessDate
+    it.requestedBy = requestedBy
+    it.requestedAt = requestedAt
+    it.synthetic = synthetic
+    it.nextRecoveryAt = requestedAt.plus(LoanRepaymentRepository.RECOVERY_DELAY)
+}
+
+private fun LoanExitEntity.toDomain() = LoanExit(
+    loanId = LoanId(loanId),
+    kind = kind,
+    quoteId = settlementQuoteId,
+    principal = LoanExitPart(Money.of(principalAmount, currency), principalReference),
+    charge = LoanExitPart(Money.of(chargeAmount, currency), chargeReference),
+    businessDate = businessDate,
+    requestedBy = requestedBy,
+    requestedAt = requestedAt,
+    synthetic = synthetic,
+    completedAt = completedAt,
 )

@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.17.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.16.0...admin-ui-v6.17.0) (2026-12-31)
+
+
+### Features
+
+* **lending:** compare repayment splits with the signed product IR ([#20425](https://github.com/JiRaska/open-bank-oss/issues/20425)) ([ae8a9c4](https://github.com/JiRaska/open-bank-oss/commit/ae8a9c4eaf71faa30059d9d7fb93eb2a58770246))
+
 ## [6.16.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.3...admin-ui-v6.16.0) (2026-12-30)
 
 
