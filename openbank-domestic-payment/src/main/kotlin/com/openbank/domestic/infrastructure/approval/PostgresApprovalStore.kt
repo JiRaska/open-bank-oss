@@ -169,10 +169,10 @@ class PostgresApprovalStore(
         }
     }
 
-    private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
-
     companion object {
         const val MAX_PENDING_CONFIG_KEY = "openbank.approval.max-pending-per-maker-action"
         private const val MAX_PENDING_LIMIT = 200
     }
 }
+
+private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()

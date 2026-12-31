@@ -30,4 +30,3 @@ proposing another change. Never auto-replay the business mutation.
 The shared test suite exercises native enforcement, renamed principals, absent
 person claims, stale evidence, both votes and replay. See ADR-0224 D7 for
 the interactive channel and ADR-0223 D4 for service enrollment.
-
