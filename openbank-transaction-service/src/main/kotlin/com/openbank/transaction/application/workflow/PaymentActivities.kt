@@ -24,6 +24,13 @@ interface PaymentActivities {
     /** Post the ledger journal for the payment. Returns the journal id. */
     fun postJournal(transactionId: UUID): UUID
 
+    /**
+     * Asks the ledger which journal it holds for the payment. A failed [postJournal] proves nothing: the
+     * ledger may have committed and only the answer was lost. Throws when the ledger gives no usable
+     * answer, so an unknown state is asked again and never taken for [LedgerJournalState.ABSENT].
+     */
+    fun ledgerJournalState(transactionId: UUID): LedgerJournalState
+
     /** Best-effort release of a previously placed cover hold (compensation). */
     fun releaseHold(holdId: UUID)
 
