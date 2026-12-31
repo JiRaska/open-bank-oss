@@ -101,12 +101,34 @@ paths:
 
   /api/v1/clearing/batches/{id}/settle:
     post:
+      x-four-eyes-action: "clearingBatch.settle"
       tags: [Clearing]
       summary: Settle a clearing batch
       operationId: settleBatch
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/batchId'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Settlement initiated
         '403':

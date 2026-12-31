@@ -158,6 +158,26 @@ class NativeReviewContractTest(unittest.TestCase):
         config = read(ROOT / "openbank-delegation-service/src/main/resources/application.yaml")
         self.assertIn("mutations-enabled: ${" + setting + ":true}", config)
 
+    def assert_native_retry(self, spec, operations):
+        """The maker retains the original endpoint, authentication and payload after the vote."""
+        seen = []
+        for methods in yaml.safe_load(spec)["paths"].values():
+            for method, call in methods.items():
+                if not isinstance(call, dict) or "x-four-eyes-action" not in call:
+                    continue
+                seen.append(call["x-four-eyes-action"])
+                self.assertIn(method, {"post", "put", "patch", "delete"})
+                headers = [h for h in call["parameters"] if h.get("name") == "X-Approval-Id"]
+                self.assertEqual(len(headers), 1)
+                self.assertEqual(headers[0]["in"], "header")
+                self.assertIs(headers[0]["required"], False)
+                self.assertEqual(headers[0]["schema"]["type"], "string")
+                parked = call["responses"]["202"]["content"]["application/json"]["schema"]
+                self.assertEqual(set(parked["required"]), {"status", "approvalId"})
+                self.assertEqual(parked["properties"]["status"]["enum"], ["PENDING_APPROVAL"])
+                self.assertEqual(parked["properties"]["approvalId"]["type"], "string")
+        self.assertCountEqual(seen, operations)
+
     def test_native_review_contract(self):
         adapter = read(UI / "agent/actions/pendingDecisions.ts")
         inbox = read(UI / "approvals/pendingUpstream.ts")
@@ -194,6 +214,7 @@ class NativeReviewContractTest(unittest.TestCase):
                 self.assertIn("store: redis", read(config / "application.yaml"))
                 self.assert_resource(native[module], operations, literals(roles, r"ROLES\.([A-Z_]+)"))
                 spec = read(config / "openapi.yaml")
+                self.assert_native_retry(spec, operations)
                 self.assert_spec(spec, f"/api/v1/{collection}/approvals/{{id}}/review", operations)
 
         self.assertEqual(inventory, required)
