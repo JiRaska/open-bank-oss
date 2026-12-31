@@ -252,12 +252,8 @@ class ProtectedAccountRedesignationIT {
         val originalVersion = json().body(mapOf("accountId" to own, "documentReference" to "S"))
             .post("$PATH/$id/redesignation/designation").then().statusCode(200)
             .extract().jsonPath().getLong("redesignation.reviewVersion")
-        db.sql(
-            "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
-                "redesignation_designated_by_sub = 'i', " +
-                "redesignation_requested_by = 'o', redesignation_requested_by_sub = 'o' WHERE id = ?",
-            id,
-        )
+        takenBy(id, "redesignation_designated_by", "i")
+        takenBy(id, "redesignation_requested_by", "o")
         rejection(originalVersion, "signature mismatch").post("$PATH/$id/redesignation/reject")
             .then().statusCode(200).extract().jsonPath().also {
                 assertThat(it.getString("redesignation.status")).isEqualTo("REQUESTED")
@@ -269,11 +265,7 @@ class ProtectedAccountRedesignationIT {
             .post("$PATH/$id/redesignation/designation").then().statusCode(200).extract().jsonPath()
         val replacementVersion = replacement.getLong("redesignation.reviewVersion")
         assertThat(replacementVersion).isGreaterThan(originalVersion)
-        db.sql(
-            "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
-                "redesignation_designated_by_sub = 'i' WHERE id = ?",
-            id,
-        )
+        takenBy(id, "redesignation_designated_by", "i")
         val beforeEvents = db.outboxTypes(id)
 
         json().body("""{"expectedVersion":$replacementVersion.5}""")
@@ -435,6 +427,10 @@ class ProtectedAccountRedesignationIT {
             .post("$PATH/$id/redesignation").then().statusCode(403)
         assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id)).isNull()
     }
+
+    /** Hands a stored step to another person: username and `sub` change together. */
+    private fun takenBy(id: UUID, step: String, person: String) =
+        db.sql("UPDATE protected_account_requests SET $step = '$person', ${step}_sub = '$person' WHERE id = ?", id)
 
     private fun assertConfirmationRejected(status: Int, id: UUID, oldSource: UUID) {
         assertThat(status).isEqualTo(422)

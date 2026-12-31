@@ -65,7 +65,7 @@ same when an account is renamed and is never shown. Two steps are by the same pe
 matches: a renamed account is still recognised, and someone who received a former username is
 refused as well. A token without a `sub` cannot change a request (403).
 
-A step recorded before migration V49 has no `sub`. A decision that rests on it is refused with 403
+A step recorded before migration V50 has no `sub`. A decision that rests on it is refused with 403
 `FOUR_EYES_SAME_IDENTITY` until the step is taken again:
 
 | Stored without a `sub` | Way on |
@@ -75,7 +75,7 @@ A step recorded before migration V49 has no `sub`. A decision that rests on it i
 | Withdrawal | An approver declines it; it is recorded again. |
 | Designation | An approver rejects it; it is recorded again. |
 | Re-designation call | In REQUESTED, an officer sends the same letter reference and date again; the deadline stays. In DESIGNATED, an approver rejects the designation first. |
-| Approval of an interrupted opening | None: stop approvals and let every request in `OPENING` finish before the rollout of V49 (see the rollout runbook). |
+| Approval of an interrupted opening | None: stop approvals and let every request in `OPENING` finish before the rollout of V50 (see the rollout runbook). |
 
 The same applies to an officer whose username changed since the previous re-designation cycle: the
 first call of the next cycle is stored without a `sub`. Send the same call once more before the

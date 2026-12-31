@@ -294,8 +294,10 @@ data class ProtectedAccountRequest(
             redesignationConfirmer = null,
         )
         val unnamed = redesignation?.takeIf {
-            it.status == RedesignationStatus.REQUESTED && subjects.redesignationRequester == null &&
-                it.letterReference == letterReference && it.requestedOn == requestedOn
+            it.status == RedesignationStatus.REQUESTED &&
+                subjects.redesignationRequester == null &&
+                it.letterReference == letterReference &&
+                it.requestedOn == requestedOn
         }
         if (unnamed != null) return copy(redesignation = unnamed.copy(requestedBy = by.username), subjects = called)
         check(redesignation?.open != true) { "protected-account request $id already has an open re-designation" }

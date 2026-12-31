@@ -209,7 +209,7 @@ class ProtectedAccountRequestEntity {
     @Column(name = "requested_by")
     var requestedBy: String? = null
 
-    // Token `sub` behind each username above (V49); null on a step recorded before it.
+    // Token `sub` behind each username above (V50); null on a step recorded before it.
     @Column(name = "court_notice_recorded_by_sub")
     var noticeRecordedBySub: String? = null
 
@@ -290,17 +290,19 @@ class ProtectedAccountRequestEntity {
         escalation = escalationReason?.let { ProtectedAccountEscalation(it, checkNotNull(escalatedAt)) },
         enforcedAccountId = debtorEnforcedAccountId,
         redesignation = redesignationStatus?.let { redesignationToDomain(it) },
-        subjects = StaffSubjects(
-            noticeRecorder = noticeRecordedBySub,
-            proposer = proposedBySub,
-            approver = approvedBySub,
-            withdrawalRequester = withdrawalRequestedBySub,
-            withdrawalConfirmer = withdrawalConfirmedBySub,
-            redesignationRequester = redesignationRequestedBySub,
-            designationRecorder = redesignationDesignatedBySub,
-            redesignationConfirmer = redesignationConfirmedBySub,
-        ),
+        subjects = subjectsToDomain(),
         version = version,
+    )
+
+    private fun subjectsToDomain() = StaffSubjects(
+        noticeRecorder = noticeRecordedBySub,
+        proposer = proposedBySub,
+        approver = approvedBySub,
+        withdrawalRequester = withdrawalRequestedBySub,
+        withdrawalConfirmer = withdrawalConfirmedBySub,
+        redesignationRequester = redesignationRequestedBySub,
+        designationRecorder = redesignationDesignatedBySub,
+        redesignationConfirmer = redesignationConfirmedBySub,
     )
 
     private fun redesignationToDomain(status: RedesignationStatus): Redesignation {

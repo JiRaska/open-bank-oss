@@ -17,7 +17,7 @@ data class StaffActor(val username: String, val subject: String) {
 
 /**
  * Token `sub` of everyone who took a step on a request, next to the usernames the request shows.
- * Null = no such step, or a step recorded before V49. A two-person decision that rests on a step
+ * Null = no such step, or a step recorded before V50. A two-person decision that rests on a step
  * without a `sub` is refused; the step has to be taken again (see [ProtectedAccountRequest]).
  */
 data class StaffSubjects(
