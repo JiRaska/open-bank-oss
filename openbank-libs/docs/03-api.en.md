@@ -4,6 +4,10 @@ Shared domain APIs live in `openbank-libs-domain`; Quarkus adapters and HTTP res
 
 How services consume each libs package. Examples are abbreviated but runnable.
 
+## Scheduled jobs
+
+Use `ScheduledJobKey(source, owner, name)` across replicas. Keep planned time, actual start, finish and business date independent. Populate `ScheduledJobAttempt.result` with aggregate evidence only. A success heartbeat can coexist with reconciliation drift. Leave unknown times null and the attempts list empty when only the heartbeat is available. Calculate duration and overlap from actual intervals.
+
 ## Four-eyes maker provenance
 
 Pending approvals distinguish authenticated agents and named service accounts from people.

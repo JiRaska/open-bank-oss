@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/JiRaska/open-bank-oss/compare/communication-service-v1.1.0...communication-service-v1.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** recover draft submission after session expiry ([#20768](https://github.com/JiRaska/open-bank-oss/issues/20768)) ([5b26831](https://github.com/JiRaska/open-bank-oss/commit/5b26831653fa96930c1055d678c9d7f29e8efd03))
+
 ## [1.1.0](https://github.com/JiRaska/open-bank-oss/compare/communication-service-v1.0.1...communication-service-v1.1.0) (2026-12-01)
 
 

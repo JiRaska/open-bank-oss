@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.8](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.7...legal-process-service-v0.6.8) (2026-12-30)
+
+
+### Security
+
+* **legal-process:** extend admin elevation to account, balance and restricted legal matters ([#20329](https://github.com/JiRaska/open-bank-oss/issues/20329)) ([155ba48](https://github.com/JiRaska/open-bank-oss/commit/155ba48f11b9e4f7222eb4c650f4be04773a1022))
+
 ## [0.6.7](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.6...legal-process-service-v0.6.7) (2026-12-28)
 
 

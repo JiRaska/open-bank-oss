@@ -56,14 +56,42 @@ test_shared_service_account_may_not_drive_the_agreement_steps if {
 }
 
 test_statutory_representation_uses_distinct_staff_and_machine_grants if {
-    staff_publisher := {"service_account": false, "type": "HUMAN", "id": "test-kyc", "roles": ["ROLE_KYC"]}
-    delegation := {"service_account": true, "client_id": "openbank-delegation", "type": "HUMAN", "id": "service-account-openbank-delegation", "roles": ["ROLE_API"]}
-    shared := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_API"]}
-    operator := {"service_account": false, "type": "HUMAN", "id": "test-operator", "roles": ["ROLE_OPERATOR"]}
-    rest.allow.allow with input as {"principal": staff_publisher, "action": "kyb.statutory-representation.publish"}
-    not rest.allow.allow with input as {"principal": operator, "action": "kyb.statutory-representation.publish"}
-    rest.allow.allow with input as {"principal": delegation, "action": "kyb.statutory-representation.inspect"}
-    not rest.allow.allow with input as {"principal": delegation, "action": "kyb.statutory-representation.publish"}
-    not rest.allow.allow with input as {"principal": staff_publisher, "action": "kyb.statutory-representation.inspect"}
-    not rest.allow.allow with input as {"principal": shared, "action": "kyb.statutory-representation.inspect"}
+	staff_publisher := {"service_account": false, "type": "HUMAN", "id": "test-kyc", "roles": ["ROLE_KYC"]}
+	delegation := {"service_account": true, "client_id": "openbank-delegation", "type": "HUMAN", "id": "service-account-openbank-delegation", "roles": ["ROLE_API"]}
+	shared := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_API"]}
+	operator := {"service_account": false, "type": "HUMAN", "id": "test-operator", "roles": ["ROLE_OPERATOR"]}
+	rest.allow.allow with input as {"principal": staff_publisher, "action": "kyb.statutory-representation.publish"}
+	not rest.allow.allow with input as {"principal": operator, "action": "kyb.statutory-representation.publish"}
+	rest.allow.allow with input as {"principal": delegation, "action": "kyb.statutory-representation.inspect"}
+	not rest.allow.allow with input as {"principal": delegation, "action": "kyb.statutory-representation.publish"}
+	not rest.allow.allow with input as {"principal": staff_publisher, "action": "kyb.statutory-representation.inspect"}
+	not rest.allow.allow with input as {"principal": shared, "action": "kyb.statutory-representation.inspect"}
+}
+
+factoring := {
+	"type": "HUMAN",
+	"id": "service-account-openbank-factoring",
+	"roles": ["ROLE_API"],
+	"service_account": true,
+	"client_id": "openbank-factoring",
+}
+
+test_factoring_can_only_read_the_minimal_identity if {
+	rest.allowed_reasons == {"factoring-inspects-entity-registration"} with input as {"principal": factoring, "action": "kyb.factoring-identity.read"}
+	count(rest.allowed_reasons) == 0 with input as {"principal": factoring, "action": "kyb.case.read"}
+}
+
+test_no_other_identity_can_read_factoring_evidence if {
+	every caller in [
+		staff, shared, edge,
+		object.union(staff, {"roles": ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_COMPLIANCE", "ROLE_API"]}),
+		object.union(factoring, {"id": "service-account-openbank-other"}),
+		object.union(factoring, {"client_id": "openbank-other"}),
+		object.union(factoring, {"service_account": false}),
+		object.union(factoring, {"roles": []}),
+		object.remove(factoring, ["client_id"]),
+		object.remove(factoring, ["service_account"]),
+	] {
+		count(rest.allowed_reasons) == 0 with input as {"principal": caller, "action": "kyb.factoring-identity.read"}
+	}
 }

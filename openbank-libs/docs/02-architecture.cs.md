@@ -52,6 +52,26 @@ Sdílené knihovny a služby používají Quarkus **3.40.1.1 LTS** ze stejného 
 
 `RedisApprovalStoreProducer` (`ApprovalStore` pro čtyři oči, zapíná `openbank.approval.store: redis`) a `OpaPolicyDecisionPointProducer` (PDP pro OPA sidecar, zapíná `openbank.authz.opa-pdp-producer.enabled: true`) jsou podmíněné `@IfBuildProperty` a bez vlastnosti vypnuté. Ani jeden není `@DefaultBean`: služba, která je zapne a zároveň si ponechá vlastního producenta, neprojde `quarkusBuild` kvůli nejednoznačné závislosti. Na přítomnosti beanu záleží, protože `AuthorizeInterceptor` zapíná čtyři oči, jakmile `ApprovalStore` existuje.
 
+## Dočasné povýšení do právních rolí (ADR-0406)
+
+Augmentor identity v Legal Process připojí povýšení uložené v databázi k bezpečnostní identitě na straně serveru. `AuthorizeInterceptor` předá do OPA id povýšení, konec platnosti, role a režim přístupu. Sdílená politika tyto atributy ověří a přístup s povýšením omezí na nastavené role a akce. Povýšení READ omezuje jen to, co samo přidává: akce s názvem `.read`, `.list` nebo `.search`, kterou tatáž osoba smí i bez povýšených rolí, zůstává povolená. Account a Balance vlastní záznam nemají. Každé běžné povýšení si ověřují u Legal Process a nechávají tam zapsat každé použití.
+
+Při omezeném povýšení (ADR-0406 D7) předává `AuthorizeInterceptor` z ověřeného záznamu
+příznak omezení, souhlas druhého administrátora, čas udělení a `admin_elevation_restricted_case_id`.
+Žadatel uvádí v poli `caseId` UUID jednoho spisu. Schvalovatel musí potvrdit `restricted: true`
+a přesně toto UUID. Politika ověřuje vazbu na spis, schválení a lhůtu nejvýše 30 minut.
+Služba Legal Process pak povolí jen čtení schváleného spisu. Před stránkováním, započtením
+výsledků nebo stažením přílohy musí prokázat, že daná položka patří výhradně k tomuto spisu.
+Doručenky společné více spisům nebo bez vazby, soudní oznámení a nespárované povinnosti
+zůstanou skryté. Samotný podnět soudu k prokázání vazby nestačí. Pravidla běžných rolí se nemění.
+
+Řetězec auditních záznamů zahrnuje `scope_case_id` i u seznamu. Samostatné `case_id` pochází
+výhradně z URL. Služby Account a Balance při povýšení pro jeden spis neobdrží rozsah ani role.
+Interní operace `live` i `uses` odmítnou povýšení vázané na spis. Před aktualizací ukončete
+stávající povýšení a vyřiďte čekající žádosti. Ponechte funkci vypnutou, dokud vazbu na jeden
+spis nevynucují všechny komponenty, které oprávnění čtou. Starší replika by mohla zpřístupnit
+všechny spisy. Staré omezené povýšení bez vazby na spis neposkytuje žádný přístup.
+
 ## Volitelný backend úložiště objektů
 
 `PostgresBlobStore` a `ObjectStoreBlobRepository` používají Hibernate Reactive Panache. `openbank-libs-runtime` deklaruje rozšíření Panache pro Kotlin jako `compileOnly`, takže služba s jiným backendem úložiště objektů Panache nepřebírá do runtime classpath. Adaptér i jeho CDI repository se zapnou pouze tehdy, když je build-time vlastnost `openbank.objectstore.backend=postgres` výslovně nastavena (`@IfBuildProperty`, `enableIfMissing=false`). Služba zvolící S3 nemá Postgres repository bean ve svém CDI kontejneru a může běžet bez tříd Panache. ORM může sdílenou entitu přesto indexovat; startup warm-up ji přeskočí, pokud Postgres adaptér není aktivní.

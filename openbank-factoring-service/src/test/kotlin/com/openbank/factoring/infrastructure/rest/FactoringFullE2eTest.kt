@@ -7,6 +7,9 @@ import com.openbank.factoring.domain.model.AccountingKind
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.ClaimType
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
@@ -14,6 +17,8 @@ import org.hamcrest.CoreMatchers.containsString
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.hasItems
 import org.hamcrest.CoreMatchers.notNullValue
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer.OrderAnnotation
 import org.junit.jupiter.api.Order
@@ -37,10 +42,16 @@ class FactoringFullE2eTest {
     private val seed = UUID.randomUUID().toString()
     private val debtorIco = (UUID.randomUUID().mostSignificantBits % 100000000).absoluteValue
         .toString().padStart(8, '0')
+    private lateinit var reviewId: String
+    private val limitPayload = """{"debtorIco":"$debtorIco","creditLimit":"100000.00"}"""
+    private val approvalPayload = """{"decision":"APPROVE","reason":"Checked the facility and exposure"}"""
     private lateinit var facilityId: String
     private lateinit var receivableId: String
     private lateinit var secondReceivableId: String
     private lateinit var receiptId: String
+
+    private val decisionPath: String
+        get() = "/debtor-limit-reviews/$reviewId/decision"
 
     @BeforeEach
     fun configureHttp() {
@@ -50,23 +61,147 @@ class FactoringFullE2eTest {
     @Test
     @Order(1)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
-    fun `01 creates facility and global debtor limit through HTTP`() {
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "maker-sub"),
+            Claim(key = "preferred_username", value = "alice"),
+            Claim(key = "person_id", value = "person-a"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `01 maker proposes the global limit and retries without making it available`() {
         facilityId = postJson(
             "/facilities",
             "e2e-facility-$seed",
             """{"sellerId":"seller-$seed","creditLimit":"100000.00","advanceRate":0.8,"feeRate":0.01}""",
         ).statusCode(200).body("creditLimit", equalTo("100000.00")).extract().path("id")
-        postJson(
-            "/debtor-limits",
-            "e2e-limit-$seed",
-            """{"debtorIco":"$debtorIco","creditLimit":"100000.00"}""",
-        ).statusCode(200).body("debtorIco", equalTo(debtorIco))
+        reviewId = postJson("/debtor-limits", "e2e-limit-$seed", limitPayload)
+            .statusCode(202).body("debtorIco", equalTo(debtorIco)).body("status", equalTo("PENDING"))
+            .body("canDecide", equalTo(false)).body("baselineVersion", equalTo(0))
+            .extract().path("id")
+        postJson("/debtor-limits", "e2e-limit-$seed", limitPayload).statusCode(202).body("id", equalTo(reviewId))
+        postJson("/debtor-limits", "e2e-limit-$seed", limitPayload.replace("100000", "200000")).statusCode(409)
+        assertNull(store.debtorLimit(debtorIco))
+        postJson(decisionPath, "forbidden-role-$seed", approvalPayload).statusCode(403)
     }
 
     @Test
     @Order(2)
+    @TestSecurity(user = "checker", roles = ["ROLE_CREDIT_RISK", "ROLE_OPERATOR"])
+    fun `02 a principal name alone gives no staff mandate`() {
+        postJson("/debtor-limits", "no-token-$seed", limitPayload).statusCode(403)
+        given().get("/debtor-limit-reviews").then().statusCode(403)
+        postJson(decisionPath, "deny-2-$seed", approvalPayload).statusCode(403)
+    }
+
+    @Test
+    @Order(3)
+    @TestSecurity(user = "checker", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "checker-sub"),
+            Claim(key = "preferred_username", value = "checker"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `03 a token without person identity cannot decide`() {
+        postJson(decisionPath, "deny-3-$seed", approvalPayload).statusCode(403)
+    }
+
+    @Test
+    @Order(4)
+    @TestSecurity(user = "checker", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = " "),
+            Claim(key = "person_id", value = "person-b"),
+            Claim(key = "preferred_username", value = "checker"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `04 a missing or blank verified subject cannot decide`() {
+        postJson(decisionPath, "deny-subject-$seed", approvalPayload).statusCode(403)
+    }
+
+    @Test
+    @Order(5)
+    @TestSecurity(user = "checker", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "checker-sub"),
+            Claim(key = "preferred_username", value = "checker"),
+            Claim(key = "person_id", value = "person-b"),
+            Claim(key = "amr", value = "[\"pwd\"]", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `05 an independent checker still needs MFA`() {
+        given().get("/debtor-limit-reviews/$reviewId").then().statusCode(200).body("canDecide", equalTo(false))
+        postJson(decisionPath, "deny-4-$seed", approvalPayload).statusCode(403)
+    }
+
+    @Test
+    @Order(6)
+    @TestSecurity(user = "alias", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "alternate-sub"),
+            Claim(key = "preferred_username", value = "alias"),
+            Claim(key = "person_id", value = "person-a"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `06 a different account owned by the maker cannot decide`() {
+        given().get("/debtor-limit-reviews/$reviewId").then().statusCode(200).body("canDecide", equalTo(false))
+        postJson(decisionPath, "deny-5-$seed", approvalPayload).statusCode(409)
+    }
+
+    @Test
+    @Order(7)
+    @TestSecurity(user = "renamed", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "maker-sub"),
+            Claim(key = "preferred_username", value = "renamed"),
+            Claim(key = "person_id", value = "person-b"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `07 stable subject blocks self approval after a username and person claim change`() {
+        postJson(decisionPath, "deny-6-$seed", approvalPayload).statusCode(409)
+    }
+
+    @Test
+    @Order(8)
+    @TestSecurity(user = "checker", roles = ["ROLE_CREDIT_RISK"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "checker-sub"),
+            Claim(key = "preferred_username", value = "checker"),
+            Claim(key = "person_id", value = "person-b"),
+            Claim(key = "amr", value = MFA, type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `08 an independent MFA checker activates exactly one revision before funding`() {
+        given().get("/debtor-limit-reviews").then().statusCode(200).body("id", hasItems(reviewId))
+        postJson(decisionPath, "e2e-limit-$seed", approvalPayload).statusCode(409)
+        given().get("/debtor-limit-reviews/$reviewId").then().statusCode(200).body("canDecide", equalTo(true))
+        val key = "e2e-decision-$seed"
+        postJson(decisionPath, key, approvalPayload).statusCode(200).body("status", equalTo("APPROVED"))
+        postJson(decisionPath, key, approvalPayload).statusCode(200).body("id", equalTo(reviewId))
+        val changed = approvalPayload.replace("APPROVE", "REJECT")
+        postJson(decisionPath, key, changed).statusCode(409)
+        postJson(decisionPath, "again-$key", approvalPayload).statusCode(409)
+        given().get("/debtor-limit-reviews/$reviewId").then().statusCode(200)
+            .body("canDecide", equalTo(false)).body("status", equalTo("APPROVED"))
+        assertEquals(1L, store.debtorLimit(debtorIco)?.version)
+        val actors = store.events(debtorIco).map { it.actor }.toSet()
+        assertEquals(setOf("maker-sub", "checker-sub"), actors)
+    }
+
+    @Test
+    @Order(9)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
-    fun `02 abstaining AI falls back to explicit human intake`() {
+    fun `09 abstaining AI falls back to explicit human intake`() {
         postJson("/ai/intake-proposals", "", """{"documentReference":"invoice-$seed"}""")
             .statusCode(200).body("reason", containsString("No LLM is configured"))
         receivableId = postJson(
@@ -77,17 +212,17 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(3)
+    @Order(10)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
-    fun `03 maker verifies the receivable`() {
+    fun `10 maker verifies the receivable`() {
         postJson("/receivables/$receivableId/verification", "e2e-verify-$seed", "{}")
             .statusCode(200).body("status", equalTo("VERIFIED")).body("verifiedBy", equalTo("alice"))
     }
 
     @Test
-    @Order(4)
+    @Order(11)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `04 independent checker approves and funding respects availability`() {
+    fun `11 independent checker approves and funding respects availability`() {
         postJson("/receivables/$receivableId/approval", "e2e-approve-$seed", "{}")
             .statusCode(200).body("status", equalTo("APPROVED")).body("approvedBy", equalTo("bob"))
         given().queryParam("debtorIco", debtorIco).queryParam("invoiceValue", "100000.00")
@@ -101,9 +236,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(5)
+    @Order(12)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `05 confirmed cash is allocated and receipt remains inspectable`() {
+    fun `12 confirmed cash is allocated and receipt remains inspectable`() {
         receiptId = postJson(
             "/receipts",
             "e2e-receipt-$seed",
@@ -120,9 +255,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(6)
+    @Order(13)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `06 credit note and recourse preserve the complete financial state`() {
+    fun `13 credit note and recourse preserve the complete financial state`() {
         postJson(
             "/receivables/$receivableId/credit-notes",
             "e2e-credit-$seed",
@@ -144,9 +279,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(7)
+    @Order(14)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `07 reports and immutable event evidence agree with the final state`() {
+    fun `14 reports and immutable event evidence agree with the final state`() {
         given().queryParam(
             "asOf",
             "2027-03-02",
@@ -164,9 +299,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(8)
+    @Order(15)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
-    fun `08 second invoice enters the same facility and is verified by its maker`() {
+    fun `15 second invoice enters the same facility and is verified by its maker`() {
         secondReceivableId = postJson(
             "/receivables",
             "e2e-submit-second-$seed",
@@ -177,9 +312,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(9)
+    @Order(16)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `09 second invoice is approved funded and partially collected`() {
+    fun `16 second invoice is approved funded and partially collected`() {
         postJson("/receivables/$secondReceivableId/approval", "e2e-approve-second-$seed", "{}")
             .statusCode(200).body("status", equalTo("APPROVED")).body("approvedBy", equalTo("bob"))
         given().queryParam("debtorIco", debtorIco).queryParam("invoiceValue", "50000.00")
@@ -206,9 +341,9 @@ class FactoringFullE2eTest {
     }
 
     @Test
-    @Order(10)
+    @Order(17)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
-    fun `10 final cash settles second invoice and leaves unallocated cash`() {
+    fun `17 final cash settles second invoice and leaves unallocated cash`() {
         val finalReceiptId = postJson(
             "/receipts",
             "e2e-final-receipt-second-$seed",
@@ -241,8 +376,8 @@ class FactoringFullE2eTest {
             .body("findAll { it.type == 'CASH_ALLOCATED' }.size()", equalTo(2))
         // 50 000 invoice, 40 000 advance, 500 fee: the seller is still owed 9 500.
         val release = store.pendingAccounting().single { it.receivableId == secondReceivableId }
-        org.junit.jupiter.api.Assertions.assertEquals("RESERVE_RELEASE", release.kind.name)
-        org.junit.jupiter.api.Assertions.assertEquals("9500.00", release.amount.amount.toPlainString())
+        assertEquals("RESERVE_RELEASE", release.kind.name)
+        assertEquals("9500.00", release.amount.amount.toPlainString())
         completePending(secondReceivableId)
         given().get("/receivables/$secondReceivableId/events").then().statusCode(200)
             .body("type", hasItems("RESERVE_RELEASED"))
@@ -256,4 +391,8 @@ class FactoringFullE2eTest {
     private fun postJson(path: String, key: String, body: String) = given().contentType(ContentType.JSON)
         .apply { if (key.isNotEmpty()) header("Idempotency-Key", key) }
         .body(body).post(path).then()
+
+    private companion object {
+        const val MFA = "[\"pwd\",\"otp\"]"
+    }
 }

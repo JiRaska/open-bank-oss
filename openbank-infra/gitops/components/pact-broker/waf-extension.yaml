@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Blocking WAF for pact.open-bank.tech, the first host promoted from detection (ADR-0412,
+# docs/runbooks/edge-waf.md). It replaces the shared baseline on this HTTPRoute only and reads
+# the same input: URL and headers, no bodies and no cookies. Contracts are JSON uploads that
+# quote requests, so their bodies would match attack rules by design.
+#
+# Rollback: `SecRuleEngine DetectionOnly` here, and "detection policy" in the listener's
+# exemption in envoy-gateway/waf-baseline.yaml.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: pact-broker-waf
+  namespace: pact-broker
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: pact-broker
+  dynamicModule:
+    - name: composer
+      filterName: coraza-waf
+      config:
+        crs_version: lts
+        metrics:
+          authority_label: route_name
+          rule_matches: true
+        metadata:
+          matched_rules: true
+        directives:
+          - Include @coraza.conf
+          - SecRuleEngine On
+          - SecRequestBodyAccess Off
+          - SecResponseBodyAccess Off
+          - SecArgumentsLimit 100
+          # Input over a cap is not inspected, so a blocking policy refuses it.
+          - 'SecRule REQUEST_URI_RAW "@gt 2048" "id:10010,phase:1,t:none,t:length,log,deny,status:414,msg:''URL over the inspection limit''"'
+          - 'SecRule REQUEST_HEADERS|!REQUEST_HEADERS:Cookie "@gt 8192" "id:10011,phase:1,t:none,t:length,log,deny,status:431,msg:''Header over the inspection limit''"'
+          - 'SecAction "id:10012,phase:1,t:none,nolog,pass,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES_NAMES"'
+          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
+          - 'SecAction "id:900200,phase:1,nolog,pass,t:none,setvar:''tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE''"'
+          - Include @crs-setup.conf
+          - Include @owasp_crs/*.conf

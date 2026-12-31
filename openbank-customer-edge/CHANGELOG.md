@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.26.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.26.0...customer-edge-v1.26.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **party:** write the subject exports from named fields ([#20590](https://github.com/JiRaska/open-bank-oss/issues/20590)) ([56883e2](https://github.com/JiRaska/open-bank-oss/commit/56883e215b4521f6bc7d3a85218a36f8b2f7d3d7))
+
 ## [1.26.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.25.0...customer-edge-v1.26.0) (2026-12-28)
 
 

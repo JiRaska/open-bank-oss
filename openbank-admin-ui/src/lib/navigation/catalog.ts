@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type React from 'react'
 import {
-  Activity,
+  Activity, Clock,
   FilePlus,
   FileSearch,
   Gauge,
@@ -272,7 +272,8 @@ export const platformNav: NavItem[] = [
   { nameCs: 'Flaky testy', nameEn: 'Flaky Tests', href: '/iaops/flaky-test-hunter', icon: Bug, permission: 'system:view' },
   { nameCs: 'Temporal', nameEn: 'Temporal', href: '/temporal', icon: Zap,        permission: 'system:view' },
   { nameCs: 'Tok workflow', nameEn: 'Workflow Flow', href: '/temporal/flow', icon: Workflow, permission: 'system:view' },
-  { nameCs: 'Observability', nameEn: 'Observability', href: '/observability', icon: Activity, permission: 'system:view' },
+  { nameCs: 'Plánované úlohy', nameEn: 'Scheduled jobs', href: '/observability/scheduled-jobs', icon: Clock, permission: 'jobs:view', deniedRole: 'ROLE_DEMO' },
+  { nameCs: 'Observability', nameEn: 'Observability', href: '/observability', icon: Activity, permission: 'system:view', deniedRole: 'ROLE_DEMO' },
   { nameCs: 'Schvalování', nameEn: 'Approvals', href: '/approvals', icon: ClipboardCheck, permission: 'approvals:view' },
 ]
 

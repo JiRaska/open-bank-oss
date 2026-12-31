@@ -40,6 +40,7 @@ import com.openbank.party.application.port.out.GdprAggregationPort
 import com.openbank.party.application.port.out.MarketingConsentForwardingPort
 import com.openbank.party.application.port.out.MarketingConsentTrackingRepository
 import com.openbank.party.application.port.out.PartyAccountGuardPort
+import com.openbank.party.application.port.out.PartyAmlProfileRepository
 import com.openbank.party.application.port.out.PartyChangeMetricsPort
 import com.openbank.party.application.port.out.PartyDocumentFileRepository
 import com.openbank.party.application.port.out.PartyDocumentRepository
@@ -65,6 +66,7 @@ import com.openbank.party.domain.model.PartyGdprExport
 import com.openbank.party.domain.model.PartyMandate
 import com.openbank.party.domain.model.PartyPortabilityExport
 import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.PartySubjectExport
 import com.openbank.party.domain.model.PartyType
 import com.openbank.party.domain.model.Payee
 import com.openbank.party.domain.model.PhoneDirectory
@@ -168,6 +170,8 @@ class PartyService : PartyUseCase {
     @Inject lateinit var mandateRepo: PartyMandateRepository
 
     @Inject lateinit var gdprAggregation: GdprAggregationPort
+
+    @Inject lateinit var amlProfileRepo: PartyAmlProfileRepository
 
     @Inject lateinit var portabilityAggregation: PortabilityAggregationPort
 
@@ -460,13 +464,29 @@ class PartyService : PartyUseCase {
         return documentRepo.findByPartyId(partyId)
     }
 
+    // Only Article 15 reads the protected identifier. Fail the read if it cannot be opened.
+    private suspend fun partyForAccess(id: UUID): Party =
+        partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
+
     override suspend fun exportPartyData(id: UUID): PartyGdprExport {
-        // A value that cannot be opened fails the export: an access response without it would look complete.
-        val party = partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
+        val party = partyForAccess(id)
         val documents = documentRepo.findByPartyId(id)
-        val kycData = gdprAggregation.fetchKycData(id)
+        val kyc = gdprAggregation.fetchKycData(id)
         val cardData = gdprAggregation.fetchCardData(id)
-        return PartyGdprExport(party, documents, clock.instant(), kycData, cardData)
+        return PartyGdprExport(party, documents, clock.instant(), kyc, cardData, amlProfileRepo.findCurrent(id))
+    }
+
+    // No kyc-service call: nothing of the case is part of the subject's view, so there is nothing
+    // to filter out of it.
+    override suspend fun exportSubjectData(id: UUID): PartySubjectExport {
+        val party = partyForAccess(id)
+        return PartySubjectExport(
+            party = party,
+            documents = documentRepo.findByPartyId(id),
+            cards = gdprAggregation.fetchCardData(id),
+            declaration = amlProfileRepo.findCurrent(id),
+            exportedAt = clock.instant(),
+        )
     }
 
     override suspend fun exportPartyPortabilityData(id: UUID): PartyPortabilityExport {
