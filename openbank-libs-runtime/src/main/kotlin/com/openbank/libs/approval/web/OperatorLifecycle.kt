@@ -12,15 +12,13 @@ import com.openbank.libs.approval.InvalidApprovalStateException
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.audit.AuditChain
-import com.openbank.libs.authz.ServiceAccountIdentity
-import com.openbank.libs.security.StaffIdentities
+import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.ClientErrorException
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.core.Response
-import org.eclipse.microprofile.jwt.JsonWebToken
 import java.time.Clock
 import java.util.UUID
 
@@ -29,9 +27,7 @@ data class LifecycleState(val revision: String, val status: String, val target: 
 
 data class LifecycleDraft(val reason: String, val revision: String)
 data class LifecycleDecision(val approve: Boolean?, val fingerprint: String)
-enum class LifecycleOutcome { PENDING, REJECTED, EXECUTED }
-
-data class LifecycleReceipt(val approvalId: String, val status: LifecycleOutcome)
+data class LifecycleReceipt(val approvalId: String, val status: ApprovalStatus)
 data class LifecycleInboxEntry(val approvalId: String, val resourceId: String, val action: String)
 
 data class LifecycleReview(
@@ -55,20 +51,7 @@ class OperatorLifecycle(
     private val clock: Clock,
     private val identity: SecurityIdentity,
 ) {
-    private data class Actor(val subject: UUID, val person: String)
-
-    private fun staff(): Actor {
-        val token = identity.principal as? JsonWebToken ?: forbidden()
-        if (!ServiceAccountIdentity.isInteractiveHumanToken(token)) forbidden()
-        if (identity.roles.any { it in MACHINE_OR_DEMO }) forbidden()
-        val account = runCatching { UUID.fromString(token.subject) }.getOrNull() ?: forbidden()
-        val evidence = StaffIdentities.from(token)
-        val time = token.getClaim<Any?>("auth_time")?.toString()?.toLongOrNull() ?: forbidden()
-        val now = clock.instant().epochSecond
-        if (!evidence.strongAuth || token.getClaim<Any?>("acr") != "passkey-stepup") forbidden()
-        if (time !in (now - MAX_SESSION_AGE)..now) forbidden()
-        return Actor(account, evidence.person ?: forbidden())
-    }
+    private fun staff() = verifiedProposer(identity, clock)
 
     suspend fun inspect(current: suspend () -> LifecycleState): LifecycleState {
         staff()
@@ -101,7 +84,7 @@ class OperatorLifecycle(
         if (!validReason(draft.reason)) throw BadRequestException()
         val state = current()
         if (state.revision != draft.revision) conflict()
-        val request = Request(action, target, maker.subject, state, draft.reason, UUID.randomUUID())
+        val request = Request(action, target, maker.subject, state, draft.reason, Ids.randomId())
         val binding = request.binding(maker.person)
         val pending = store.createByPerson(
             action = action,
@@ -116,7 +99,7 @@ class OperatorLifecycle(
         if (pending.requestFingerprint != binding.fingerprint || pending.summary != binding.summary) {
             conflict()
         }
-        return LifecycleReceipt(pending.id, LifecycleOutcome.PENDING)
+        return LifecycleReceipt(pending.id, ApprovalStatus.PENDING)
     }
 
     suspend fun review(action: String, target: UUID, approvalId: String): LifecycleReview {
@@ -169,13 +152,13 @@ class OperatorLifecycle(
         }
         val verdict = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
         validateReceipt(voted, latest, checker, verdict)
-        if (!approve) return LifecycleReceipt(id, LifecycleOutcome.REJECTED)
+        if (!approve) return LifecycleReceipt(id, ApprovalStatus.REJECTED)
         // Redis and the aggregate DB are distinct stores. Claim once before dispatch. A failed
         // or ambiguous command is never replayed. Only a successful use case yields EXECUTED here.
         val claimed = guarded { store.markExecuted(id) }
         validateReceipt(claimed, latest, checker, ApprovalStatus.EXECUTED)
         apply(actor.subject)
-        return LifecycleReceipt(id, LifecycleOutcome.EXECUTED)
+        return LifecycleReceipt(id, ApprovalStatus.EXECUTED)
     }
 
     private fun validateReceipt(
@@ -210,12 +193,8 @@ class OperatorLifecycle(
     )
 
     companion object {
-        private val MACHINE_OR_DEMO = setOf("ROLE_API", "ROLE_DEMO")
         private const val TTL = 900L
-        private const val MAX_SESSION_AGE = 300L
         private const val REASON_LIMIT = 240
-
-        private fun forbidden(): Nothing = throw ForbiddenException()
 
         private fun validReason(reason: String): Boolean {
             if (reason.isBlank() || reason.length > REASON_LIMIT) return false

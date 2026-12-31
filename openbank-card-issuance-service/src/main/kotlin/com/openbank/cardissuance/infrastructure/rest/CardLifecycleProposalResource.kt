@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.cardissuance.application.port.`in`.CardStatusCommand
 import com.openbank.cardissuance.application.port.`in`.CardUseCase
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.web.IndependentProposalGuard
 import com.openbank.libs.approval.web.LifecycleDecision
 import com.openbank.libs.approval.web.LifecycleDraft
 import com.openbank.libs.approval.web.LifecycleInboxEntry
@@ -16,10 +17,12 @@ import com.openbank.libs.approval.web.LifecycleReview
 import com.openbank.libs.approval.web.LifecycleState
 import com.openbank.libs.approval.web.OperatorLifecycle
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.idempotency.IdempotencyStore
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.PATCH
 import jakarta.ws.rs.POST
@@ -41,11 +44,13 @@ import java.util.UUID
 class CardLifecycleProposalResource(
     private val service: CardUseCase,
     store: ApprovalStore,
+    idempotencyStore: IdempotencyStore,
     mapper: ObjectMapper,
-    identity: SecurityIdentity,
+    private val identity: SecurityIdentity,
     private val clock: Clock,
 ) {
     private val lifecycle = OperatorLifecycle(store, mapper, clock, identity)
+    private val proposals = IndependentProposalGuard(mapper, idempotencyStore, "card-lifecycle", clock)
 
     @GET
     @Path("/lifecycle-proposals")
@@ -82,7 +87,11 @@ class CardLifecycleProposalResource(
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "card.block", resource = "#id")
     @Operation(summary = "Queue block for a distinct human (does not change status)")
-    suspend fun proposeBlock(@PathParam("id") id: UUID, draft: LifecycleDraft): Response = propose(id, "block", draft)
+    suspend fun proposeBlock(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        draft: LifecycleDraft,
+    ): Response = propose(id, "block", draft, idempotencyKey)
 
     @PATCH
     @Path("/{id}/lifecycle-proposals/block/{approvalId}")
@@ -100,7 +109,11 @@ class CardLifecycleProposalResource(
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "card.cancel", resource = "#id")
     @Operation(summary = "Queue cancel for a distinct human (does not change status)")
-    suspend fun proposeCancel(@PathParam("id") id: UUID, draft: LifecycleDraft): Response = propose(id, "cancel", draft)
+    suspend fun proposeCancel(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        draft: LifecycleDraft,
+    ): Response = propose(id, "cancel", draft, idempotencyKey)
 
     @PATCH
     @Path("/{id}/lifecycle-proposals/cancel/{approvalId}")
@@ -113,9 +126,11 @@ class CardLifecycleProposalResource(
         decision: LifecycleDecision,
     ): LifecycleReceipt = decide(id, "cancel", approvalId, decision)
 
-    private suspend fun propose(id: UUID, operation: String, draft: LifecycleDraft): Response {
-        val proposal = lifecycle.propose("operator.card.$operation", id, draft) { state(id, operation) }
-        return Response.accepted(proposal).header("Cache-Control", "no-store").build()
+    private suspend fun propose(id: UUID, operation: String, draft: LifecycleDraft, key: String?): Response {
+        val path = "/api/v1/cards/$id/lifecycle-proposals/$operation"
+        return proposals.replay(identity, key, path, draft, Response.Status.ACCEPTED.statusCode) {
+            lifecycle.propose("operator.card.$operation", id, draft) { state(id, operation) }
+        }
     }
 
     private suspend fun decide(

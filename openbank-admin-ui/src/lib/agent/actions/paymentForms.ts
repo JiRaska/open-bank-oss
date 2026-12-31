@@ -2,7 +2,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { hasPermission } from '@/lib/auth/roles'
-import { isValidIban } from '@/lib/validation/iban'
+import { isValidIban, normalizeIban } from '@/lib/validation/iban'
 import { parseVopEvidence } from '@/lib/payments/vopEvidence'
 import { serverSvcUrl } from '@/lib/services/bff'
 import { withStaff } from './staff'
@@ -39,7 +39,7 @@ const domestic = z.strictObject({
 }).refine(value => Number(value.amount) <= 2_500_000 &&
   (value.debtorAccountNumber !== value.creditorAccountNumber || value.debtorBankCode !== value.creditorBankCode))
 
-const iban = z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/).refine(isValidIban)
+const iban = z.string().max(34).refine(value => value === normalizeIban(value) && isValidIban(value))
 const sepa = z.strictObject({
   ...names, rail: z.enum(sepaRails), debtorIban: iban, creditorIban: iban,
   creditorBic: z.string().regex(/^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/).optional(),

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 UI = ROOT / "openbank-admin-ui/src/lib"
 APPROVALS = ROOT / "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/approval/web"
 COMPONENTS = ROOT / "openbank-infra/gitops/components"

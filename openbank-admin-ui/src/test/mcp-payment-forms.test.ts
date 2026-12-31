@@ -211,6 +211,7 @@ describe('staff payment instructions: live evidence, native review and authority
     expect(await resultOfReview.json()).toMatchObject({ state: 'completed', result: summary })
     expect(upstream.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
     const [url, options] = upstream.mock.calls.at(-1)!
+    expect(new Headers(options?.headers).get('idempotency-key')).toBe(prepared.requestId)
     expect(new URL(String(url)).pathname).toBe('/api/v1/domestic-payments/operator-proposals/' + id + '/decision')
     const { rail, ...expected } = local
     expect(rail).toBe('domestic-standard')

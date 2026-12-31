@@ -449,6 +449,12 @@ public final class com/openbank/libs/approval/web/DecideApprovalRequest {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/approval/web/IndependentProposalGuard {
+	public fun <init> (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/idempotency/IdempotencyStore;Ljava/lang/String;Ljava/time/Clock;)V
+	public synthetic fun <init> (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/idempotency/IdempotencyStore;Ljava/lang/String;Ljava/time/Clock;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun replay (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class com/openbank/libs/approval/web/LifecycleDecision {
 	public fun <init> (Ljava/lang/Boolean;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/Boolean;
@@ -490,24 +496,15 @@ public final class com/openbank/libs/approval/web/LifecycleInboxEntry {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/openbank/libs/approval/web/LifecycleOutcome : java/lang/Enum {
-	public static final field EXECUTED Lcom/openbank/libs/approval/web/LifecycleOutcome;
-	public static final field PENDING Lcom/openbank/libs/approval/web/LifecycleOutcome;
-	public static final field REJECTED Lcom/openbank/libs/approval/web/LifecycleOutcome;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/approval/web/LifecycleOutcome;
-	public static fun values ()[Lcom/openbank/libs/approval/web/LifecycleOutcome;
-}
-
 public final class com/openbank/libs/approval/web/LifecycleReceipt {
-	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleOutcome;)V
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/openbank/libs/approval/web/LifecycleOutcome;
-	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleOutcome;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
-	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/web/LifecycleOutcome;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public final fun component2 ()Lcom/openbank/libs/approval/ApprovalStatus;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/web/LifecycleReceipt;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;ILjava/lang/Object;)Lcom/openbank/libs/approval/web/LifecycleReceipt;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getApprovalId ()Ljava/lang/String;
-	public final fun getStatus ()Lcom/openbank/libs/approval/web/LifecycleOutcome;
+	public final fun getStatus ()Lcom/openbank/libs/approval/ApprovalStatus;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

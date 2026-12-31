@@ -166,3 +166,11 @@ odpověď PATCH se stavem `EXECUTED`. Při nejistém výsledku ověřte před no
 stav záznamu. Hlasování nikdy automaticky neopakujte.
 
 GET `/api/v1/cards/lifecycle-proposals` vrátí jen odkazy na návrhy pro jinou schvalující osobu.
+
+### Opakování návrhu
+
+Každý návrh přes POST vyžaduje hlavičku `Idempotency-Key` (1 až 128 znaků, písmena A–Z a a–z,
+číslice, tečka, podtržítko, dvojtečka a spojovník). Konzole používá UUID žádosti ze schvalovacího
+lístku. Opakování v průběhu 24 hodin vrátí původní odpověď 202 při shodě operace, cíle, důvodu
+a revize. Změna údajů nebo nedokončené odeslání vrátí 409. Při nejasném výsledku ověřte stav ve
+frontě a zachovejte stejný klíč. Potvrzení o přijetí návrhu dokládá pouze jeho zařazení do fronty.

@@ -262,6 +262,19 @@ paths:
         The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
       security:
         - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
       requestBody:
         required: true
         content:
@@ -284,7 +297,7 @@ paths:
         '404':
           description: No live proposal on this rail
         '409':
-          description: Reviewed instruction differs or a decision has already been recorded
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
         '503':
           description: Proposal state unavailable
 
@@ -338,6 +351,18 @@ paths:
       security:
         - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
         - name: id
           in: path
           required: true
@@ -366,7 +391,7 @@ paths:
         '404':
           description: No live proposal on this rail
         '409':
-          description: Reviewed instruction differs or a decision has already been recorded
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
         '503':
           description: Proposal state unavailable
 

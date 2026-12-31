@@ -306,3 +306,11 @@ with `EXECUTED` confirms application. On an uncertain result, reconcile the audi
 before making another proposal. Never automatically repeat a vote.
 
 Only administrators may close an account. Unfreeze requires an operator freeze. Release and closure require a fresh legal standing without active restrictions.
+
+### Retrying a proposal
+
+Send `Idempotency-Key` on every proposal POST (1–128 characters using letters A–Z, a–z, digits,
+period, underscore, colon or hyphen). The operator console uses the reviewed ticket's request UUID.
+A retry within 24 hours returns the original 202 receipt if its transition, target, reason and revision
+match. A changed request or an unresolved submission returns 409. Reconcile uncertain outcomes in the
+staff inbox. Keep the key and never assume the original queue receipt confirms execution.

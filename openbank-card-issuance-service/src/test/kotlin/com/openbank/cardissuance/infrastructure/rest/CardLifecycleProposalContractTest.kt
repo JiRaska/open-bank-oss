@@ -16,14 +16,19 @@ import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.web.LifecycleDecision
 import com.openbank.libs.approval.web.LifecycleDraft
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.idempotency.IdempotencyScope
+import com.openbank.libs.idempotency.IdempotencyStore
+import com.openbank.libs.idempotency.ReserveResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
+import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.PATCH
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -45,6 +50,10 @@ import java.util.UUID
 class CardLifecycleProposalContractTest {
     private val service = mockk<CardUseCase>()
     private val store = mockk<ApprovalStore>()
+    private val keys = mockk<IdempotencyStore> {
+        coEvery { reserve(any<IdempotencyScope>(), any(), any(), any()) } returns ReserveResult.Reserved
+        coEvery { save(any<IdempotencyScope>(), any(), any(), any(), any(), any()) } returns Unit
+    }
     private val now = Instant.parse("2026-06-22T10:20:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private val target = UUID.randomUUID()
@@ -74,7 +83,7 @@ class CardLifecycleProposalContractTest {
     }
 
     private fun resource(identity: SecurityIdentity) =
-        CardLifecycleProposalResource(service, store, jacksonObjectMapper(), identity, clock)
+        CardLifecycleProposalResource(service, store, keys, jacksonObjectMapper(), identity, clock)
 
     private fun mockCommand() {
         val active = mockk<Card>()
@@ -118,7 +127,11 @@ class CardLifecycleProposalContractTest {
         stubPending()
         mockCommand()
         val proposer = resource(staff(maker, "person-a"))
-        val queued = proposer.proposeBlock(target, LifecycleDraft("CASE", "1"))
+        assertThrows<BadRequestException> {
+            runBlocking { proposer.proposeBlock(target, null, LifecycleDraft("CASE", "1")) }
+        }
+        coVerify(exactly = 0) { keys.reserve(any<IdempotencyScope>(), any(), any(), any()) }
+        val queued = proposer.proposeBlock(target, "operator-ticket", LifecycleDraft("CASE", "1"))
         assertThat(queued.status).isEqualTo(202)
         coVerify(exactly = 0) { service.blockCard(any()) }
 
@@ -157,7 +170,9 @@ class CardLifecycleProposalContractTest {
                 method.isAnnotationPresent(GET::class.java) -> assertThat(section).contains("    get:")
 
                 method.isAnnotationPresent(POST::class.java) -> {
-                    assertThat(section).contains("    post:", "LifecycleDraft", "'202':")
+                    assertThat(section).contains("    post:", "LifecycleDraft", "'202':", "Idempotency-Key")
+                    assertThat(method.parameterAnnotations.flatten().filterIsInstance<HeaderParam>().single().value)
+                        .isEqualTo("Idempotency-Key")
                     assertThat(action).isEqualTo("card." + path.substringAfterLast('/'))
                 }
 

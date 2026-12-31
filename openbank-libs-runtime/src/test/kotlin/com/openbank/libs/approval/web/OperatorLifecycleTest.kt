@@ -7,9 +7,18 @@ package com.openbank.libs.approval.web
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.InMemoryApprovalStore
+import com.openbank.libs.idempotency.IdempotencyKeyReusedException
+import com.openbank.libs.idempotency.IdempotencyRecord
+import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
+import com.openbank.libs.idempotency.IdempotencyScope
+import com.openbank.libs.idempotency.IdempotencyStore
+import com.openbank.libs.idempotency.ReserveResult
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
+import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.ClientErrorException
 import jakarta.ws.rs.ForbiddenException
 import kotlinx.coroutines.runBlocking
@@ -20,6 +29,7 @@ import org.junit.jupiter.api.assertThrows
 import java.security.Principal
 import java.time.Clock
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -34,7 +44,14 @@ class OperatorLifecycleTest {
     private val checkerId = UUID.randomUUID()
     private val action = "operator.account.freeze"
 
-    private fun staff(subjectId: UUID, person: String?, authAge: Long = 0L): OperatorLifecycle {
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+    private val keys = mockk<IdempotencyStore>()
+    private val replay = IndependentProposalGuard(mapper, keys, "account-lifecycle", clock)
+
+    private fun staff(subjectId: UUID, person: String?, authAge: Long = 0L) =
+        OperatorLifecycle(store, mapper, clock, identity(subjectId, person, authAge))
+
+    private fun identity(subjectId: UUID, person: String?, authAge: Long = 0L): SecurityIdentity {
         val token = mockk<JsonWebToken>()
         every { token.name } returns "operator"
         every { token.subject } returns subjectId.toString()
@@ -51,17 +68,93 @@ class OperatorLifecycleTest {
         val human = mockk<SecurityIdentity>()
         every<Principal> { human.principal } returns token
         every { human.roles } returns setOf("ROLE_ADMIN")
-        return OperatorLifecycle(store, mapper, Clock.fixed(now, ZoneOffset.UTC), human)
+        return human
     }
 
     private val maker by lazy { staff(makerId, "person-a") }
     private val checker by lazy { staff(checkerId, "person-b") }
 
     @Test
+    fun `a restored proposal process replays only the same staff target operation and draft`(): Unit = runBlocking {
+        val operator = identity(makerId, "person-a")
+        val key = "staff-queue"
+        val path = "/api/v1/accounts/$target/lifecycle-proposals/freeze"
+        val scope = IdempotencyScope("account-lifecycle", makerId.toString())
+        val retention = IdempotencyStore.DEFAULT_RECORD_TTL_SECONDS
+        var recorded: IdempotencyRecord? = null
+        coEvery { keys.reserve(scope, key, any(), retention) } answers {
+            val result = recorded
+            when {
+                result == null -> ReserveResult.Reserved
+                result.requestHash == arg<String>(2) -> ReserveResult.Replay(result)
+                else -> ReserveResult.Mismatch
+            }
+        }
+        coEvery { keys.save(scope, key, any(), any(), any(), retention) } answers {
+            recorded = IdempotencyRecord(key, arg(3), arg(4), OffsetDateTime.now(clock), arg(2))
+        }
+        val accepted = replay.replay(operator, key, path, draft, 202) {
+            maker.propose(action, target, draft) { revision }
+        }
+        val restored = IndependentProposalGuard(mapper, keys, "account-lifecycle", clock)
+        val duplicate = restored.replay(operator, key, path, draft, 202) { error("must not dispatch") }
+        val json = duplicate.entity as String
+        assertThat(duplicate.status).isEqualTo(202)
+        assertThat(duplicate.getHeaderString("X-Idempotency-Replayed")).isEqualTo("true")
+        assertThat(json).isEqualTo(mapper.writeValueAsString(accepted.entity))
+        assertThat(json).doesNotContain(draft.reason, "person-a", target.toString(), makerId.toString())
+        assertThat(store.created).hasSize(1)
+
+        for ((route, changed) in listOf(
+            path to draft.copy(reason = "DIFFERENT"),
+            path to draft.copy(revision = "10"),
+            path.replace("freeze", "close") to draft,
+            path.replace(target.toString(), checkerId.toString()) to draft,
+        )) {
+            assertThrows<IdempotencyKeyReusedException> {
+                runBlocking { restored.replay(operator, key, route, changed, 202) { error("must not dispatch") } }
+            }
+        }
+        assertThat(store.created).hasSize(1)
+    }
+
+    @Test
+    fun `unauthorized or invalid retries cannot even look up a receipt`(): Unit = runBlocking {
+        val user = identity(makerId, "person-a")
+        for (invalid in listOf(null, " ", "two keys", "case/1", "x".repeat(129))) {
+            assertThrows<BadRequestException> {
+                runBlocking { replay.replay(user, invalid, action, draft, 202) { error("invalid key") } }
+            }
+        }
+        for (invalid in listOf(identity(makerId, null), identity(makerId, "person-a", 301L))) {
+            assertThrows<ForbiddenException> {
+                runBlocking { replay.replay(invalid, "retry", action, draft, 202) { error("invalid staff") } }
+            }
+        }
+        coVerify(exactly = 0) { keys.reserve(any<IdempotencyScope>(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `uncertain queue acknowledgement never releases its reservation`() {
+        val user = identity(makerId, "person-a")
+        val scope = IdempotencyScope("account-lifecycle", makerId.toString())
+        val ttl = IdempotencyStore.DEFAULT_RECORD_TTL_SECONDS
+        coEvery { keys.reserve(scope, "ambiguous", any(), ttl) } returnsMany
+            listOf(ReserveResult.Reserved, ReserveResult.InFlight)
+        assertThrows<IllegalStateException> {
+            runBlocking { replay.replay(user, "ambiguous", action, draft, 202) { error("ack lost") } }
+        }
+        assertThrows<IdempotencyRequestInProgressException> {
+            runBlocking { replay.replay(user, "ambiguous", action, draft, 202) { error("duplicate") } }
+        }
+        coVerify(exactly = 0) { keys.release(any<IdempotencyScope>(), any(), any()) }
+    }
+
+    @Test
     fun `maker never dispatches and a bound checker consumes only once`(): Unit = runBlocking {
         val receipt = maker.propose(action, target, draft) { revision }
         val id = receipt.approvalId
-        assertThat(receipt.status).isEqualTo(LifecycleOutcome.PENDING)
+        assertThat(receipt.status).isEqualTo(ApprovalStatus.PENDING)
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         assertThat(maker.pending(setOf(action))).isEmpty()
         assertThat(checker.pending(setOf(action)).single().approvalId).isEqualTo(id)
@@ -74,7 +167,7 @@ class OperatorLifecycleTest {
             assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.EXECUTED)
             calls++
         }
-        assertThat(result.status).isEqualTo(LifecycleOutcome.EXECUTED)
+        assertThat(result.status).isEqualTo(ApprovalStatus.EXECUTED)
         assertThrows<ClientErrorException> {
             runBlocking { checker.decide(evidence, decision, { revision }) { calls++ } }
         }
@@ -123,7 +216,7 @@ class OperatorLifecycleTest {
         assertThrows<ClientErrorException> { runBlocking { checker.decide(review, decision, { stale }, apply) } }
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         val denied = checker.decide(review, decision.copy(approve = false), { stale }, apply)
-        assertThat(denied.status).isEqualTo(LifecycleOutcome.REJECTED)
+        assertThat(denied.status).isEqualTo(ApprovalStatus.REJECTED)
     }
 
     @Test

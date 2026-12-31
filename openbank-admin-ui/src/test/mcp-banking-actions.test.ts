@@ -157,6 +157,12 @@ describe('reviewed banking lifecycle submissions', () => {
     expect(JSON.parse(String(post?.body))).toEqual({ revision: '17', reason: audit })
     expect(new Headers(post?.headers).get('idempotency-key')).toBe(requestId)
     expect(new Headers(post?.headers).has('x-approval-id')).toBe(false)
+    // A transport retry of the same reviewed ticket has the same server-selected key.
+    upstream.mockResolvedValueOnce(Response.json(queued, { status: 202 }))
+    const retry = await maker.execute(args, { ...ctx, reviewed })
+    expect(await retry.json()).toEqual(queued)
+    expect(upstream.mock.calls.at(-1)?.[1]?.body).toBe(post?.body)
+    expect(new Headers(upstream.mock.calls.at(-1)?.[1]?.headers).get('idempotency-key')).toBe(requestId)
     for (const approve of [false, true]) {
       const evidence = { resourceId: id, action, approvalId: requestId, state, reason: audit, fingerprint: contentHash, makerId: id }
       const result = { approvalId: requestId, status: approve ? 'EXECUTED' : 'REJECTED' }

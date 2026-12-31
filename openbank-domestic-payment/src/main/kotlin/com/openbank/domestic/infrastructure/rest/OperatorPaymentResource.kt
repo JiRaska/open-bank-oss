@@ -7,20 +7,24 @@ package com.openbank.domestic.infrastructure.rest
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.infrastructure.rest.dto.CreateDomesticPaymentRequest
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.web.IndependentProposalGuard
 import com.openbank.libs.approval.web.OperatorPaymentSupport
 import com.openbank.libs.approval.web.PaymentProposalReceipt
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.idempotency.IdempotencyStore
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import jakarta.ws.rs.core.Response.Status
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -30,18 +34,25 @@ data class OperatorPaymentDecision(val approve: Boolean?, val order: CreateDomes
 @Path("/api/v1/domestic-payments/operator-proposals")
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
-class OperatorPaymentResource(store: ApprovalStore, mapper: ObjectMapper) {
+class OperatorPaymentResource(store: ApprovalStore, mapper: ObjectMapper, idempotencyStore: IdempotencyStore) {
     @Inject
     lateinit var identity: SecurityIdentity
 
+    private val guard = IndependentProposalGuard(mapper, idempotencyStore, "domestic-payment")
     private val proposals = OperatorPaymentSupport(store, mapper, "operator.domestic-payment.create")
 
     @POST
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "domestic-payment.create")
-    suspend fun propose(order: CreateDomesticPaymentRequest): Response {
-        val draft = proposals.propose(identity, validate(order))
-        return Response.status(Response.Status.ACCEPTED).entity(draft).build()
+    suspend fun propose(
+        order: CreateDomesticPaymentRequest,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val instruction = validate(order)
+        val path = "/api/v1/domestic-payments/operator-proposals"
+        return guard.replay(identity, idempotencyKey, path, instruction, Status.ACCEPTED.statusCode) {
+            proposals.propose(identity, instruction)
+        }
     }
 
     @GET
@@ -54,8 +65,18 @@ class OperatorPaymentResource(store: ApprovalStore, mapper: ObjectMapper) {
     @Path("/{id}/decision")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "domestic-payment.approval.decide", resource = "#id")
-    suspend fun decide(@PathParam("id") id: UUID, request: OperatorPaymentDecision): PaymentProposalReceipt =
-        proposals.decide(identity, id.toString(), validate(request.order), request.approve)
+    suspend fun decide(
+        @PathParam("id") id: UUID,
+        request: OperatorPaymentDecision,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        requireNotNull(request.approve) { "approve is required" }
+        val instruction = validate(request.order)
+        val path = "/api/v1/domestic-payments/operator-proposals/$id/decision"
+        return guard.replay(identity, idempotencyKey, path, request, Status.OK.statusCode) {
+            proposals.decide(identity, id.toString(), instruction, request.approve)
+        }
+    }
 
     private fun validate(order: CreateDomesticPaymentRequest): CreateDomesticPaymentRequest {
         require(order.initiationOrigin == null && order.endToEndId == null)

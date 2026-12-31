@@ -14,6 +14,7 @@ import com.openbank.account.application.usecase.AccountRestrictionStandingServic
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.FreezeOrigin
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.web.IndependentProposalGuard
 import com.openbank.libs.approval.web.LifecycleDecision
 import com.openbank.libs.approval.web.LifecycleDraft
 import com.openbank.libs.approval.web.LifecycleReceipt
@@ -21,11 +22,13 @@ import com.openbank.libs.approval.web.LifecycleReview
 import com.openbank.libs.approval.web.LifecycleState
 import com.openbank.libs.approval.web.OperatorLifecycle
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.PATCH
 import jakarta.ws.rs.POST
@@ -49,14 +52,16 @@ import java.util.UUID
 class AccountLifecycleProposalResource(
     private val service: AccountUseCase,
     store: ApprovalStore,
+    idempotencyStore: IdempotencyStore,
     mapper: ObjectMapper,
-    identity: SecurityIdentity,
+    private val identity: SecurityIdentity,
     clock: Clock,
     restrictions: AccountRestrictionStandingService,
     @ConfigProperty(name = "openbank.account.restriction.standing-freshness", defaultValue = "PT5M")
     freshness: Duration,
 ) {
     private val lifecycle = OperatorLifecycle(store, mapper, clock, identity)
+    private val proposals = IndependentProposalGuard(mapper, idempotencyStore, "account-lifecycle", clock)
     private val guard = AccountTransitionGuard(service, identity, clock, restrictions, freshness)
 
     @GET
@@ -87,7 +92,11 @@ class AccountLifecycleProposalResource(
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "account.freeze", resource = "#id")
     @Operation(summary = "Queue freeze for a distinct human (does not change status)")
-    suspend fun proposeFreeze(@PathParam("id") id: UUID, draft: LifecycleDraft): Response = propose(id, "freeze", draft)
+    suspend fun proposeFreeze(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        draft: LifecycleDraft,
+    ): Response = propose(id, "freeze", draft, idempotencyKey)
 
     @PATCH
     @Path("/{id}/lifecycle-proposals/freeze/{approvalId}")
@@ -105,8 +114,11 @@ class AccountLifecycleProposalResource(
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "account.unfreeze", resource = "#id")
     @Operation(summary = "Queue unfreeze for a distinct human (does not change status)")
-    suspend fun proposeUnfreeze(@PathParam("id") id: UUID, draft: LifecycleDraft): Response =
-        propose(id, "unfreeze", draft)
+    suspend fun proposeUnfreeze(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        draft: LifecycleDraft,
+    ): Response = propose(id, "unfreeze", draft, idempotencyKey)
 
     @PATCH
     @Path("/{id}/lifecycle-proposals/unfreeze/{approvalId}")
@@ -124,7 +136,11 @@ class AccountLifecycleProposalResource(
     @RolesAllowed(Roles.ADMIN)
     @Authorize(action = "account.close", resource = "#id")
     @Operation(summary = "Queue close for a distinct human (does not change status)")
-    suspend fun proposeClose(@PathParam("id") id: UUID, draft: LifecycleDraft): Response = propose(id, "close", draft)
+    suspend fun proposeClose(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        draft: LifecycleDraft,
+    ): Response = propose(id, "close", draft, idempotencyKey)
 
     @PATCH
     @Path("/{id}/lifecycle-proposals/close/{approvalId}")
@@ -137,9 +153,11 @@ class AccountLifecycleProposalResource(
         decision: LifecycleDecision,
     ): LifecycleReceipt = decide(id, "close", approvalId, decision)
 
-    private suspend fun propose(id: UUID, operation: String, draft: LifecycleDraft): Response {
-        val proposal = lifecycle.propose("operator.account.$operation", id, draft) { guard.state(id, operation) }
-        return Response.accepted(proposal).header("Cache-Control", "no-store").build()
+    private suspend fun propose(id: UUID, operation: String, draft: LifecycleDraft, key: String?): Response {
+        val path = "/api/v1/accounts/$id/lifecycle-proposals/$operation"
+        return proposals.replay(identity, key, path, draft, Response.Status.ACCEPTED.statusCode) {
+            lifecycle.propose("operator.account.$operation", id, draft) { guard.state(id, operation) }
+        }
     }
 
     private suspend fun decide(
