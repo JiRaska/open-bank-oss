@@ -34,13 +34,13 @@ function req(): NextRequest {
 }
 
 // create session → exchange → bind → relay
-function fetchMockSequence(): ReturnType<typeof vi.fn> {
+function fetchMockSequence(token = fakeOboToken()): ReturnType<typeof vi.fn> {
   const mock = vi.fn()
   mock.mockResolvedValueOnce(
     new Response(JSON.stringify({ id: 'sess-1' }), { status: 201 }),
   )
   mock.mockResolvedValueOnce(
-    new Response(JSON.stringify({ access_token: fakeOboToken(), token_type: 'Bearer' }), { status: 200 }),
+    new Response(JSON.stringify({ access_token: token, token_type: 'Bearer' }), { status: 200 }),
   )
   mock.mockResolvedValueOnce(
     new Response(JSON.stringify({ id: 'sess-1', jti: TEST_JTI }), { status: 200 }),
@@ -68,7 +68,9 @@ describe('obo-mcp relay (ADR-0224 D4 + D2)', () => {
   })
 
   it('rechecks the live delegation on every action even with a cached exchange', async () => {
-    const fetches = fetchMockSequence()
+    // Assert the token actually issued, even when review crosses a one-second JWT boundary.
+    const issued = fakeOboToken()
+    const fetches = fetchMockSequence(issued)
     const session = { id: 'sess-1', clientId: 'admin-ui', roles: SESSION.user.roles }
     vi.stubGlobal('fetch', fetches)
     await (await route()).POST(req())
@@ -78,7 +80,7 @@ describe('obo-mcp relay (ADR-0224 D4 + D2)', () => {
     expect(await check()).toEqual({ id: session.id, roles: session.roles })
     const [url, init] = fetches.mock.calls[4]
     expect(url).toContain('/api/v1/mcp/sessions/current')
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + fakeOboToken())
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + issued)
     for (const change of [{ id: 'other' }, { clientId: 'other' }, { roles: '[]' }, { roles: [false] }]) {
       fetches.mockResolvedValueOnce(Response.json({ ...session, ...change }))
       expect(await check()).toBeNull()
