@@ -18,6 +18,10 @@ canary and the old pods keep serving. In `plaintext` the pod starts without them
 A missing gauge means that no backfill run has finished; it does not mean 0 rows. Before step 5, confirm the 0 in the
 database: `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL AND tax_id_verified_at IS NULL`.
 
+**Step 5 also needs a tested OpenBao snapshot.** From then on the key exists nowhere but in OpenBao, and a database
+backup cannot bring a tax id back without it. Go on only when the daily snapshot runs and the restore test in runbook
+0044 has passed.
+
 ## Rolling back
 
 After step 3, do not deploy an image from before `V32`. It does not know the new columns, so an erasure run by it
