@@ -161,22 +161,28 @@ never changes a screen outcome; a call-for-action row is `HIGH_RISK` (review), n
 
 ### A check with an incomplete match list
 
-**What it means.** A check with `truncated: true` does not carry every possible match. It is not a
-finding against the person, and it is not a clean result. This service accepts `HIT` or `ESCALATED`
-as the review of such a check, not `CLEAR` or `WHITELISTED`.
+**What it means.** A check with `truncated: true` does not carry every match. That is not a finding
+against the person. The status says what to do:
+
+- **`CLEAR`.** This occurs with the `CUSTOMER` profile, when only the reported list of politically
+  exposed persons was shortened. The status was decided over all matches and stands. Handle the PEP
+  outcome (`pepStatus`) as usual. The steps below do not apply.
+- **Any other status.** The check is not a clean result. This service accepts `HIT` or `ESCALATED` as
+  its review, not `CLEAR` or `WHITELISTED`. Follow the steps below.
 
 **What the analyst does.**
 
 1. Leave the payment or the customer relationship stopped.
 2. Compare the screened name with the identity document or the payment data. If it is incomplete or
-   wrong, have it corrected at the source and screen again with the complete name. The new check is
-   reviewed on its own.
+   wrong, have it corrected at the source and screen again with the complete name and a new
+   idempotency key. The same key returns the stored check. The new check is reviewed on its own.
 3. If the name is right and the new check is incomplete too, set the check to `ESCALATED`. The note
    says what was compared.
 4. If the evidence shows that the person is the listed one, set `HIT` and follow the procedure for a
    confirmed match.
 
 **Who decides.** The analyst prepares the case. A compliance officer who did not prepare it decides.
+The check stores one reviewer and does not enforce the second person, so the case names both.
 
 **On what evidence.** The complete name from the identity document, date and place of birth,
 nationality, address and, for a payment, the counterparty's data and the purpose. These are compared

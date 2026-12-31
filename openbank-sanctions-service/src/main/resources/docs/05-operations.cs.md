@@ -130,20 +130,27 @@ výzvy k akci je `HIGH_RISK` (přezkum), nikdy `EMBARGO`.
 
 ### Prověření s neúplným seznamem shod
 
-**Co to znamená.** Prověření s `truncated: true` neobsahuje všechny možné shody. Není to nález proti
-dané osobě a není to ani čistý výsledek. Služba u něj jako výsledek přezkumu přijme `HIT` nebo
-`ESCALATED`, nikoli `CLEAR` nebo `WHITELISTED`.
+**Co to znamená.** Prověření s `truncated: true` neobsahuje všechny shody. Není to nález proti dané
+osobě. Další postup určuje stav:
+
+- **`CLEAR`.** Nastává u profilu `CUSTOMER`, když se zkrátil jen vypsaný seznam politicky exponovaných
+  osob. O stavu se rozhodlo nad všemi shodami a stav platí. Výsledek PEP (`pepStatus`) se řeší obvyklým
+  způsobem. Kroky níže se nepoužijí.
+- **Jakýkoli jiný stav.** Prověření není čistý výsledek. Služba u něj jako výsledek přezkumu přijme
+  `HIT` nebo `ESCALATED`, nikoli `CLEAR` nebo `WHITELISTED`. Postupuje se podle kroků níže.
 
 **Co dělá analytik.**
 
 1. Platbu nebo vztah se zákazníkem nechá zastavené.
 2. Porovná prověřované jméno s dokladem totožnosti nebo s údaji platby. Pokud je neúplné nebo chybné,
-   nechá ho opravit u zdroje a prověří znovu s úplným jménem. Nové prověření se posuzuje samostatně.
+   nechá ho opravit u zdroje a prověří znovu s úplným jménem a novým idempotency klíčem. Stejný klíč
+   vrátí uložené prověření. Nové prověření se posuzuje samostatně.
 3. Pokud je jméno správné a i nové prověření je neúplné, nastaví `ESCALATED`. V poznámce uvede, co
    porovnal.
 4. Pokud podklady ukazují, že jde o osobu ze seznamu, nastaví `HIT` a postupuje jako u potvrzené shody.
 
 **Kdo rozhoduje.** Analytik případ připraví. Rozhodne pracovník compliance, který ho nepřipravoval.
+Prověření ukládá jednoho přezkoumávajícího a druhou osobu nevynucuje, proto případ uvádí obě.
 
 **Na základě čeho.** Úplné jméno z dokladu totožnosti, datum a místo narození, státní příslušnost,
 adresa a u platby údaje protistrany a účel. Porovnávají se přímo se zdrojovými seznamy, ne jen se
