@@ -166,6 +166,17 @@ Series (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `openbank_product_shadow_completed_total{outcome}` counts every finished queue row once (inputs reconcile
   with it); `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written (the
   lease reclaims them with one more attempt). Completed rows are purged after `retention-days` (90).
+- Alert `ProductShadowEvidenceLost`: a row ended `_EXHAUSTED` after 12 attempts, so that opening has no verdict.
+  Alert `ProductShadowOutcomeNotWritten`: a row could not be written or its claim was lost, and the process
+  still runs 15 minutes later. `ProductShadowStalled` can also mean that every attempt fails as
+  `TRANSIENT_FAILURE`, not only that the scheduler is dead.
+- Reopening: a row that ended `_EXHAUSTED` can be compared again as long as the row exists (`retention-days`
+  after it finished, 90 by default). It holds no facts of its own; the comparator reads the account and its pin
+  again, and an account that is gone ends as `SOURCE_MISSING`. Intake does not queue the opening again while
+  its row exists. There is no endpoint for this. It is a reviewed database change, made after the cause is
+  fixed and while no worker is processing the queue: in `account_product_shadow_input` set
+  `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` and clear `claimed_at`, `claim_token`,
+  `completed_at` and `outcome`, only on rows whose outcome ends in `_EXHAUSTED`.
 - `openbank_product_shadow_verifier_config_failed_total` above zero: verification is misconfigured (unknown
   mode, `hmac` in production, missing secret, unreadable CA file). The service still boots and openings are
   unaffected, but the shadow compares nothing until the configuration is fixed.
