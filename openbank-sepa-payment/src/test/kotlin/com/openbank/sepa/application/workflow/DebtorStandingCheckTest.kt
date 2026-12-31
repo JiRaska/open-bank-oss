@@ -60,14 +60,17 @@ class DebtorStandingCheckTest {
     fun `every outcome is a series from the start and carries only the rail and the outcome`() {
         val registry = SimpleMeterRegistry()
         val metrics = DebtorStandingMetrics().also { it.bindTo(registry) }
+        assertThat(registry.find(DebtorStandingMetrics.METRIC).counters().map { it.count() }).containsExactly(0.0, 0.0, 0.0)
 
-        metrics.record(AccountStandingLookup.Known(mayDebit = false))
+        metrics.record(AccountStandingLookup.Known(mayDebit = true))
+        repeat(2) { metrics.record(AccountStandingLookup.Known(mayDebit = false)) }
+        repeat(3) { metrics.record(AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN)) }
 
         metrics.recordGivenUp()
         assertThat(registry.counter(DebtorStandingMetrics.GIVEN_UP_METRIC, "rail", "SEPA").count()).isEqualTo(1.0)
         val counters = registry.find(DebtorStandingMetrics.METRIC).counters()
         assertThat(counters.associate { it.id.getTag("outcome") to it.count() })
-            .isEqualTo(mapOf("may_debit" to 0.0, "may_not_debit" to 1.0, "unavailable" to 0.0))
+            .isEqualTo(mapOf("may_debit" to 1.0, "may_not_debit" to 2.0, "unavailable" to 3.0))
         assertThat(counters.flatMap { c -> c.id.tags.map { it.key } }.toSet())
             .containsExactlyInAnyOrder("rail", "outcome")
     }
