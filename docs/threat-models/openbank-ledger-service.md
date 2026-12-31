@@ -1338,3 +1338,17 @@ its rego test covers that. Reads are unchanged.
 synthetic and the attributed posting route.
 
 **Rollback.** Revert the code and the setting together. Posted journals stay.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘ledger.reverse’ on
+`/api/v1/journals/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

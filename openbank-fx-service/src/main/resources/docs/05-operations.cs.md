@@ -121,3 +121,42 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Nezávislá kontrola čekající žádosti
+
+**Rozsah kontroly.** `fx.convert`.
+
+Ověřte měnový pár, částky, směr převodu a použitý kurz. Při provedení znovu zkontrolujte platnost nabídky.
+
+Na adrese `/api/v1/fx/approvals/{id}/review` použijte UUID žádosti z této služby.
+Schvalovatel potřebuje jednu z rolí `ROLE_OPERATOR`, `ROLE_ADMIN`, interaktivní přihlášení
+zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
+lišit účet i fyzická osoba. Služba pro GET ověřuje `fx.approval.read`
+a pro PATCH `fx.approval.decide`. Samotná role k vyřízení nestačí.
+
+1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
+   a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
+   skrytých údajích kontrolu zastavte.
+2. V administraci připraví hlas nástroj `admin.approvals.fxDisposition`. Relace musí
+   zahrnovat roli operátora nebo správce, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` i příslušnou roli služby. Schvalovatel v konzoli po dodatečném ověření
+   zkontroluje podklady, znovu zadá UUID žádosti a jednou potvrdí svou volbu
+   (ADR-0224 D7).
+3. PATCH předá výslovný hlas `approve` a přesné hodnoty `requestFingerprint`,
+   `action` a `createdAt` z GET. Služba znovu ověří obě identity a uloží
+   jedno konečné rozhodnutí. Po `APPROVED` může pouze původní zadavatel
+   zopakovat totožný příkaz s `X-Approval-Id` při zachování pravidel pro
+   podpis, případné silné ověření klienta a idempotenci. Stav `REJECTED` tento návrh uzavírá.
+
+Při 401/403 ověřte přihlášení, oprávnění a nezávislost schvalovatele.
+Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nejdřív
+ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
+ani otisk požadavku neukládejte do logů.
+
+**Podmínky zapnutí.** Ověřte položku `four_eyes_enforcement.allowlist` v
+`openbank-libs/governance/rules.yaml` (#15748, platnost do 2027-03-15).
+Výchozí hodnota `AUTHZ_FOUR_EYES_ENFORCE` zůstává `false`. Prázdná fronta
+neprokazuje vynucení kontroly. Před zapnutím doložte pozastavení příkazu,
+odmítnutí vlastního hlasu, jedno nezávislé rozhodnutí, opakování původním
+zadavatelem a ochranu před dvojím provedením. V jedné změně zahrňte všechny
+instance služby a odeberte její výjimku. Schvalovací rozhraní tuto volbu nemění.

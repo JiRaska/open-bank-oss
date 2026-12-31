@@ -1,6 +1,6 @@
 # API & kontrakty
 
-REST kontrakt je popsán v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, `info.version: 1.0.0`). Níže uvedené endpointy jsou autoritativní množinou implementovanou v `CardResource`; tam, kde se commitnutý `openapi.yaml` a kód neshodují, vyhrává kód a rozdíl je vyznačen inline (spec ještě není plně sladěn — viz poznámky na konci).
+REST kontrakt je popsán v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, `info.version: 1.11.0`). Níže uvedené endpointy jsou autoritativní množinou implementovanou v `CardResource` a `CardLifecycleProposalResource`; tam, kde se commitnutý `openapi.yaml` a kód neshodují, vyhrává kód a rozdíl je vyznačen inline (spec ještě není plně sladěn — viz poznámky na konci).
 
 ## Základní cesta
 
@@ -149,3 +149,20 @@ Každý Kafka záznam nese hlavičky `ce-id` (= id události), `idempotency-key`
 ## Identita volajícího při čtení karet
 
 Čtení jedné karty dovoluje ověřené účty služeb delegation a customer-edge; seznam karet osoby dovoluje účty party a customer-edge. JWT musí svázat pojmenovaný účet s ověřeným klientem. Customer-edge odvozuje osobu z přihlášeného zákazníka a před vrácením karty ověřuje vlastnictví nebo delegaci. Jiná služba nesmí tuto kontrolu obejít ani zaměstnaneckou rolí. Tato oprávnění pro čtení nemění samostatná pravidla pro secure-details ani změny karty.
+
+## Nezávislé schválení operátorem
+
+Pro operace block, cancel použijte `/api/v1/cards/{id}/lifecycle-proposals/{operation}`.
+Oba pracovníci potřebují oprávnění k dané operaci, ověřenou identitu osoby a ověření přístupovým klíčem
+z posledních pěti minut. GET `/state` vrátí výchozí stav, cílový stav a revizi. Přes POST odešlete
+revizi a stručné zdůvodnění bez osobních údajů. Návrh potvrzuje odpověď 202 se stavem `PENDING`.
+Vyprší za patnáct minut. Jiná osoba s jiným účtem přečte `/{approvalId}/review` a přes PATCH
+`/{approvalId}` odešle přesný otisk a výslovný souhlas nebo zamítnutí. Zamítnutí ponechá původní stav.
+Schválení vyžaduje novou kontrolu stavu a kontrolu revize při zápisu do databáze. Obecná schvalovací
+fronta tyto příkazy nespouští.
+
+Služba rezervuje jednorázové provedení před zápisem do databáze. Provedení potvrzuje až úspěšná
+odpověď PATCH se stavem `EXECUTED`. Při nejistém výsledku ověřte před novým návrhem audit a aktuální
+stav záznamu. Hlasování nikdy automaticky neopakujte.
+
+GET `/api/v1/cards/lifecycle-proposals` vrátí jen odkazy na návrhy pro jinou schvalující osobu.

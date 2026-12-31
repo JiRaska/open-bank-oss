@@ -11,9 +11,38 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { serverSvcUrl } from '@/lib/services/bff'
+import { serverSvcUrl as serverUrl } from '@/lib/services/bff'
+import { getProxyAllowlist } from '@/lib/services/fleet'
 import { classifyApprovalRisk, type ApprovalRiskClass } from '@/lib/approvals/risk'
 
+// Pending lists and immutable, staff-only checker details must use the same domain.
+export const approvalHosts = {
+  'lending': 'lending-service',
+  'transaction': 'transaction-service',
+  'domestic-payment': 'domestic-payment',
+  'clearing': 'clearing-service',
+  'fx': 'fx-service',
+  'ledger': 'ledger-service',
+  'swift': 'swift-service',
+  'sepa-payment': 'sepa-payment',
+  'sepa-instant': 'sepa-instant',
+  'account': 'account-service',
+  'consent': 'consent-service',
+  'balance': 'balance-service',
+  'billing': 'billing-service',
+} as const
+
+// Compose uses a sentinel in SERVICES_HOST, not a DNS alias. Resolve it
+// against the same baked fleet as authenticated checker detail requests.
+function serverSvcUrl(service: string, namespace: string, port: number, path: string, query?: Record<string, string>) {
+  const url = serverUrl(service, namespace, port, path, query)
+  if (process.env.KUBERNETES_SERVICE_HOST || process.env.SERVICES_HOST !== 'container') return url
+  const target = getProxyAllowlist()[service]
+  if (!target || target.port !== port) throw new Error('Approval provider unavailable')
+  const endpoint = new URL(url)
+  endpoint.hostname = target.container
+  return endpoint.href
+}
 
 type SourceState = 'ok' | 'forbidden' | 'unavailable' | 'not-configured'
 
@@ -190,7 +219,7 @@ function stateFor(status: number): SourceState {
 }
 
 async function lendingPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('lending-service', 'lending', 8126, '/api/v1/lending/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['lending'], 'lending', 8126, '/api/v1/lending/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -214,7 +243,7 @@ async function sanctionsPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function transactionPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('transaction-service', 'payments', 8102, '/api/v1/transactions/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['transaction'], 'payments', 8102, '/api/v1/transactions/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -226,7 +255,7 @@ async function transactionPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function domesticPaymentPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('domestic-payment', 'payments', 8116, '/api/v1/domestic-payments/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['domestic-payment'], 'payments', 8116, '/api/v1/domestic-payments/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -238,7 +267,7 @@ async function domesticPaymentPending(headers: HeadersInit): Promise<SourceResul
 }
 
 async function clearingPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('clearing-service', 'payments', 8124, '/api/v1/clearing/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['clearing'], 'payments', 8124, '/api/v1/clearing/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -257,7 +286,7 @@ async function fxPending(headers: HeadersInit): Promise<SourceResult> {
   // discovery-based handling), so a scaled-to-zero fx-service surfaces here as 'unavailable'
   // (a fetch failure caught below), same as any other down source — the inbox does not need
   // to distinguish scale-to-zero from genuinely down.
-  const res = await fetch(serverSvcUrl('fx-service', 'fx', 8119, '/api/v1/fx/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['fx'], 'fx', 8119, '/api/v1/fx/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -269,7 +298,7 @@ async function fxPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function ledgerPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('ledger-service', 'ledger', 8101, '/api/v1/journals/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['ledger'], 'ledger', 8101, '/api/v1/journals/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -281,7 +310,7 @@ async function ledgerPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function swiftPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('swift-service', 'payments', 8122, '/api/v1/swift/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['swift'], 'payments', 8122, '/api/v1/swift/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -293,7 +322,7 @@ async function swiftPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function sepaPaymentPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('sepa-payment', 'payments', 8115, '/api/v1/sepa-payments/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['sepa-payment'], 'payments', 8115, '/api/v1/sepa-payments/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -308,7 +337,7 @@ async function sepaInstantPending(headers: HeadersInit): Promise<SourceResult> {
   // k8s workload is `sepa-instant` (no `-service` suffix) — see the same footgun documented in
   // app/payments/page.tsx (a `sepa-instant-service` key missed and pinned that panel to
   // `not_deployed`).
-  const res = await fetch(serverSvcUrl('sepa-instant', 'payments', 8127, '/api/v1/sepa-instant/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['sepa-instant'], 'payments', 8127, '/api/v1/sepa-instant/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -344,7 +373,7 @@ async function partyPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function accountPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('account-service', 'accounts', 8100, '/api/v1/accounts/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['account'], 'accounts', 8100, '/api/v1/accounts/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -356,7 +385,7 @@ async function accountPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function consentPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('consent-service', 'consent', 8106, '/api/v1/consents/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['consent'], 'consent', 8106, '/api/v1/consents/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -368,7 +397,7 @@ async function consentPending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function balancePending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('balance-service', 'balances', 8103, '/api/v1/balances/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['balance'], 'balances', 8103, '/api/v1/balances/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -380,7 +409,7 @@ async function balancePending(headers: HeadersInit): Promise<SourceResult> {
 }
 
 async function billingPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('billing-service', 'billing', 8132, '/api/v1/fees/approvals', { limit: '50' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['billing'], 'billing', 8132, '/api/v1/fees/approvals', { limit: '50' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -463,7 +492,7 @@ async function treasuryPending(headers: HeadersInit): Promise<SourceResult> {
 async function ledgerBackfillPending(headers: HeadersInit): Promise<SourceResult> {
   // The service exposes bounded history, not a pending-only list. At the cap, older
   // proposals might be hidden, so never report this source as a complete empty queue.
-  const res = await fetch(serverSvcUrl('lending-service', 'lending', 8126, '/api/v1/lending/ledger-backfill/requests', { limit: '100' }), {
+  const res = await fetch(serverSvcUrl(approvalHosts['lending'], 'lending', 8126, '/api/v1/lending/ledger-backfill/requests', { limit: '100' }), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }
@@ -484,7 +513,7 @@ async function ledgerBackfillPending(headers: HeadersInit): Promise<SourceResult
 }
 
 async function compliancePackPending(headers: HeadersInit): Promise<SourceResult> {
-  const res = await fetch(serverSvcUrl('lending-service', 'lending', 8126, '/api/v1/lending/compliance-packs/proposals/pending'), {
+  const res = await fetch(serverSvcUrl(approvalHosts['lending'], 'lending', 8126, '/api/v1/lending/compliance-packs/proposals/pending'), {
     headers, signal: AbortSignal.timeout(4000), cache: 'no-store',
   })
   if (!res.ok) return { items: [], state: stateFor(res.status) }

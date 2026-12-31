@@ -126,30 +126,80 @@ describe('reviewed banking lifecycle submissions', () => {
   const revision = expect.stringMatching(/^[a-f0-9]{64}$/)
 
   it.each([
-    ['account.freeze', 'ACTIVE', 'FROZEN', false], ['account.unfreeze', 'FROZEN', 'ACTIVE', false],
-    ['account.close', 'ACTIVE', 'CLOSED', true], ['account.close', 'DORMANT', 'CLOSED', true],
-    ['card.block', 'ACTIVE', 'BLOCKED', true], ['card.cancel', 'BLOCKED', 'CANCELLED', true],
-  ] as const)('projects %s from %s without dispatch, even with fabricated approval evidence', async (name, status, target, irreversible) => {
+    ['account.freeze', 'ACTIVE', 'FROZEN'], ['account.unfreeze', 'FROZEN', 'ACTIVE'],
+    ['account.close', 'ACTIVE', 'CLOSED'], ['account.close', 'DORMANT', 'CLOSED'],
+    ['card.block', 'ACTIVE', 'BLOCKED'], ['card.cancel', 'BLOCKED', 'CANCELLED'],
+  ] as const)('queues only the exact %s revision from %s, then binds the independent vote', async (name, status, target) => {
     const ctx = context([ROLES.ADMIN])
-    const [entity, action] = name.split('.')
-    const isCard = entity === 'card'
-    const transition = tool(name)
-    expect(transition.effect).toBe('read')
-    expect(transition.review).toBeUndefined()
-    expect(Object.keys(transition.fields)).toEqual([entity + 'Id'])
-    const args = { [entity + 'Id']: id }
-    upstream.mockResolvedValueOnce(Response.json({ ...(isCard ? card : account), status }))
-    const result = await transition.execute(args, { ...ctx, reviewed: { ...approval, id, action, target, checker: 'someone' } })
-    expect(result.status).toBe(200)
-    const projection = await result.json()
-    expect(projection).toEqual({ href: '/' + entity + 's/' + id, id, action, status, target, reasonRequired: true,
-      irreversible, revision, submission: 'BLOCKED', requiredApproval: expect.stringContaining('distinct from the maker') })
-    expect(JSON.stringify(projection)).not.toContain(isCard ? card.maskedPan : account.accountNumber)
-    expect(upstream).toHaveBeenCalledTimes(1)
-    const [url, options] = upstream.mock.calls[0]
-    expect(new URL(String(url)).pathname).toBe('/api/v1/' + entity + 's/' + id)
-    expect(options?.method).toBe('GET')
-    expect(options?.body).toBeUndefined()
+    const [entity, operation] = name.split('.')
+    const action = 'operator.' + name
+    const base = '/api/v1/' + entity + 's/' + id + '/lifecycle-proposals/' + operation
+    const maker = tool(name)
+    const checker = tool(name + '.decide')
+    expect(maker.effect).toBe('propose')
+    expect(checker.effect).toBe('decide')
+    expect(maker.retype).toBe(entity + 'Id')
+    expect(checker.retype).toBe(entity + 'Id')
+    const args = { [entity + 'Id']: id, reason: audit }
+    const state = { status, target, revision: '17' }
+    const queued = { approvalId: requestId, status: 'PENDING' }
+    upstream.mockResolvedValueOnce(Response.json({ ...state, private: 'discard' }))
+      .mockResolvedValueOnce(Response.json(queued, { status: 202 }))
+    const reviewed = await (await maker.review!(args, ctx)).json()
+    expect(reviewed).toMatchObject({ resourceId: id, action, reason: audit, state })
+    expect(reviewed.state).not.toHaveProperty('private')
+    expect((await maker.execute(args, ctx)).status).toBe(403)
+    expect((await maker.execute({ ...args, reason: 'Different' }, { ...ctx, reviewed })).status).toBe(403)
+    expect(await (await maker.execute(args, { ...ctx, reviewed })).json()).toEqual(queued)
+    expect(upstream.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([base + '/state', base])
+    const post = upstream.mock.calls[1][1]
+    expect(post?.method).toBe('POST')
+    expect(JSON.parse(String(post?.body))).toEqual({ revision: '17', reason: audit })
+    expect(new Headers(post?.headers).get('idempotency-key')).toBe(requestId)
+    expect(new Headers(post?.headers).has('x-approval-id')).toBe(false)
+    for (const approve of [false, true]) {
+      const evidence = { resourceId: id, action, approvalId: requestId, state, reason: audit, fingerprint: contentHash, makerId: id }
+      const result = { approvalId: requestId, status: approve ? 'EXECUTED' : 'REJECTED' }
+      const decision = { [entity + 'Id']: id, approvalId: requestId, approve }
+      upstream.mockResolvedValueOnce(Response.json(evidence)).mockResolvedValueOnce(Response.json(result))
+      const proof = await (await checker.review!(decision, ctx)).json()
+      expect(proof).toMatchObject(evidence)
+      expect((await checker.execute(decision, { ...ctx, reviewed })).status).toBe(403)
+      expect(await (await checker.execute(decision, { ...ctx, reviewed: proof })).json()).toEqual(result)
+      const [url, options] = upstream.mock.calls.at(-1)!
+      expect(new URL(String(url)).pathname).toBe(base + '/' + requestId)
+      expect(options?.method).toBe('PATCH')
+      expect(JSON.parse(String(options?.body))).toEqual({ approve, fingerprint: contentHash })
+    }
+  })
+
+  it('refuses mismatched, stale and unauthorized decisions without a direct fallback', async () => {
+    const ctx = context([ROLES.OPERATOR])
+    const decide = tool('card.block.decide')
+    const args = { cardId: id, approvalId: requestId, approve: true }
+    const reviewed = { resourceId: id, action: 'operator.card.block', approvalId: requestId,
+      state: { status: 'ACTIVE', target: 'BLOCKED', revision: '17' }, reason: audit, fingerprint: contentHash, makerId: id }
+    for (const replacement of [{ approvalId: id }, { action: 'operator.card.cancel' }, { resourceId: requestId }, { fingerprint: 'bad' }]) {
+      upstream.mockResolvedValueOnce(Response.json({ ...reviewed, ...replacement }))
+      expect((await decide.review!(args, ctx)).status).toBe(409)
+    }
+    expect((await decide.execute(args, { ...ctx, reviewed: { ...reviewed, makerId: ctx.userId } })).status).toBe(403)
+    expect((await tool('account.close').review!({ accountId: id, reason: audit }, ctx)).status).toBe(403)
+    expect((await tool('card.block').review!({ cardId: id, reason: ' ' }, ctx)).status).toBe(400)
+    expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+    upstream.mockResolvedValueOnce(Response.json({}, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ approvalId: id, status: 'EXECUTED' }))
+    expect((await decide.execute(args, { ...ctx, reviewed })).status).toBe(409)
+    expect((await decide.execute(args, { ...ctx, reviewed })).status).toBe(502)
+    expect(upstream.mock.calls.slice(4).map(([, options]) => options?.method)).toEqual(['PATCH', 'PATCH'])
+  })
+
+  it('lists only typed pending references from the card service', async () => {
+    const row = { resourceId: id, approvalId: requestId, action: 'operator.card.block' }
+    upstream.mockResolvedValueOnce(Response.json([{ ...row, reason: audit }]))
+    const result = await tool('card.pending').execute({}, context([ROLES.OPERATOR]))
+    expect(await result.json()).toEqual({ pending: [row], total: 1 })
+    expect(upstream.mock.calls[0][1]?.method).toBe('GET')
   })
 
   it.each([
@@ -197,11 +247,11 @@ describe('reviewed banking lifecycle submissions', () => {
     const ctx = context([ROLES.OPERATOR])
     for (const entity of [{ ...card, status: 'CANCELLED' }, { ...card, id: requestId }]) {
       upstream.mockResolvedValueOnce(Response.json(entity))
-      expect((await tool('card.block').execute({ cardId: id }, ctx)).status).toBe(409)
+      expect((await tool('card.block').review!({ cardId: id, reason: audit }, ctx)).status).toBe(409)
     }
     for (const entity of [{ ...account, status: 'CLOSED' }, { ...account, id: requestId }]) {
       upstream.mockResolvedValueOnce(Response.json(entity))
-      expect((await tool('account.freeze').execute({ accountId: id }, ctx)).status).toBe(409)
+      expect((await tool('account.freeze').review!({ accountId: id, reason: audit }, ctx)).status).toBe(409)
     }
     expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
   })

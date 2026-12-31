@@ -12,6 +12,9 @@ import com.openbank.libs.approval.InMemoryApprovalStore
 import com.openbank.libs.approval.InvalidApprovalStateException
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
+import com.openbank.libs.approval.web.ApprovalResponse
+import com.openbank.libs.approval.web.ReviewedApprovals
+import com.openbank.libs.approval.web.ReviewedDisposition
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.SecurityTelemetry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -34,6 +37,7 @@ import java.lang.reflect.Method
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.UUID
 import java.security.Principal as JavaPrincipal
 
 /**
@@ -1166,6 +1170,109 @@ class AuthorizeInterceptorTest {
 
         assertThat(interceptor.authorize(makeCtx(annotatedCreateMethod, approved))).isEqualTo("ok")
         assertThat(runBlocking { store.find(approvalId) }?.status).isEqualTo(ApprovalStatus.EXECUTED)
+    }
+
+    data class FreezeAccountRequest(val reason: String)
+
+    // Same annotation and business arguments as the account resource. The real
+    // interceptor renders the review evidence and holds the domain invocation.
+    @Suppress("UnusedParameter")
+    @Authorize(action = "account.freeze", resource = "#accountId")
+    fun freezeAccount(accountId: UUID, request: FreezeAccountRequest) = Unit
+
+    private fun interactiveOperator(account: String, person: String): JsonWebToken = mockk(relaxed = true) {
+        every { name } returns account
+        every { subject } returns "subject-$account"
+        every { getClaim<Any?>(any<String>()) } returns null
+        every { getClaim<Any?>("azp") } returns "openbank-admin-ui"
+        every { getClaim<Any?>("preferred_username") } returns account
+        every { getClaim<Any?>("person_id") } returns person
+        every { getClaim<Any?>("amr") } returns listOf("pwd", "otp")
+    }
+
+    private fun asOperator(token: JsonWebToken) {
+        every { sc.userPrincipal } returns token
+        every { identity.principal } returns token
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+    }
+
+    private fun held(ctx: InvocationContext): String {
+        val pending = catchThrowableOfType(WebApplicationException::class.java) { interceptor.authorize(ctx) }
+        assertThat(pending.response.status).isEqualTo(202)
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+        return (pending.response.entity as Map<*, *>)["approvalId"] as String
+    }
+
+    @Test
+    fun `native account command flows from enforced review to one exact maker retry`() {
+        val store = InMemoryApprovalStore(approvalId = { UUID.randomUUID().toString() })
+        wirePdpAndStore(store, enforce = true)
+        val reviewed = ReviewedApprovals(store, "account.freeze")
+        val method = AuthorizeInterceptorTest::class.java.getDeclaredMethod(
+            "freezeAccount",
+            UUID::class.java,
+            FreezeAccountRequest::class.java,
+        )
+        val target = UUID.randomUUID()
+        val reason = "independent case review"
+        val maker = interactiveOperator("maker", "person-1")
+        val checker = interactiveOperator("checker", "person-2")
+        asOperator(maker)
+        val first = makeCtx(method, target, FreezeAccountRequest(reason))
+        val id = held(first)
+        assertThat(UUID.fromString(id).toString()).isEqualTo(id)
+        val saved = store.created.single()
+        assertThat(saved.makerActorKind).isEqualTo(MakerActorKind.HUMAN)
+        assertThat(saved.makerPersonId).isEqualTo("person-1")
+        val binding = runBlocking { ApprovalRequestBindings.of(first, "account.freeze", target.toString(), null) }
+        assertThat(binding.fingerprint).isEqualTo(saved.requestFingerprint)
+
+        // The checker has only the GET projection, never the store row. A second
+        // login for the same verified person cannot inspect this proposal.
+        asOperator(interactiveOperator("other-login", "person-1"))
+        assertThatThrownBy { runBlocking { reviewed.inspect(id, identity) } }.isInstanceOf(ForbiddenException::class.java)
+        asOperator(checker)
+        val evidence = runBlocking { reviewed.inspect(id, identity) }.entity as Map<*, *>
+        val row = evidence["approval"] as ApprovalResponse
+        assertThat(evidence["dispositionOnly"]).isEqualTo(true)
+        assertThat(row.id).isEqualTo(id)
+        assertThat(row.status).isEqualTo("PENDING")
+        assertThat(row.makerActorKind).isEqualTo("HUMAN")
+        assertThat(row.makerId).isEqualTo("maker")
+        assertThat(row.resourceId).isEqualTo(target.toString())
+        assertThat(row.summary).isEqualTo(binding.summary)
+            .contains("action=account.freeze endpoint=AuthorizeInterceptorTest#freezeAccount resource=$target args=")
+            .contains("\"reason\":\"$reason\"")
+        val disposition = ReviewedDisposition(
+            approve = true,
+            requestFingerprint = evidence["requestFingerprint"] as String,
+            action = row.action,
+            createdAt = requireNotNull(row.createdAt),
+        )
+        assertThat(disposition.requestFingerprint).isEqualTo(binding.fingerprint)
+        assertThat(disposition.createdAt).isEqualTo(saved.createdAt.toString())
+        val receipt = runBlocking { reviewed.decide(id, disposition, identity) }.entity as ApprovalResponse
+        assertThat(receipt.id).isEqualTo(row.id)
+        assertThat(receipt.domain).isEqualTo(row.domain)
+        assertThat(receipt.action).isEqualTo(row.action)
+        assertThat(receipt.createdAt).isEqualTo(row.createdAt)
+        assertThat(receipt.makerId).isEqualTo(row.makerId)
+        assertThat(receipt.resourceId).isEqualTo(row.resourceId)
+        assertThat(receipt.summary).isEqualTo(row.summary)
+        assertThat(receipt.decidedBy).isEqualTo("checker")
+        assertThat(receipt.status).isEqualTo("APPROVED")
+        io.mockk.verify(exactly = 0) { first.proceed() }
+
+        withApprovalHeader(id)
+        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        asOperator(maker)
+        assertThat(held(makeCtx(method, target, FreezeAccountRequest("changed")))).isNotEqualTo(id)
+        assertThat(runBlocking { store.find(id) }?.status).isEqualTo(ApprovalStatus.APPROVED)
+        val exact = makeCtx(method, target, FreezeAccountRequest(reason))
+        assertThat(interceptor.authorize(exact)).isEqualTo("ok")
+        io.mockk.verify(exactly = 1) { exact.proceed() }
+        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        assertThat(runBlocking { store.find(id) }?.status).isEqualTo(ApprovalStatus.EXECUTED)
     }
 
     /**

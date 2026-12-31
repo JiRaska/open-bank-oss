@@ -8,9 +8,9 @@ import { independent, failure } from './checker'
 import { withStaff } from './staff'
 import type { ActionContext } from './contract'
 
-// ADR-0230: lifecycle evidence is GET-only. The customer MCP client's
+// ADR-0230: loading evidence is independent of permission to decide. The customer MCP client's
 // bulk revocation/unsuspension store uses different operations and IDs.
-const lifecycle = z.object({
+export const lifecycle = z.object({
   id: z.uuid(), delegationId: z.uuid(), state: z.literal('PROPOSED'),
   operation: z.enum(['SUSPEND', 'REINSTATE', 'REVOKE']),
   proposedBy: z.string().min(1), proposedAt: z.iso.datetime({ offset: true }),
@@ -37,7 +37,6 @@ export function delegationEvidence(item: ApprovalInboxItem, context: ActionConte
       || record.proposedBy !== item.maker || record.proposedAt !== item.proposedAt) return failure(409)
     return Response.json({
       operation: record.operation, state: record.state, expectedLifecycleRevision: record.expectedLifecycleRevision,
-      readOnly: true,
     })
   })({}, context)
 }

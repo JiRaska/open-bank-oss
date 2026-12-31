@@ -9,6 +9,9 @@ class DelegationLifecycleApprovalOpenApiTest {
     fun `contract publishes read list detail and dark launched mutation semantics`() {
         val contract = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
 
+        assertThat(contract).contains("/api/v1/delegations/approvals/capabilities:")
+        assertThat(contract).contains("required: [mutationsEnabled, reviewedDecision]")
+        assertThat(contract).contains("required: [proposedBy, expectedLifecycleRevision]")
         assertThat(contract).contains("/api/v1/delegations/approvals:")
         assertThat(contract).contains("/api/v1/delegations/approvals/{approvalId}:")
         assertThat(contract).contains("/api/v1/delegations/approvals/{approvalId}/decision:")

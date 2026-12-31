@@ -6,6 +6,7 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.`in`.DecideDelegationLifecycleCommand
 import com.openbank.delegation.application.port.`in`.ProposeDelegationLifecycleCommand
+import com.openbank.delegation.application.port.`in`.ReviewedLifecycleProposal
 import com.openbank.delegation.application.port.out.DelegationLifecycleApprovalRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.LifecycleApprovalDecision
@@ -59,6 +60,29 @@ class DelegationLifecycleApprovalServiceTest {
         service = DelegationLifecycleApprovalService(approvals, delegations, clock)
         coEvery { delegations.findById(grant.id) } returns grant
         coEvery { approvals.findByRequestKey(any()) } returns null
+    }
+
+    @Test
+    fun `both votes bind the exact maker and grant revision before a decision is planned`(): Unit = runBlocking {
+        val proposal = proposed("maker").copy(expectedLifecycleRevision = grant.lifecycleRevision)
+        coEvery { approvals.decideAtomically(proposal.id, any()) } coAnswers {
+            arg<(DelegationLifecycleApproval, DelegationGrant?) -> LifecycleApprovalDecision>(1)
+                .invoke(proposal, grant).approval
+        }
+        val checked = ReviewedLifecycleProposal("maker", grant.lifecycleRevision)
+        listOf(false, true).forEach { approve ->
+            val vote = DecideDelegationLifecycleCommand(proposal.id, approve, "checker", "checked", checked)
+            listOf(
+                checked.copy(proposedBy = "other"),
+                checked.copy(expectedLifecycleRevision = grant.lifecycleRevision + 1),
+            ).forEach { changed ->
+                assertThatThrownBy { runBlocking { service.decide(vote.copy(reviewed = changed)) } }
+                    .isInstanceOf(DelegationLifecycleApprovalConflict::class.java)
+            }
+            assertThatThrownBy { runBlocking { service.decide(vote.copy(decidedBy = "maker")) } }
+                .isInstanceOf(SelfApprovalNotAllowedException::class.java)
+            assertThat(service.decide(vote).decidedBy).isEqualTo("checker")
+        }
     }
 
     @Test

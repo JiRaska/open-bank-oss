@@ -1711,3 +1711,28 @@ than the answers themselves; standing that could not be established is counted a
 `false`. The counts are operational data for internal dashboards. **D:** a metric that fails is logged and
 the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
 network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.
+
+## Independent staff review for account transitions (#20857)
+
+The operator form sends a staff access token to the fixed `/api/v1/accounts/{id}/lifecycle-proposals`
+routes for freeze, unfreeze or close. The assistant can draft the typed fields. It receives no bearer token
+or approval-store key. The server requires the native staff role and authorization for the selected
+transition on each vote. Both participants need an interactive login, a signed person identifier,
+strong authentication and a passkey step-up at most five minutes old.
+
+| Threat | Control |
+|---|---|
+| Spoofing or elevated privileges | The service reads both identities from the verified staff principal. A different username for the same person cannot sign off. A maker POST can only create a pending request. |
+| Tampering and replay | The service compares the stored action, resource, source state, target, revision, reason, nonce, maker and fingerprint. The checker supplies a vote and the reviewed fingerprint. The operator branch refuses generic dispositions and consumes a successful vote once. |
+| Repudiation | The proposal ID links the maker, checker and decision. The service uses the checker subject for the native command. Keep only a short case reference in the reason. |
+| Disclosure | The native review returns the reason and maker reference to an eligible reviewer. Queue entries identify targets. Treat both as staff data and exclude them from model prompts and application logs. |
+| Availability | Pending proposals expire after fifteen minutes. Redis failure blocks disposition. A crash between execution reservation and aggregate commit requires human reconciliation before any new proposal. |
+
+Only administrators may propose or decide closure. The service reads restriction standing before
+release or closure and checks again during approval. Unknown or stale coverage and active standing
+restrictions prevent dispatch. The release path requires an operator freeze. The native use case
+checks the reviewed aggregate version, and closure also applies its balance guard. A restriction
+event or credit arriving after the projection or balance read remains a cross-service race.
+A live event can require manual reconciliation even after a successful receipt.
+
+Evidence: `AccountLifecycleProposalContractTest` and `AccountServiceTest`.

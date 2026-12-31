@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure.rest.dto
 
+import com.openbank.delegation.application.port.`in`.ReviewedLifecycleProposal
 import com.openbank.delegation.domain.model.DelegationLifecycleApproval
 import com.openbank.delegation.domain.model.DelegationLifecycleOperation
 import com.openbank.libs.governance.ProposalState
@@ -16,7 +17,13 @@ data class ProposeDelegationLifecycleRequest(
     val reason: String,
 )
 
-data class DecideDelegationLifecycleRequest(val approve: Boolean, val reason: String)
+data class DelegationLifecycleCapabilities(val mutationsEnabled: Boolean, val reviewedDecision: Boolean)
+
+data class DecideDelegationLifecycleRequest(
+    val approve: Boolean,
+    val reason: String,
+    val reviewed: ReviewedLifecycleProposal? = null,
+)
 
 data class DelegationLifecycleApprovalResponse(
     val id: UUID,

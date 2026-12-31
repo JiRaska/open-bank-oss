@@ -53,9 +53,10 @@ it('closes every schema to identity overrides and keeps decide operations indepe
 
 it('records the outcome of every original UI handoff, including partial reviews', () => {
   const prior = {
-    read: ['approvals.nativeReview', 'form.payment.review', 'form.account.close', 'form.account.freeze',
-      'form.account.unfreeze', 'form.card.block', 'form.card.cancel'],
-    reviewed: ['approvals.sanctionsReview', 'form.assignment.propose', 'form.grant.propose',
+    read: ['approvals.nativeReview', 'form.payment.review'],
+    reviewed: ['form.account.close', 'form.account.freeze',
+      'form.account.unfreeze', 'form.card.block', 'form.card.cancel',
+      'approvals.sanctionsReview', 'form.assignment.propose', 'form.grant.propose',
       'form.campaign.close', 'form.campaign.enrol', 'form.campaign.pause', 'form.campaign.resume',
       'form.card.activate', 'form.card.resume', 'form.card.suspend'],
   }
@@ -70,13 +71,18 @@ it('records the outcome of every original UI handoff, including partial reviews'
   }
 })
 
-it('records separately the reviewed payment drafts that cannot reach a service write', () => {
+it('limits payment origination to two proposal rails and their independent, unsigned dispositions', () => {
   const transfers = operatorActions.filter(tool => tool.name.startsWith('admin.form.payment.') && tool.effect !== 'read')
+  const decisions = operatorActions.filter(tool => /^admin\.approvals\.payment(Domestic|Sepa)Decision$/.test(tool.name))
   expect(transfers).toHaveLength(2)
-  for (const draft of transfers) {
-    expect(draft.previewOnly).toBe(true)
-    expect(draft.description, draft.name).toMatch(/blocked/i)
-    expect(draft.review).toBeTypeOf('function')
+  expect(decisions).toHaveLength(2)
+  for (const tool of [...transfers, ...decisions]) {
+    expect(tool.previewOnly).not.toBe(true)
+    expect(tool.effect).toBe(transfers.includes(tool) ? 'propose' : 'decide')
+    expect(tool.retype).toBe('amount')
+    expect(tool.review).toBeTypeOf('function')
+    expect(tool.fields).not.toHaveProperty('signature')
+    expect(tool.fields).not.toHaveProperty('release')
   }
 })
 
@@ -87,7 +93,7 @@ it('counts preview-only operations separately from available service writes', ()
     else if (action.previewOnly) modes.preview++
     else modes.reviewed++
   }
-  expect(modes).toEqual({ read: 28, preview: 2, reviewed: 63 })
+  expect(modes).toEqual({ read: 24, preview: 0, reviewed: 92 })
 })
 
 it('requires a single unambiguous human confirmation source and live decision evidence', () => {

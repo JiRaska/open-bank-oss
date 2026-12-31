@@ -174,6 +174,20 @@ class CardServiceTest {
         }
     }
 
+    @Test fun `checker cannot act on a different revision even when card stays active`(): Unit = runBlocking {
+        val card = card(status = CardStatus.ACTIVE).copy(lifecycleVersion = 2L)
+        coEvery { repo.findById(card.id) } returns card
+        val command = CardStatusCommand(card.id, "case", "checker", 1L)
+
+        assertThatThrownBy { runBlocking { service.blockCard(command) } }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Card changed after checker review")
+        assertThatThrownBy { runBlocking { service.cancelCard(command) } }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Card changed after checker review")
+        coVerify(exactly = 0) { repo.save(any(), any()) }
+    }
+
     @Test fun `block card requires reason validation`(): Unit = runBlocking {
         val active = card(status = CardStatus.ACTIVE)
         coEvery { repo.findById(active.id) } returns active

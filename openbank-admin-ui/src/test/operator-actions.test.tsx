@@ -160,3 +160,55 @@ it('ends an inspection-only draft without showing a disposition or calling commi
   expect(request).toHaveBeenCalledTimes(3)
   expect(screen.queryByText('Close draft')).toBeNull()
 })
+
+it.each([
+  ['admin.form.card.pending', 'admin.form.card.block.decide', 'operator.card.block'],
+  ['admin.form.card.pending', 'admin.form.card.cancel.decide', 'operator.card.cancel'],
+])('opens the exact checked card in %s → %s without preselecting a vote', async (inbox, name, action) => {
+  const resourceId = 'c20277a3-08db-49c7-8fa4-b48afd958864'
+  const approvalId = '624a1f2c-26e7-432e-9271-134489ff0f58'
+  const uuid = { type: 'string', format: 'uuid' }
+  const request = vi.fn().mockResolvedValueOnce(rpc({ tools: [
+    { name: inbox, description: 'Cards', _meta: { path: '/cards', effect: 'read' }, inputSchema: { properties: {}, required: [] } },
+    { name, description: 'Review card', _meta: { path: '/cards', effect: 'decide' }, inputSchema: {
+      properties: { approvalId: { ...uuid, description: 'Approval' }, cardId: { ...uuid, description: 'Card UUID' },
+        approve: { type: 'boolean', description: 'Choice' } }, required: ['approvalId', 'cardId', 'approve'],
+    } },
+  ] })).mockResolvedValueOnce(rpc({ structuredContent: { state: 'read', result: { pending: [
+    { action, resourceId, approvalId, approve: true }, { action: 'other', resourceId, approvalId },
+  ] } } }))
+  vi.stubGlobal('fetch', request)
+  render(<OperatorActions />)
+  fireEvent.click(screen.getByText('Load available operations'))
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: inbox } })
+  fireEvent.click(screen.getByText('Read'))
+  fireEvent.click(await screen.findByRole('button', { name: /Prepare decision/ }))
+  expect((screen.getByLabelText(/Card UUID/) as HTMLInputElement).value).toBe(resourceId)
+  expect((screen.getByLabelText(/Approval/) as HTMLInputElement).value).toBe(approvalId)
+  expect((screen.getByLabelText(/Choice/) as HTMLSelectElement).value).toBe('')
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('carries only a checked rail and amount into a visible unsigned order without sending it', async () => {
+  const name = 'admin.form.payment.review'
+  const amount = { type: 'string', description: 'Amount' }
+  const rail = { type: 'string', description: 'Rail', enum: ['sepa'] }
+  const inputSchema = { properties: { amount, rail }, required: ['rail', 'amount'] }
+  const request = vi.fn().mockResolvedValueOnce(rpc({ tools: [
+    { name, description: 'Quote', _meta: { path: '/payments', effect: 'read' }, inputSchema },
+    { name: 'admin.form.payment.sepa', description: 'Unsigned', _meta: { path: '/payments', effect: 'propose' }, inputSchema },
+  ] })).mockResolvedValueOnce(rpc({ structuredContent: { state: 'read', result: {
+    rail: 'sepa', amount: '17.00', withinConsoleLimit: true, approve: true,
+  } } }))
+  vi.stubGlobal('fetch', request)
+  render(<OperatorActions />)
+  fireEvent.click(screen.getByText('Load available operations'))
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: name } })
+  fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: '17.00' } })
+  fireEvent.change(screen.getByLabelText(/Rail/), { target: { value: 'sepa' } })
+  fireEvent.click(screen.getByText('Read'))
+  fireEvent.click(await screen.findByRole('button', { name: /Fill payment order/ }))
+  expect((screen.getByLabelText(/Amount/) as HTMLInputElement).value).toBe('17.00')
+  expect((screen.getByLabelText(/Rail/) as HTMLSelectElement).value).toBe('sepa')
+  expect(request).toHaveBeenCalledTimes(2)
+})

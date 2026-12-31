@@ -8,7 +8,6 @@ import { principalNameFromToken } from '@/lib/auth/principal'
 import { serverSvcUrl } from '@/lib/services/bff'
 import { legalTransitions, type CardAction } from '@/lib/cards/lifecycle'
 import { parseCard } from '@/lib/cards/clientContract'
-import { validateAccountDetail } from '@/lib/accounts/detailContract'
 import { czPolicyRevisionSchema } from '@/components/lending/risk/contracts'
 import type { ActionContext, ActionField, OperatorAction } from './contract'
 
@@ -24,10 +23,10 @@ async function staffToken(ctx: ActionContext, permission: Permission) {
   return staff.accessToken
 }
 
-function load(url: string, token: string, ctx: ActionContext, body?: unknown) {
+function load(url: string, token: string, ctx: ActionContext, body?: unknown, method: 'POST' | 'PATCH' = 'POST') {
   ctx.signal.throwIfAborted()
   return fetch(url, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: body === undefined ? 'GET' : method,
     cache: 'no-store', redirect: 'error', signal: ctx.signal,
     headers: {
       authorization: 'Bearer ' + token, 'X-Request-Id': ctx.requestId,
@@ -211,6 +210,109 @@ type Lifecycle = {
   matches: (value: unknown, id: string, status: string) => boolean
 }
 
+const lifecycleReason = z.string().min(1).max(240).refine(value =>
+  value.trim() === value && !/\p{Cc}/u.test(value))
+const lifecycleState = z.object({
+  revision: z.string().regex(/^(0|[1-9]\d{0,18})$/), status: z.string(), target: z.string(),
+})
+const lifecycleProof = z.object({
+  approvalId: z.uuid(), action: z.string(), resourceId: z.uuid(), makerId: z.uuid(),
+  fingerprint: hash, state: lifecycleState, reason: lifecycleReason,
+})
+const receipt = z.object({ approvalId: z.uuid(), status: z.enum(['PENDING', 'REJECTED', 'EXECUTED']) })
+const operatorRoles = (roles: string[]) => roles.includes(ROLES.ADMIN) || roles.includes(ROLES.OPERATOR)
+
+function governedLifecycle(name: string, spec: Omit<Lifecycle, 'transition' | 'matches' | 'reasonRequired'>, decide: boolean): OperatorAction {
+  const { path, permission, action, idField, url } = spec
+  const domain = path === '/cards' ? 'card' : 'account'
+  const operation = 'operator.' + domain + '.' + action
+  const allowed = (roles: string[]) => operatorRoles(roles) && hasPermission(roles, domain === 'card' ? 'cards:view' : 'accounts:view')
+  const valid = (input: Record<string, unknown>) => z.uuid().safeParse(input[idField]).success &&
+    (decide ? z.uuid().safeParse(input.approvalId).success && typeof input.approve === 'boolean'
+      : lifecycleReason.safeParse(input.reason).success)
+  function matches(step: z.infer<typeof lifecycleState>) {
+    if (path === '/cards') return legalTransitions(step.status).some(t => t.action === action && t.to === step.target)
+    if (action === 'freeze') return step.status === 'ACTIVE' && step.target === 'FROZEN'
+    if (action === 'unfreeze') return step.status === 'FROZEN' && step.target === 'ACTIVE'
+    return action === 'close' && ['ACTIVE', 'DORMANT'].includes(step.status) && step.target === 'CLOSED'
+  }
+
+  return {
+    name, path, permission, allowed, validate: valid, effect: decide ? 'decide' : 'propose', retype: idField,
+    description: decide
+      ? 'Decide the exact ' + action + ' proposal as a distinct staff member with fresh step-up.'
+      : 'Queue ' + action + ' for an independent checker. The proposal alone cannot change the ' + domain + '.',
+    fields: decide ? {
+      [idField]: target, approvalId: { ...target, description: 'Pending approval UUID from the service inbox' },
+      approve: { type: 'boolean', required: true, description: 'Approve this exact transition or reject it' },
+    } : { [idField]: target, reason: { ...reason, maxLength: 240 } },
+    async review(args, ctx) {
+      if (!valid(args)) return unavailable(400)
+      const id = String(args[idField])
+      const token = await staffToken(ctx, permission)
+      if (!token || !allowed(ctx.roles) || !pathAllowedByRoles(path + '/' + id, ctx.roles)) return unavailable(403)
+      const endpoint = url(id) + '/lifecycle-proposals/' + action
+      const href = path + '/' + id
+      if (decide) {
+        const response = await load(endpoint + '/' + args.approvalId + '/review', token, ctx)
+        if (!response.ok) return unavailable(response.status)
+        const proof = lifecycleProof.safeParse(await response.json())
+        if (!proof.success || proof.data.resourceId !== id || proof.data.action !== operation ||
+          proof.data.approvalId !== args.approvalId || !matches(proof.data.state)) return unavailable(409)
+        if (proof.data.makerId === ctx.userId) return unavailable(403)
+        return Response.json({ href, ...proof.data })
+      }
+      const response = await load(endpoint + '/state', token, ctx)
+      if (!response.ok) return unavailable(response.status)
+      const state = lifecycleState.safeParse(await response.json())
+      if (!state.success || !matches(state.data)) return unavailable(409)
+      return Response.json({ href, resourceId: id, action: operation, reason: args.reason, state: state.data })
+    },
+    async execute(args, ctx) {
+      if (!valid(args)) return unavailable(400)
+      const id = String(args[idField])
+      const reviewed = ctx.reviewed
+      const evidence = lifecycleState.safeParse(reviewed?.state)
+      if (!reviewed || reviewed.resourceId !== id || reviewed.action !== operation ||
+        !evidence.success || !matches(evidence.data)) return unavailable(403)
+      const token = await staffToken(ctx, permission)
+      if (!token || !allowed(ctx.roles) || !pathAllowedByRoles(path + '/' + id, ctx.roles)) return unavailable(403)
+      const endpoint = url(id) + '/lifecycle-proposals/' + action
+      if (decide) {
+        const proof = lifecycleProof.safeParse(reviewed)
+        if (!proof.success || proof.data.approvalId !== args.approvalId || proof.data.makerId === ctx.userId) return unavailable(403)
+      } else if (reviewed.reason !== args.reason) return unavailable(403)
+      const response = decide
+        ? await load(endpoint + '/' + args.approvalId, token, ctx, { approve: args.approve, fingerprint: reviewed.fingerprint }, 'PATCH')
+        : await load(endpoint, token, ctx, { reason: args.reason, revision: evidence.data.revision })
+      if (!response.ok) return unavailable(response.status)
+      const result = receipt.safeParse(await response.json().catch(() => null))
+      const expected = decide ? (args.approve ? 'EXECUTED' : 'REJECTED') : 'PENDING'
+      if (response.status !== (decide ? 200 : 202) || !result.success || result.data.status !== expected ||
+        (decide && result.data.approvalId !== args.approvalId)) return unavailable(502)
+      return Response.json(result.data, { status: response.status })
+    },
+  }
+}
+
+const cardInbox: OperatorAction = {
+  name: 'admin.form.card.pending', path: '/cards', permission: 'cards:block', effect: 'read', fields: {},
+  description: 'Find card lifecycle proposals waiting for another human checker.',
+  allowed: roles => operatorRoles(roles) && hasPermission(roles, 'cards:view'),
+  async execute(_, ctx) {
+    const token = await staffToken(ctx, 'cards:block')
+    if (!token || !operatorRoles(ctx.roles) || !hasPermission(ctx.roles, 'cards:view')) return unavailable(403)
+    const endpoint = serverSvcUrl('card-issuance-service', 'payments', 8118, '/api/v1/cards/lifecycle-proposals')
+    const response = await load(endpoint, token, ctx)
+    if (!response.ok) return unavailable(response.status)
+    const rows = z.array(z.object({
+      approvalId: z.uuid(), resourceId: z.uuid(), action: z.enum(['operator.card.block', 'operator.card.cancel']),
+    })).safeParse(await response.json())
+    if (!rows.success) return unavailable(502)
+    return Response.json({ pending: rows.data.slice(0, 100), total: rows.data.length })
+  },
+}
+
 function lifecycle(name: string, spec: Lifecycle): OperatorAction {
   const { path, permission, action, idField, reasonRequired, url } = spec
   const canView = (roles: string[]) => hasPermission(roles, path === '/cards' ? 'cards:view' : 'accounts:view')
@@ -226,10 +328,6 @@ function lifecycle(name: string, spec: Lifecycle): OperatorAction {
     return { token: user.accessToken, actor }
   }
 
-  // The domain endpoints can apply changes immediately. A conditional 202
-  // is not a maker-only contract (account.freeze is in the enforcement
-  // allowlist). Never call these endpoints to discover their policy verdict.
-  const requiresChecker = path === '/accounts' || action === 'block' || action === 'cancel'
   const inspect: OperatorAction['execute'] = async (args, ctx) => {
     const id = z.uuid().parse(args[idField])
     const staff = await operator(id, ctx)
@@ -243,18 +341,7 @@ function lifecycle(name: string, spec: Lifecycle): OperatorAction {
     // when the status stayed the same. Never expose the raw card or account.
     const revision = createHash('sha256').update(JSON.stringify(current)).digest('hex')
     const projection = { id, action, ...transition, revision, href: path + '/' + id }
-    if (!requiresChecker) return transition.irreversible ? unavailable(403) : Response.json(projection)
-    return Response.json({
-      ...projection, submission: 'BLOCKED',
-      requiredApproval: 'A second authorized human, distinct from the maker, must approve the same target, action, reason and revision with fresh step-up in the governed UI.',
-    })
-  }
-  if (requiresChecker) {
-    return {
-      name, path, permission, effect: 'read', allowed: canView,
-      description: 'Inspect ' + action + ' only. A different authorized human must approve the exact request with fresh step-up.',
-      fields: { [idField]: target }, execute: inspect,
-    }
+    return transition.irreversible ? unavailable(403) : Response.json(projection)
   }
 
   return {
@@ -296,11 +383,17 @@ function lifecycle(name: string, spec: Lifecycle): OperatorAction {
   }
 }
 
-function cardTransition(name: string, action: CardAction): OperatorAction {
+function cardTransition(name: string, action: CardAction, decide = false): OperatorAction {
+  if (action === 'block' || action === 'cancel') {
+    return governedLifecycle(name, {
+      path: '/cards', action, idField: 'cardId', permission: 'cards:block',
+      url: id => serverSvcUrl('card-issuance-service', 'payments', 8118, '/api/v1/cards/' + id),
+    }, decide)
+  }
   return lifecycle(name, {
     path: '/cards', action, idField: 'cardId',
-    permission: action === 'cancel' || action === 'block' ? 'cards:block' : 'cards:manage',
-    reasonRequired: action === 'cancel' || action === 'block',
+    permission: 'cards:manage',
+    reasonRequired: false,
     url: id => serverSvcUrl('card-issuance-service', 'payments', 8118, '/api/v1/cards/' + id),
     transition(value, id) {
       const card = parseCard(value)
@@ -316,21 +409,12 @@ function cardTransition(name: string, action: CardAction): OperatorAction {
   })
 }
 
-function accountTransition(name: string, action: 'freeze' | 'unfreeze' | 'close'): OperatorAction {
-  const targetStatus = { freeze: 'FROZEN', unfreeze: 'ACTIVE', close: 'CLOSED' } as const
-  const allowed: Record<typeof action, string[]> = { freeze: ['ACTIVE'], unfreeze: ['FROZEN'], close: ['ACTIVE', 'DORMANT'] }
-  return lifecycle(name, {
+function accountTransition(name: string, action: 'freeze' | 'unfreeze' | 'close', decide = false): OperatorAction {
+  return governedLifecycle(name, {
     path: '/accounts', action, idField: 'accountId',
     permission: action === 'close' ? 'accounts:close' : 'accounts:freeze',
-    reasonRequired: true,
     url: id => serverSvcUrl('account-service', 'accounts', 8100, '/api/v1/accounts/' + id),
-    transition(value, id) {
-      const account = validateAccountDetail(value, id)
-      if (!account || !allowed[action].includes(account.status)) return null
-      return { status: account.status, target: targetStatus[action], reasonRequired: true, irreversible: action === 'close' }
-    },
-    matches: (value, id, status) => validateAccountDetail(value, id)?.status === status,
-  })
+  }, decide)
 }
 
 export const bankingActions: OperatorAction[] = [
@@ -346,4 +430,10 @@ export const bankingActions: OperatorAction[] = [
   accountTransition('admin.form.account.freeze', 'freeze'),
   accountTransition('admin.form.account.unfreeze', 'unfreeze'),
   accountTransition('admin.form.account.close', 'close'),
+  cardInbox,
+  cardTransition('admin.form.card.block.decide', 'block', true),
+  cardTransition('admin.form.card.cancel.decide', 'cancel', true),
+  accountTransition('admin.form.account.freeze.decide', 'freeze', true),
+  accountTransition('admin.form.account.unfreeze.decide', 'unfreeze', true),
+  accountTransition('admin.form.account.close.decide', 'close', true),
 ]

@@ -228,6 +228,18 @@ class DealTest {
     @Nested
     inner class FourEyes {
         @Test
+        fun `returning a submission to draft also requires an independent human`() {
+            val d = placement(by = dealer)
+            val colleague = Actor("carl.colleague", ActorType.HUMAN)
+            val pending = d.submit(colleague, withinLimit(d), NOW, DealFixtures.withinProduct)
+            listOf(dealer, colleague).forEach { maker ->
+                assertThatThrownBy { pending.reject(maker, "incorrect terms", NOW) }
+                    .isInstanceOf(FourEyesViolationException::class.java)
+            }
+            assertThat(pending.reject(approver, "incorrect terms", NOW).state).isEqualTo(DealState.DRAFT)
+        }
+
+        @Test
         fun `the creator cannot approve their own deal`() {
             val d = placement(by = dealer)
             val pending = d.submit(dealer, withinLimit(d), NOW, DealFixtures.withinProduct)

@@ -3,11 +3,18 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
+import { approvalActions } from '@/lib/agent/actions/approvals'
+import { pendingApprovals } from '@/lib/approvals/pendingUpstream'
+import { APPROVAL_DOMAINS } from '@/lib/approvals/evidence'
 import { POST as mcp } from '@/app/api/agent/admin-mcp/route'
 import { POST as review } from '@/app/api/agent/operator-review/route'
 import { STEP_UP_ACR } from '@/lib/auth/authContext'
 import { operatorCeiling } from '@/lib/agent/actions/delegation'
 
+vi.mock('@/lib/auth/principal', () => ({ principalNameFromToken: () => 'checker' }))
+vi.mock('@/lib/approvals/pendingUpstream', async original => ({
+  ...await original<typeof import('@/lib/approvals/pendingUpstream')>(), pendingApprovals: vi.fn(),
+}))
 vi.mock('@/auth', () => ({ auth: vi.fn() }))
 vi.mock('@/lib/agent/actions/delegation', () => ({ operatorCeiling: vi.fn() }))
 
@@ -24,6 +31,7 @@ let staffId: string
 beforeEach(() => {
   staffId = crypto.randomUUID()
   upstream.mockReset()
+  vi.mocked(pendingApprovals).mockReset()
   vi.stubGlobal('fetch', upstream)
   vi.stubEnv('OBO_MCP_ENABLED', 'true')
   const user = { id: staffId, accessToken: crypto.randomUUID(), roles: ['ROLE_OPERATOR'], acr: STEP_UP_ACR, authTime: Math.floor(Date.now() / 1000) }
@@ -107,25 +115,107 @@ describe('staff payment instructions: live evidence, native review and authority
     expect(upstream).not.toHaveBeenCalled()
   })
 
+  const pending = {
+    approvalId: id, orderDigest: 'a'.repeat(64), released: false, action: 'operator.domestic-payment.create', state: 'PENDING',
+  }
+
   it.each([
     ['domestic', local], ['domestic', { ...local, rail: 'domestic-instant' }],
     ['sepa', euro], ['sepa', { ...euro, rail: 'sepa' }],
-  ] as const)('blocks %s even with fresh step-up, human challenge, exact amount and matching payee', async (action, args) => {
+  ] as const)('parks %s only after human review and never calls the execution route', async (action, args) => {
+    const target = action === 'domestic' ? pending.action : 'operator.sepaPayment.create'
     if (action === 'sepa') {
       upstream.mockResolvedValueOnce(evidence('match', 1000)).mockResolvedValueOnce(evidence('match', 500))
         .mockResolvedValueOnce(evidence('match'))
     }
-    const { commit } = await inspected(action, args)
+    const { commit, requestId } = await inspected(action, args)
+    upstream.mockResolvedValueOnce(Response.json({ ...pending, action: target }, { status: 202 }))
     const result = await review(request('operator-review', commit))
-    expect(result.status).toBe(403)
-    expect(await result.text()).not.toContain('accepted')
+    expect(result.status).toBe(200)
+    expect(await result.json()).toMatchObject({ state: 'accepted', result: { ...pending, action: target } })
     expect((await review(request('operator-review', commit))).status).toBe(409)
     expect(orderCalls()).toHaveLength(0)
-    expect(upstream).toHaveBeenCalledTimes(action === 'sepa' ? 3 : 0)
-    for (const [endpoint, init] of upstream.mock.calls) {
-      expect(new URL(String(endpoint)).pathname).toBe('/api/v1/vop/verify')
-      expect(JSON.parse(String(init?.body))).toEqual({ creditorIban: euro.creditorIban, creditorName: euro.creditorName })
+    expect(upstream).toHaveBeenCalledTimes(action === 'sepa' ? 4 : 1)
+    const [url, options] = upstream.mock.calls.at(-1)!
+    expect(new URL(String(url)).pathname).toBe('/api/v1/' + action + '-payments/operator-proposals')
+    expect(new Headers(options?.headers).get('idempotency-key')).toBe(requestId)
+    expect(options?.method).toBe('POST')
+    const { rail, ...expected } = args
+    expect(JSON.parse(String(options?.body))).toEqual({
+      ...expected, ...(action === 'domestic' ? { currency: 'CZK', priority: rail === 'domestic-instant' ? 'INSTANT' : 'STANDARD' }
+        : { currency: 'EUR', type: rail === 'sct-inst' ? 'SCT_INST' : 'SCT' }),
+    })
+  })
+
+  it.each([{ released: true }, { state: 'APPROVED' }, { state: 'ACCEPTED' }, { approvalId: 'private' },
+    { action: 'operator.sepaPayment.create' }, { orderDigest: null }])('refuses a non-pending maker receipt %j', async patch => {
+    const { commit } = await inspected('domestic', local)
+    upstream.mockResolvedValueOnce(Response.json({ ...pending, ...patch }, { status: 202 }))
+    expect((await review(request('operator-review', commit))).status).toBe(502)
+    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(orderCalls()).toHaveLength(0)
+  })
+
+  it.each([
+    ['domestic-payment', 'operator.domestic-payment.create', 'admin.approvals.paymentDomesticDecision'],
+    ['sepa-payment', 'operator.sepaPayment.create', 'admin.approvals.paymentSepaDecision'],
+  ])('links only the eligible checker in the %s queue, without copying private order fields or a vote', async (domain, action, name) => {
+    const native = approvalActions.find(tool => tool.name === 'admin.approvals.nativeReview')!
+    const ctx = {
+      userId: staffId, requestId: crypto.randomUUID(), signal: new AbortController().signal,
+      request: request('admin-mcp', {}), roles: ['ROLE_OPERATOR', 'ROLE_PAYMENTS'],
     }
+    const row = { id, domain, action, resourceId: null, maker: 'independent-maker', proposedAt: new Date().toISOString() }
+    const sources = Object.fromEntries(APPROVAL_DOMAINS.map(item => [item, 'ok']))
+    const lookup = (item: object) => vi.mocked(pendingApprovals).mockResolvedValueOnce(Response.json({ sources, items: [item] }) as never)
+    lookup(row)
+    const result = await native.execute({ id, domain }, ctx)
+    expect(result.status).toBe(200)
+    const live = await result.json()
+    expect(live.decisions).toEqual([{ name, fields: { approvalId: id }, binding: expect.any(String) }])
+    expect(live).not.toHaveProperty('maker')
+    expect(live).not.toHaveProperty('summary')
+    lookup(row)
+    expect(await (await native.execute({ id, domain }, { ...ctx, roles: ['ROLE_OPERATOR'] })).json()).toMatchObject({ decisions: [] })
+    lookup({ ...row, maker: 'checker' })
+    expect((await native.execute({ id, domain }, ctx)).status).toBe(403)
+    lookup({ ...row, action: domain === 'sepa-payment' ? pending.action : 'operator.sepaPayment.create' })
+    expect(await (await native.execute({ id, domain }, ctx)).json()).toMatchObject({ decisions: [] })
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('allows a different eligible person to record one unsigned decision %s', async approve => {
+    const user = { id: staffId, accessToken: crypto.randomUUID(), roles: ['ROLE_OPERATOR', 'ROLE_PAYMENTS'],
+      acr: STEP_UP_ACR, authTime: Math.floor(Date.now() / 1000) }
+    vi.mocked(auth).mockImplementation((async () => ({ user })) as never)
+    vi.mocked(operatorCeiling).mockResolvedValue({ id: crypto.randomUUID(), roles: user.roles })
+    const name = 'admin.approvals.paymentDomesticDecision'
+    const args = { ...local, approvalId: id, approve }
+    const summary = { ...pending, state: approve ? 'AWAITING_SIGNATURE' : 'REJECTED' }
+    for (let i = 0; i < 3; i++) upstream.mockResolvedValueOnce(Response.json(pending))
+    upstream.mockResolvedValueOnce(Response.json(summary))
+    const result = await mcp(request('admin-mcp', {
+      jsonrpc: '2.0', method: 'tools/call', id: 21, params: { name, arguments: args },
+    }))
+    expect(result.status).toBe(200)
+    const prepared = (await result.json()).result.structuredContent
+    expect(prepared).not.toHaveProperty('challenge')
+    const draft = { name, arguments: args, ticket: prepared.ticket }
+    const displayed = await review(request('operator-review', { ...draft, inspect: true }))
+    const proof = await displayed.json()
+    expect(proof.snapshot.evidence).toMatchObject({ ...pending, approve, amount: args.amount })
+    expect(proof.snapshot.fields).toEqual(args)
+    const resultOfReview = await review(request('operator-review', {
+      ...draft, confirmed: true, confirmation: args.amount, challenge: proof.challenge,
+    }))
+    expect(await resultOfReview.json()).toMatchObject({ state: 'completed', result: summary })
+    expect(upstream.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+    const [url, options] = upstream.mock.calls.at(-1)!
+    expect(new URL(String(url)).pathname).toBe('/api/v1/domestic-payments/operator-proposals/' + id + '/decision')
+    const { rail, ...expected } = local
+    expect(rail).toBe('domestic-standard')
+    expect(JSON.parse(String(options?.body))).toEqual({ approve, order: { ...expected, priority: 'STANDARD', currency: 'CZK' } })
+    expect(orderCalls()).toHaveLength(0)
   })
 
   it('requires the amount to be typed again on the human surface before disposition', async () => {

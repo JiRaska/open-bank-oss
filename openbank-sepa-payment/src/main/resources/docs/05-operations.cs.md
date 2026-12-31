@@ -205,3 +205,42 @@ V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje je
 Možnosti jsou `held` (možná odeslaná, bez dokončené odpovědi), `unknown` (ověřila ji verze bez značky) a `unsent` (nikdy neodešla). Obnovují se každých 30 sekund. `unsent` služba vystavuje jen při zapnutém odesílání, takže záměrné vypnutí alarm nevyvolá.
 
 Alarmy: `SepaPaymentDispatchHeld` (held déle než 15 minut, kritický), `SepaPaymentDispatchHeldMore` (další čekající platba, kritický), `SepaPaymentDispatchUnknown` (varování) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu, varování). Postup operátora i třífázové nasazení a rollback s vypnutým odesíláním jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
+## Nezávislá kontrola čekající žádosti
+
+**Rozsah kontroly.** `sepaPayment.transitionStatus`.
+
+Ověřte identifikátor platby a požadovanou změnu stavu. Po opakování příkazu zadavatelem zkontrolujte skutečný stav převodu.
+
+Na adrese `/api/v1/sepa-payments/approvals/{id}/review` použijte UUID žádosti z této služby.
+Schvalovatel potřebuje jednu z rolí `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`, interaktivní přihlášení
+zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
+lišit účet i fyzická osoba. Služba pro GET ověřuje `sepaPayment.approval.read`
+a pro PATCH `sepaPayment.approval.decide`. Samotná role k vyřízení nestačí.
+
+1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
+   a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
+   skrytých údajích kontrolu zastavte.
+2. V administraci připraví hlas nástroj `admin.approvals.sepaPaymentDisposition`. Relace musí
+   zahrnovat roli operátora nebo správce, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` i příslušnou roli služby. Schvalovatel v konzoli po dodatečném ověření
+   zkontroluje podklady, znovu zadá UUID žádosti a jednou potvrdí svou volbu
+   (ADR-0224 D7).
+3. PATCH předá výslovný hlas `approve` a přesné hodnoty `requestFingerprint`,
+   `action` a `createdAt` z GET. Služba znovu ověří obě identity a uloží
+   jedno konečné rozhodnutí. Po `APPROVED` může pouze původní zadavatel
+   zopakovat totožný příkaz s `X-Approval-Id` při zachování pravidel pro
+   podpis, případné silné ověření klienta a idempotenci. Stav `REJECTED` tento návrh uzavírá.
+
+Při 401/403 ověřte přihlášení, oprávnění a nezávislost schvalovatele.
+Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nejdřív
+ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
+ani otisk požadavku neukládejte do logů.
+
+**Podmínky zapnutí.** Ověřte položku `four_eyes_enforcement.allowlist` v
+`openbank-libs/governance/rules.yaml` (#15748, platnost do 2027-03-15).
+Výchozí hodnota `AUTHZ_FOUR_EYES_ENFORCE` zůstává `false`. Prázdná fronta
+neprokazuje vynucení kontroly. Před zapnutím doložte pozastavení příkazu,
+odmítnutí vlastního hlasu, jedno nezávislé rozhodnutí, opakování původním
+zadavatelem a ochranu před dvojím provedením. V jedné změně zahrňte všechny
+instance služby a odeberte její výjimku. Schvalovací rozhraní tuto volbu nemění.

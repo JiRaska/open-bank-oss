@@ -6,6 +6,7 @@ import { callNavigationTool, navigationTools, recordTools } from '@/lib/navigati
 import { callWorkflowTool, workflowTools } from '@/lib/agent/operatorWorkflows'
 import { POST as relay } from '../obo-mcp/route'
 
+import { delegationDecision, delegationDecisionEnabled } from '@/lib/agent/actions/delegationDecision'
 import { actionTools, visibleActions, dispatchAction, ActionError } from '@/lib/agent/actions/dispatcher'
 import { operatorCeiling } from '@/lib/agent/actions/delegation'
 import { boundedBody, sameOrigin } from '@/lib/agent/actions/origin'
@@ -51,9 +52,12 @@ export async function POST(req: NextRequest) {
       if (!hasPermission(roles, 'agent:execute')) return ok({ ...rpc.result, tools: [] })
       const identity = user.id && tools.length && visibleActions(roles).length
         ? await operatorCeiling(user.accessToken, user.id, roles, AbortSignal.timeout(10000)) : null
+      const actions = identity ? actionTools(identity.roles) : []
+      const canDecideLifecycle = actions.some(tool => tool.name === delegationDecision.name)
+        && await delegationDecisionEnabled(user.accessToken, AbortSignal.timeout(6000))
       return ok({ ...rpc.result, tools: [
         ...tools, ...navigationTools, ...recordTools(roles), ...workflowTools(roles),
-        ...(identity ? actionTools(identity.roles) : []),
+        ...actions.filter(tool => tool.name !== delegationDecision.name || canDecideLifecycle),
       ] })
     }
     if (body.method !== 'tools/call') return fail(400, -32601, 'unknown_method')

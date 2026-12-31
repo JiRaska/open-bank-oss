@@ -11,6 +11,7 @@ vi.mock('@/auth', () => ({
 }))
 
 import { auth } from '@/auth'
+import { getProxyAllowlist } from '@/lib/services/fleet'
 import { APPROVAL_DOMAINS, parseAgentProposalList, parseApprovalInbox } from '@/lib/approvals/evidence'
 
 const SESSION = { user: { accessToken: 'operator-token', roles: ['ROLE_ADMIN'] } }
@@ -49,6 +50,7 @@ describe('federated approvals inbox (ADR-0227 D2)', () => {
 
   it('retains the communication queue in a partial outage and refuses provider rows missing required checker evidence', async () => {
     vi.stubEnv('SERVICES_HOST', 'container')
+    vi.stubEnv('KUBERNETES_SERVICE_HOST', undefined)
     try {
       const row = {
         id: 'style-1', action: 'commstyle.publish', resourceId: 'style', makerId: 'editor',
@@ -65,6 +67,13 @@ describe('federated approvals inbox (ADR-0227 D2)', () => {
       })
       vi.stubGlobal('fetch', transport)
       const result = await (await route()).GET()
+      const proxyTargets = Object.values(getProxyAllowlist()).map(target => target.container + ':' + target.port)
+      const hosts = transport.mock.calls.map(([url]) => new URL(url).host)
+      expect(hosts).toHaveLength(APPROVAL_DOMAINS.length)
+      for (const host of hosts.filter(host => host !== 'openbank-agent-service:8109')) {
+        expect(proxyTargets).toContain(host)
+      }
+      expect(hosts).toContain('openbank-account-service:8100')
       const inbox = parseApprovalInbox(await result.json())
       expect(inbox?.sources.agent).toBe('forbidden')
       expect(inbox?.sources.communication).toBe('ok')

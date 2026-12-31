@@ -277,3 +277,40 @@ before a journal exists, the two actions differ:
   re-billed under a new approved key (runbook 0033). Never repeat the original key to force it through.
 
 An intent with a journal never changes its date.
+
+## Independent review of a pending request
+
+**Scope.** `ledger.reverse`.
+
+Match the original journal and reversal rationale. Verify the transaction service’s compensation workflow separately before rollout.
+
+Use `/api/v1/journals/approvals/{id}/review` with the approval UUID from this service. The checker
+needs a service role (`ROLE_OPERATOR`, `ROLE_ADMIN`), an interactive staff session with strong authentication
+and a verified person identity. Both the account and the person must differ
+from the human maker. The service authorizes GET with `ledger.approval.read` and
+PATCH with `ledger.approval.decide`. The role alone cannot authorize either call.
+
+1. Use GET to inspect one `PENDING` request. Verify the target and complete
+   instruction in `approval.summary`. Stop if fields are missing, cut or masked.
+2. In Admin MCP, `admin.approvals.ledgerDisposition` prepares the vote. Its staff session
+   needs an operator or admin seat, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` and the service role. During human review,
+   the checker inspects the evidence, retypes the approval
+   UUID and confirms once in the stepped-up console (ADR-0224 D7).
+3. PATCH binds an explicit Boolean `approve` to the exact `requestFingerprint`,
+   `action` and `createdAt` from GET. The service records one terminal vote
+   and repeats the identity checks. After `APPROVED`, only the original maker
+   may retry the identical command with `X-Approval-Id` and its usual signing,
+   SCA, authorization and idempotency checks where applicable. `REJECTED` ends this proposal.
+
+For 401/403 check authentication, authority and independence. For 404/409
+refresh the service queue. After a timeout, reconcile the approval record and
+request ID before acting again. Keep evidence and fingerprints out of logs.
+
+**Rollout gate.** Track `four_eyes_enforcement.allowlist` in
+`openbank-libs/governance/rules.yaml` (#15748, expiry 2027-03-10).
+The default for `AUTHZ_FOUR_EYES_ENFORCE` remains `false`. An empty queue
+does not establish enforcement. Before activation, demonstrate the pending
+pause, self-review denial, one independent decision, maker retry and replay
+protection. The rollout change must cover every workload and retire this
+service's exception together. No enrolment occurs through the review API.

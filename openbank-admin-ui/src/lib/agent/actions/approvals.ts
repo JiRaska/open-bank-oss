@@ -16,6 +16,10 @@ import { campaignForms } from './campaignForms'
 import { audienceDecision, audienceKey } from './audienceReviews'
 import { ledgerReviews } from './ledgerReviews'
 import { protectedReviews } from './protectedReviews'
+import { checkedQueue, pendingDecisions } from './pendingDecisions'
+import { treasuryDecision } from './treasuryReviews'
+import { delegationDecision, delegationDecisionEnabled } from './delegationDecision'
+import { paymentForms } from './paymentForms'
 import { businessApprovals } from './businessApprovals'
 import { ROLES, pathAllowedByRoles, hasPermission } from '@/lib/auth/roles'
 import {
@@ -71,10 +75,10 @@ async function inbox(args: Input, context: ActionContext) {
 // Only a service-owned reference from a fresh queue is portable. Resolve the
 // exact typed action against the dispatcher's domain and role checks. A link
 // grants no authority: disposition starts a new evidence-bound human review.
-function dispositions(item: ApprovalInboxItem, roles: string[]) {
+function dispositions(item: ApprovalInboxItem, roles: string[], delegationEnabled: boolean) {
   const links: { name: string, fields: Record<string, string>, binding: string }[] = []
   function add(name: string, fields: Record<string, string>, binding: string) {
-    const tool = [approvalActions, identityActions, bankingActions, campaignForms]
+    const tool = [approvalActions, identityActions, bankingActions, campaignForms, paymentForms]
       .flat().find(candidate => candidate.name === name)
     if (!tool || !tool.review || tool.effect !== 'decide'
       || (!roles.includes(ROLES.ADMIN) && !roles.includes(ROLES.OPERATOR)) || roles.includes(ROLES.DEMO)
@@ -84,7 +88,23 @@ function dispositions(item: ApprovalInboxItem, roles: string[]) {
     links.push({ name, fields, binding })
   }
   const { id, domain, action } = item
-  if ((domain === 'settlement' && action === 'settlement.create')
+  const queue = checkedQueue(domain, action)
+  if (queue) {
+    add(queue.name, { id }, 'Complete service evidence, exact request fingerprint and independent staff vote. Execution remains with the maker.')
+  } else if (domain === 'treasury' && action.startsWith('treasury.')) {
+    add(treasuryDecision.name, { id }, 'Pending deal, native maker/submitter and unchanged terms and revision.')
+  } else if (domain === 'delegation' && delegationEnabled
+    && ['delegation.suspend', 'delegation.reinstate', 'delegation.revoke'].includes(action)) {
+    add(delegationDecision.name, { approvalId: id }, 'Exact proposal, independent staff and expected lifecycle revision checked under lock.')
+  } else if (domain === 'account' && item.resourceId && isApprovalId(item.resourceId)
+    && ['operator.account.freeze', 'operator.account.unfreeze', 'operator.account.close'].includes(action)) {
+    const name = 'admin.form.' + action.slice('operator.'.length) + '.decide'
+    add(name, { approvalId: id, accountId: item.resourceId }, 'Recheck the original lifecycle command against its exact account revision.')
+  } else if (domain === 'domestic-payment' && action === 'operator.domestic-payment.create') {
+    add('admin.approvals.paymentDomesticDecision', { approvalId: id }, 'Compare the full original order and vote. Transaction signing remains outstanding.')
+  } else if (domain === 'sepa-payment' && action === 'operator.sepaPayment.create') {
+    add('admin.approvals.paymentSepaDecision', { approvalId: id }, 'Verify the exact SEPA proposal under an independent identity. No release.')
+  } else if ((domain === 'settlement' && action === 'settlement.create')
     || (domain === 'sca' && ['device.enroll', 'device.revoke', 'scaChallenge.consume'].includes(action))) {
     add('admin.approvals.operatorDecision', { domain, id }, 'Service-bound target, maker, status, expiry and immutable request')
   } else if (domain === 'campaign' && action === 'campaign.activate') {
@@ -111,6 +131,13 @@ function dispositions(item: ApprovalInboxItem, roles: string[]) {
   return links
 }
 
+async function liveDelegationChecker(context: ActionContext) {
+  if (!hasPermission(context.roles, 'delegations:lifecycle:decide')) return false
+  const user = (await auth())?.user
+  return !!user?.accessToken && user.id === context.userId && !user.error
+    && delegationDecisionEnabled(user.accessToken, context.signal)
+}
+
 async function nativeReview({ id, domain }: Input, context: ActionContext) {
   if (!validReference({ domain, id }) || !domain || !APPROVAL_DOMAINS.some(value => value === domain)) return failure(400)
   const principal = await checker(context)
@@ -125,11 +152,13 @@ async function nativeReview({ id, domain }: Input, context: ActionContext) {
   if (!independent(item.maker, principal, context)) return failure(403)
   const detail = item.domain === 'delegation' ? await delegationEvidence(item, context, principal) : null
   if (detail && !detail.ok) return detail
+  const decisions = dispositions(item, context.roles, !!detail && await liveDelegationChecker(context))
   return Response.json({
-    ...(detail && { lifecycle: await detail.json() }),
+    ...(detail && { lifecycle: { ...await detail.json(), readOnly: !decisions.length } }),
+    ...(item.domain === 'account' && item.action.startsWith('operator.account.') && item.resourceId && isApprovalId(item.resourceId) && { resourceId: item.resourceId }),
     id, domain: item.domain, status: 'PENDING', makerActorKind: item.makerActorKind,
     version: item.proposedAt, riskClass: item.riskClass, href: workbench(item, context.roles),
-    decisions: dispositions(item, context.roles),
+    decisions,
   })
 }
 
@@ -293,6 +322,7 @@ async function reportApproval(args: Input, context: ActionContext) {
 const compliance = (roles: string[]) => roles.includes(ROLES.COMPLIANCE)
 
 export const approvalActions: OperatorAction[] = [
+  ...pendingDecisions, treasuryDecision, delegationDecision,
   ...amlRegister, ...businessApprovals, ...protectedReviews, ...ledgerReviews, audienceDecision,
   {
     name: 'admin.approvals.nativeReview', path: '/approvals', effect: 'read', permission: 'approvals:view',

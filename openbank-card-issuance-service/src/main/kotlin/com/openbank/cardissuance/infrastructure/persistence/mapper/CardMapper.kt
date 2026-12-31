@@ -8,6 +8,7 @@ import com.openbank.cardissuance.domain.model.*
 import com.openbank.cardissuance.infrastructure.persistence.entity.CardEntity
 
 fun CardEntity.toDomain() = Card(
+    lifecycleVersion = lifecycleVersion,
     id = id, idempotencyKey = idempotencyKey, partyId = partyId, accountId = accountId,
     productCode = productCode, cardType = CardType.valueOf(cardType), network = CardNetwork.valueOf(network),
     maskedPan = maskedPan, cardholderName = cardholderName, embossedName = embossedName,

@@ -225,3 +225,20 @@ za její neexistenci.
 Při sloučení stran account-service žádost nepřesouvá. Party-service proto sloučení strany odmítne,
 dokud je `requestInProgress` `true` nebo se nedá přečíst. Jak dohledat žádosti, které takto uvázly
 dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.
+
+## Nezávislé schválení operátorem
+
+Pro operace freeze, unfreeze, close použijte `/api/v1/accounts/{id}/lifecycle-proposals/{operation}`.
+Oba pracovníci potřebují oprávnění k dané operaci, ověřenou identitu osoby a ověření přístupovým klíčem
+z posledních pěti minut. GET `/state` vrátí výchozí stav, cílový stav a revizi. Přes POST odešlete
+revizi a stručné zdůvodnění bez osobních údajů. Návrh potvrzuje odpověď 202 se stavem `PENDING`.
+Vyprší za patnáct minut. Jiná osoba s jiným účtem přečte `/{approvalId}/review` a přes PATCH
+`/{approvalId}` odešle přesný otisk a výslovný souhlas nebo zamítnutí. Zamítnutí ponechá původní stav.
+Schválení vyžaduje novou kontrolu stavu a kontrolu revize při zápisu do databáze. Obecná schvalovací
+fronta tyto příkazy nespouští.
+
+Služba rezervuje jednorázové provedení před zápisem do databáze. Provedení potvrzuje až úspěšná
+odpověď PATCH se stavem `EXECUTED`. Při nejistém výsledku ověřte před novým návrhem audit a aktuální
+stav záznamu. Hlasování nikdy automaticky neopakujte.
+
+Účet mohou uzavřít jen správci. Odblokování vyžaduje blokaci operátorem. Odblokování i uzavření vyžadují aktuální ověření právního stavu bez aktivních omezení.

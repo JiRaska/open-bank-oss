@@ -37,9 +37,15 @@ describe('approval inbox source truthfulness', () => {
   it('addresses every approval provider at its declared GitOps service namespace and port', () => {
     const destinations = deployedServiceDestinations()
     const directTargets = [...routeSource.matchAll(/serverSvcUrl\(\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*(\d+)/g)]
+    const hostBlock = routeSource.split('export const approvalHosts = {')[1].split('} as const')[0]
+    const hosts = new Map(Array.from(hostBlock.matchAll(/'([^']+)': '([^']+)'/g), ([, domain, name]) => [domain, name]))
+    const boundTargets = [...routeSource.matchAll(/serverSvcUrl\(approvalHosts\['([^']+)'\],\s*'([^']+)'\s*,\s*(\d+)/g)]
+      .map(([source, domain, namespace, port]) => [source, hosts.get(domain) ?? '', namespace, port])
+    expect(hosts.size).toBe(13)
+    expect(new Set(boundTargets.map(([, service]) => service))).toEqual(new Set(hosts.values()))
     const operatorTargets = [...routeSource.matchAll(/operatorApprovalsPending\(\s*'(?:sca|settlement)'\s*,\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*(\d+)/g)]
     expect(operatorTargets).toHaveLength(2)
-    const targets = [...directTargets, ...operatorTargets]
+    const targets = [...directTargets, ...boundTargets, ...operatorTargets]
     expect(targets.length).toBeGreaterThan(20)
     for (const [, name, namespace, port] of targets) {
       expect(destinations.get(name), `${name} is missing from GitOps Services`).toBeDefined()

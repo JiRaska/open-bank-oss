@@ -10,6 +10,7 @@ import com.openbank.delegation.application.port.`in`.DelegationLifecycleApproval
 import com.openbank.delegation.application.port.`in`.ProposeDelegationLifecycleCommand
 import com.openbank.delegation.infrastructure.rest.dto.DecideDelegationLifecycleRequest
 import com.openbank.delegation.infrastructure.rest.dto.DelegationLifecycleApprovalResponse
+import com.openbank.delegation.infrastructure.rest.dto.DelegationLifecycleCapabilities
 import com.openbank.delegation.infrastructure.rest.dto.ProposeDelegationLifecycleRequest
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.governance.ProposalState
@@ -57,6 +58,15 @@ class DelegationLifecycleApprovalResource(
         defaultValue = "false",
     )
     lateinit var mutationsEnabled: java.lang.Boolean
+
+    @GET
+    @Path("/capabilities")
+    @Authorize(action = "delegation.approval.read")
+    @Operation(summary = "Read the lifecycle feature gate for a human operator")
+    fun capabilities(): DelegationLifecycleCapabilities {
+        requireHumanOperator()
+        return DelegationLifecycleCapabilities(mutationsEnabled = mutationsEnabled == true, reviewedDecision = true)
+    }
 
     @GET
     @Authorize(action = "delegation.approval.read")
@@ -121,6 +131,7 @@ class DelegationLifecycleApprovalResource(
                     approvalId = approvalId,
                     approve = request.approve,
                     decidedBy = actor,
+                    reviewed = request.reviewed,
                     reason = request.reason,
                 ),
             ),

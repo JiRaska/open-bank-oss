@@ -287,19 +287,17 @@ supply an actor, bearer, permission, service address or execution method.
 
 ### Decision review for #20857
 
-The reviewed catalog for this change contains 93 typed operations across
-47 forms, 17 bulk tools and 29 approval tools. Of these, 28 read current
-information or inspect a target, two stop at a private payment draft and
-63 support a human disposition that calls a service. A proposal may still
-require an independent checker. A submitted job may still be pending.
+The registry has 116 typed operations across 53 forms, 17 bulk tools and
+46 approval tools. It has 24 reads and 92 operations with a reviewed service
+write. Discovery intersects these numbers with native roles and capabilities.
+A submitted job may still be pending.
 
-Of the original 17 handoffs, ten can submit an operation for the applicable
-role, two offer a typed review and five stop at live card or account
-inspection. The source checks exercise 12 of the 27 inbox domains with at
-least one permitted decision binding. The other 15 remain evidence lookup
-or authorized native work. In particular a generic pending-approval summary
-cannot authorize a retry as the original maker. The lifecycle of a delegation
-is separate from a client action awaiting a second vote.
+The 17 original handoffs now have 15 submission adapters and two inspection
+steps. Rail and amount review leads to a typed order. Inbox review leads to
+a permitted checker form. Each of the 27 inbox domains has at least one typed
+decision binding. The additional 15 are Treasury, delegation lifecycle and
+13 domain stores covering 17 explicit action names. A specific item may
+still lack the evidence, capability or grant for disposition.
 
 - **Can an operator supply a grant or choose the checker?** The session uses
   a bounded subset at issuance and live inspection. The console can project
@@ -314,19 +312,28 @@ is separate from a client action awaiting a second vote.
   and immutable evidence when the service supports it. A native document or
   report may require exact re-entry from the current evidence. The panel
   never supplies a vote from the inbox. A changed target invalidates review.
-- **What can finish on the money path?** The payment forms validate the rail,
-  amount and identifiers and can request verification of the payee. Their
-  private preview has no submission control. The dispatcher also refuses
-  submission. A conditional pending response after an immediate creation call
-  cannot establish a maker-only contract. A new domain path must bind the
-  signed order to a separate disposition before any debit or release.
-- **Where does a review end?** Card blocking and cancellation, account
-  restrictions and closure, grant withdrawal and unconditional merchant
-  deletes expose checks only. The caller needs an independent disposition or
-  an atomic revision check as applicable. Cases without authoritative decision
-  evidence keep a scoped workbench destination. A native read-only queue
-  grants no decision permission. Never substitute one queue's identifier for
-  another approval contract.
+- **What can finish on the money path?** Domestic and SEPA services park an
+  unsigned order. A different authenticated person supplies the same full
+  order and records a decision. A positive receipt means AWAITING_SIGNATURE.
+  Keep transaction signing, mandate, limits and release in the native payment
+  flow. Neither vote is a credential, a customer signature or a debit.
+- **Where does a review end?** Card block/cancel and account freeze/unfreeze/close
+  bind a reason, target and current state. The independent checker reviews the
+  service revision before the conditional transition. Use scoped native work
+  for grant withdrawal and unconditional merchant deletes lacking an atomic
+  revision contract. Never substitute one queue's identifier for another.
+- **Can the checker execute a paused command?** Each service checks its own
+  read and decision policies, the human channel, strong authentication, verified
+  person separation and the exact pending action, creation time and request
+  fingerprint. A second account for the maker cannot cast a vote. Refuse
+  incomplete evidence. The store serializes competing votes. Only the maker
+  can retry the native command under the existing execution policy. The 13
+  bindings need a real pending row. Enrolling those services in enforced
+  four-eyes remains subject to #15748. A checker cannot switch it on.
+- **What if rollout differs?** Hide delegation decisions unless the service
+  explicitly advertises both flags. The treasury checker needs the native
+  approver role and a current pending deal. An approval there can book a deal.
+  Treat timeouts as unknown and reconcile with the owning service before retry.
 - **What can change between checks?** Recompute the review from live data.
   Bind a relative expiry to the original draft time. Suppress immediate
   duplicate intent on the same replica even if the bearer rotates. This is a

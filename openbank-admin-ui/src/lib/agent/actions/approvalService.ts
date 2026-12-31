@@ -5,11 +5,12 @@ import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import type { ActionContext } from './contract'
+import type { ReviewedServiceKey } from './pendingDecisions'
 import type { ApprovedQueueKey } from './businessApprovals'
 
 // Resolve only these fixed services. Every path below is selected by the domain
 // operation. The only variable path segments are validated UUIDs or declared roles.
-export async function service(key: 'factoring-service' | 'product-catalog' | 'lending-service' | ApprovedQueueKey, context: ActionContext, permission: Permission) {
+export async function service(key: 'factoring-service' | 'product-catalog' | 'lending-service' | ApprovedQueueKey | ReviewedServiceKey, context: ActionContext, permission: Permission) {
   const user = (await auth())?.user
   if (user?.error || !user?.accessToken || user.id !== context.userId
     || !hasPermission(user.roles ?? [], permission) || !hasPermission(context.roles, permission)) return null

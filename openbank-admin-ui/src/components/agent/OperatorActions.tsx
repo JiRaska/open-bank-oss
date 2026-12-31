@@ -137,9 +137,33 @@ function isObject(input: unknown): input is Record<string, unknown> {
 // A discovery result is never trusted to add more tools or preselect a
 // disposition. Derive the target solely from the inspected queue row.
 function suggestions(action: Operation, output: unknown, tools: Operation[]): Suggestion[] {
-  if (action.name !== 'admin.approvals.nativeReview' || action.effect !== 'read'
-    || !isObject(output) || output.state !== 'read' || !isObject(output.result)) return []
-  const { id, domain, status, decisions } = output.result
+  if (action.effect !== 'read' || !isObject(output) || output.state !== 'read' || !isObject(output.result)) return []
+  if (action.name === 'admin.form.payment.review') {
+    const { rail, amount, withinConsoleLimit } = output.result
+    if (withinConsoleLimit !== true || typeof rail !== 'string' || typeof amount !== 'string'
+      || !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) || !(Number(amount) > 0)) return []
+    const name = rail.startsWith('domestic-') ? 'admin.form.payment.domestic' : 'admin.form.payment.sepa'
+    const tool = tools.find(candidate => candidate.name === name)
+    if (!tool || tool.effect !== 'propose' || !tool.fields.rail?.enum?.includes(rail) || tool.fields.amount?.type !== 'string') return []
+    return [{ name, fields: { rail, amount }, binding: '' }]
+  }
+  if (action.name === 'admin.form.card.pending') {
+    const selected: Suggestion[] = []
+    if (!Array.isArray(output.result.pending)) return []
+    for (const row of output.result.pending.slice(0, 100)) {
+      if (!isObject(row) || typeof row.action !== 'string' || !['operator.card.block', 'operator.card.cancel'].includes(row.action)) continue
+      const { resourceId, approvalId } = row
+      if (typeof resourceId !== 'string' || typeof approvalId !== 'string'
+        || ![resourceId, approvalId].every(value => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value))) continue
+      const name = 'admin.form.card.' + row.action.split('.')[2] + '.decide'
+      const tool = tools.find(candidate => candidate.name === name)
+      if (tool?.effect !== 'decide' || tool.fields.approvalId?.format !== 'uuid' || tool.fields.cardId?.format !== 'uuid') continue
+      selected.push({ name, fields: { cardId: resourceId, approvalId }, binding: approvalId })
+    }
+    return selected
+  }
+  if (action.name !== 'admin.approvals.nativeReview') return []
+  const { id, domain, status, decisions, resourceId } = output.result
   if (status !== 'PENDING' || typeof id !== 'string' || typeof domain !== 'string'
     || !Array.isArray(decisions)) return []
   const audience = domain === 'audience' && /^[a-z0-9][a-z0-9-]{0,127}@[1-9][0-9]{0,9}$/.test(id)
@@ -150,12 +174,15 @@ function suggestions(action: Operation, output: unknown, tools: Operation[]): Su
     if (!isObject(decision) || !isObject(decision.fields) || typeof decision.name !== 'string'
       || typeof decision.binding !== 'string' || !decision.binding.trim() || decision.binding.length > 256) continue
     const tool = tools.find(candidate => candidate.name === decision.name)
-    if (!tool || tool.effect !== 'decide' || !tool.name.startsWith('admin.approvals.')) continue
+    if (!tool || tool.effect !== 'decide' || (!tool.name.startsWith('admin.approvals.')
+      && !/^admin\.form\.account\.(?:freeze|unfreeze|close)\.decide$/.test(tool.name))) continue
     const fields: Record<string, string> = {}
     for (const [key, val] of Object.entries(decision.fields)) {
       const field = tool.fields[key]
       if (!field || field.type !== 'string') continue
       if (!audience && field.format === 'uuid' && val === id) fields[key] = id
+      if (domain === 'account' && key === 'accountId' && field.format === 'uuid' && val === resourceId
+        && typeof val === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(val)) fields[key] = val
       if (audience && tool.name === 'admin.approvals.audienceDecision' && key === 'id' && val === id) fields.id = id
       if (key === 'domain' && val === domain && field.enum?.includes(domain)) fields.domain = domain
     }
@@ -173,6 +200,8 @@ function ReviewedAction({ action, tools, choose, prefill }: {
   prefill: Record<string, string>
 }) {
   const payment = action.previewOnly
+  const order = /^admin\.form\.payment\.(?:domestic|sepa)$/.test(action.name)
+  const vote = action.name.endsWith('Disposition') && action.effect === 'decide'
   const { t } = useLanguage()
   const [phase, setPhase] = useState<Phase>('idle')
   const [draft, setDraft] = useState<Preview | null>(null)
@@ -282,6 +311,26 @@ function ReviewedAction({ action, tools, choose, prefill }: {
     {phase === 'denied' && <p role="alert">{t('Operace není dostupná. Ověřte vstupy, stav a oprávnění.', 'Operation unavailable. Check inputs, state and permissions.')}</p>}
     {phase === 'expired' && <p role="alert">{t('Kontrola již neplatí. Obnovte podklady.', 'Review expired or changed. Reload the evidence.')}</p>}
     {phase === 'unknown' && <p role="alert">{t('Výsledek není znám. Před dalším pokusem ověřte stav ve službě.', 'Outcome unknown. Reconcile with the service before another attempt.')}</p>}
+    {action.name === 'admin.approvals.nativeReview' && <p role="note">{t(
+      'Vyberte zdroj a zadejte ID návrhu. Každé rozhodnutí vyžaduje novou kontrolu podkladů jinou osobou.',
+      'Choose a source and enter its proposal ID. Each decision requires a fresh evidence check by a different person.',
+    )}</p>}
+    {/Disposition$/.test(action.name) && <p role="note">{t(
+      'Hlasujete o pozastaveném požadavku. Po schválení musí původní zadavatel znovu předložit stejný příkaz ve zdrojové službě.',
+      'You are voting on a paused request. After approval, the original maker must resubmit the same command to the service.',
+    )}</p>}
+    {action.name.endsWith('treasuryDecision') && <p role="note">{t(
+      'Schválení může obchod okamžitě zaúčtovat. Před potvrzením ověřte částku, měnu, kurz a protistranu.',
+      'Approval can book the deal immediately. Verify the amount, currency, rate and counterparty before confirming.',
+    )}</p>}
+    {order && <p role="note">{t(
+      'Potvrzením uložíte nepodepsaný návrh. Po kontrole jinou osobou je potřeba podpis konkrétní platby. Ani jeden krok nepřevede peníze.',
+      'Confirmation parks an unsigned order. A different person must check it before transaction signing. Neither step transfers funds.',
+    )}</p>}
+    {vote && <p role="note">{t(
+      'Rozhodnutí se týká pouze této žádosti. Původní zadavatel musí příkaz znovu předložit službě včetně požadovaných podpisů.',
+      'This vote covers one pending command only. The original maker must resubmit it to the service with all required signatures.',
+    )}</p>}
     {payment && <p role="note">{t(
       'Kontrola návrhu. Odeslání platby vyžaduje samostatné schválení a podpis transakce.',
       'Draft review only. Sending funds requires independent approval and transaction signing.',
@@ -307,7 +356,8 @@ function ReviewedAction({ action, tools, choose, prefill }: {
           {t('Ověřil jsem podklady, rozsah a dopad této operace.', 'I reviewed the evidence, scope and impact of this operation.')}</label>
         <div style={{ display: 'flex', gap: 12 }}>
           <button type="button" className="btn btn-primary" disabled={!checked || !hasTarget} onClick={() => run(true)}>
-            {action.effect === 'decide' ? t('Zaznamenat moje rozhodnutí', 'Record my decision') : t('Potvrdit odeslání', 'Confirm submission')}
+            {order ? t('Uložit návrh ke schválení', 'Park order for approval')
+                : action.effect === 'decide' ? t('Zaznamenat moje rozhodnutí', 'Record my decision') : t('Potvrdit odeslání', 'Confirm submission')}
           </button>
           <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zrušit', 'Cancel')}</button>
         </div>
@@ -315,9 +365,9 @@ function ReviewedAction({ action, tools, choose, prefill }: {
     </section>}
     {output !== null && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' }}>{JSON.stringify(output, null, 2)}</pre>}
     {suggestions(action, output, tools).map(item =>
-      <p key={item.name}>
+      <p key={item.name + item.binding}>
         <button type="button" className="btn btn-secondary" onClick={() => choose(item.name, item.fields)}>
-          {t('Připravit rozhodnutí', 'Prepare decision')} · {item.name}
+          {item.fields.rail ? t('Vyplnit platební příkaz', 'Fill payment order') : t('Připravit rozhodnutí', 'Prepare decision')} · {item.name}
         </button> {item.binding}
       </p>)}
     <Link href={action.path} prefetch={false}>{t('Otevřít původní postup', 'Open native workflow')}</Link>

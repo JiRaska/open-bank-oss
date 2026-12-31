@@ -21,7 +21,7 @@ vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: {
 } })) }))
 vi.mock('@/lib/auth/principal', () => ({ principalNameFromToken: () => 'checker' }))
 vi.mock('@/lib/governance/agentCharters', () => ({ loadAgentCharters: async () => ({ available: false }) }))
-vi.mock('@/lib/approvals/pendingUpstream', () => ({ pendingApprovals: vi.fn() }))
+vi.mock('@/lib/approvals/pendingUpstream', async importActual => ({ ...await importActual<typeof import('@/lib/approvals/pendingUpstream')>(), pendingApprovals: vi.fn() }))
 
 const id = '94e85d89-b04a-48a5-b473-ac21a1b96981'
 const requestId = 'c2fbf88b-93d6-4d5b-bcd7-9952fb05a42f'
@@ -123,16 +123,27 @@ describe('MCP governed approvals', () => {
   }
   it.each(['SUSPEND', 'REINSTATE', 'REVOKE'])('reads only bound lifecycle metadata for %s without client-action decisions', async operation => {
     lifecycleSnapshot(operation)
-    upstream.mockResolvedValueOnce(Response.json({ ...lifecycle, operation }))
+    upstream.mockResolvedValueOnce(Response.json({ ...lifecycle, operation })).mockResolvedValueOnce(Response.json({ reviewedDecision: false }))
     const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
     const body = await result.json()
     expect(body).toMatchObject({ id, domain: 'delegation', href: '/approvals/delegation/' + id, decisions: [] })
     expect(body.lifecycle).toEqual({ operation, state: 'PROPOSED', expectedLifecycleRevision: 7, readOnly: true })
     expect(JSON.stringify(body)).not.toContain('private')
     expect(JSON.stringify(body)).not.toContain(requestId)
-    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(upstream).toHaveBeenCalledTimes(2)
     expect(String(upstream.mock.calls[0][0])).toContain('/api/v1/delegations/approvals/' + id)
     expect(upstream.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store', redirect: 'error' })
+  })
+
+  it('only links a live reviewed delegation with both lifecycle switches and an independent checker', async () => {
+    lifecycleSnapshot(lifecycle.operation)
+    upstream.mockResolvedValueOnce(Response.json(lifecycle))
+      .mockResolvedValueOnce(Response.json({ mutationsEnabled: true, reviewedDecision: true }))
+    const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
+    expect(await result.json()).toMatchObject({
+      lifecycle: { readOnly: false },
+      decisions: [{ name: 'admin.approvals.delegationDecision', fields: { approvalId: id } }],
+    })
   })
 
   it.each([
@@ -223,14 +234,32 @@ describe('MCP governed approvals', () => {
     ['identity-case', 'identity.case.secondApproval', 'identityConfirm', { caseId: id }],
     ['communication', 'commstyle.publish', 'communicationDecide', { approvalId: id }],
     ['party', 'party.merge', 'mergeDecision', { id }],
-    ['swift', 'swift.send', null, {}],
+    ['lending', 'lending.disburse', 'lendingDisposition', { id }],
+    ['lending', 'lending.collateralRegister', 'lendingDisposition', { id }],
+    ['transaction', 'transaction.reverse', 'transactionDisposition', { id }],
+    ['domestic-payment', 'domestic-payment.transitionStatus', 'domesticPaymentDisposition', { id }],
+    ['clearing', 'clearingBatch.settle', 'clearingDisposition', { id }],
+    ['fx', 'fx.convert', 'fxDisposition', { id }],
+    ['ledger', 'ledger.reverse', 'ledgerDisposition', { id }],
+    ['swift', 'swift.send', 'swiftDisposition', { id }],
+    ['sepa-payment', 'sepaPayment.transitionStatus', 'sepaPaymentDisposition', { id }],
+    ['sepa-instant', 'sctInstPayment.recall', 'sepaInstantDisposition', { id }],
+    ['account', 'account.freeze', 'accountDisposition', { id }],
+    ['consent', 'consent.grant', 'consentDisposition', { id }],
+    ['consent', 'consent.revoke', 'consentDisposition', { id }],
+    ['balance', 'balance.credit', 'balanceDisposition', { id }],
+    ['balance', 'balance.debit', 'balanceDisposition', { id }],
+    ['billing', 'billing.post', 'billingDisposition', { id }],
+    ['billing', 'billing.reverse', 'billingDisposition', { id }],
+    ['treasury', 'treasury.FX_SPOT', 'treasuryDecision', { id }],
+    ['swift', 'transaction.reverse', null, {}],
     ['sanctions', 'other.clear', null, {}],
   ] as const)('maps only verified references to visible adapters for %s / %s', async (domain, action, suffix, fields) => {
     const sources = Object.fromEntries(APPROVAL_DOMAINS.map(source => [source, 'ok']))
     const reference = domain === 'audience' ? 'existing-users@23' : id
     const item = { id: reference, domain, action, maker: 'independent', resourceId: requestId, proposedAt: instant, summary: 'private' }
     vi.mocked(pendingApprovals).mockResolvedValueOnce(Response.json({ sources, items: [item] }) as never)
-    const result = await tool('nativeReview').execute({ id: reference, domain }, { ...context, roles: [ROLES.ADMIN] })
+    const result = await tool('nativeReview').execute({ id: reference, domain }, { ...context, roles: [ROLES.ADMIN, ROLES.TREASURY_APPROVER] })
     const body = await result.json()
     const name = suffix?.startsWith('admin.') ? suffix : 'admin.approvals.' + suffix
     expect(body.decisions).toEqual(suffix ? [{ name, fields, binding: expect.any(String) }] : [])
