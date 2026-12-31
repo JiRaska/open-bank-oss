@@ -15,6 +15,7 @@ stateDiagram-v2
     READY --> PENDING_APPROVAL: "officer proposes opening"
     PENDING_APPROVAL --> READY: "approver rejects (reason)"
     PENDING_APPROVAL --> OPENING: "different approver approves"
+    OPENING --> READY: "approver rejects an opening whose approver has no recorded sub"
     OPENING --> ESTABLISHED: "new account opened and recorded"
     AWAITING_COURT_NOTICE --> WITHDRAWN: "withdrawal confirmed by a second identity"
     READY --> WITHDRAWN: "withdrawal confirmed by a second identity"
@@ -75,7 +76,8 @@ A step recorded before migration V50 has no `sub`. A decision that rests on it i
 | Withdrawal | An approver declines it; it is recorded again. |
 | Designation | An approver rejects it; it is recorded again. |
 | Re-designation call | In REQUESTED, an officer sends the same letter reference and date again; the deadline stays. In DESIGNATED, an approver rejects the designation first. |
-| Approval of an interrupted opening | None: stop approvals and let every request in `OPENING` finish before the rollout of V50 (see the rollout runbook). |
+| Approval of an interrupted opening | An approver rejects it. The request returns to READY and the notice, proposal and approval are taken again. An account already opened for the request is kept: the new approval completes on it, and the request cannot be withdrawn. |
+| Approval of a completed opening | Nothing to do: the account stays established. Only repeating the approval call answers 422. |
 
 The same applies to an officer whose username changed since the previous re-designation cycle: the
 first call of the next cycle is stored without a `sub`. Send the same call once more before the

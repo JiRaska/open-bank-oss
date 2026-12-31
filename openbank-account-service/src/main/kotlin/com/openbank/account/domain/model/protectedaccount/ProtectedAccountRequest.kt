@@ -103,7 +103,11 @@ data class ProtectedAccountRequest(
         calendar: BusinessCalendar,
     ): ProtectedAccountRequest {
         val recorded = subjects.copy(noticeRecorder = recorder.subject)
-        if (verificationRetry(notice, recorder) || recorderIdentified(notice)) {
+        if (verificationRetry(notice, recorder)) {
+            // The attestation keeps the name it was given under, also when the account was renamed since.
+            return copy(courtNotice = notice.copy(recordedBy = checkNotNull(courtNotice).recordedBy))
+        }
+        if (recorderIdentified(notice)) {
             return copy(courtNotice = notice, subjects = recorded)
         }
         check(status == ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE) {
@@ -125,7 +129,7 @@ data class ProtectedAccountRequest(
         status == ProtectedAccountRequestStatus.READY &&
             courtNotice?.verification == NoticeVerification.UNVERIFIED &&
             notice.verification == NoticeVerification.VERIFIED &&
-            notice == courtNotice.copy(verification = NoticeVerification.VERIFIED) &&
+            notice == courtNotice.copy(recordedBy = notice.recordedBy, verification = notice.verification) &&
             subjects.noticeRecorder == recorder.subject
 
     /**
@@ -151,9 +155,14 @@ data class ProtectedAccountRequest(
         )
     }
 
-    /** Checker: refuse the proposal with a reason; the request returns to READY for a new proposal. */
+    /**
+     * Checker: refuse the proposal with a reason; the request returns to READY for a new proposal.
+     * Also the way out of an interrupted opening whose approver has no recorded `sub`: nobody can
+     * resume it, so every step is taken again. An account it already opened stays with the request.
+     */
     fun reject(by: StaffActor, reason: String, at: Instant): ProtectedAccountRequest {
-        check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
+        val unresumable = status == ProtectedAccountRequestStatus.OPENING && subjects.approver == null
+        check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL || unresumable) {
             "protected-account request $id cannot be rejected from $status"
         }
         require(reason.isNotBlank()) { "rejection reason is required" }
@@ -161,7 +170,9 @@ data class ProtectedAccountRequest(
         return copy(
             status = ProtectedAccountRequestStatus.READY,
             proposedBy = null,
-            subjects = subjects.copy(proposer = null),
+            approvedBy = null,
+            approvalEvidenceVersion = null,
+            subjects = subjects.copy(proposer = null, approver = null),
             lastRejection = Rejection(by.username, reason, at),
         )
     }

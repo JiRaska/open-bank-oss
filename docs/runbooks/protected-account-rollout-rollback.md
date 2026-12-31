@@ -33,14 +33,16 @@ Before enabling traffic:
 ## Rolling out account V50 (token subjects)
 
 From V50 only the approver recognised by the token `sub` can resume an interrupted opening. A replica
-on the earlier version stores no `sub`, so an opening it approves cannot be resumed afterwards. Use this
-order for the first rollout, and again before rolling forward after a rollback:
+on the earlier version stores no `sub`, so an opening it approves and does not finish cannot be resumed
+afterwards; an approver rejects it and the steps are taken again. An account already opened is kept.
 
 1. Set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` in a rollout of its own with the current image.
-2. Stop new approvals by removing account's protected-product configuration.
-3. Wait until `SELECT id FROM protected_account_requests WHERE status = 'OPENING'` returns no row.
-4. Roll out the image with V50 and wait until no earlier replica is running.
-5. Repeat the query, then restore the product configuration.
+   Read it back from the running pod: without it, an earlier image that starts after V50 does not
+   recognise the newer migration.
+2. Roll out the image with V50 and wait until no earlier replica is running.
+3. Hand the requests that
+   `SELECT id FROM protected_account_requests WHERE status = 'OPENING' AND approved_by_sub IS NULL`
+   returns to a legal approver, who rejects each one with a reason. Their statutory deadline keeps running.
 
 ## Rollback by state
 

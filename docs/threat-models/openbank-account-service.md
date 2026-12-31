@@ -1751,11 +1751,12 @@ grants, so there only the `sub` counts. A token without a `sub` changes nothing 
 trigger clears a `sub` when only the username beside it changed (an older replica during the rollout).
 **R:** a step recorded before V50 has no `sub` and is not backfilled. A decision that rests on it is refused;
 rejecting, declining or recording the same facts again leads on. Recording the same
-facts again may name a second person; the first username stays in the event already sent. New approvals stop
-and requests in `OPENING` finish before the rollout, because their approver could not be recognised
-afterwards. During a rolling update, and after a rollback, a replica on the earlier version still compares
+facts again may name a second person; the first username stays in the event already sent. An interrupted
+opening whose approver has no `sub` is rejected back to READY and decided afresh by three people; an account
+it already opened stays with the request, which then cannot be withdrawn. During a rolling update, and after a rollback, a replica on the earlier version still compares
 usernames only. **I:** the `sub` is in no API response,
 event or log. Refusals keep their codes; no new endpoint, role or network edge.
 **Residual:** two staff accounts of one human have two subjects and count as two people; issuing one account
-per person stays an identity-administration control. Evidence: `ProtectedAccountRequestTest`,
+per person stays an identity-administration control; the verified `person_id` claim is not compared here.
+Evidence: `ProtectedAccountRequestTest`,
 `ProtectedAccountRedesignationTest`, `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationIT`.

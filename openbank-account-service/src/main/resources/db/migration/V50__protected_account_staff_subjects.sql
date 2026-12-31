@@ -4,14 +4,9 @@
 --
 -- NULL = the step was not taken, or was recorded before this migration (or by an older replica). Not
 -- backfilled: the `sub` behind a stored username cannot be established afterwards. The application
--- refuses to complete a decision that rests on such a step. Ways on: reject the proposal, decline the
--- withdrawal or reject the designation, then take the step again; record the same court notice, or the
--- same re-designation call, again.
---
--- Before the rollout, and before rolling forward again after a rollback, stop new approvals and let
--- every request in status OPENING finish: only its approver may resume it, and an approver recorded
--- without a `sub` cannot be recognised. Steps: docs/runbooks/protected-account-rollout-rollback.md.
---   SELECT id FROM protected_account_requests WHERE status = 'OPENING';
+-- refuses to complete a decision that rests on such a step. Ways on: reject the proposal (also in
+-- status OPENING when the approver has no `sub`), decline the withdrawal or reject the designation,
+-- then take the step again; record the same court notice, or the same re-designation call, again.
 --
 -- Rollback: additive only. Return to the earlier image with
 -- QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true (set in a rollout of its own before this migration

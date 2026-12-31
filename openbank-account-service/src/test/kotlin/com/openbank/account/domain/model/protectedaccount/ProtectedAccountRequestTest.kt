@@ -233,6 +233,39 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
+    fun `an opening whose approver has no subject returns to READY and keeps the account it opened`() {
+        val account = UUID.randomUUID()
+        val opening = pending().approveOpening(by("approver-b"), true, evidenceVersion).recordOpenedAccount(account)
+        assertThatThrownBy { opening.reject(by("approver-e"), "again", at) }
+            .isInstanceOf(IllegalStateException::class.java)
+
+        val unidentified = opening.copy(subjects = StaffSubjects())
+        listOf("officer-a", "intake-c").forEach { who ->
+            assertThatThrownBy { unidentified.reject(by(who), "again", at) }
+                .isInstanceOf(SameMakerCheckerException::class.java)
+        }
+        val ready = unidentified.reject(by("approver-e"), "again", at)
+        assertThat(ready.status).isEqualTo(ProtectedAccountRequestStatus.READY)
+        assertThat(listOf(ready.proposedBy, ready.approvedBy, ready.approvalEvidenceVersion)).containsOnlyNulls()
+        assertThat(ready.openedAccountId).isEqualTo(account)
+
+        val again = ready.receiveCourtNotice(notice(), by("intake-c"), cz).proposeOpening(by("officer-a"))
+        assertThat(again.approveOpening(by("approver-b"), true, evidenceVersion).openedAccountId).isEqualTo(account)
+    }
+
+    @Test
+    fun `a renamed recorder can still verify the notice, which keeps the name it was recorded under`() {
+        val original = notice(verification = NoticeVerification.UNVERIFIED)
+        val verified = original.copy(recordedBy = "intake-new", verification = NoticeVerification.VERIFIED)
+
+        val recovered = open("2026-11-30", original)
+            .receiveCourtNotice(verified, by("intake-c").copy(username = "intake-new"), cz)
+
+        assertThat(recovered.courtNotice?.verification).isEqualTo(NoticeVerification.VERIFIED)
+        assertThat(recovered.courtNotice?.recordedBy).isEqualTo("intake-c")
+    }
+
+    @Test
     fun `completion uses only the stored opened account, which cannot be replaced`() {
         val opening = pending().approveOpening(by("approver-b"), true, evidenceVersion)
         assertThatThrownBy { opening.completeOpening(LocalDate.parse("2026-12-02"), null, at) }

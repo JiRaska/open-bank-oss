@@ -176,6 +176,37 @@ class ProtectedAccountStaffSubjectIT {
     }
 
     @Test
+    @TestSecurity(user = "legal-approver", roles = [OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `an opening nobody can resume is rejected, and an account it opened rules out withdrawal`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        val opened = protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
+            .extract().jsonPath().getString("accountId")
+        // An older replica that stopped between the opening and recording the account.
+        db.sql(
+            "UPDATE protected_account_requests SET status = 'OPENING', opened_account_id = NULL, " +
+                "account_id = NULL, established_on = NULL, approved_by = 'earlier-approver' WHERE id = ?",
+            id,
+        )
+
+        json().body(mapOf("reason" to "take the steps again")).post("$PATH/$id/proposal/reject").then().statusCode(200)
+        assertThat(db.status(id)).isEqualTo("READY")
+        assertThat(db.query("SELECT approved_by FROM protected_account_requests WHERE id = ?", id)).isNull()
+
+        json().body(mapOf("reason" to "debtor withdrew", "documentReference" to "doc-1"))
+            .post("$PATH/$id/withdrawal").then().statusCode(422)
+        assertThat(db.status(id)).isEqualTo("READY")
+        assertThat(db.query("SELECT id FROM accounts WHERE party_id = ?", party)).isEqualTo(opened)
+    }
+
+    @Test
     fun `the database refuses one subject on both sides and drops a subject left behind by a username change`() {
         val id = db.seedPending(UUID.randomUUID(), today)
         listOf(
@@ -201,6 +232,7 @@ class ProtectedAccountStaffSubjectIT {
             "approved_by",
             "withdrawal_requested_by",
             "withdrawal_confirmed_by",
+            "redesignation_designated_by",
             "redesignation_confirmed_by",
         ).forEach { step ->
             fun sub() = db.query("SELECT ${step}_sub FROM protected_account_requests WHERE id = ?", withdrawing)

@@ -113,7 +113,10 @@ class ProtectedAccountService(
         val calendar = calendars.czStatutory()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
             val updated = current.receiveCourtNotice(notice, recorder, calendar)
-            ProtectedAccountChange(updated, listOf(noticeEvent(updated, notice, clock.instant())))
+            ProtectedAccountChange(
+                updated,
+                listOf(noticeEvent(updated, checkNotNull(updated.courtNotice), clock.instant())),
+            )
         }
     }
 
