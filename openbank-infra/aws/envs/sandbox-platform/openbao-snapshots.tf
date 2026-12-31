@@ -53,8 +53,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "openbao_snapshots
   }
 }
 
-# The snapshot expires after 35 days and its content is removed one day later. A key that is destroyed
-# for an erasure therefore stays recoverable from snapshots for up to about 36 days.
+# S3 rounds lifecycle times up to the next midnight UTC and removes versions asynchronously, so a snapshot
+# is gone after about 38 days, sometimes later. A key that is destroyed for an erasure stays recoverable
+# from the snapshots for that long.
 resource "aws_s3_bucket_lifecycle_configuration" "openbao_snapshots" {
   bucket     = aws_s3_bucket.openbao_snapshots.id
   depends_on = [aws_s3_bucket_versioning.openbao_snapshots]

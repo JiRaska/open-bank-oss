@@ -12,11 +12,12 @@ a value encrypted with a lost key stays unreadable. A daily snapshot in a separa
 | Login that can read a snapshot and nothing else | `openbank-infra/aws/envs/sandbox-openbao/snapshot.tf` |
 | Alert `CronJobSuccessStale`: no success for 26 h, or never one | `prometheus-rules-jobs.yaml` |
 
-Every object is locked for 35 days in governance mode and is removed about one day later. Governance mode means that
-an administrator with the bypass permission can still correct a mistake.
+Every object is locked for 35 days in governance mode and expires after that. S3 rounds these times up to midnight UTC
+and deletes in the background, so an object is gone after about 38 days, sometimes later. Governance mode means that an
+administrator with the bypass permission can still correct a mistake.
 
-**Effect on erasure.** A key that is destroyed for an erasure stays in the snapshots taken before it, for up to about
-36 days. After any restore, repeat every key destruction made since that snapshot before the server is used.
+**Effect on erasure.** A key that is destroyed for an erasure stays in the snapshots taken before it, for about
+38 days, sometimes longer. After any restore, repeat every key destruction made since that snapshot before the server is used.
 
 ## Switching it on (owner's decision)
 
@@ -33,7 +34,7 @@ an administrator with the bypass permission can still correct a mistake.
      --query '[ContentLength,ObjectLockMode,ObjectLockRetainUntilDate]'
    ```
 
-   The size is the one in the log, the mode is `GOVERNANCE`, the date is 35 days ahead.
+   This first run also proves that the upload image has every tool the script uses. The size is the one in the log, the mode is `GOVERNANCE`, the date is 35 days ahead.
 
 While the job is suspended the alert is silent on purpose: nothing is protected yet.
 
@@ -43,6 +44,8 @@ While the job is suspended the alert is silent on purpose: nothing is protected 
 - **the same unseal key.** A copy restored with any other key stays sealed, and nothing in it can be read. A snapshot
   does not replace that key;
 - an OpenBao server of the same version, with the seal plugin from `openbank-infra/gitops/apps/openbao.yaml`;
+- **every audit device of the original, writable under the same path.** A copy that cannot open one of them stays sealed,
+  although the restore command reports success;
 - the time since the snapshot: secrets rotated, keys created and leases issued after it are missing.
 
 ## Restore test
@@ -56,16 +59,36 @@ needs to reach the key service of the unseal key only.
 
 ### 1. Prepare
 
-Use a disposable Linux machine or VM outside the cluster network, with an encrypted disk. Allow outbound traffic only
-to the key service. The seal plugin is a download, so place it before closing the network. Prove the isolation from
-that machine; go on only if both lines print `blocked`:
+Use a disposable Linux machine or VM outside the cluster network, with an encrypted disk. Install OpenBao and the seal
+plugin first. The machine gets no cloud role of its own: export a short-lived session of the operator who may use the
+unseal key (encrypt, decrypt, describe), and let it expire after the test.
+
+**The control is an outbound rule that refuses everything except the key service.** Pin its address in `/etc/hosts`, so
+that no DNS is needed, then close the network:
 
 ```sh
-nc -z -w 5 <a database host> 5432 && echo REACHABLE || echo blocked
-nc -z -w 5 <the running OpenBao host> 8203 && echo REACHABLE || echo blocked
+KEY_IP=<address of the key service>
+nft add table inet restoretest
+nft add chain inet restoretest out '{ type filter hook output priority 0; policy drop; }'
+nft add rule inet restoretest out oifname lo accept
+nft add rule inet restoretest out ct state established,related accept
+nft add rule inet restoretest out ip daddr "$KEY_IP" tcp dport 443 accept
+nft list chain inet restoretest out        # policy drop, and exactly these three accept rules
 ```
 
-Run the same `nc` against the key service as well: it must connect, otherwise `blocked` proves nothing.
+Then test it. The first line must connect, every other line must not. Take each database host and port from
+`connection_url` in OpenBao's own database configuration, and test its IP address too: a name that does not resolve
+proves nothing.
+
+```sh
+nc -z -w 5 "$KEY_IP" 443 && echo "key service reachable"
+nc -z -w 5 <database IP address> <port> && echo "STOP: database reachable"
+nc -z -w 5 <database host as configured> <port> && echo "STOP: database reachable"
+nc -z -w 5 <running OpenBao IP address> 8203 && echo "STOP: OpenBao reachable"
+```
+
+Do not start the server while the policy is not `drop` or any line says `STOP`. Keep the rules until the machine is
+destroyed.
 
 ### 2. Make a probe in the running server
 
@@ -87,7 +110,8 @@ The probe is a made-up value. The index secret is only ever compared by its hash
 ### 3. Take a snapshot and restore it
 
 Start the job as above, and copy the new object and `$T` to the test machine. Start an empty server there with the same
-seal settings, with a listener on `127.0.0.1` only. Then:
+seal settings and the same audit devices as the running server, and with a listener on `127.0.0.1` only. Copy the audit
+settings from the running server's configuration and check that their directories exist and are writable. Then:
 
 ```sh
 bao operator init -format=json > init.json         # keys of the empty server; worthless after the restore
@@ -106,13 +130,17 @@ bao write -field=plaintext transit/decrypt/party-tax-id ciphertext="$(cat probe)
 bao kv get -mount=openbank -field=INDEX_PEPPER party-tax-id | sha256sum | diff - index.sha256 && echo same
 ```
 
-The test passes only if the server is unsealed, the probe opens and the hashes are the same.
+The test passes only if the server is unsealed, the probe opens and the hashes are the same. If it stays sealed, read the
+server log: `failed to setup audit table` means a missing audit path, not a wrong key.
 
-### 5. Clean up
+### 5. Clean up, also after a failed test
 
-Stop the server and destroy the machine with its disk. Revoke the token in the running server
-(`bao token revoke -accessor <accessor from token.json>`) and delete `$T`. The snapshot object stays until its lock
-ends.
+1. Revoke the probe token in the running server first, because it works there for up to four hours:
+   `bao token revoke -accessor <accessor from token.json>`. Delete `$T`.
+2. Stop the restored server and destroy the machine with its disk.
+3. End the operator's cloud session.
+
+The snapshot object stays until its lock ends.
 
 Record the date, the snapshot's age and size, the time from start to `Sealed false`, and the result in
 `docs/bcp/dr-test-log.md`. Do not record hashes, tokens or host names.

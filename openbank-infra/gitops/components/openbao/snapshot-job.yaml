@@ -3,7 +3,8 @@
 # SUSPENDED until the bucket (aws/envs/sandbox-platform/openbao-snapshots.tf) and the login
 # (aws/envs/sandbox-openbao/snapshot.tf) exist. The runbook says how to switch it on.
 #
-# The two halves see different credentials: `take` gets the OpenBao login, `store` does not.
+# Only `take` can log in to OpenBao; `store`, with the larger image, cannot. The upload role is given to the
+# whole pod, and it can only add objects.
 # Alerting: CronJobSuccessStale after 26 h without a success. A job that never succeeded is measured
 # from its creation. A suspended job is exempt from that alert.
 apiVersion: v1
@@ -111,7 +112,7 @@ spec:
                   tar -xzf openbao.snap -C check
                   (cd check && sha256sum -c SHA256SUMS)
                   rm -rf check
-                  sum="$(openssl dgst -sha256 -binary openbao.snap | base64)"
+                  sum="$(python3 -c 'import base64,hashlib;print(base64.b64encode(hashlib.sha256(open("openbao.snap","rb").read()).digest()).decode())')"
                   key="raft/$(date -u +%Y/%m/%dT%H%M%SZ).snap"
                   # S3 refuses the object if it does not hash to this value.
                   stored="$(aws s3api put-object --bucket "$SNAPSHOT_BUCKET" --key "$key" --body openbao.snap \
@@ -126,6 +127,10 @@ spec:
                   value: eu-north-1
                 - name: HOME
                   value: /work
+                - name: TMPDIR
+                  value: /work
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
