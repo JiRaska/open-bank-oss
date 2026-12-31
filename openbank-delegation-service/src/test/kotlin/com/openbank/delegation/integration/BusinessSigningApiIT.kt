@@ -18,10 +18,13 @@ import io.restassured.path.json.JsonPath
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -155,7 +158,9 @@ class BusinessSigningApiIT {
 
         val replay = post("/approval-requests", original).then().statusCode(HTTP_CREATED).extract().jsonPath()
         assertThat(replay.getString("id")).isEqualTo(id.toString())
-        assertThat(replay.getString("expiresAt")).isEqualTo(created.getString("expiresAt"))
+        // The replay reads the stored value: the database keeps microseconds, the first answer nanoseconds.
+        assertThat(Instant.parse(replay.getString("expiresAt")))
+            .isCloseTo(Instant.parse(created.getString("expiresAt")), within(1, ChronoUnit.MILLIS))
         val signed = sign(id, bob, sca.approval(bob, id, created.getString("payloadSha256")))
         assertThat(signed.jsonPath().getString("status")).isEqualTo("APPROVED")
         assertThat(claim(id).statusCode).isEqualTo(HTTP_OK)
