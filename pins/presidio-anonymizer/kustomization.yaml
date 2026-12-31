@@ -5,5 +5,5 @@ resources:
 - manifests/deployment.yaml
 images:
 - name: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-anonymizer
-  newTag: 2.2.362-ebc1b6794f26-r52733752974-1-n958
-  digest: sha256:b3d5ad551362f104f25e0e400b46292223a40cdb79dc922fb028fbcb67bdb4a8
+  newTag: 2.2.362-ac35724c09d2-r52951997953-1-n967
+  digest: sha256:80b13239efacc768c4b21e3309f200b1493f713406744878707b8c3b8f3f1062
