@@ -1210,7 +1210,11 @@ components:
             - FRAUD_SUSPECTED
             - DEBTOR_ACCOUNT_BLOCKED
             - TECHNICAL_ERROR
-          description: Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
+            - DECLINED
+          description: >-
+            DECLINED is the customer-facing projection of a refusal and is reserved
+            for reads. For an operator transition, preserve the original rail code.
+            Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
         rejectDetail:
           type: string
           description: Optional explanation of the rejection. Omit for all other transitions.
