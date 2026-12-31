@@ -32,10 +32,8 @@ class ConfiguredFactoringReadMandateTest {
         }
     }
 
-    private fun mandate(
-        grants: String?,
-        directory: VerifiedCompanyDirectory = VerifiedCompanyDirectory { company },
-    ) = ConfiguredFactoringReadMandate(Optional.ofNullable(grants), directory, store)
+    private fun mandate(grants: String?, directory: VerifiedCompanyDirectory = VerifiedCompanyDirectory { company }) =
+        ConfiguredFactoringReadMandate(Optional.ofNullable(grants), directory, store)
 
     @Test
     fun `a granted person reads the facility recorded by the bank`() {
