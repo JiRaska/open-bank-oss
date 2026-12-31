@@ -276,7 +276,7 @@ class ReplyWorkflowTest {
     }
 
     @Test
-    fun `a withdrawn draft leaves nothing behind and the new reply is judged by its own maker`() {
+    fun `nothing is copied from a withdrawn draft and the new reply is judged by its own maker`() {
         val second = actor("second-officer")
         // The same with and without the first maker's sub.
         listOf(true, false).forEach { identified ->
@@ -289,11 +289,32 @@ class ReplyWorkflowTest {
                 )
             }
             store.withdraw(first.replyId, officer, 0)
-            val again = store.create(first.receiptId, second, input(dueDate = first.dueDate.plusDays(1)), null)
-            assertEquals(first.dueDate.plusDays(1), again.dueDate)
+            val content = ReplyDraftInput(
+                LegalBasis.COURT_EXECUTOR,
+                setOf(DisclosureField.ACCOUNT_BALANCE),
+                false,
+                "Nové sdělení",
+                null,
+                null,
+                null,
+                listOf(ReplyRulesTest.pdfA("nova.pdf")),
+                first.dueDate.plusDays(1),
+            )
+            val again = store.create(first.receiptId, second, content, null)
+            assertEquals(
+                listOf("Nové sdělení", null, null, null, first.dueDate.plusDays(1), listOf("nova.pdf")),
+                listOf(
+                    again.annotation,
+                    again.toHands,
+                    again.recipientRefNumber,
+                    again.senderRefNumber,
+                    again.dueDate,
+                    again.attachments.map { it.fileName },
+                ),
+            )
             assertTrue(again.contentSha256 != first.contentSha256)
             refused(ReplyRefusal.MAKER_IS_CHECKER) { store.approve(again.replyId, second, 0, again.contentSha256) }
-            // The withdrawn draft itself can never be approved, and its digest approves nothing else.
+            // The withdrawn draft itself can never be approved, nor other content under its digest.
             refused(if (identified) ReplyRefusal.NOT_A_DRAFT else ReplyRefusal.MAKER_IS_CHECKER) {
                 store.approve(first.replyId, approver, 1, first.contentSha256)
             }

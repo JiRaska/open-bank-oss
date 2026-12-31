@@ -211,8 +211,9 @@ reply. Withdrawing a draft without a `sub` is decided by username too; it releas
 **Residual:** A person excluded by username only, because their restriction proposal was recorded without a `sub`,
 is not recognised after a rename and could confirm a colleague's replacement of it.
 
-**Withdrawn drafts:** a new reply has its own content, digest and maker, and takes nothing from a withdrawn
-draft, with or without a `sub`. The maker of the withdrawn draft may therefore review a colleague's new reply.
+**Withdrawn drafts:** a new reply has its own id and maker and the system copies nothing into it, with or
+without a `sub` on the withdrawn draft. A colleague may submit the same content again and then answers for it
+as its maker, so the maker of the withdrawn draft may review the new reply.
 
 V19 is additive. During the rollout an older replica leaves the new columns empty, and the newer one refuses
 to complete a decision on such a row. Until every replica runs this version, and after a rollback, the earlier
