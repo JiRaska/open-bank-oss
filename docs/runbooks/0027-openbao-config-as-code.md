@@ -161,7 +161,7 @@ decision before starting.
 ## Product IR signing (ADR-0352)
 
 Product-catalog signs an IR-bearing revision's canonical hash with the OpenBao Transit key
-`product-ir-publish`; billing, interest and account verify it. This stack owns the key and the access to
+`product-ir-publish`; billing, interest, account and lending verify it. This stack owns the key and the access to
 it (`product-ir-signing.tf`):
 
 | Object | Kind | Grant |
@@ -175,6 +175,7 @@ it (`product-ir-signing.tf`):
 | `billing-ir-verify` | kubernetes-auth role | SA `billing/billing-service` → `product-ir-verify`, 10 min |
 | `interest-ir-verify` | kubernetes-auth role | SA `interest/interest-service` → `product-ir-verify`, 10 min |
 | `account-ir-verify` | kubernetes-auth role | SA `accounts/account-service` → `product-ir-verify`, 10 min |
+| `lending-ir-verify` | kubernetes-auth role | SA `lending/lending-service` → `product-ir-verify`, 10 min |
 
 No workload can create, rotate, export or delete the key. A consumer cannot sign.
 
