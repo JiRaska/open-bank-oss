@@ -40,7 +40,9 @@ info:
   # 1.21.0 (#9888): a fault in ledger, lending or the risk engine is declared as 502 or 503, and a period
   # without attested ledger evidence as 409. Such faults used to surface as 400, 422 or the other
   # service's own status.
-  version: 1.21.0
+  # 1.22.0 (#9889): templateId accepts F12.01 (movements in the allowance for credit losses) and F12.02
+  # (transfers between impairment stages). Additive request enum values; the response shape is unchanged.
+  version: 1.22.0
 tags:
   - name: FINREP
   - name: COREP
@@ -61,7 +63,7 @@ paths:
           in: path
           required: true
           description: EBA FINREP template identifier
-          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F18.00, F19.00] }
+          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F12.01, F12.02, F18.00, F19.00] }
         - name: asOf
           in: query
           required: false
@@ -120,8 +122,12 @@ paths:
       description: >-
         Derives the template from the ledger GL trial balance as of `asOf`. Supported
         `templateId` values are `F01.01` (Assets), `F01.02` (Liabilities), `F01.03` (Equity),
-        `F02.00` (Profit & Loss), `F18.00` (Performing and non-performing exposures) and `F19.00`
-        (Forborne exposures); any other value is rejected. F18.00 and F19.00 state row r0070 (loans
+        `F02.00` (Profit & Loss), `F12.01` (Movements in the allowance for credit losses), `F12.02`
+        (Transfers between impairment stages), `F18.00` (Performing and non-performing exposures) and
+        `F19.00` (Forborne exposures); any other value is rejected. F12.01 and F12.02 cover 1 January to
+        `asOf` and state the loans-and-advances rows from lending-service's recorded allowance
+        movements; F12.01 compares them with the ledger's allowance accounts, so frozen evidence needs
+        an attested close of every month so far, as for F02.00. F18.00 and F19.00 state row r0070 (loans
         and advances) from lending-service's recorded assessments for exactly `asOf`, compared with
         the ledger's loan accounts; what lending does not record is a data gap, and with the read
         disabled they carry no cells. Every active account in the governed
@@ -135,7 +141,7 @@ paths:
           in: path
           required: true
           description: EBA FINREP template identifier
-          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F18.00, F19.00] }
+          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F12.01, F12.02, F18.00, F19.00] }
         - name: asOf
           in: query
           required: false

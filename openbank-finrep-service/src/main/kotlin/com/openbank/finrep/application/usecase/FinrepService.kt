@@ -7,6 +7,8 @@ package com.openbank.finrep.application.usecase
 import com.openbank.finrep.application.port.inbound.FinrepUseCase
 import com.openbank.finrep.application.port.inbound.GetFinrepTemplateQuery
 import com.openbank.finrep.application.port.inbound.TrialBalanceEvidence
+import com.openbank.finrep.application.port.out.AllowanceMovementLookup
+import com.openbank.finrep.application.port.out.AllowanceMovementPort
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
 import com.openbank.finrep.application.port.out.ExposureQualityPort
 import com.openbank.finrep.application.port.out.FinrepMetricsPort
@@ -19,6 +21,8 @@ import com.openbank.finrep.domain.mapper.F0101Mapper
 import com.openbank.finrep.domain.mapper.F0102Mapper
 import com.openbank.finrep.domain.mapper.F0103Mapper
 import com.openbank.finrep.domain.mapper.F0200Mapper
+import com.openbank.finrep.domain.mapper.F1201Mapper
+import com.openbank.finrep.domain.mapper.F1202Mapper
 import com.openbank.finrep.domain.mapper.F1800Mapper
 import com.openbank.finrep.domain.mapper.F1900Mapper
 import com.openbank.finrep.domain.model.FinrepTemplate
@@ -44,6 +48,7 @@ import java.time.LocalDate
 class FinrepService(
     private val ledgerPort: LedgerPort,
     private val exposures: ExposureQualityPort,
+    private val allowances: AllowanceMovementPort,
     private val metrics: FinrepMetricsPort,
 ) : FinrepUseCase {
 
@@ -55,6 +60,13 @@ class FinrepService(
             "F01.02" -> F0102Mapper.map(snapshot, query.asOf)
             "F01.03" -> F0103Mapper.map(snapshot, query.asOf)
             "F02.00" -> F0200Mapper.map(snapshot, query.asOf)
+            "F12.01" -> F1201Mapper.map(
+                closing = snapshot,
+                yearToDate = ledger { yearToDate(query.asOf, query.evidence) },
+                movements = allowanceMovements(query.asOf),
+                asOf = query.asOf,
+            )
+            "F12.02" -> F1202Mapper.map(snapshot, allowanceMovements(query.asOf), query.asOf)
             "F18.00" -> F1800Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
             "F19.00" -> F1900Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
             else -> {
@@ -77,35 +89,47 @@ class FinrepService(
         return template
     }
 
-    /** Count-and-rethrow, as for the ledger: a disabled read is a data gap, a failed one is a failure. */
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun exposureQuality(asOf: LocalDate): ExposureQualityLookup = try {
-        exposures.exposureQualityAt(asOf)
-    } catch (e: Exception) {
-        metrics.templateFailed(RegulatoryFramework.FINREP, TemplateFailureReason.LENDING_UNAVAILABLE)
-        throw e
-    }
+    private suspend fun exposureQuality(asOf: LocalDate): ExposureQualityLookup =
+        lending { exposures.exposureQualityAt(asOf) }
 
-    /**
-     * Count-and-rethrow: an unreachable ledger means no regulatory report can be produced at all,
-     * which the caller must still see as a failure. The catch is deliberately broad because every
-     * REST-client failure mode (connect, timeout, 5xx, deserialisation) means the same thing here.
-     */
-    @Suppress("TooGenericExceptionCaught")
+    /** FINREP flows run from the start of the financial year, which is the calendar year here as in F02.00. */
+    private suspend fun allowanceMovements(asOf: LocalDate): AllowanceMovementLookup =
+        lending { allowances.allowanceMovements(asOf.withDayOfYear(1), asOf) }
+
     private suspend fun trialBalance(
         templateId: String,
         asOf: LocalDate,
         evidence: TrialBalanceEvidence,
-    ): TrialBalanceSnapshot = try {
+    ): TrialBalanceSnapshot = ledger {
         when {
-            templateId == "F02.00" && evidence == TrialBalanceEvidence.FROZEN ->
-                ledgerPort.getYearToDateMovements(asOf)
-            templateId == "F02.00" -> ledgerPort.getLiveYearToDateMovements(asOf)
+            templateId == "F02.00" -> yearToDate(asOf, evidence)
             evidence == TrialBalanceEvidence.FROZEN -> ledgerPort.getTrialBalance(asOf)
             else -> ledgerPort.getLiveTrialBalance(asOf)
         }
+    }
+
+    private suspend fun yearToDate(asOf: LocalDate, evidence: TrialBalanceEvidence): TrialBalanceSnapshot =
+        if (evidence == TrialBalanceEvidence.FROZEN) {
+            ledgerPort.getYearToDateMovements(asOf)
+        } else {
+            ledgerPort.getLiveYearToDateMovements(asOf)
+        }
+
+    /** A disabled lending read is a data gap, a failed one is a failure. */
+    private suspend fun <T> lending(read: suspend () -> T): T = counted(TemplateFailureReason.LENDING_UNAVAILABLE, read)
+
+    private suspend fun <T> ledger(read: suspend () -> T): T = counted(TemplateFailureReason.LEDGER_UNAVAILABLE, read)
+
+    /**
+     * Count-and-rethrow: without its source no regulatory report can be produced at all, which the
+     * caller must still see as a failure. The catch is deliberately broad because every REST-client
+     * failure mode (connect, timeout, 5xx, deserialisation) means the same thing here.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun <T> counted(reason: TemplateFailureReason, read: suspend () -> T): T = try {
+        read()
     } catch (e: Exception) {
-        metrics.templateFailed(RegulatoryFramework.FINREP, TemplateFailureReason.LEDGER_UNAVAILABLE)
+        metrics.templateFailed(RegulatoryFramework.FINREP, reason)
         throw e
     }
 }
