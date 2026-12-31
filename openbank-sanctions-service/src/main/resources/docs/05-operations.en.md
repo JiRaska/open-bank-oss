@@ -159,6 +159,39 @@ never changes a screen outcome; a call-for-action row is `HIGH_RISK` (review), n
 2. Alert the compliance team — pending reviews older than 24 h should be escalated.
 3. If the backlog is due to a misconfigured threshold (too many fuzzy matches), adjust the `POTENTIAL_HIT` score threshold in service configuration.
 
+### A check with an incomplete match list
+
+**What it means.** A check with `truncated: true` does not carry every possible match. It is not a
+finding against the person, and it is not a clean result. This service accepts `HIT` or `ESCALATED`
+as the review of such a check, not `CLEAR` or `WHITELISTED`.
+
+**What the analyst does.**
+
+1. Leave the payment or the customer relationship stopped.
+2. Compare the screened name with the identity document or the payment data. If it is incomplete or
+   wrong, have it corrected at the source and screen again with the complete name. The new check is
+   reviewed on its own.
+3. If the name is right and the new check is incomplete too, set the check to `ESCALATED`. The note
+   says what was compared.
+4. If the evidence shows that the person is the listed one, set `HIT` and follow the procedure for a
+   confirmed match.
+
+**Who decides.** The analyst prepares the case. A compliance officer who did not prepare it decides.
+
+**On what evidence.** The complete name from the identity document, date and place of birth,
+nationality, address and, for a payment, the counterparty's data and the purpose. These are compared
+with the source lists themselves, not only with the matches on the check. If the evidence does not
+rule out a listed person, the stop remains.
+
+**How it is recorded.** The check keeps its status, reviewer, time and note. The case names the check
+id, the lists and their dates, the evidence, both people, the decision and the reason. Personal data
+stays in the case and not in the note.
+
+**What follows.** The decision does not change the check: this service has no release for it, and a
+later check of the same person is decided again. A payment or customer goes on only where the
+calling service has its own recorded release for the case. Otherwise it is rejected, or it stays
+stopped.
+
 ### False positive rate too high
 
 Symptom: > 10% of screenings result in `POTENTIAL_HIT` but are cleared in review.

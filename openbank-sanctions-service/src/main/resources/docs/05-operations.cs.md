@@ -128,6 +128,35 @@ výzvy k akci je `HIGH_RISK` (přezkum), nikdy `EMBARGO`.
 2. Upozorni compliance tým — čekající přezkumy starší 24 h by měly být eskalovány.
 3. Pokud je backlog způsoben špatně nastaveným prahem (příliš mnoho fuzzy shod), uprav práh skóre `POTENTIAL_HIT` v konfiguraci služby.
 
+### Prověření s neúplným seznamem shod
+
+**Co to znamená.** Prověření s `truncated: true` neobsahuje všechny možné shody. Není to nález proti
+dané osobě a není to ani čistý výsledek. Služba u něj jako výsledek přezkumu přijme `HIT` nebo
+`ESCALATED`, nikoli `CLEAR` nebo `WHITELISTED`.
+
+**Co dělá analytik.**
+
+1. Platbu nebo vztah se zákazníkem nechá zastavené.
+2. Porovná prověřované jméno s dokladem totožnosti nebo s údaji platby. Pokud je neúplné nebo chybné,
+   nechá ho opravit u zdroje a prověří znovu s úplným jménem. Nové prověření se posuzuje samostatně.
+3. Pokud je jméno správné a i nové prověření je neúplné, nastaví `ESCALATED`. V poznámce uvede, co
+   porovnal.
+4. Pokud podklady ukazují, že jde o osobu ze seznamu, nastaví `HIT` a postupuje jako u potvrzené shody.
+
+**Kdo rozhoduje.** Analytik případ připraví. Rozhodne pracovník compliance, který ho nepřipravoval.
+
+**Na základě čeho.** Úplné jméno z dokladu totožnosti, datum a místo narození, státní příslušnost,
+adresa a u platby údaje protistrany a účel. Porovnávají se přímo se zdrojovými seznamy, ne jen se
+shodami uvedenými u prověření. Pokud podklady osobu ze seznamu nevyloučí, zastavení trvá.
+
+**Jak se to zaznamená.** U prověření zůstává stav, kdo a kdy ho přezkoumal, a poznámka. Případ uvádí
+id prověření, seznamy a jejich data, podklady, obě osoby, rozhodnutí a důvod. Osobní údaje patří do
+případu, ne do poznámky.
+
+**Co následuje.** Rozhodnutí prověření nemění: služba pro něj nemá uvolnění a pozdější prověření téže
+osoby se rozhoduje znovu. Platba nebo zákazník pokračuje jen tam, kde má volající služba pro případ
+vlastní zaznamenané uvolnění. Jinak se odmítne, nebo zůstane zastavená.
+
 ### Příliš vysoká míra falešně pozitivních výsledků
 
 Příznak: > 10 % prověření resultuje v `POTENTIAL_HIT`, ale je vyčištěno při přezkumu.
