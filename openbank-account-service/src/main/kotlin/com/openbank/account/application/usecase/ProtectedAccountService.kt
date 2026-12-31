@@ -23,6 +23,7 @@ import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.StaffActor
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.domain.identifiers.Ids
@@ -61,7 +62,11 @@ class ProtectedAccountService(
 ) {
     private val accountingClock = AccountingClock.bank(clock)
 
-    suspend fun request(form: DebtorRequestForm, notice: CourtNoticeInput?, recorder: String): ProtectedAccountRequest {
+    suspend fun request(
+        form: DebtorRequestForm,
+        notice: CourtNoticeInput?,
+        recorder: StaffActor,
+    ): ProtectedAccountRequest {
         require(!accountingClock.isFuture(form.requestedOn)) { "requestedOn must not be in the future" }
         // §304c(4): the enforced account must be the debtor's own here (a foreign one answers like
         // a missing one), and a debtor with several accounts here must name it.
@@ -74,7 +79,7 @@ class ProtectedAccountService(
             val open = accounts.findByPartyId(form.partyId, MULTIPLE, null).count { it.status != AccountStatus.CLOSED }
             require(open < MULTIPLE) { "the debtor holds several accounts here: name the enforced account (§304c(4))" }
         }
-        val courtNotice = notice?.let { toCourtNotice(it, recorder, form.partyId) }
+        val courtNotice = notice?.let { toCourtNotice(it, recorder.username, form.partyId) }
         val now = clock.instant()
         val request = ProtectedAccountRequest.open(
             Ids.newId(),
@@ -103,28 +108,38 @@ class ProtectedAccountService(
         return requests.create(request, events)
     }
 
-    suspend fun recordCourtNotice(id: UUID, input: CourtNoticeInput, recorder: String): ProtectedAccountRequest {
-        val notice = toCourtNotice(input, recorder, get(id).partyId, id)
+    suspend fun recordCourtNotice(id: UUID, input: CourtNoticeInput, recorder: StaffActor): ProtectedAccountRequest {
+        val notice = toCourtNotice(input, recorder.username, get(id).partyId, id)
         val calendar = calendars.czStatutory()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
-            val updated = current.receiveCourtNotice(notice, calendar)
-            ProtectedAccountChange(updated, listOf(noticeEvent(updated, notice, clock.instant())))
+            val updated = current.receiveCourtNotice(notice, recorder, calendar)
+            ProtectedAccountChange(
+                updated,
+                listOf(noticeEvent(updated, checkNotNull(updated.courtNotice), clock.instant())),
+            )
         }
     }
 
-    suspend fun proposeOpening(id: UUID, maker: String): ProtectedAccountRequest =
+    suspend fun proposeOpening(id: UUID, maker: StaffActor): ProtectedAccountRequest =
         requests.transition(id, serializeDebtor = false) { current, _ ->
             ProtectedAccountChange(current.proposeOpening(maker), emptyList())
         }
 
-    suspend fun reject(id: UUID, checker: String, reason: String): ProtectedAccountRequest {
+    suspend fun reject(id: UUID, checker: StaffActor, reason: String): ProtectedAccountRequest {
         val now = clock.instant()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
             val rejected = current.reject(checker, reason, now)
             ProtectedAccountChange(
                 rejected,
                 listOf(
-                    ProtectedAccountProposalRejectedEvent(id, EVENT_VERSION, rejected.partyId, checker, reason, now),
+                    ProtectedAccountProposalRejectedEvent(
+                        id,
+                        EVENT_VERSION,
+                        rejected.partyId,
+                        checker.username,
+                        reason,
+                        now,
+                    ),
                 ),
             )
         }
@@ -136,15 +151,15 @@ class ProtectedAccountService(
      * and completion repeat the query and compare it. Optimistic request versions prevent a fresh
      * answer from being applied to a request that changed while that answer was in flight.
      */
-    suspend fun approveOpening(id: UUID, checker: String): ProtectedAccountRequest {
+    suspend fun approveOpening(id: UUID, checker: StaffActor): ProtectedAccountRequest {
         var approved = get(id)
         if (approved.status == ProtectedAccountRequestStatus.ESTABLISHED) {
-            check(approved.approvedBy == checker) { "only the approver can replay a completed opening" }
+            check(approved.approvedBy(checker)) { "only the approver can replay a completed opening" }
             recheckApprovedEvidence(approved)
             return approved
         }
         if (approved.status == ProtectedAccountRequestStatus.OPENING) {
-            check(approved.approvedBy == checker) { "only the approver can resume an interrupted opening" }
+            check(approved.approvedBy(checker)) { "only the approver can resume an interrupted opening" }
             recheckApprovedEvidence(approved)
         } else {
             val fresh = freshEvidence(approved, requireVerifiedNotice, verification)
@@ -168,7 +183,7 @@ class ProtectedAccountService(
             }
         }
         if (approved.openedAccountId == null) {
-            val accountId = opener.openVerified(approved, checker)
+            val accountId = opener.openVerified(approved, checker.username)
             val expectedVersion = approved.version
             approved = requests.transition(id, serializeDebtor = false) { locked, _ ->
                 check(locked.version == expectedVersion) {

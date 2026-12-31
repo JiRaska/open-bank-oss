@@ -16,6 +16,7 @@ import com.openbank.account.domain.event.ProtectedAccountRedesignationRequestedE
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.StaffActor
 import com.openbank.libs.domain.calendar.AccountingClock
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
@@ -48,7 +49,7 @@ class ProtectedAccountRedesignationService(
     /** Legal officer: record the bank's written call on the debtor; the deadline is frozen now. */
     suspend fun requestRedesignation(
         id: UUID,
-        by: String,
+        by: StaffActor,
         letterReference: String,
         requestedOn: LocalDate,
     ): ProtectedAccountRequest {
@@ -67,7 +68,7 @@ class ProtectedAccountRedesignationService(
                         partyId = updated.partyId,
                         accountId = checkNotNull(updated.accountId),
                         currentEnforcedAccountId = updated.enforcedAccountId,
-                        requestedBy = by,
+                        requestedBy = by.username,
                         requestedOn = requestedOn,
                         letterReference = letterReference,
                         dueBy = cycle.dueBy,
@@ -82,7 +83,7 @@ class ProtectedAccountRedesignationService(
     /** Maker: record the debtor's signed designation of [accountId], which must be the debtor's own here. */
     suspend fun recordDesignation(
         id: UUID,
-        by: String,
+        by: StaffActor,
         accountId: UUID,
         documentReference: String,
     ): ProtectedAccountRequest {
@@ -98,7 +99,7 @@ class ProtectedAccountRedesignationService(
                         version = EVENT_VERSION,
                         partyId = updated.partyId,
                         designatedAccountId = accountId,
-                        recordedBy = by,
+                        recordedBy = by.username,
                         documentReference = documentReference,
                         occurredAt = now,
                     ),
@@ -110,7 +111,7 @@ class ProtectedAccountRedesignationService(
     /** Checker: confirm (enforced account switches) or reject (back to REQUESTED) the designation. */
     suspend fun decideDesignation(
         id: UUID,
-        by: String,
+        by: StaffActor,
         confirm: Boolean,
         reason: String?,
         expectedVersion: Long,
@@ -132,7 +133,7 @@ class ProtectedAccountRedesignationService(
                             EVENT_VERSION,
                             rejected.partyId,
                             rejectedAccount,
-                            by,
+                            by.username,
                             why,
                             now,
                         ),
@@ -162,7 +163,7 @@ class ProtectedAccountRedesignationService(
                         enforcedAccountId = completion.designation.accountId,
                         requestedBy = cycle.requestedBy,
                         designatedBy = completion.designation.by,
-                        confirmedBy = by,
+                        confirmedBy = by.username,
                         documentReference = completion.designation.documentReference,
                         dueBy = cycle.dueBy,
                         completedOn = today,
