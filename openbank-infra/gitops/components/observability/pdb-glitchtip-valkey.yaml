@@ -1,0 +1,15 @@
+# The bundled chart only creates a PDB in replicated mode. The single cache
+# serves envelope authentication, so a voluntary drain can interrupt ingestion.
+# Use the Deployment selector and keep the only ready instance during eviction.
+# Planned node maintenance requires a replacement or a coordinated cache outage.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: glitchtip-valkey
+  namespace: observability
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: glitchtip
+      app.kubernetes.io/name: valkey

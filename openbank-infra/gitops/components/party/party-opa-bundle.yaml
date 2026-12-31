@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: party-service
     app.kubernetes.io/part-of: party
   annotations:
-    openbank.tech/policy-checksum: "9e0f3c28b9af089b"
+    openbank.tech/policy-checksum: "38de0c596e56a27a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1191,6 +1191,7 @@ data:
         not startswith(input.action, "party.mcpNativePasskeyAgeException.")
         not startswith(input.action, "party.mcpNativePasskeyAgePolicy.")
         not startswith(input.action, "party.erasure")
+        input.action != "party.payer-name.disclose"
     }
 
     # GDPR Art. 17 follow-up (#15755). People only: this file's operator rule is role-only and machine
@@ -1367,6 +1368,15 @@ data:
         machine_named("service-account-openbank-edge")
         "ROLE_OPERATOR" in input.principal.roles
         input.action in {"party.mcpNativePasskeyAgeException.effective", "party.mcpNativePasskeyAgePolicy.effective"}
+    }
+
+    # #15016: psd2-service names the payer of a payment that a third party initiates. This one name read is its
+    # whole access to parties; PartyPayerNameResource pins the same principal.
+    allowed_reasons contains "psd2-payer-name" if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-psd2")
+    	input.action == "party.payer-name.disclose"
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0

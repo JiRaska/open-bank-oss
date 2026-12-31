@@ -204,3 +204,9 @@ Incoming topics consumed (group `openbank-party-service`, `auto.offset.reset=ear
 ## Party caller identity
 
 Party creation admits the named KYB and customer-edge service accounts through a verified JWT client id, subject and matching Keycloak service-account username; staff roles require a verified interactive user session. The customer AML declaration accepts only the configured customer-edge service account. A generic `ROLE_API` token, even when granted to another workload, cannot submit a declaration for a customer.
+
+## Payer name (#15016)
+
+`GET /parties/{id}/payer-name` returns `{"legalName": "…"}` and nothing else. Only psd2-service
+(`service-account-openbank-psd2`, `ROLE_API`) may call it, to name the payer of a payment that a third party
+initiates. A party that is not `ACTIVE`, and any party that is not an individual, answers 404.

@@ -30,6 +30,8 @@ data class CatalogLoanSnapshot(
     val schemaVersion: Int,
     /** The revision's repayment allocation order; null on evidence recorded before it was pinned. */
     val allocationOrder: List<RepaymentComponent>? = null,
+    /** The revision's signed product IR; null = unknown, see [ProductIrPin]. */
+    val productIr: ProductIrPin? = null,
 )
 
 /** Servicing and termination lifecycle of a booked loan (ADR-0028, ADR-0215 D1). */
@@ -202,6 +204,8 @@ data class Loan(
      * means [RepaymentAllocation.DEFAULT_ORDER].
      */
     val allocationOrder: List<RepaymentComponent>? = null,
+    /** The signed product IR of that same revision, copied at booking; null = unknown, see [ProductIrPin]. */
+    val productIr: ProductIrPin? = null,
 )
 
 /**

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/JiRaska/open-bank-oss/compare/document-service-v1.3.2...document-service-v1.4.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare document and pension retention inventories for tests ([#20345](https://github.com/JiRaska/open-bank-oss/issues/20345)) ([2935c55](https://github.com/JiRaska/open-bank-oss/commit/2935c5578a93638f7fc4ed80ef790e1f177268fa))
+
 ## [1.3.2](https://github.com/JiRaska/open-bank-oss/compare/document-service-v1.3.1...document-service-v1.3.2) (2026-12-13)
 
 
