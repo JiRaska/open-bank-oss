@@ -15,8 +15,8 @@ import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AmlCasePort
-import com.openbank.sepa.application.port.out.DebtorStanding
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
 import com.openbank.sepa.application.port.out.OpenAmlCaseCommand
@@ -278,11 +278,15 @@ open class SepaPaymentActivitiesImpl(
         // A payment that may have been sent is ended only by the scheme's answer, so its debtor is not
         // checked again: a refusal now would leave it sent and unbooked.
         if (recorded == null || recorded.mayHaveBeenSent) return notClaimed(paymentId)
-        return when (debtorStanding.check(payment)) {
-            DebtorStanding.MAY_DEBIT -> submitOnce(payment)
-            DebtorStanding.MAY_NOT_DEBIT ->
-                rejectUnsent(payment, SepaRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
-            DebtorStanding.UNAVAILABLE -> waitOrGiveUp(payment, progress)
+        return when (val standing = debtorStanding.check(payment)) {
+            is AccountStandingLookup.Known ->
+                if (standing.mayDebit) {
+                    submitOnce(payment)
+                } else {
+                    rejectUnsent(payment, SepaRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
+                }
+
+            is AccountStandingLookup.Unavailable -> waitOrGiveUp(payment, progress)
         }
     }
 

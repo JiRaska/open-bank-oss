@@ -20,11 +20,9 @@ interface AccountStandingPort {
     suspend fun debtorStanding(accountId: UUID): AccountStandingLookup
 }
 
-/** How one check before submission ended. */
-enum class DebtorStanding { MAY_DEBIT, MAY_NOT_DEBIT, UNAVAILABLE }
-
 interface DebtorStandingMetricsPort {
-    fun record(outcome: DebtorStanding)
+    /** How one check before submission ended. */
+    fun record(outcome: AccountStandingLookup)
 
     /** A payment was rejected because its last attempt still had no answer. */
     fun recordGivenUp()

@@ -7,7 +7,6 @@ package com.openbank.sepa.application.workflow
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.sepa.application.port.out.AccountStandingLookup
-import com.openbank.sepa.application.port.out.DebtorStanding
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -25,7 +24,8 @@ class DebtorStandingCheckTest {
 
     @Test
     fun `an answer is taken at once and reads the debtor account`(): Unit = runBlocking {
-        for ((mayDebit, expected) in mapOf(true to DebtorStanding.MAY_DEBIT, false to DebtorStanding.MAY_NOT_DEBIT)) {
+        for (mayDebit in listOf(true, false)) {
+            val expected = AccountStandingLookup.Known(mayDebit)
             val answers = StandingAnswers { accountId ->
                 assertThat(accountId).isEqualTo(PAYMENT.debtorAccountId)
                 AccountStandingLookup.Known(mayDebit)
@@ -39,11 +39,12 @@ class DebtorStandingCheckTest {
 
     @Test
     fun `a missing answer is unavailable and is asked for only once per attempt`(): Unit = runBlocking {
-        val answers = StandingAnswers { AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN) }
+        val noAnswer = AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN)
+        val answers = StandingAnswers { noAnswer }
 
-        assertThat(answers.check().check(PAYMENT)).isEqualTo(DebtorStanding.UNAVAILABLE)
+        assertThat(answers.check().check(PAYMENT)).isEqualTo(noAnswer)
         assertThat(answers.lookups).isEqualTo(1)
-        assertThat(answers.outcomes).containsExactly(DebtorStanding.UNAVAILABLE)
+        assertThat(answers.outcomes).containsExactly(noAnswer)
     }
 
     @Test
@@ -60,7 +61,7 @@ class DebtorStandingCheckTest {
         val registry = SimpleMeterRegistry()
         val metrics = DebtorStandingMetrics().also { it.bindTo(registry) }
 
-        metrics.record(DebtorStanding.MAY_NOT_DEBIT)
+        metrics.record(AccountStandingLookup.Known(mayDebit = false))
 
         metrics.recordGivenUp()
         assertThat(registry.counter(DebtorStandingMetrics.GIVEN_UP_METRIC, "rail", "SEPA").count()).isEqualTo(1.0)

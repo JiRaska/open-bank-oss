@@ -4,7 +4,7 @@
 
 package com.openbank.sepa.infrastructure.observability
 
-import com.openbank.sepa.application.port.out.DebtorStanding
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.DebtorStandingMetricsPort
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
@@ -25,7 +25,7 @@ class DebtorStandingMetrics : DebtorStandingMetricsPort {
     @Inject
     lateinit var registryInstance: Instance<MeterRegistry>
 
-    private var counters: Map<DebtorStanding, Counter> = emptyMap()
+    private var counters: Map<String, Counter> = emptyMap()
     private var givenUp: Counter? = null
 
     @PostConstruct
@@ -34,14 +34,18 @@ class DebtorStandingMetrics : DebtorStandingMetricsPort {
     }
 
     fun bindTo(registry: MeterRegistry) {
-        counters = DebtorStanding.entries.associateWith { outcome ->
-            registry.counter(METRIC, "rail", "SEPA", "outcome", outcome.name.lowercase())
+        counters = listOf(MAY_DEBIT, MAY_NOT_DEBIT, UNAVAILABLE).associateWith { outcome ->
+            registry.counter(METRIC, "rail", "SEPA", "outcome", outcome)
         }
         givenUp = registry.counter(GIVEN_UP_METRIC, "rail", "SEPA")
     }
 
-    override fun record(outcome: DebtorStanding) {
-        counters[outcome]?.increment()
+    override fun record(outcome: AccountStandingLookup) {
+        val label = when (outcome) {
+            is AccountStandingLookup.Known -> if (outcome.mayDebit) MAY_DEBIT else MAY_NOT_DEBIT
+            is AccountStandingLookup.Unavailable -> UNAVAILABLE
+        }
+        counters[label]?.increment()
     }
 
     override fun recordGivenUp() {
@@ -51,5 +55,8 @@ class DebtorStandingMetrics : DebtorStandingMetricsPort {
     companion object {
         const val METRIC = "openbank.payment.debtor.standing.checks"
         const val GIVEN_UP_METRIC = "openbank.payment.debtor.standing.given.up"
+        private const val MAY_DEBIT = "may_debit"
+        private const val MAY_NOT_DEBIT = "may_not_debit"
+        private const val UNAVAILABLE = "unavailable"
     }
 }

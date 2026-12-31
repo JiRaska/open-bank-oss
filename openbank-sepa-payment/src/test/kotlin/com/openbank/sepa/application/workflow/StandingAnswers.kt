@@ -6,7 +6,6 @@ package com.openbank.sepa.application.workflow
 
 import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AccountStandingPort
-import com.openbank.sepa.application.port.out.DebtorStanding
 import com.openbank.sepa.application.port.out.DebtorStandingMetricsPort
 import java.util.UUID
 
@@ -16,14 +15,14 @@ class StandingAnswers(private val answer: suspend (UUID) -> AccountStandingLooku
     DebtorStandingMetricsPort {
     var lookups = 0
     var givenUp = 0
-    val outcomes = mutableListOf<DebtorStanding>()
+    val outcomes = mutableListOf<AccountStandingLookup>()
 
     override suspend fun debtorStanding(accountId: UUID): AccountStandingLookup {
         lookups++
         return answer(accountId)
     }
 
-    override fun record(outcome: DebtorStanding) {
+    override fun record(outcome: AccountStandingLookup) {
         outcomes += outcome
     }
 
