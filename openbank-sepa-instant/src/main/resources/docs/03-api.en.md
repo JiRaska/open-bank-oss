@@ -112,3 +112,15 @@ Errors are returned as a small JSON object via the exception mappers:
 ## Drift note
 
 The checked-in `openapi.yaml` lists the submit body without `idempotencyKey`/`debtorIban`/`debtorName`, uses a different status enum (`SUBMITTED/ACCEPTED/SETTLED/REJECTED/RECALLED`), declares the debtor-list pagination as `limit`/`offset`, and a local server port `8111`. The running service uses `page`/`size`, the `PENDING/PROCESSING/SETTLED/REJECTED/TIMEOUT/RECALLED` enum, and port `8127`. Reconciling the contract to the implementation is a TBD follow-up.
+
+## Third-party payments (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) creates payments for a PSU who approved them at a third
+party, and reads those payments back. No other `ROLE_API` caller gains these rights.
+
+- Its `Idempotency-Key` is always `psd2-payment:<uuid>`. Every other caller is refused that prefix with 403.
+- `GET /api/v1/sepa-instant/{paymentId}` answers 404 for a payment created under any other key.
+- `GET /api/v1/sepa-instant/third-party/{initiationId}` answers `FOUND` with the payment id, or `UNKNOWN`. `UNKNOWN` is not
+  final: a submission still running can commit afterwards, so the caller repeats with the same key or waits.
+
+psd2-service checks account ownership and standing and the PSU's approval before it calls, and refuses accounts not owned by an individual. Customer payment limits have to be applied to these payments before the client is enabled.
