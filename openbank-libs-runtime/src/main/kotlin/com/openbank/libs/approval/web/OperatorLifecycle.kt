@@ -27,7 +27,11 @@ data class LifecycleState(val revision: String, val status: String, val target: 
 
 data class LifecycleDraft(val reason: String, val revision: String)
 data class LifecycleDecision(val approve: Boolean?, val fingerprint: String)
-data class LifecycleReceipt(val approvalId: String, val status: ApprovalStatus)
+
+// APPROVED is an internal step. The caller only receives success after execution.
+enum class LifecycleReceiptStatus { PENDING, REJECTED, EXECUTED }
+
+data class LifecycleReceipt(val approvalId: String, val status: LifecycleReceiptStatus)
 data class LifecycleInboxEntry(val approvalId: String, val resourceId: String, val action: String)
 
 data class LifecycleReview(
@@ -99,7 +103,7 @@ class OperatorLifecycle(
         if (pending.requestFingerprint != binding.fingerprint || pending.summary != binding.summary) {
             conflict()
         }
-        return LifecycleReceipt(pending.id, ApprovalStatus.PENDING)
+        return LifecycleReceipt(pending.id, LifecycleReceiptStatus.PENDING)
     }
 
     suspend fun review(action: String, target: UUID, approvalId: String): LifecycleReview {
@@ -152,13 +156,13 @@ class OperatorLifecycle(
         }
         val verdict = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
         validateReceipt(voted, latest, checker, verdict)
-        if (!approve) return LifecycleReceipt(id, ApprovalStatus.REJECTED)
+        if (!approve) return LifecycleReceipt(id, LifecycleReceiptStatus.REJECTED)
         // Redis and the aggregate DB are distinct stores. Claim once before dispatch. A failed
         // or ambiguous command is never replayed. Only a successful use case yields EXECUTED here.
         val claimed = guarded { store.markExecuted(id) }
         validateReceipt(claimed, latest, checker, ApprovalStatus.EXECUTED)
         apply(actor.subject)
-        return LifecycleReceipt(id, ApprovalStatus.EXECUTED)
+        return LifecycleReceipt(id, LifecycleReceiptStatus.EXECUTED)
     }
 
     private fun validateReceipt(
