@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'server-only'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { hasPermission, pathAllowedByRoles, ROLES, type Permission } from '@/lib/auth/roles'
@@ -19,7 +20,7 @@ async function staffToken(ctx: ActionContext, permission: Permission) {
   const staff = (await auth())?.user
   if (staff?.error || !staff?.accessToken || staff.id !== ctx.userId || !staff.roles ||
     !hasPermission(ctx.roles, permission) || !hasPermission(staff.roles, permission) ||
-    [...staff.roles].sort().join(',') !== [...ctx.roles].sort().join(',')) return null
+    staff.roles.includes(ROLES.DEMO) || !ctx.roles.every(role => staff.roles?.includes(role))) return null
   return staff.accessToken
 }
 
@@ -192,50 +193,144 @@ function checker(name: string, domain: Domain): OperatorAction {
   }
 }
 
-// High-impact lifecycle changes require the native detail page and its current
-// state, operator reason, confirmation and any step-up required by the service.
-function cardTransition(name: string, action: CardAction): OperatorAction {
-  const permission = action === 'cancel' || action === 'block' ? 'cards:block' : 'cards:manage'
+type Transition = {
+  status: string
+  target: string
+  reasonRequired: boolean
+  irreversible: boolean
+}
+
+type Lifecycle = {
+  path: '/cards' | '/accounts'
+  permission: Permission
+  action: CardAction | 'close' | 'freeze' | 'unfreeze'
+  idField: 'cardId' | 'accountId'
+  reasonRequired: boolean
+  url: (id: string) => string
+  transition: (value: unknown, id: string) => Transition | null
+  matches: (value: unknown, id: string, status: string) => boolean
+}
+
+function lifecycle(name: string, spec: Lifecycle): OperatorAction {
+  const { path, permission, action, idField, reasonRequired, url } = spec
+  const canView = (roles: string[]) => hasPermission(roles, path === '/cards' ? 'cards:view' : 'accounts:view')
+  // Recheck both the staff grant and its current delegated subset. Use the same
+  // session-derived operator header as the native service BFF for CardResource.
+  async function operator(id: string, ctx: ActionContext) {
+    const user = (await auth())?.user
+    if (!user?.accessToken || user.error || user.id !== ctx.userId || !user.roles || user.roles.includes(ROLES.DEMO) ||
+      ![ctx.roles, user.roles].every(roles => canView(roles) && hasPermission(roles, permission)
+        && pathAllowedByRoles(path + '/' + id, roles))) return null
+    const actor = user.email ?? user.name
+    if (path === '/cards' && !actor?.trim()) return null
+    return { token: user.accessToken, actor }
+  }
+
+  // The domain endpoints can apply changes immediately. A conditional 202
+  // is not a maker-only contract (account.freeze is in the enforcement
+  // allowlist). Never call these endpoints to discover their policy verdict.
+  const requiresChecker = path === '/accounts' || action === 'block' || action === 'cancel'
+  const inspect: OperatorAction['execute'] = async (args, ctx) => {
+    const id = z.uuid().parse(args[idField])
+    const staff = await operator(id, ctx)
+    if (!staff) return unavailable(403)
+    const response = await load(url(id), staff.token, ctx)
+    if (!response.ok) return unavailable(response.status)
+    const current = await response.json()
+    const transition = spec.transition(current, id)
+    if (!transition || transition.reasonRequired !== reasonRequired) return unavailable(409)
+    // Changes to the saved record invalidate the one-shot disposition, even
+    // when the status stayed the same. Never expose the raw card or account.
+    const revision = createHash('sha256').update(JSON.stringify(current)).digest('hex')
+    const projection = { id, action, ...transition, revision, href: path + '/' + id }
+    if (!requiresChecker) return transition.irreversible ? unavailable(403) : Response.json(projection)
+    return Response.json({
+      ...projection, submission: 'BLOCKED',
+      requiredApproval: 'A second authorized human, distinct from the maker, must approve the same target, action, reason and revision with fresh step-up in the governed UI.',
+    })
+  }
+  if (requiresChecker) {
+    return {
+      name, path, permission, effect: 'read', allowed: canView,
+      description: 'Inspect ' + action + ' only. A different authorized human must approve the exact request with fresh step-up.',
+      fields: { [idField]: target }, execute: inspect,
+    }
+  }
+
   return {
-    name, path: '/cards', permission, effect: 'submit', handoff: true,
-    description: 'Check the current card state before ' + action + ' in the native card workflow.',
-    fields: { cardId: target },
-    allowed: roles => hasPermission(roles, 'cards:view'),
-    async review(args, ctx) {
-      const id = z.uuid().parse(args.cardId)
-      const token = await staffToken(ctx, permission)
-      if (!token || !pathAllowedByRoles('/cards/' + id, ctx.roles)) return unavailable(403)
-      const response = await load(serverSvcUrl('card-issuance-service', 'payments', 8118, '/api/v1/cards/' + id), token, ctx)
+    name, path, permission, effect: 'submit', allowed: canView,
+    description: 'Request ' + action + ' on the selected card after human review of its live state.',
+    fields: { [idField]: target }, review: inspect,
+    async execute(args, ctx) {
+      const reviewed = ctx.reviewed
+      const id = z.uuid().parse(args[idField])
+      if (!reviewed || reviewed.id !== id || reviewed.action !== action || !hash.safeParse(reviewed.revision).success ||
+        reviewed.irreversible !== false || reviewed.reasonRequired !== reasonRequired || typeof reviewed.target !== 'string') return unavailable(403)
+      const staff = await operator(id, ctx)
+      if (!staff) return unavailable(403)
+      const explanation = typeof args.reason === 'string' ? args.reason.trim() : ''
+      if (reasonRequired ? !explanation || explanation.length > 500 : args.reason !== undefined) return unavailable(400)
+      ctx.signal.throwIfAborted()
+      // The dispatcher consumed the reviewed operation exactly once and pinned
+      // its inputs and live evidence. The domain owns the final state guard.
+      // Never replay an ambiguous outcome or accept an approval header from MCP.
+      const response = await fetch(url(id) + '/' + action, {
+        method: 'POST', cache: 'no-store', redirect: 'error', signal: ctx.signal,
+        headers: {
+          authorization: 'Bearer ' + staff.token, 'X-Request-Id': ctx.requestId, 'Idempotency-Key': ctx.requestId,
+          ...(staff.actor ? { 'x-operator-id': 'admin-ui:' + staff.actor } : {}),
+          ...(reasonRequired ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: reasonRequired ? JSON.stringify({ reason: explanation }) : undefined,
+      })
       if (!response.ok) return unavailable(response.status)
-      const card = parseCard(await response.json())
-      const transition = legalTransitions(card.status).find(t => t.action === action)
-      if (card.id !== id || !transition) return unavailable(409)
-      return Response.json({ href: '/cards/' + id, status: card.status, target: transition.to, reasonRequired: transition.reason })
+      const result = await response.json().catch(() => null)
+      if (response.status === 202) {
+        const parked = z.object({ status: z.literal('PENDING_APPROVAL'), approvalId: z.uuid() }).safeParse(result)
+        if (!parked.success) return unavailable(502)
+        return Response.json(parked.data, { status: 202 })
+      }
+      if (response.status !== 200 || !spec.matches(result, id, reviewed.target)) return unavailable(502)
+      return Response.json({ id, status: reviewed.target })
     },
-    execute: async () => unavailable(403),
   }
 }
 
-function accountTransition(name: string, action: 'freeze' | 'unfreeze' | 'close'): OperatorAction {
-  const permission = action === 'close' ? 'accounts:close' : 'accounts:freeze'
-  return {
-    name, path: '/accounts', permission, effect: 'submit', handoff: true,
-    description: 'Verify the account before ' + action + ' and capture the audit reason on the account page.',
-    fields: { accountId: target },
-    allowed: roles => hasPermission(roles, 'accounts:view'),
-    async review(args, ctx) {
-      const id = z.uuid().parse(args.accountId)
-      const token = await staffToken(ctx, permission)
-      if (!token || !pathAllowedByRoles('/accounts/' + id, ctx.roles)) return unavailable(403)
-      const response = await load(serverSvcUrl('account-service', 'accounts', 8100, '/api/v1/accounts/' + id), token, ctx)
-      if (!response.ok) return unavailable(response.status)
-      const account = validateAccountDetail(await response.json(), id)
-      if (!account || account.status === 'CLOSED' || (action === 'freeze' && account.status !== 'ACTIVE') ||
-        (action === 'unfreeze' && account.status !== 'FROZEN')) return unavailable(409)
-      return Response.json({ href: '/accounts/' + id, status: account.status, reasonRequired: true })
+function cardTransition(name: string, action: CardAction): OperatorAction {
+  return lifecycle(name, {
+    path: '/cards', action, idField: 'cardId',
+    permission: action === 'cancel' || action === 'block' ? 'cards:block' : 'cards:manage',
+    reasonRequired: action === 'cancel' || action === 'block',
+    url: id => serverSvcUrl('card-issuance-service', 'payments', 8118, '/api/v1/cards/' + id),
+    transition(value, id) {
+      const card = parseCard(value)
+      const step = legalTransitions(card.status).find(t => t.action === action)
+      if (card.id !== id || !step) return null
+      return { status: card.status, target: step.to, reasonRequired: step.reason, irreversible: step.irreversible }
     },
-    execute: async () => unavailable(403),
-  }
+    matches(value, id, status) {
+      if (!value) return false
+      const card = parseCard(value)
+      return card.id === id && card.status === status
+    },
+  })
+}
+
+function accountTransition(name: string, action: 'freeze' | 'unfreeze' | 'close'): OperatorAction {
+  const targetStatus = { freeze: 'FROZEN', unfreeze: 'ACTIVE', close: 'CLOSED' } as const
+  const allowed: Record<typeof action, string[]> = { freeze: ['ACTIVE'], unfreeze: ['FROZEN'], close: ['ACTIVE', 'DORMANT'] }
+  return lifecycle(name, {
+    path: '/accounts', action, idField: 'accountId',
+    permission: action === 'close' ? 'accounts:close' : 'accounts:freeze',
+    reasonRequired: true,
+    url: id => serverSvcUrl('account-service', 'accounts', 8100, '/api/v1/accounts/' + id),
+    transition(value, id) {
+      const account = validateAccountDetail(value, id)
+      if (!account || !allowed[action].includes(account.status)) return null
+      return { status: account.status, target: targetStatus[action], reasonRequired: true, irreversible: action === 'close' }
+    },
+    matches: (value, id, status) => validateAccountDetail(value, id)?.status === status,
+  })
 }
 
 export const bankingActions: OperatorAction[] = [

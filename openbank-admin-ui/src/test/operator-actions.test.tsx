@@ -19,17 +19,17 @@ function rpc(result: unknown) {
 }
 
 const name = 'admin.approvals.sample'
-async function preview() {
+async function preview(retype?: string, retypeEvidence?: string, previewOnly = false) {
   const request = vi.fn()
     .mockResolvedValueOnce(rpc({ tools: [{
-      name, description: 'Decide independently', _meta: { path: '/approvals', effect: 'decide' },
+      name, description: 'Decide independently', _meta: { path: '/approvals', effect: 'decide', retype, retypeEvidence, previewOnly },
       inputSchema: { properties: { reason: { description: 'Reason', type: 'string' } }, required: ['reason'] },
     }] }))
     .mockResolvedValueOnce(rpc({ structuredContent: {
       state: 'awaiting_human', ticket: 'ticket', requestId: 'ref', expiresAt: Date.now() + 90000,
     } }))
     .mockResolvedValueOnce(Response.json({ requestId: 'ref', challenge: 'nonce',
-      snapshot: { tool: name, evidence: { version: 3 } } }))
+      snapshot: { tool: name, fields: { reason: 'reviewed' }, evidence: { version: 3, evidenceReference: 'doc-87' } } }))
   vi.stubGlobal('fetch', request)
   const view = render(<OperatorActions />)
   fireEvent.click(screen.getByText('Load available operations'))
@@ -68,27 +68,45 @@ it('discards the displayed disposition on an edit and clears all fields on ident
 })
 
 it.each([
-  ['/sanctions?approvalId=11111111-2222-4333-8444-555555555555#sanctions-approval-id', true],
-  ['//example.test/other', false],
-  ['/sanctions?approvalId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee#sanctions-approval-id', false],
-] as const)('opens only the native checker route bound to the reviewed id (%s)', async (href, matches) => {
+  ['sanctions', '11111111-2222-4333-8444-555555555555', 'admin.approvals.sanctionsReview'],
+  ['audience', 'winter-24@1', 'admin.approvals.audienceDecision'],
+])('offers only the exact visible %s target and leaves disposition empty', async (domain, id, decision) => {
   const operation = 'admin.approvals.nativeReview'
-  const fields = { domain: 'sanctions', id: '11111111-2222-4333-8444-555555555555' }
+  const fields = { domain, id }
   const request = vi.fn()
     .mockResolvedValueOnce(rpc({ tools: [{
-      name: operation, description: 'Open case', _meta: { path: '/approvals', effect: 'decide', handoff: true },
-      inputSchema: { properties: {}, required: [] },
+      name: operation, description: 'Read evidence', _meta: { path: '/approvals', effect: 'read' },
+      inputSchema: { properties: {
+        id: { type: 'string', description: 'Pending ID' },
+        domain: { type: 'string', description: 'Queue' },
+      }, required: ['id', 'domain'] },
+    }, {
+      name: decision, description: 'Independent check', _meta: { path: '/sanctions', effect: 'decide' },
+      inputSchema: { properties: {
+        id: { type: 'string', format: domain === 'audience' ? undefined : 'uuid', description: 'Pending ID' },
+        approve: { type: 'boolean', description: 'Disposition' },
+      }, required: ['id', 'approve'] },
     }] }))
-    .mockResolvedValueOnce(rpc({ structuredContent: {
-      state: 'handoff', snapshot: { tool: operation, fields, evidence: { href } },
-    } }))
+    .mockResolvedValueOnce(rpc({ structuredContent: { state: 'read', result: {
+      ...fields, status: 'PENDING', decisions: [
+        { name: 'admin.approvals.other', fields: { id: fields.id }, binding: 'ineligible' },
+        { name: decision, fields: { id: fields.id, approve: true }, binding: 'forged' },
+        { name: decision, fields: { id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }, binding: 'swapped' },
+        { name: decision, fields: { id: fields.id }, binding: 'immutable item' },
+      ],
+    } } }))
   vi.stubGlobal('fetch', request)
   render(<OperatorActions />)
   fireEvent.click(screen.getByText('Load available operations'))
   fireEvent.change(await screen.findByRole('combobox'), { target: { value: operation } })
-  fireEvent.click(screen.getByText('Check and prepare link'))
-  await screen.findByText(/"handoff"/)
-  expect(screen.getByRole('link').getAttribute('href')).toBe(matches ? href : '/approvals')
+  fireEvent.change(screen.getByLabelText(/Pending ID/), { target: { value: fields.id } })
+  fireEvent.change(screen.getByLabelText(/Queue/), { target: { value: fields.domain } })
+  fireEvent.click(screen.getByText('Read'))
+  const targets = await screen.findAllByRole('button', { name: /Prepare decision/ })
+  expect(targets.length).toBe(1)
+  fireEvent.click(targets[0])
+  expect((screen.getByLabelText(/Pending ID/) as HTMLInputElement).value).toBe(fields.id)
+  expect((screen.getByLabelText(/Disposition/) as HTMLSelectElement).value).toBe('')
   expect(request).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('checkbox')).toBeNull()
 })
@@ -102,4 +120,43 @@ it('keeps the original request reference for reconciliation after a lost respons
   expect(screen.getByText('ref').tagName).toBe('CODE')
   expect(request).toHaveBeenCalledTimes(4)
   expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+it('keeps target re-entry in the governed panel and never accepts the checkbox alone', async () => {
+  const { request } = await preview('reason')
+  const button = screen.getByText('Record my decision') as HTMLButtonElement
+  const confirm = screen.getByLabelText(/Retype the target identifier/)
+  fireEvent.change(confirm, { target: { value: 'elsewhere' } })
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(button.disabled).toBe(true)
+  expect(request).toHaveBeenCalledTimes(3)
+  fireEvent.change(confirm, { target: { value: 'reviewed' } })
+  expect(button.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  request.mockResolvedValueOnce(Response.json({ state: 'completed' }))
+  fireEvent.click(button)
+  await screen.findByText(/completed/)
+  expect(JSON.parse(request.mock.calls[3][1].body).confirmation).toBe('reviewed')
+  expect(request.mock.calls[3][0]).toBe('/api/agent/operator-review')
+})
+
+it('requires the document reference from the review evidence', async () => {
+  await preview(undefined, 'evidenceReference')
+  const button = screen.getByText('Record my decision') as HTMLButtonElement
+  const confirm = screen.getByLabelText(/Retype the exact document reference/)
+  fireEvent.change(confirm, { target: { value: 'reviewed' } })
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(button.disabled).toBe(true)
+  fireEvent.change(confirm, { target: { value: 'doc-87' } })
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(button.disabled).toBe(false)
+})
+
+it('ends an inspection-only draft without showing a disposition or calling commit', async () => {
+  const { request } = await preview(undefined, undefined, true)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText('Record my decision')).toBeNull()
+  fireEvent.click(screen.getByText('Close draft'))
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText('Close draft')).toBeNull()
 })

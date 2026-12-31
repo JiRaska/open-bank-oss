@@ -136,6 +136,92 @@ class McpSessionResourceTest {
         assertThat(endpoint.current().status).isEqualTo(403)
     }
 
+    private val catalogStaff = staff + mapOf("person_id" to "test-person", "amr" to listOf("pwd", "otp"))
+
+    @Test
+    fun `admin catalog grants require both signed scopes and the requested session ceiling`(): Unit = runBlocking {
+        val author = "CATALOG_SCOPE_AUTHOR"
+        val publish = "CATALOG_SCOPE_PUBLISH"
+        val request = CreateSessionRequest(
+            roleCeiling = listOf("ROLE_OPERATOR", author, publish, "CATALOG_SCOPE_OTHER", "PENSION_LEGAL_APPROVER"),
+        )
+        val issuer = resource("operator", setOf("ROLE_OPERATOR", publish), sub = session.subject)
+        issuer.jwt = TestJsonWebToken(catalogStaff + ("scope" to "openid catalog:author catalog:publish-extra"))
+        assertThat(issuer.create(request).status).isEqualTo(201)
+        session.roleCeiling = saved.single().roleCeiling
+        assertThat(session.roleCeiling).isEqualTo("""["ROLE_OPERATOR","CATALOG_SCOPE_AUTHOR"]""")
+
+        val both = catalogStaff + ("scope" to listOf("catalog:author", "catalog:publish"))
+        val live = currentResource(both)
+        assertThat(live.current().entity).isEqualTo(
+            CurrentOperatorSession(session.id, "admin-ui", listOf(author, "ROLE_OPERATOR")),
+        )
+        // Scopes never enter the policy input used by general MCP tools.
+        assertThat(live.callerResolver.resolveOperatorSession()?.caller?.roles).containsExactly("ROLE_OPERATOR")
+        assertThat(currentResource().current().entity).isEqualTo(
+            CurrentOperatorSession(session.id, "admin-ui", listOf("ROLE_OPERATOR")),
+        )
+        session.roleCeiling = """["ROLE_OPERATOR","CATALOG_SCOPE_PUBLISH","CATALOG_SCOPE_OTHER"]"""
+        assertThat(live.current().entity).isEqualTo(
+            CurrentOperatorSession(session.id, "admin-ui", listOf(publish, "ROLE_OPERATOR")),
+        )
+        session.roleCeiling = """["CATALOG_SCOPE_PUBLISH"]"""
+        assertThat(live.current().status).isEqualTo(403)
+    }
+
+    @Test
+    fun `a scope cannot open an operator session or cross a client boundary`(): Unit = runBlocking {
+        val author = "CATALOG_SCOPE_AUTHOR"
+        val issuer = resource("operator", setOf("ROLE_OPERATOR", author))
+        issuer.jwt = TestJsonWebToken(catalogStaff + ("scope" to "catalog:author"))
+        assertThat(issuer.create(CreateSessionRequest(roleCeiling = listOf(author))).status).isEqualTo(403)
+        val requested = listOf("ROLE_OPERATOR", author)
+        issuer.create(CreateSessionRequest(clientId = "other", roleCeiling = requested))
+        issuer.jwt = TestJsonWebToken(catalogStaff + ("scope" to mapOf("catalog:author" to true)))
+        issuer.create(CreateSessionRequest(roleCeiling = requested))
+        issuer.jwt = TestJsonWebToken(catalogStaff + ("azp" to "other") + ("scope" to "catalog:author"))
+        issuer.create(CreateSessionRequest(roleCeiling = requested))
+        assertThat(saved.map { it.roleCeiling }).containsExactlyElementsOf(List(3) { """["ROLE_OPERATOR"]""" })
+    }
+
+    @Test
+    fun `pension approval requires the matching office and exact scope on issuance and exchange`(): Unit = runBlocking {
+        val legal = "ROLE_PENSION_LEGAL_COUNSEL"
+        val owner = "ROLE_PENSION_PRODUCT_OWNER"
+        val approve = "PENSION_LEGAL_APPROVER"
+        val publish = "PENSION_PRODUCT_OWNER"
+        val roles = setOf("ROLE_OPERATOR", legal, owner)
+        val claims = catalogStaff + mapOf(
+            "realm_access" to mapOf("roles" to roles.toList()),
+            "scope" to "pension:legal-approve pension:product-approve",
+        )
+        val issuer = resource("operator", roles, sub = session.subject)
+        issuer.jwt = TestJsonWebToken(claims)
+        val requested = roles.toList() + listOf(approve, publish)
+        issuer.create(CreateSessionRequest(roleCeiling = requested))
+        session.roleCeiling = saved.single().roleCeiling
+        fun grants(token: Map<String, Any?>) = currentResource(token, roles = roles)
+        assertThat((grants(claims).current().entity as CurrentOperatorSession).roles)
+            .containsExactlyElementsOf(requested.sorted())
+
+        val noOffice = claims + ("realm_access" to mapOf("roles" to listOf("ROLE_OPERATOR", legal)))
+        val missing = listOf(
+            noOffice + ("scope" to "pension:product-approve"),
+            claims - "scope",
+            claims - "person_id",
+            claims + ("amr" to listOf("pwd")),
+        )
+        for (incomplete in missing) {
+            val current = grants(incomplete).current().entity as CurrentOperatorSession
+            assertThat(current.roles).doesNotContain(approve, publish)
+            issuer.jwt = TestJsonWebToken(incomplete)
+            issuer.create(CreateSessionRequest(roleCeiling = requested))
+            assertThat(saved.last().roleCeiling.split('"')).doesNotContain(approve, publish)
+        }
+        val narrowed = grants(noOffice).current().entity as CurrentOperatorSession
+        assertThat(narrowed.roles).contains(approve).doesNotContain(publish)
+    }
+
     @Test
     fun `issuance bounds the ceiling to the caller's own roles`(): Unit = runBlocking {
         val res = resource("jane.operator", setOf("ROLE_OPERATOR"))

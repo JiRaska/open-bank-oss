@@ -161,11 +161,15 @@ class CallerContextResolver @Inject constructor(
             serviceAccount = false,
             channel = McpMetricsPort.McpChannel.OPERATOR,
         )
-        return OperatorSession(caller, session)
+        return OperatorSession(caller, session, ceiling)
     }
 
     /** Keep the live row and the bounded caller together. Never serialize this internal pair. */
-    internal class OperatorSession(val caller: ConsentContext, val session: AgentSessionEntity)
+    internal class OperatorSession(
+        val caller: ConsentContext,
+        val session: AgentSessionEntity,
+        val ceiling: Set<String>,
+    )
 
     private fun parseCeiling(roleCeiling: String): Set<String> = roleCeiling.removePrefix("[").removeSuffix("]")
         .split(",")

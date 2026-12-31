@@ -5,13 +5,16 @@
 package com.openbank.mcp.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.security.StaffIdentities
 import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.persistence.AgentSessionEntity
 import com.openbank.mcp.infrastructure.persistence.AgentSessionRepository
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
+import jakarta.json.JsonString
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.NotFoundException
@@ -71,14 +74,49 @@ class McpSessionResource(
 
     private val log = Logger.getLogger(McpSessionResource::class.java)
 
+    // These grants belong only to the embedded catalog forms. Do not feed
+    // them into general MCP tools or OPA. Repeat both proofs on the bound
+    // exchange so losing either the scope or its named office closes access.
+    private fun catalogGrants(client: String, roles: Collection<String>): Set<String> {
+        if (
+            client != "admin-ui" ||
+            jwt.getClaim<Any?>("azp") != "openbank-admin-ui" ||
+            !ServiceAccountIdentity.isInteractiveHumanToken(jwt) ||
+            "ROLE_API" in identity.roles
+        ) {
+            return emptySet()
+        }
+        val scopes = when (val claim = jwt.getClaim<Any?>("scope")) {
+            is String -> claim.split(' ')
+            is Collection<*> -> claim.mapNotNull { (it as? String) ?: (it as? JsonString)?.string }
+            else -> return emptySet()
+        }
+        val staff = StaffIdentities.from(jwt)
+        if (!staff.strongAuth || staff.person == null) return emptySet()
+        val realm = jwt.getClaim<Map<String, Any?>?>("realm_access")
+        val issued = (realm?.get("roles") as? Collection<*>)?.filterIsInstance<String>().orEmpty()
+        val bounded = roles.intersect(issued.toSet())
+        return buildSet {
+            if ("catalog:author" in scopes) add("CATALOG_SCOPE_AUTHOR")
+            if ("catalog:publish" in scopes) add("CATALOG_SCOPE_PUBLISH")
+            if ("ROLE_PENSION_LEGAL_COUNSEL" in bounded && "pension:legal-approve" in scopes) {
+                add("PENSION_LEGAL_APPROVER")
+            }
+            if ("ROLE_PENSION_PRODUCT_OWNER" in bounded && "pension:product-approve" in scopes) {
+                add("PENSION_PRODUCT_OWNER")
+            }
+        }
+    }
+
     @POST
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "mcp.session.create", resource = "")
     @Operation(summary = "Issue a staff OBO agent session, role ceiling = requested ∩ held roles")
     suspend fun create(request: CreateSessionRequest): Response {
         val held = identity.roles.filter { it.startsWith("ROLE_") }.toSet()
-        val ceiling = request.roleCeiling.filter { it in held }
-        if (ceiling.isEmpty()) {
+        val authorized = held + catalogGrants(request.clientId, held.intersect(request.roleCeiling.toSet()))
+        val ceiling = request.roleCeiling.filter { it in authorized }.distinct()
+        if (ceiling.none { it in held }) {
             return Response.status(Response.Status.FORBIDDEN).entity(
                 mapOf(
                     "error" to "role ceiling must be a non-empty subset of your own roles",
@@ -117,7 +155,8 @@ class McpSessionResource(
         }
         val roles = active.caller.roles.filter { it in identity.roles }.distinct().sorted()
         if (roles.none { it == "ROLE_OPERATOR" || it == "ROLE_ADMIN" }) return response.build()
-        val view = CurrentOperatorSession(active.session.id, active.session.clientId, roles)
+        val catalog = catalogGrants(active.session.clientId, roles).intersect(active.ceiling)
+        val view = CurrentOperatorSession(active.session.id, active.session.clientId, (roles + catalog).sorted())
         return response.status(Response.Status.OK).entity(view).build()
     }
 

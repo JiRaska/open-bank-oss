@@ -21,6 +21,7 @@ export interface ActionContext {
   roles: string[]
   requestId: string
   signal: AbortSignal
+  preparedAt?: number
   reviewed?: Record<string, unknown>
 }
 
@@ -33,7 +34,11 @@ export interface OperatorAction {
   fields: Record<string, ActionField>
   allowed?: (roles: string[]) => boolean
   validate?: (args: Record<string, unknown>) => boolean
-  handoff?: boolean
+  // Some native destructive forms require the human to type the target
+  // a second time. This value is never an MCP argument.
+  retype?: string
+  retypeEvidence?: string
+  previewOnly?: true
   review?: (args: Record<string, unknown>, ctx: ActionContext) => Promise<Response>
   execute: (args: Record<string, unknown>, ctx: ActionContext) => Promise<Response>
 }

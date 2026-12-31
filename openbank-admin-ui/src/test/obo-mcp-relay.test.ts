@@ -90,6 +90,51 @@ describe('obo-mcp relay (ADR-0224 D4 + D2)', () => {
     expect(fetches).toHaveBeenCalledTimes(11)
   })
 
+  it('discovers passport operations only within both staff grants and the fresh domain ceiling', async () => {
+    const { operatorCeiling } = await import('@/lib/agent/actions/delegation')
+    const { visibleActions } = await import('@/lib/agent/actions/dispatcher')
+    const { ROLES } = await import('@/lib/auth/roles')
+    const author = ROLES.CATALOG_AUTHOR
+    const publish = ROLES.CATALOG_PUBLISH
+    const extra = ['CATALOG_SCOPE_OTHER', ROLES.CATALOG_READ, 'PENSION_FAKE_APPROVER']
+    const staff = [ROLES.OPERATOR, author, publish, ...extra]
+    vi.mocked(auth).mockResolvedValue({ user: { ...SESSION.user, roles: staff } } as never)
+    const fetches = fetchMockSequence()
+    vi.stubGlobal('fetch', fetches)
+    await (await route()).POST(req())
+    expect(JSON.parse(String(fetches.mock.calls[0][1].body)).roleCeiling).toEqual([ROLES.OPERATOR, author, publish])
+    const check = async (held: string[], live: string[]) => {
+      fetches.mockResolvedValueOnce(Response.json({ id: 'sess-1', clientId: 'admin-ui', roles: live }))
+      const ceiling = await operatorCeiling(SESSION.user.accessToken, 'operator', held, AbortSignal.timeout(2000))
+      expect(ceiling).not.toBeNull()
+      const roles = ceiling!.roles
+      const names = visibleActions(roles).map(action => action.name).filter(name => name.startsWith('admin.form.grant.')).sort()
+      return { roles, names }
+    }
+    expect(await check(staff, [ROLES.OPERATOR, author, ...extra])).toEqual({
+      roles: [ROLES.OPERATOR, author], names: ['admin.form.grant.propose'],
+    })
+    expect(await check(staff, [ROLES.OPERATOR, publish])).toEqual({
+      roles: [ROLES.OPERATOR, publish], names: ['admin.form.grant.approve', 'admin.form.grant.revoke'],
+    })
+    expect(await check(staff, [ROLES.OPERATOR])).toEqual({ roles: [ROLES.OPERATOR], names: [] })
+    expect(await check([ROLES.OPERATOR], staff)).toEqual({ roles: [ROLES.OPERATOR], names: [] })
+    expect((await check(staff, [author, publish])).names).toEqual([])
+    for (const [office, grant] of [
+      ['ROLE_PENSION_LEGAL_COUNSEL', ROLES.PENSION_LEGAL_APPROVER],
+      ['ROLE_PENSION_PRODUCT_OWNER', ROLES.PENSION_PRODUCT_OWNER],
+    ]) {
+      const both = [ROLES.OPERATOR, office, grant]
+      const scopeOnly = [ROLES.OPERATOR, grant]
+      const officeOnly = [ROLES.OPERATOR, office]
+      expect((await check(both, both)).roles).toEqual(both)
+      for (const narrowed of [scopeOnly, officeOnly]) {
+        expect((await check(both, narrowed)).roles).not.toContain(grant)
+        expect((await check(narrowed, both)).roles).not.toContain(grant)
+      }
+    }
+  })
+
   it('404s when the flag is off — the chain is inert by default', async () => {
     vi.stubEnv('OBO_MCP_ENABLED', 'false')
     const res = await (await route()).POST(req())

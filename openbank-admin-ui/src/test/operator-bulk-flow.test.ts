@@ -57,7 +57,14 @@ async function inspect() {
   expect(response.status).toBe(200)
   const evidence = await response.json()
   expect(evidence.snapshot.fields).toEqual(args)
-  expect(evidence.snapshot.evidence).toEqual({ campaignId, segmentRef: campaign.segmentRef, updatedAt, latest: null })
+  expect(evidence.snapshot.evidence).toEqual({
+    campaignId, segmentRef: campaign.segmentRef, updatedAt, latest: null,
+    audience: {
+      selection: 'LIVE_SEGMENT_AT_EXTRACTION', snapshotAt: null, count: null, maximumRecipients: 100000,
+      scope: expect.stringContaining('Membership'), limit: expect.stringContaining('lower limit'),
+    },
+    outcome: expect.stringContaining('campaignProgress'),
+  })
   expect(evidence.challenge).toEqual(expect.any(String))
   expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
   return { ...draft, confirmed: true, challenge: evidence.challenge }
@@ -67,7 +74,7 @@ beforeEach(() => {
   upstream.mockReset()
   vi.stubGlobal('fetch', upstream)
   vi.stubEnv('OBO_MCP_ENABLED', 'true')
-  const user = { id: 'operator', accessToken: crypto.randomUUID(), roles: ['ROLE_OPERATOR'], acr: STEP_UP_ACR, authTime: Math.floor(Date.now() / 1000) }
+  const user = { id: crypto.randomUUID(), accessToken: crypto.randomUUID(), roles: ['ROLE_OPERATOR'], acr: STEP_UP_ACR, authTime: Math.floor(Date.now() / 1000) }
   vi.mocked(auth).mockImplementation((async () => ({ user })) as never)
   vi.mocked(operatorCeiling).mockResolvedValue({ id: crypto.randomUUID(), roles: user.roles })
 })

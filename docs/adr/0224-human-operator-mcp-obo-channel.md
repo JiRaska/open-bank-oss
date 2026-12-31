@@ -235,12 +235,13 @@ evidence remain outstanding.
 
 ## D7 — Staff forms, batch runs and independent review (partial)
 
-The registry at this revision contains 27 form operations, 13 batch
-operations and 20 approval operations. The independent classification in
-`operator-workflow-inventory.test.ts` counts nine reads, 34 reviewed writes
-and 17 native handoffs. The inbox and case lookup span multiple domains.
-Case lookup counts once as a handoff adapter, irrespective of how many queues
-feed it. Controls outside the registry retain their native behavior.
+Classify each operator tool by what a caller can complete. The original
+inventory had 60 entries including 17 transfers to native pages. The
+workflow inventory test follows each original operation by its stable key.
+A link, a live state check, a draft inspection, acceptance of a job and a
+recorded checker decision prove different outcomes. Count each separately.
+Use the runtime registry to measure available tools for each role combination.
+A tool can cover several controls and a single inbox spans multiple domains.
 
 Extend the embedded profile with typed adapters in the reserved
 `admin.form.`, `admin.bulk.` and `admin.approvals.` families. The underlying
@@ -283,6 +284,61 @@ supply an actor, bearer, permission, service address or execution method.
   using the request ID and service record before trying again. Cross-replica
   deduplication and exactly-once effects depend on the domain service.
   Use the existing OBO switch to disable this profile.
+
+### Decision review for #20857
+
+The reviewed catalog for this change contains 93 typed operations across
+47 forms, 17 bulk tools and 29 approval tools. Of these, 28 read current
+information or inspect a target, two stop at a private payment draft and
+63 support a human disposition that calls a service. A proposal may still
+require an independent checker. A submitted job may still be pending.
+
+Of the original 17 handoffs, ten can submit an operation for the applicable
+role, two offer a typed review and five stop at live card or account
+inspection. The source checks exercise 12 of the 27 inbox domains with at
+least one permitted decision binding. The other 15 remain evidence lookup
+or authorized native work. In particular a generic pending-approval summary
+cannot authorize a retry as the original maker. The lifecycle of a delegation
+is separate from a client action awaiting a second vote.
+
+- **Can an operator supply a grant or choose the checker?** The session uses
+  a bounded subset at issuance and live inspection. The console can project
+  catalog author and publisher scopes from both bearers. Each pension office
+  additionally requires its named realm role, approval scope and strong human
+  identity. A role lost during exchange makes that action unavailable. These
+  projections never grant a general agent tool or enter the policy role set.
+  A catalog administrator needs a real grant from the issuer.
+- **Does checking a box meet four eyes?** A maker may send a draft for review.
+  A checker uses a different authenticated identity and the service records
+  the decision. Bind the target, operation, reason, revision, effective scope
+  and immutable evidence when the service supports it. A native document or
+  report may require exact re-entry from the current evidence. The panel
+  never supplies a vote from the inbox. A changed target invalidates review.
+- **What can finish on the money path?** The payment forms validate the rail,
+  amount and identifiers and can request verification of the payee. Their
+  private preview has no submission control. The dispatcher also refuses
+  submission. A conditional pending response after an immediate creation call
+  cannot establish a maker-only contract. A new domain path must bind the
+  signed order to a separate disposition before any debit or release.
+- **Where does a review end?** Card blocking and cancellation, account
+  restrictions and closure, grant withdrawal and unconditional merchant
+  deletes expose checks only. The caller needs an independent disposition or
+  an atomic revision check as applicable. Cases without authoritative decision
+  evidence keep a scoped workbench destination. A native read-only queue
+  grants no decision permission. Never substitute one queue's identifier for
+  another approval contract.
+- **What can change between checks?** Recompute the review from live data.
+  Bind a relative expiry to the original draft time. Suppress immediate
+  duplicate intent on the same replica even if the bearer rotates. This is a
+  bounded reconciliation window. Durable idempotency remains service-owned.
+  Campaign extraction uses the live segment until the service freezes it.
+  State the maximum audience and snapshot status before starting or resuming.
+  Pause admission if an exact immutable audience is mandatory.
+- **What data reaches the caller?** AML register tools expose only a filtered
+  projection of accessible cases with status, risk tier, assignment presence
+  and age. Keep names, narratives, supporting documents and live decision
+  material in the domain or human review. Keep credentials, proofs and exact
+  arguments out of discovery and action logs.
 
 ### Alternatives and evidence
 

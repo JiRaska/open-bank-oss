@@ -22,7 +22,8 @@ export async function POST(req: NextRequest) {
     const body = await boundedBody(req)
     const inspect = body?.inspect === true && Object.hasOwn(body, 'arguments') && Object.keys(body).length === 4
     const commit = body?.confirmed === true && typeof body.challenge === 'string'
-      && Object.hasOwn(body, 'arguments') && Object.keys(body).length === 5
+      && Object.hasOwn(body, 'arguments')
+      && (Object.keys(body).length === 5 || (Object.keys(body).length === 6 && typeof body.confirmation === 'string'))
     if (!body || typeof body.name !== 'string' || typeof body.ticket !== 'string' || !(inspect || commit)) {
       return reply(400, { error: 'review_required' })
     }

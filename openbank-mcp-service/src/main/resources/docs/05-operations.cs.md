@@ -692,3 +692,13 @@ Odvoláním relace odeberete přístup k dalším operacím. Odpověď neukláde
 do mezipaměti a přihlašovací údaje nepište do logů. Oprávnění pracovníka,
 nezávislost schvalovatele a ověření konkrétní transakce kontroluje příslušná
 doménová služba.
+
+### Oprávnění konzole pro katalog a penzijní produkty
+
+Konzole zaměstnance může požádat o konkrétní oprávnění pro katalog
+a schvalování penzijních produktů. Vydání relace i aktuální výměna musí
+doložit příslušný rozsah oprávnění. Penzijní rozhodnutí navíc vyžaduje
+odpovídající funkci a silné ověření člověka. Při chybějícím formuláři
+porovnejte oprávnění obou kroků s omezením klienta. Tokeny do logu nepatří.
+Při chybějícím oprávnění konzole akci skryje. Doménová služba ověří
+pracovníka znovu. Rozšíření se týká pouze pohledu na relaci konzole.

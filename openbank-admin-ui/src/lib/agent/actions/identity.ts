@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'server-only'
+import { createHash } from 'node:crypto'
+import { confirmed } from './checker'
 import { z } from 'zod'
 import { operatorApprovalSchema } from '@/lib/approvals/operator'
 import { principalNameFromToken } from '@/lib/auth/principal'
@@ -17,6 +19,11 @@ const decision = {
 const identityCase = z.object({
   id: z.uuid(), status: z.enum(['OPEN', 'AWAITING_SECOND_APPROVAL', 'DECIDED']),
   trigger: z.enum(['RN_COLLISION', 'NAMESAKE_CANDIDATE', 'PROBABILISTIC_CANDIDATE']),
+  applicant: z.object({
+    givenName: z.string().trim().min(1), familyName: z.string().trim().min(1), birthdate: z.iso.date(),
+    birthplace: z.string().nullish(), nationalities: z.array(z.string().trim().min(1)),
+  }),
+  firstNotes: z.string().nullish(),
   candidatePartyIds: z.uuid().array(), firstApprover: z.string().trim().min(1).nullish(),
   firstVerdict: verdict.nullish(), firstLinkPartyId: z.uuid().nullish(), firstAt: z.string().min(1).nullish(),
   secondApprover: z.string().trim().min(1).nullish(), finalVerdict: verdict.nullish(), finalLinkPartyId: z.uuid().nullish(),
@@ -35,7 +42,10 @@ function failure(status: number) {
 function request(ctx: ActionContext, token: string, method: 'GET' | 'POST' | 'PATCH', body?: object): RequestInit {
   return {
     method, redirect: 'error', signal: ctx.signal, cache: 'no-store',
-    headers: { authorization: 'Bearer ' + token, 'x-request-id': ctx.requestId, 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer ' + token, 'x-request-id': ctx.requestId, 'content-type': 'application/json',
+      ...(method === 'GET' ? {} : { 'Idempotency-Key': ctx.requestId }),
+    },
     body: body && JSON.stringify(body),
   }
 }
@@ -51,7 +61,9 @@ function reviewVote(phase: Phase) {
     const result = await fetch(serverSvcUrl('pid-service', 'pid', 8105, cases + '/' + id), request(ctx, token, 'GET'))
     if (!result.ok) return failure(result.status)
     const row = identityCase.parse(await result.json())
-    if (row.id !== id || row.secondApprover || row.finalVerdict) return failure(409)
+    if (row.id !== id || row.secondApprover || row.finalVerdict || row.finalLinkPartyId
+      || new Set(row.candidatePartyIds).size !== row.candidatePartyIds.length
+      || !Number.isFinite(Date.parse(row.updatedAt))) return failure(409)
     if (phase === 'first') {
       if (row.status !== 'OPEN' || row.firstApprover || row.firstAt || row.firstVerdict || row.firstLinkPartyId) return failure(409)
     } else {
@@ -63,11 +75,14 @@ function reviewVote(phase: Phase) {
       }
     }
     if (args.linkPartyId && !row.candidatePartyIds.includes(String(args.linkPartyId))) return failure(409)
-    // Applicant attributes and notes remain in the governed case cockpit.
+    // Keep applicant attributes and free-text notes in the native console.
+    // Bind their exact typed snapshot to the ticket, including changes under the
+    // same timestamp. The public queue and final receipt carry no applicant data.
+    const evidenceVersion = createHash('sha256').update(JSON.stringify([row.applicant, row.firstNotes])).digest('hex')
     return Response.json({
       ...publicCase.parse(row), candidates: row.candidatePartyIds, firstVerdict: row.firstVerdict,
       firstLinkPartyId: row.firstLinkPartyId, firstApprover: row.firstApprover, href: identity.path,
-      requireApplicantReview: phase !== 'reopen',
+      evidenceVersion, requireApplicantReview: phase !== 'reopen',
     })
   })
 }
@@ -77,6 +92,8 @@ function recordVote(phase: Phase) {
     const id = z.uuid().parse(args.caseId)
     const principal = principalNameFromToken(token)
     if (!principal) return failure(403)
+    const evidence = await reviewVote(phase)(args, ctx)
+    if (!evidence.ok || !await confirmed(evidence, ctx) || ctx.signal.aborted) return failure(evidence.ok ? 409 : evidence.status)
     const reopen = phase === 'reopen'
     const path = cases + '/' + id + (reopen ? '/reopen' : '/decision')
     const body = reopen ? undefined : { verdict: args.verdict, linkPartyId: args.linkPartyId ?? null, notes: args.notes ?? null }
@@ -90,6 +107,8 @@ function recordVote(phase: Phase) {
       if (row.status !== 'AWAITING_SECOND_APPROVAL' || row.firstApprover !== principal || !row.firstAt
         || row.firstVerdict !== args.verdict || (row.firstLinkPartyId ?? null) !== (args.linkPartyId ?? null)) return failure(502)
     } else if (row.status !== 'DECIDED' || !row.firstApprover || !independent(row.firstApprover, token, ctx)
+      || row.firstApprover !== ctx.reviewed?.firstApprover || row.firstVerdict !== args.verdict
+      || (row.firstLinkPartyId ?? null) !== (args.linkPartyId ?? null)
       || row.firstAt !== args.firstAt || row.secondApprover !== principal || row.finalVerdict !== args.verdict
       || (row.finalLinkPartyId ?? null) !== (args.linkPartyId ?? null)) return failure(502)
     return Response.json(publicCase.parse(row))
@@ -113,7 +132,7 @@ const pending = withStaff(communication.permission, async (args, ctx, token) => 
     || (parsed.data.expiresAt != null && !(Date.parse(parsed.data.expiresAt) > Date.now()))) return failure(409)
   const { id, action, resourceId, makerId, createdAt, summary } = parsed.data
   if (!independent(makerId, token, ctx)) return failure(403)
-  if (args.approve && !summary?.trim()) return failure(409)
+  if (args.approve && (!summary?.trim() || (summary.length === 1024 && summary.endsWith('…')))) return failure(409)
   return Response.json({
     id, action, resourceId, makerId, createdAt, summary, expiresAt: parsed.data.expiresAt ?? null,
     consequence: 'Records one decision. Only the maker can retry publication of the exact approved request.',
@@ -163,11 +182,16 @@ export const identityActions: OperatorAction[] = [
       const id = z.uuid().parse(args.approvalId)
       const checker = principalNameFromToken(token)
       if (!checker) return failure(403)
+      const evidence = await pending(args, ctx)
+      if (!evidence.ok || !await confirmed(evidence, ctx) || ctx.signal.aborted) return failure(evidence.ok ? 409 : evidence.status)
+      const reviewed = await evidence.json()
       const url = serverSvcUrl('communication-service', 'communication', 8158, approvals + '/' + id)
       const response = await fetch(url, request(ctx, token, 'PATCH', { approve: args.approve }))
       if (!response.ok) return failure(response.status)
       const row = publishRequest.parse(await response.json())
       if (row.id !== id || row.decidedBy !== checker || !independent(row.makerId, token, ctx)
+        || row.makerId !== reviewed.makerId || row.action !== reviewed.action || row.createdAt !== reviewed.createdAt
+        || row.resourceId !== reviewed.resourceId || row.summary !== reviewed.summary
         || row.status !== (args.approve ? 'APPROVED' : 'REJECTED')) return failure(502)
       return Response.json({ id, status: row.status, published: false })
     }),

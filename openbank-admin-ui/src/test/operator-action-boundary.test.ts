@@ -6,7 +6,7 @@ import { POST as mcp } from '@/app/api/agent/admin-mcp/route'
 import { POST as review } from '@/app/api/agent/operator-review/route'
 import { STEP_UP_ACR } from '@/lib/auth/authContext'
 import { operatorCeiling } from '@/lib/agent/actions/delegation'
-import { actionTools, dispatchAction, type Staff } from '@/lib/agent/actions/dispatcher'
+import { operatorActions, actionTools, dispatchAction, type Staff } from '@/lib/agent/actions/dispatcher'
 import { checkedArguments } from '@/lib/agent/actions/schema'
 import type { OperatorAction } from '@/lib/agent/actions/contract'
 
@@ -51,6 +51,10 @@ async function prepare() {
 }
 
 beforeEach(() => {
+  // Each test is an independent operator session. Within a test the same
+  // identity remains bound even if its authentication token is refreshed.
+  const shared = globalThis as typeof globalThis & { operatorDispositions?: Map<string, number> }
+  shared.operatorDispositions?.clear()
   vi.stubEnv('OBO_MCP_ENABLED', 'true')
   staff = { id: 'checker', accessToken: crypto.randomUUID(), roles: ['ROLE_ADMIN'], acr: STEP_UP_ACR, authTime: Math.floor(Date.now() / 1000) }
   vi.mocked(auth).mockImplementation((async () => ({ user: staff })) as never)
@@ -67,6 +71,22 @@ afterEach(() => {
 })
 
 describe('ADR-0224 independent human disposition', () => {
+  it('requires the reference from the fresh human-only evidence at disposition', async () => {
+    const tool = operatorActions.find(action => action.name === name)!
+    tool.retypeEvidence = 'evidenceReference'
+    try {
+      mocks.review.mockImplementation(async () => Response.json({ evidenceReference: 'doc-87' }))
+      const body = await prepare()
+      for (const confirmation of [undefined, args.id, 'doc-88']) {
+        expect((await review(request({ ...body, confirmation }))).status).toBe(403)
+      }
+      expect(mocks.send).not.toHaveBeenCalled()
+      expect((await review(request({ ...body, confirmation: 'doc-87' }))).status).toBe(200)
+      expect(mocks.send).toHaveBeenCalledTimes(1)
+    } finally {
+      delete tool.retypeEvidence
+    }
+  })
   it('coalesces duplicate drafts and invalidates the first display on redisplay', async () => {
     const first = await prepare()
     const second = await prepare()
@@ -87,6 +107,14 @@ describe('ADR-0224 independent human disposition', () => {
     vi.mocked(operatorCeiling).mockResolvedValueOnce({ id: 'live-session', roles: [] })
     expect((await review(request(body))).status).toBe(403)
     expect(mocks.send).not.toHaveBeenCalled()
+  })
+  it('requires reconciliation before recreating the same committed operation as a new draft', async () => {
+    const first = await prepare()
+    expect((await review(request(first))).status).toBe(200)
+    staff.accessToken = crypto.randomUUID()
+    await expect(dispatchAction(request({}), staff, { name, arguments: args }, 'prepare'))
+      .rejects.toMatchObject({ status: 409, message: 'reconcile_first' })
+    expect(mocks.send).toHaveBeenCalledTimes(1)
   })
   it('only prepares from tools/call, even for an authenticated checker', async () => {
     const body = await prepare()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from 'crypto'
+import { ROLES } from '@/lib/auth/roles'
 
 const KC_INTERNAL = process.env.KEYCLOAK_URL || 'http://keycloak:8080'
 const KC_REALM = process.env.KEYCLOAK_REALM || 'openbank'
@@ -36,6 +37,14 @@ function tokenJti(token: string): string {
   return payload.jti ?? ''
 }
 
+// Exactly the domain-specific scope projections checked by mcp-service on
+// issuance and again for the bound OBO token. These are never realm roles.
+function eligibleGrant(role: string, held: string[]) {
+  if (role === ROLES.PENSION_LEGAL_APPROVER) return held.includes('ROLE_PENSION_LEGAL_COUNSEL')
+  if (role === ROLES.PENSION_PRODUCT_OWNER) return held.includes('ROLE_PENSION_PRODUCT_OWNER')
+  return role.startsWith('ROLE_') || role === ROLES.CATALOG_AUTHOR || role === ROLES.CATALOG_PUBLISH
+}
+
 // ADR-0224 D2 wiring: a fresh OBO token always comes with a fresh session row — created by the
 // operator's own bearer (ceiling = the operator's roles), then bound to the exchanged token's
 // jti so mcp-service can validate it live on every call.
@@ -43,7 +52,7 @@ async function createSession(bearer: string, roles: string[], signal: AbortSigna
   const res = await fetch(mcpSessionUrl(''), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', authorization: `Bearer ${bearer}` },
-    body: JSON.stringify({ clientId: 'admin-ui', roleCeiling: roles, purpose: 'operator console' }),
+    body: JSON.stringify({ clientId: 'admin-ui', roleCeiling: roles.filter(role => eligibleGrant(role, roles)), purpose: 'operator console' }),
     signal,
     cache: 'no-store',
   })
@@ -119,6 +128,7 @@ export async function operatorCeiling(accessToken: string, subject: string, role
   if (row?.id !== grant.sessionId || row.clientId !== 'admin-ui' || !Array.isArray(row.roles)
     || row.roles.some((role: unknown) => typeof role !== 'string')
     || !(grant.expiresAt > Date.now())) return null
-  const effective = roles.filter(role => role.startsWith('ROLE_') && row.roles.includes(role))
+  const effective = roles.filter(role => eligibleGrant(role, roles) && row.roles.includes(role)
+    && eligibleGrant(role, row.roles))
   return { id: grant.sessionId, roles: effective }
 }

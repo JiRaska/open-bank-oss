@@ -48,6 +48,14 @@ test('CSV escapes evidence paths containing quotes or commas', () => {
   assert.match(data, /"src\/app\/a,""x""\/page.tsx"/)
 })
 
+test('approval suggestions do not count as additional registrations', () => {
+  const rows = inspectFile('src/lib/agent/actions/approvals.ts', `
+    add('admin.approvals.pending', { id }, 'request')
+    const operation = { name: 'admin.approvals.pending' }
+  `)
+  assert.deepEqual(rows.map(row => row.id), ['admin.approvals.pending'])
+})
+
 test('embedded tools include both direct and workflow definitions', () => {
   const rows = inspectFile('src/lib/agent/tools.ts', `
     const tools = [{name: 'admin.ui.search'}, workflow('admin.aml.case', 'Review')]

@@ -8,8 +8,16 @@ import { parseProposal, parseReport } from '@/lib/aml/fourEyes'
 import { pendingApprovals as pending } from '@/lib/approvals/pendingUpstream'
 import { pendingProposals as proposals, recordProposalDecision as recordDecision } from '@/lib/agent/proposalsUpstream'
 import { checker, confirmed, independent, failure } from './checker'
+import { amlRegister } from './amlRegister'
+import { identityActions } from './identity'
+import { delegationEvidence } from './delegationEvidence'
+import { bankingActions } from './banking'
+import { campaignForms } from './campaignForms'
+import { audienceDecision, audienceKey } from './audienceReviews'
+import { ledgerReviews } from './ledgerReviews'
+import { protectedReviews } from './protectedReviews'
 import { businessApprovals } from './businessApprovals'
-import { ROLES, pathAllowedByRoles } from '@/lib/auth/roles'
+import { ROLES, pathAllowedByRoles, hasPermission } from '@/lib/auth/roles'
 import {
   APPROVAL_DOMAINS, parseAgentProposalList, parseApprovalInbox, type ApprovalInboxItem,
 } from '@/lib/approvals/evidence'
@@ -22,6 +30,13 @@ import type { ActionContext, ActionField, OperatorAction } from './contract'
 
 type Input = Record<string, unknown>
 const id: ActionField = { type: 'string', required: true, format: 'uuid', description: 'Immutable request UUID' }
+const inboxId: ActionField = {
+  type: 'string', required: true, minLength: 3, maxLength: 139, description: 'Pending approval UUID or audience name@version',
+}
+function validReference({ domain, id }: { domain?: unknown, id?: unknown }) {
+  return domain === 'audience' ? !!audienceKey(id) : typeof id === 'string' && isApprovalId(id)
+}
+
 const domain: ActionField = { type: 'string', required: true, enum: APPROVAL_DOMAINS, description: 'Approval source' }
 const operatorDomain: ActionField = { ...domain, enum: OPERATOR_APPROVAL_DOMAINS }
 const approve: ActionField = { type: 'boolean', required: true, description: 'Requested disposition for independent review' }
@@ -29,7 +44,7 @@ const approve: ActionField = { type: 'boolean', required: true, description: 'Re
 function workbench(item: ApprovalInboxItem, roles: string[]) {
   // A list projection can contain a domain-local external key. Never interpolate
   // an untrusted key into a destination. Preserve the existing queue as fallback.
-  const link = item.domain !== 'agent' && isApprovalId(item.id) ? approvalWorkbenchHref({ ...item, domain: item.domain }) : null
+  const link = item.domain !== 'agent' && validReference(item) ? approvalWorkbenchHref({ ...item, domain: item.domain }) : null
   return link && pathAllowedByRoles(link.split(/[?#]/)[0], roles) ? link : '/approvals'
 }
 
@@ -53,11 +68,51 @@ async function inbox(args: Input, context: ActionContext) {
   })
 }
 
-// A native handoff never accepts a destination or a proposed disposition.
-// Bind the reference to one fresh, independently reviewable queue entry, keeping
-// the domain's own case review and any transaction-specific SCA at the destination.
+// Only a service-owned reference from a fresh queue is portable. Resolve the
+// exact typed action against the dispatcher's domain and role checks. A link
+// grants no authority: disposition starts a new evidence-bound human review.
+function dispositions(item: ApprovalInboxItem, roles: string[]) {
+  const links: { name: string, fields: Record<string, string>, binding: string }[] = []
+  function add(name: string, fields: Record<string, string>, binding: string) {
+    const tool = [approvalActions, identityActions, bankingActions, campaignForms]
+      .flat().find(candidate => candidate.name === name)
+    if (!tool || !tool.review || tool.effect !== 'decide'
+      || (!roles.includes(ROLES.ADMIN) && !roles.includes(ROLES.OPERATOR)) || roles.includes(ROLES.DEMO)
+      || !hasPermission(roles, 'agent:view') || !hasPermission(roles, 'agent:execute')
+      || !hasPermission(roles, tool.permission) || !pathAllowedByRoles(tool.path, roles)
+      || (tool.allowed && !tool.allowed(roles))) return
+    links.push({ name, fields, binding })
+  }
+  const { id, domain, action } = item
+  if ((domain === 'settlement' && action === 'settlement.create')
+    || (domain === 'sca' && ['device.enroll', 'device.revoke', 'scaChallenge.consume'].includes(action))) {
+    add('admin.approvals.operatorDecision', { domain, id }, 'Service-bound target, maker, status, expiry and immutable request')
+  } else if (domain === 'campaign' && action === 'campaign.activate') {
+    add('admin.form.campaign.activate', { campaignId: id }, 'Exact campaign revision and delivery plan with independent activation')
+  } else if (domain === 'compliance-pack' && action === 'lending.compliancePack.activate') {
+    add('admin.form.lending.compliance.decide', { id }, 'Compiled proposal with independently verified content hash and decision reason')
+  } else if (domain === 'audience' && action === 'campaign.audience.approve' && audienceKey(id)) {
+    add('admin.approvals.audienceDecision', { id }, 'Exact immutable segment name, version and complete audience rules')
+  } else if (domain === 'agent') {
+    add('admin.approvals.agentDecision', { id }, 'Exact pending proposal, independent reviewer and audit reason')
+  } else if (domain === 'ledger-backfill' && action === 'lending.ledgerBackfill.decide') {
+    add('admin.approvals.ledgerDecision', { id }, 'Pending proposal, plan digest and current read-only GL tie-out')
+  } else if (domain === 'communication' && (action === 'commstyle.publish' || action === 'commstyle.retire')) {
+    add('admin.approvals.communicationDecide', { approvalId: id }, 'Exact saved communication style and pending publication binding')
+  } else if (domain === 'notification' && action === 'opsmessage.compose') {
+    add('admin.approvals.messageDecision', { id }, 'Bound message request and independent checker')
+  } else if (domain === 'party' && action === 'party.merge') {
+    add('admin.approvals.mergeDecision', { id }, 'Immutable source and destination party binding')
+  } else if (domain === 'identity-case' && action === 'identity.case.secondApproval') {
+    add('admin.approvals.identityConfirm', { caseId: id }, 'First vote timestamp, matching verdict and candidate, independently checked evidence')
+  } else if (domain === 'sanctions' && action === 'sanctions.clear') {
+    add('admin.approvals.sanctionsReview', { id }, 'Exact screening ID, bound clearance instruction and independent human checker')
+  }
+  return links
+}
+
 async function nativeReview({ id, domain }: Input, context: ActionContext) {
-  if (typeof id !== 'string' || !isApprovalId(id) || !domain || !APPROVAL_DOMAINS.some(value => value === domain)) return failure(400)
+  if (!validReference({ domain, id }) || !domain || !APPROVAL_DOMAINS.some(value => value === domain)) return failure(400)
   const principal = await checker(context)
   if (!principal) return failure(403)
   const response = await pending()
@@ -68,10 +123,13 @@ async function nativeReview({ id, domain }: Input, context: ActionContext) {
   if (matches.length !== 1 || result.sources[matches[0].domain] !== 'ok') return failure(409)
   const item = matches[0]
   if (!independent(item.maker, principal, context)) return failure(403)
+  const detail = item.domain === 'delegation' ? await delegationEvidence(item, context, principal) : null
+  if (detail && !detail.ok) return detail
   return Response.json({
-    id, domain: item.domain, status: 'PENDING', maker: item.maker, makerActorKind: item.makerActorKind,
+    ...(detail && { lifecycle: await detail.json() }),
+    id, domain: item.domain, status: 'PENDING', makerActorKind: item.makerActorKind,
     version: item.proposedAt, riskClass: item.riskClass, href: workbench(item, context.roles),
-    consequence: 'Open the governed workbench for current evidence, required authentication and an independent decision.',
+    decisions: dispositions(item, context.roles),
   })
 }
 
@@ -235,11 +293,11 @@ async function reportApproval(args: Input, context: ActionContext) {
 const compliance = (roles: string[]) => roles.includes(ROLES.COMPLIANCE)
 
 export const approvalActions: OperatorAction[] = [
-  ...businessApprovals,
+  ...amlRegister, ...businessApprovals, ...protectedReviews, ...ledgerReviews, audienceDecision,
   {
-    name: 'admin.approvals.nativeReview', path: '/approvals', effect: 'decide', permission: 'approvals:view',
-    description: 'Check one pending approval across all governed domains and open its authorized human workbench.',
-    fields: { domain, id }, handoff: true, review: nativeReview, execute: async () => failure(409),
+    name: 'admin.approvals.nativeReview', path: '/approvals', effect: 'read', permission: 'approvals:view',
+    description: 'Resolve one fresh pending case and its permitted typed disposition. Each write requires a separate human review.',
+    fields: { domain, id: inboxId }, validate: validReference, execute: nativeReview,
   },
   {
     name: 'admin.approvals.inbox', path: '/approvals', effect: 'read', permission: 'approvals:view',

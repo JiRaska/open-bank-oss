@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'server-only'
 import { createHash } from 'node:crypto'
-import { NextRequest } from 'next/server'
+import { formRequest } from './formRequest'
+import { withStaff } from './staff'
+import { confirmed } from './checker'
+import { regulatoryForms } from './regulatoryForms'
+import { assignmentActions } from './caseAccess'
+import { paymentForms } from './paymentForms'
+import { merchantForms } from './merchantForms'
+import { passportGrantUpstream, PASSPORT_CATALOG } from '@/lib/markets/upstream'
 import { z } from 'zod'
 import { protectedAccountHandler } from '@/lib/legal/protectedAccountHandler'
 import { createReferralDraft } from '@/lib/referrals/createDraft'
 import { hasPermission, ROLES } from '@/lib/auth/roles'
 import { protectedRequestSchema } from '@/lib/legal/types'
 import { protectedActions } from '@/lib/legal/ui'
-import { EU_HOSTS, MAX_FIELD, MODES, validateProposal } from '@/lib/markets/grants'
-import { AUTHORITY_UUID } from '@/lib/context/authorityHistory'
+import { EU_HOSTS, MAX_FIELD, MODES, validateProposal, toProposalBody, MAX_REASON, type GrantProposalInput } from '@/lib/markets/grants'
 import { campaignForms } from './campaignForms'
 import { bankingActions } from './banking'
 import type { ActionContext, ActionField, OperatorAction } from './contract'
@@ -23,25 +29,6 @@ const choice = (description: string, values: readonly string[]): ActionField =>
 
 function failure(status: number) {
   return Response.json({ error: 'form_unavailable' }, { status })
-}
-
-// Re-enter the existing handlers with the current session. Never accept a bearer,
-// actor, origin, idempotency key, or a destination URL in tool arguments.
-function formRequest(ctx: ActionContext, path: string, method: 'GET' | 'POST', payload?: Input) {
-  const headers = new Headers()
-  const body = payload === undefined ? undefined : JSON.stringify(payload)
-  if (method === 'POST') {
-    for (const header of ['origin', 'sec-fetch-site']) {
-      const value = ctx.request.headers.get(header)
-      if (value) headers.set(header, value)
-    }
-    headers.set('Idempotency-Key', ctx.requestId)
-    if (body !== undefined) {
-      headers.set('Content-Type', 'application/json')
-      headers.set('Content-Length', String(new TextEncoder().encode(body).length))
-    }
-  }
-  return new NextRequest(new URL(path, ctx.request.url), { method, headers, body, signal: ctx.signal })
 }
 
 const protectedPath = '/legal-process/protected-accounts'
@@ -164,16 +151,9 @@ const referralDraft: OperatorAction = {
   },
 }
 
-const nativeOnly = {
-  handoff: true,
-  execute: async () => failure(409),
-} as const
-
-// Creation has no replay-safe upstream command. Validate the entire maker form,
-// then require the native MFA and maker/checker workflow.
+// The catalog publisher must still be a different person.
 const grant: OperatorAction = {
-  ...nativeOnly,
-  name: 'admin.form.grant.propose', description: 'Check a passport grant proposal for native catalog review and MFA.',
+  name: 'admin.form.grant.propose', description: 'Submit a passport grant proposal for a separate catalog publisher.',
   permission: 'markets:grant:propose', path: '/markets/grants/new', effect: 'propose',
   fields: {
     bankId: uuid('Bank'), establishmentId: uuid('Establishment'), offeringId: uuid('Offering'),
@@ -184,39 +164,76 @@ const grant: OperatorAction = {
   },
   validate: args => z.iso.datetime().safeParse(args.effectiveFrom).success
     && z.iso.datetime().safeParse(args.effectiveUntil).success && Object.keys(validateProposal(args)).length === 0,
-  review: async () => Response.json({ href: '/markets/grants/new', independentApproval: true }),
+  review: async () => Response.json({ independentApproval: true, consequence: 'Submit for publication review only.' }),
+  execute: withStaff('markets:grant:propose', async (args, ctx) => {
+    if (!ctx.reviewed?.independentApproval) return failure(409)
+    const result = await passportGrantUpstream('markets:grant:propose', '/api/v2/passport-grants',
+      toProposalBody(args as GrantProposalInput))
+    if (!result.ok) return failure(result.status)
+    const receipt = z.object({ grantId: z.uuid() }).safeParse(await result.json().catch(() => null))
+    if (!receipt.success || result.status !== 201) return failure(502)
+    return Response.json({ grantId: receipt.data.grantId, state: 'PROPOSED' }, { status: 201 })
+  }),
 }
 
-const assignment: OperatorAction = {
-  ...nativeOnly,
-  name: 'admin.form.assignment.propose', description: 'Check bounded case access for native proposal and independent approval.',
-  permission: 'audit:view', allowed: roles => roles.includes(ROLES.ADMIN), path: '/audit', effect: 'propose',
-  fields: {
-    principalId: text('Staff principal', 200), caseId: text('Case identifier', 200),
-    purpose: choice('Case purpose', ['PAYMENT_COMPLAINT', 'INCIDENT_IMPACT', 'AUTHORIZATION_REVIEW', 'AML_INVESTIGATION']),
-    rootRef: text('Approved purpose-specific root reference', 211),
-    hours: { type: 'integer', required: true, minimum: 1, maximum: 744, description: 'Hours of validity' },
-  },
-  validate({ purpose, rootRef, caseId }) {
-    const root = String(rootRef)
-    if (purpose === 'AML_INVESTIGATION') return AUTHORITY_UUID.test(String(caseId)) && root.toLowerCase() === 'aml-case:' + String(caseId).toLowerCase()
-    if (purpose === 'INCIDENT_IMPACT') return root.startsWith('incident:') && AUTHORITY_UUID.test(root.slice(9))
-    if (purpose === 'AUTHORIZATION_REVIEW') return root.startsWith('delegation:') && AUTHORITY_UUID.test(root.slice(11))
-    return purpose === 'PAYMENT_COMPLAINT' && /^complaint:[A-Za-z0-9._:-]{1,200}$/.test(root)
-  },
-  review: async () => Response.json({ href: '/audit', independentApproval: true }),
+const grantDecisionFields = {
+  grantId: uuid('Exact passport grant ID'), reason: text('Reason for the decision', MAX_REASON),
+}
+const grantProof = z.object({
+  grantId: z.uuid(), bankId: z.uuid(), establishmentId: z.uuid(), offeringId: z.uuid(),
+  state: z.string().min(1), mode: z.enum(MODES), hostCountry: z.string().regex(/^[A-Z]{2}$/),
+  channel: z.string().min(1), customerSegment: z.string().min(1), packSetDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  effectiveFrom: z.iso.datetime({ offset: true }), effectiveUntil: z.iso.datetime({ offset: true }),
+  proposedBy: z.uuid(), approvedBy: z.uuid().nullish(), revokedAt: z.string().nullish(),
+  decisionEvidenceIncluded: z.literal(true), evidenceRef: z.string().trim().min(1),
+})
+
+const reviewGrant = withStaff('markets:grant:revoke', async ({ grantId }, ctx, token) => {
+  if (typeof grantId !== 'string' || !z.uuid().safeParse(grantId).success) return failure(400)
+  const response = await fetch(PASSPORT_CATALOG + '/api/v2/passport-grants/' + grantId.toLowerCase(), {
+    headers: { authorization: 'Bearer ' + token }, cache: 'no-store', signal: ctx.signal, redirect: 'error',
+  })
+  if (response.status !== 200) return failure(response.ok ? 502 : response.status)
+  const parsed = grantProof.safeParse(await response.json().catch(() => null))
+  if (!parsed.success || parsed.data.grantId !== grantId.toLowerCase() || parsed.data.revokedAt) return failure(409)
+  return Response.json(parsed.data)
+})
+
+// Only the approval function atomically excludes the proposer. The service derives
+// passport-staff from its own staff identity and performs the comparison in SQL.
+const reviewPublication = async (args: Input, ctx: ActionContext) => {
+  const evidence = await reviewGrant(args, ctx)
+  if (!evidence.ok) return evidence
+  const row = await evidence.clone().json()
+  return row.state === 'PROPOSED' && !row.approvedBy ? evidence : failure(409)
+}
+const publishGrant: OperatorAction = {
+  name: 'admin.form.grant.approve', permission: 'catalog:publish', path: '/markets/grants', effect: 'decide',
+  allowed: roles => roles.includes(ROLES.CATALOG_PUBLISH),
+  description: 'Approve one proposed grant under the publisher scope. The service rejects the original maker.',
+  fields: grantDecisionFields, retype: 'grantId', review: reviewPublication,
+  execute: withStaff('markets:grant:revoke', async (args, ctx) => {
+    const evidence = await reviewPublication(args, ctx)
+    if (!evidence.ok || !await confirmed(evidence, ctx)) return failure(evidence.ok ? 409 : evidence.status)
+    const result = await passportGrantUpstream('markets:grant:revoke',
+      '/api/v2/passport-grants/' + String(args.grantId).toLowerCase() + '/approve', { reason: String(args.reason).trim() })
+    if (!result.ok) return failure(result.status)
+    const receipt = await result.json().catch(() => null)
+    if (receipt?.ok !== true) return failure(502)
+    return Response.json({ grantId: args.grantId, status: 'APPROVED' })
+  }),
 }
 
-const payment: OperatorAction = {
-  ...nativeOnly,
-  name: 'admin.form.payment.review', description: 'Check a payment amount and rail. Enter beneficiary details and sign in Payments.',
-  path: '/payments', permission: 'payments:create', effect: 'submit',
-  fields: {
-    rail: choice('Payment type', ['domestic-standard', 'domestic-instant', 'sepa', 'sct-inst']),
-    amount: text('Positive decimal amount in major units', 15),
+const revokeGrant: OperatorAction = {
+  name: 'admin.form.grant.revoke', permission: 'markets:grant:revoke', path: '/markets/grants', effect: 'read',
+  description: 'Inspect the current scope before withdrawal. The service needs a separate checker transition for revocation.',
+  fields: { grantId: grantDecisionFields.grantId },
+  async execute(args, ctx) {
+    const current = await reviewGrant(args, ctx)
+    if (!current.ok) return current
+    const { grantId, state, hostCountry, mode, effectiveFrom, effectiveUntil } = await current.json()
+    return Response.json({ grantId, state, hostCountry, mode, effectiveFrom, effectiveUntil, withdrawal: 'BLOCKED' })
   },
-  validate: args => validAmount(args.amount),
-  review: async args => Response.json({ href: '/payments', currency: String(args.rail).startsWith('domestic') ? 'CZK' : 'EUR' }),
 }
 
-export const formActions: OperatorAction[] = [...campaignForms, ...bankingActions, ...protectedForms, referralDraft, grant, assignment, payment]
+export const formActions: OperatorAction[] = [...regulatoryForms, ...campaignForms, ...bankingActions, ...protectedForms, referralDraft, grant, publishGrant, revokeGrant, ...assignmentActions, ...paymentForms, ...merchantForms]

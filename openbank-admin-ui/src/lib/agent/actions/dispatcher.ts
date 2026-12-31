@@ -23,8 +23,12 @@ const duration = 90_000
 const capacity = 2048
 // The ticket lives at the issuing replica. A restart or another replica cannot
 // recognize it and therefore cannot dispatch it. Never re-create a missing ticket.
-const shared = globalThis as typeof globalThis & { operatorReviews?: Map<string, Ticket> }
+const shared = globalThis as typeof globalThis & { operatorReviews?: Map<string, Ticket>, operatorDispositions?: Map<string, number> }
 const reviews = shared.operatorReviews ??= new Map<string, Ticket>()
+// Domain writes can time out after taking effect. Keep a short consumed
+// fingerprint for exact resubmissions, even when a client asks for a new
+// draft instead of replaying the old ticket. No evidence is retained.
+const dispatched = shared.operatorDispositions ??= new Map<string, number>()
 type Ticket = { challenge?: string, owner: string, fingerprint: string, expiresAt: number, requestId: string }
 
 function digest(value: unknown): string {
@@ -56,6 +60,7 @@ type ActionRequest = {
   arguments: unknown
   ticket?: string
   confirmed?: boolean
+  confirmation?: string
   challenge?: string
 }
 export class ActionError extends Error {
@@ -89,7 +94,7 @@ export async function dispatchAction(
   if (!staff.id || !staff.accessToken || staff.error || !action || !checkedArguments(action, args) || (action.validate && !action.validate(args))) {
     throw new ActionError(400, 'unavailable_or_invalid')
   }
-  if (mode !== 'prepare' && (action.effect === 'read' || action.handoff || (mode === 'commit' && (command.confirmed !== true || typeof command.challenge !== 'string'))
+  if (mode !== 'prepare' && (action.effect === 'read' || (mode === 'commit' && (command.confirmed !== true || typeof command.challenge !== 'string'))
     || typeof command.ticket !== 'string')) throw new ActionError(403, 'review_required')
   if (!looksSteppedUp(staff)) throw new ActionError(403, 'step_up_required')
   const signal = AbortSignal.timeout(25_000)
@@ -101,7 +106,10 @@ export async function dispatchAction(
   if (mode !== 'prepare' && (!ticket || ticket.owner !== owner || ticket.expiresAt <= Date.now())) {
     throw new ActionError(409, 'review_expired')
   }
-  const ctx = { userId: staff.id, roles: session.roles, requestId: ticket?.requestId ?? randomUUID(), signal, request }
+  const ctx = {
+    userId: staff.id, roles: session.roles, requestId: ticket?.requestId ?? randomUUID(), signal, request,
+    preparedAt: ticket ? ticket.expiresAt - duration : Date.now(),
+  }
   logEvent(action, ctx, sessionId, mode)
   try {
     if (action.effect === 'read') {
@@ -112,10 +120,12 @@ export async function dispatchAction(
     if (action.effect === 'decide' && !action.review) throw new ActionError(403, 'evidence_required')
     const evidence = action.review ? await safeResult(await action.review(args, ctx)) : {}
     const snapshot = { tool: action.name, effect: action.effect, fields: args, evidence, target: action.path }
-    if (action.handoff) return { state: 'handoff', snapshot, requestId: ctx.requestId }
     const fingerprint = digest(normalized(snapshot))
+    const intent = digest([staff.id, action.name, normalized(args)])
     if (mode === 'prepare') {
       const now = Date.now()
+      for (const [id, until] of dispatched) if (until <= now) dispatched.delete(id)
+      if (dispatched.has(intent)) throw new ActionError(409, 'reconcile_first')
       for (const [id, entry] of reviews) if (entry.expiresAt <= now) reviews.delete(id)
       // Coalesce identical pending drafts. Two tabs reviewing the same
       // operation must contend for the same single-use disposition.
@@ -124,9 +134,9 @@ export async function dispatchAction(
           return { state: 'awaiting_human', ticket: id, expiresAt: entry.expiresAt, requestId: entry.requestId }
         }
       }
-      if (reviews.size >= capacity) throw new ActionError(429, 'review_capacity')
+      if (reviews.size + dispatched.size >= capacity) throw new ActionError(429, 'review_capacity')
       const id = randomUUID()
-      const expiresAt = now + duration
+      const expiresAt = ctx.preparedAt + duration
       reviews.set(id, { owner, fingerprint, expiresAt, requestId: ctx.requestId })
       logEvent(action, ctx, sessionId, 'awaiting_human')
       return { state: 'awaiting_human', ticket: id, expiresAt, requestId: ctx.requestId }
@@ -138,10 +148,20 @@ export async function dispatchAction(
       ticket.challenge = randomUUID()
       return { snapshot, challenge: ticket.challenge, requestId: ctx.requestId }
     }
+    if (action.retype || action.retypeEvidence) {
+      const expected = action.retypeEvidence ? evidence[action.retypeEvidence] : args[action.retype!]
+      if (typeof expected !== 'string' || !expected.trim() || typeof command.confirmation !== 'string'
+        || command.confirmation.trim() !== expected) {
+        throw new ActionError(403, 'target_confirmation_required')
+      }
+    } else if (command.confirmation !== undefined) throw new ActionError(400, 'unexpected_confirmation')
+    if ((dispatched.get(intent) ?? 0) > Date.now()) throw new ActionError(409, 'reconcile_first')
     if (!ticket.challenge || ticket.challenge !== command.challenge || !reviews.delete(command.ticket)) {
       throw new ActionError(409, 'review_required')
     }
     // No await between the atomic consume and dispatch. A failure is never retried automatically.
+    dispatched.set(intent, Date.now() + duration)
+    if (action.previewOnly) throw new ActionError(403, 'preview_only')
     const response = await action.execute(args, { ...ctx, reviewed: evidence })
     const result = await safeResult(response)
     logEvent(action, ctx, sessionId, response.status === 202 ? 'accepted' : 'completed')

@@ -7,10 +7,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useOperatorScope } from '@/lib/agent/useOperatorScope'
 import { STEP_UP_ACR, DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
-import { approvalWorkbenchHref, type DomainApprovalItem } from '@/lib/approvals/triage'
 import type { ActionField, OperatorAction } from '@/lib/agent/actions/contract'
 
-type Operation = Pick<OperatorAction, 'name' | 'description' | 'effect' | 'fields' | 'path' | 'handoff'>
+type Operation = Pick<OperatorAction, 'name' | 'description' | 'effect' | 'fields' | 'path' | 'retype' | 'retypeEvidence' | 'previewOnly'>
 type Args = Record<string, unknown>
 type Preview = { challenge: string; ticket: string; expiresAt: number; snapshot: unknown; requestId: string }
 type Phase = 'idle' | 'busy' | 'invalid' | 'expired' | 'stepup' | 'denied' | 'unknown' | 'unavailable'
@@ -30,7 +29,7 @@ async function invoke(name: string | null, args: Args, signal: AbortSignal) {
 }
 
 function schemaToAction(tool: { name: string, description: string, inputSchema: { properties: Record<string, ActionField>, required: string[] },
-  _meta: Pick<Operation, 'path' | 'effect' | 'handoff'> }): Operation {
+  _meta: Pick<Operation, 'path' | 'effect' | 'retype' | 'retypeEvidence' | 'previewOnly'> }): Operation {
   const fields = Object.fromEntries(Object.entries(tool.inputSchema.properties).map(([key, spec]) =>
     [key, { ...spec, required: tool.inputSchema.required.includes(key) }]))
   return { name: tool.name, description: tool.description, fields, ...tool._meta }
@@ -46,6 +45,12 @@ function ActionPanel() {
   const { t } = useLanguage()
   const [tools, setTools] = useState<Operation[]>([])
   const [selection, select] = useState('')
+  const [prefill, setPrefill] = useState<Record<string, string>>({})
+
+  function choose(name: string, preset: Record<string, string> = {}) {
+    select(name)
+    setPrefill(preset)
+  }
   const [state, setState] = useState<'idle' | 'busy' | 'failed' | 'loaded'>('idle')
   const loading = useRef<AbortController | null>(null)
   useEffect(() => () => loading.current?.abort(), [])
@@ -56,7 +61,7 @@ function ActionPanel() {
     const controller = new AbortController()
     loading.current = controller
     setState('busy')
-    select('')
+    choose('')
     setTools([])
     try {
       const result = await invoke(null, {}, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
@@ -83,22 +88,22 @@ function ActionPanel() {
       {state === 'failed' && t('Katalog není dostupný. Ověřte přihlášení a oprávnění.', 'Catalog unavailable. Check your identity and permissions.')}
     </div>
     {tools.length > 0 && <label style={{ display: 'block', marginBlock: 12 }}>{t('Postup', 'Workflow')}
-      <select value={selection} onChange={event => select(event.target.value)} className="input">
+      <select value={selection} onChange={event => choose(event.target.value)} className="input">
         <option value="">{t('Vyberte operaci', 'Choose operation')}</option>
         {tools.map(tool => <option key={tool.name} value={tool.name}>{tool.name}</option>)}
       </select>
     </label>}
-    {action && <ReviewedAction key={selection} action={action} />}
+    {action && <ReviewedAction key={selection} action={action} tools={tools} choose={choose} prefill={prefill} />}
   </section>
 }
 
-function Field({ name, spec }: { name: string, spec: ActionField }) {
+function Field({ name, spec, initial }: { name: string, spec: ActionField, initial?: string }) {
   const { t } = useLanguage()
-  const attrs = { name, required: spec.required, className: 'input' }
+  const attrs = { name, required: spec.required, className: 'input', defaultValue: initial ?? '' }
   const options = spec.type === 'boolean' ? ['true', 'false'] : spec.enum
   return <label style={{ display: 'block', marginBlock: 10 }}>
     {spec.description} {spec.required && '*'}
-    {options ? <select {...attrs} defaultValue="">
+    {options ? <select {...attrs}>
       <option value="">{t('Vyberte', 'Select')}</option>
       {options.map(value => <option key={value} value={value}>{value === 'true' ? t('Ano', 'Yes') : value === 'false' ? t('Ne', 'No') : value}</option>)}
     </select> : spec.type === 'array' || (spec.maxLength ?? 0) > 250
@@ -123,42 +128,75 @@ function readForm(form: HTMLFormElement, action: Operation) {
   return args
 }
 
-function nativePath(action: Operation, output: unknown) {
-  if (!action.handoff || !output || typeof output !== 'object' || !('snapshot' in output)) return action.path
-  const snapshot = output.snapshot as { evidence?: { href?: unknown }, fields?: Args }
-  const link = snapshot?.evidence?.href
-  const fields = snapshot?.fields
-  if (typeof link !== 'string' || !fields) return action.path
-  if (action.name === 'admin.approvals.nativeReview' || action.name === 'admin.approvals.sanctionsReview') {
-    const domain = action.name === 'admin.approvals.sanctionsReview' ? 'sanctions' : fields.domain
-    if (typeof domain !== 'string' || typeof fields.id !== 'string'
-      || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(fields.id)) return action.path
-    const reviewed = approvalWorkbenchHref({ id: fields.id, domain: domain as DomainApprovalItem['domain'] })
-    if (reviewed && reviewed === link) return reviewed
-  }
-  if (/^\/(accounts|cards)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(link)
-    && link.startsWith(action.path + '/')) return link
-  return action.path
+type Suggestion = { name: string, fields: Record<string, string>, binding: string }
+
+function isObject(input: unknown): input is Record<string, unknown> {
+  return typeof input === 'object' && input !== null && !Array.isArray(input)
 }
 
-function ReviewedAction({ action }: { action: Operation }) {
+// A discovery result is never trusted to add more tools or preselect a
+// disposition. Derive the target solely from the inspected queue row.
+function suggestions(action: Operation, output: unknown, tools: Operation[]): Suggestion[] {
+  if (action.name !== 'admin.approvals.nativeReview' || action.effect !== 'read'
+    || !isObject(output) || output.state !== 'read' || !isObject(output.result)) return []
+  const { id, domain, status, decisions } = output.result
+  if (status !== 'PENDING' || typeof id !== 'string' || typeof domain !== 'string'
+    || !Array.isArray(decisions)) return []
+  const audience = domain === 'audience' && /^[a-z0-9][a-z0-9-]{0,127}@[1-9][0-9]{0,9}$/.test(id)
+    && Number(id.split('@')[1]) <= 2147483647
+  if (!audience && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return []
+  const selected: Suggestion[] = []
+  for (const decision of decisions) {
+    if (!isObject(decision) || !isObject(decision.fields) || typeof decision.name !== 'string'
+      || typeof decision.binding !== 'string' || !decision.binding.trim() || decision.binding.length > 256) continue
+    const tool = tools.find(candidate => candidate.name === decision.name)
+    if (!tool || tool.effect !== 'decide' || !tool.name.startsWith('admin.approvals.')) continue
+    const fields: Record<string, string> = {}
+    for (const [key, val] of Object.entries(decision.fields)) {
+      const field = tool.fields[key]
+      if (!field || field.type !== 'string') continue
+      if (!audience && field.format === 'uuid' && val === id) fields[key] = id
+      if (audience && tool.name === 'admin.approvals.audienceDecision' && key === 'id' && val === id) fields.id = id
+      if (key === 'domain' && val === domain && field.enum?.includes(domain)) fields.domain = domain
+    }
+    if (Object.keys(fields).length !== Object.keys(decision.fields).length || !Object.values(fields).includes(id)
+      || selected.some(entry => entry.name === tool.name)) continue
+    selected.push({ name: tool.name, fields, binding: decision.binding })
+  }
+  return selected
+}
+
+function ReviewedAction({ action, tools, choose, prefill }: {
+  action: Operation
+  tools: Operation[]
+  choose: (name: string, preset: Record<string, string>) => void
+  prefill: Record<string, string>
+}) {
+  const payment = action.previewOnly
   const { t } = useLanguage()
   const [phase, setPhase] = useState<Phase>('idle')
   const [draft, setDraft] = useState<Preview | null>(null)
   const [checked, setChecked] = useState(false)
+  const original = useRef<Args | null>(null)
+  const [confirmation, setConfirmation] = useState('')
+  const shown = draft?.snapshot as { fields?: Record<string, unknown>, evidence?: Record<string, unknown> } | undefined
+  const retype = action.retypeEvidence ?? action.retype
+  const expected = action.retypeEvidence ? shown?.evidence?.[action.retypeEvidence] : action.retype && shown?.fields?.[action.retype]
+  const hasTarget = !retype || (typeof expected === 'string' && !!expected.trim()
+    && confirmation.trim() === expected)
   const [reference, setReference] = useState<string | null>(null)
   const [output, setOutput] = useState<unknown>(null)
   const pending = useRef<AbortController | null>(null)
-  const original = useRef<Args | null>(null)
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => () => pending.current?.abort(), [])
   useEffect(() => {
     if (!draft) return
-    const timeout = setTimeout(() => { setDraft(null); setChecked(false); setPhase('expired') }, Math.max(0, draft.expiresAt - Date.now()))
+    const timeout = setTimeout(() => { setDraft(null); setChecked(false); setConfirmation(''); setPhase('expired') }, Math.max(0, draft.expiresAt - Date.now()))
     return () => clearTimeout(timeout)
   }, [draft])
 
   function clear() {
+    setConfirmation('')
     setChecked(false)
     original.current = null
     setDraft(null)
@@ -170,7 +208,7 @@ function ReviewedAction({ action }: { action: Operation }) {
   async function run(commit: boolean) {
     if (pending.current || !form.current) return
     const args = readForm(form.current, action)
-    if (commit && (!draft || !checked || Date.now() >= draft.expiresAt
+    if (commit && (!draft || !checked || !hasTarget || Date.now() >= draft.expiresAt
       || JSON.stringify(args) !== JSON.stringify(original.current))) {
       clear()
       setPhase('expired')
@@ -187,7 +225,8 @@ function ReviewedAction({ action }: { action: Operation }) {
         const response = await fetch('/api/agent/operator-review', {
           method: 'POST', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json', 'X-OpenBank-Review': 'human' },
-          body: JSON.stringify({ name: action.name, arguments: args, ticket: draft.ticket, challenge: draft.challenge, confirmed: true }),
+          body: JSON.stringify({ name: action.name, arguments: args, ticket: draft.ticket, challenge: draft.challenge,
+            ...(retype ? { confirmation } : {}), confirmed: true }),
         })
         if (!response.ok) {
           setPhase(response.status >= 500 ? 'unknown' : response.status === 409 ? 'expired' : 'denied')
@@ -228,10 +267,9 @@ function ReviewedAction({ action }: { action: Operation }) {
     <form ref={form} onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}
       onChange={clear} autoComplete="off">
       <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
-        {Object.entries(action.fields).map(([name, field]) => <Field key={name} name={name} spec={field} />)}
+        {Object.entries(action.fields).map(([name, field]) => <Field key={name} name={name} spec={field} initial={prefill[name]} />)}
         <button type="submit" className="btn btn-secondary" disabled={!!draft}>
-          {action.handoff ? t('Ověřit a připravit odkaz', 'Check and prepare link')
-            : action.effect === 'read' ? t('Načíst', 'Read') : t('Připravit ke kontrole', 'Prepare for review')}
+          {action.effect === 'read' ? t('Načíst', 'Read') : t('Připravit ke kontrole', 'Prepare for review')}
         </button>
       </fieldset>
     </form>
@@ -244,21 +282,44 @@ function ReviewedAction({ action }: { action: Operation }) {
     {phase === 'denied' && <p role="alert">{t('Operace není dostupná. Ověřte vstupy, stav a oprávnění.', 'Operation unavailable. Check inputs, state and permissions.')}</p>}
     {phase === 'expired' && <p role="alert">{t('Kontrola již neplatí. Obnovte podklady.', 'Review expired or changed. Reload the evidence.')}</p>}
     {phase === 'unknown' && <p role="alert">{t('Výsledek není znám. Před dalším pokusem ověřte stav ve službě.', 'Outcome unknown. Reconcile with the service before another attempt.')}</p>}
+    {payment && <p role="note">{t(
+      'Kontrola návrhu. Odeslání platby vyžaduje samostatné schválení a podpis transakce.',
+      'Draft review only. Sending funds requires independent approval and transaction signing.',
+    )}</p>}
     {draft && <section>
+      {payment && <h3>{t('Kontrola návrhu platby', 'Payment draft review')}</h3>}
       <h3>{t('Zkontrolujte přesný požadavek', 'Review the exact request')}</h3>
       <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 420, overflow: 'auto' }}>
         {JSON.stringify(draft.snapshot, null, 2)}
       </pre>
-      <label><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} />
-        {t('Ověřil jsem podklady, rozsah a dopad této operace.', 'I reviewed the evidence, scope and impact of this operation.')}</label>
-      <div style={{ display: 'flex', gap: 12 }}>
-        <button type="button" className="btn btn-primary" disabled={!checked} onClick={() => run(true)}>
-          {action.effect === 'decide' ? t('Zaznamenat moje rozhodnutí', 'Record my decision') : t('Potvrdit odeslání', 'Confirm submission')}
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zrušit', 'Cancel')}</button>
-      </div>
+      {payment ? (
+        <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zavřít návrh', 'Close draft')}</button>
+      ) : <>
+        {retype && <label style={{ display: 'block', marginBlock: 12 }}>
+          {action.retypeEvidence ? t('Znovu zadejte přesný odkaz na dokument', 'Retype the exact document reference')
+            : action.retype === 'packageHash' ? t('Znovu zadejte kontrolní součet balíčku', 'Retype the reviewed package hash')
+            : action.retype === 'amount' ? t('Znovu zadejte přesnou částku včetně desetinných míst', 'Retype the exact amount, including decimal places')
+            : t('Pro potvrzení znovu zadejte identifikátor cíle', 'Retype the target identifier to confirm')} ({retype})
+          <input className="input" type="text" autoComplete="off" maxLength={128}
+            value={confirmation} onChange={event => { setConfirmation(event.target.value); setChecked(false) }} />
+        </label>}
+        <label><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} />
+          {t('Ověřil jsem podklady, rozsah a dopad této operace.', 'I reviewed the evidence, scope and impact of this operation.')}</label>
+        <div style={{ display: 'flex', gap: 12 }}>
+          <button type="button" className="btn btn-primary" disabled={!checked || !hasTarget} onClick={() => run(true)}>
+            {action.effect === 'decide' ? t('Zaznamenat moje rozhodnutí', 'Record my decision') : t('Potvrdit odeslání', 'Confirm submission')}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zrušit', 'Cancel')}</button>
+        </div>
+      </>}
     </section>}
     {output !== null && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' }}>{JSON.stringify(output, null, 2)}</pre>}
-    <Link href={nativePath(action, output)} prefetch={false}>{t('Otevřít původní postup', 'Open native workflow')}</Link>
+    {suggestions(action, output, tools).map(item =>
+      <p key={item.name}>
+        <button type="button" className="btn btn-secondary" onClick={() => choose(item.name, item.fields)}>
+          {t('Připravit rozhodnutí', 'Prepare decision')} · {item.name}
+        </button> {item.binding}
+      </p>)}
+    <Link href={action.path} prefetch={false}>{t('Otevřít původní postup', 'Open native workflow')}</Link>
   </div>
 }

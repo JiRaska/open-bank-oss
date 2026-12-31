@@ -22,6 +22,9 @@ export function inspectFile(file, source) {
   }
   if (file.startsWith('src/lib/')) {
     function definition(node) {
+      // Inbox suggestions refer to already registered adapters by name.
+      if (file === 'src/lib/agent/actions/approvals.ts' && ts.isCallExpression(node)
+        && ts.isIdentifier(node.expression) && node.expression.text === 'add') return
       if (file.startsWith('src/lib/agent/actions/') && ts.isStringLiteral(node)
         && /^admin\.(form|approvals|bulk)\.[a-zA-Z0-9._-]+$/.test(node.text) && !node.text.endsWith('.')) {
         add('embedded', node.text, node)

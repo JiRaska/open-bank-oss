@@ -26,6 +26,9 @@ paths:
               properties:
                 clientId: { type: string, default: admin-ui }
                 roleCeiling:
+                  description: >-
+                    Requested staff roles and supported console projections. The issuer
+                    intersects the request with authenticated grants.
                   type: array
                   items: { type: string }
                 purpose: { type: string, nullable: true }
@@ -33,7 +36,7 @@ paths:
         "201":
           description: Session created
         "403":
-          description: Role ceiling is not a non-empty subset of the caller's roles
+          description: No eligible staff role in the requested ceiling.
   /api/v1/mcp/sessions/{id}/bind:
     patch:
       summary: Bind a session to the jti of its exchanged token (ADR-0224 D2)
@@ -83,6 +86,10 @@ paths:
                   id: { type: string, format: uuid }
                   clientId: { type: string, enum: [admin-ui] }
                   roles:
+                    description: >-
+                      Effective staff roles. Only the bound admin console can additionally
+                      receive catalog author, publisher and pension approval projections
+                      within the original ceiling and the current bearer.
                     type: array
                     minItems: 1
                     uniqueItems: true

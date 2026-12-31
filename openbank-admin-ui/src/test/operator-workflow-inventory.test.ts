@@ -51,15 +51,54 @@ it('closes every schema to identity overrides and keeps decide operations indepe
   }
 })
 
-it('keeps handoffs distinct from reviewed domain writes in the delivery inventory', () => {
-  const reads = operatorActions.filter(tool => tool.effect === 'read')
-  const handoffs = operatorActions.filter(tool => tool.handoff)
-  const writes = operatorActions.filter(tool => !tool.handoff && tool.effect !== 'read')
-  expect(reads.length + handoffs.length + writes.length).toEqual(operatorActions.length)
-  expect({ reads: reads.length, handoffs: handoffs.length, writes: writes.length }).toEqual({
-    reads: 9, handoffs: 17, writes: 34,
-  })
-  for (const action of writes) {
-    if (action.effect === 'bulk' || action.effect === 'decide') expect(action.review, action.name).toBeTypeOf('function')
+it('records the outcome of every original UI handoff, including partial reviews', () => {
+  const prior = {
+    read: ['approvals.nativeReview', 'form.payment.review', 'form.account.close', 'form.account.freeze',
+      'form.account.unfreeze', 'form.card.block', 'form.card.cancel'],
+    reviewed: ['approvals.sanctionsReview', 'form.assignment.propose', 'form.grant.propose',
+      'form.campaign.close', 'form.campaign.enrol', 'form.campaign.pause', 'form.campaign.resume',
+      'form.card.activate', 'form.card.resume', 'form.card.suspend'],
+  }
+  expect(new Set([...prior.read, ...prior.reviewed]).size).toBe(17)
+  for (const [mode, names] of Object.entries(prior)) {
+    for (const key of names) {
+      const tool = operatorActions.find(action => action.name === 'admin.' + key)
+      expect(tool, key).toBeDefined()
+      expect(tool!.effect === 'read', key).toBe(mode === 'read')
+      expect(tool!.execute, key).toBeTypeOf('function')
+    }
+  }
+})
+
+it('records separately the reviewed payment drafts that cannot reach a service write', () => {
+  const transfers = operatorActions.filter(tool => tool.name.startsWith('admin.form.payment.') && tool.effect !== 'read')
+  expect(transfers).toHaveLength(2)
+  for (const draft of transfers) {
+    expect(draft.previewOnly).toBe(true)
+    expect(draft.description, draft.name).toMatch(/blocked/i)
+    expect(draft.review).toBeTypeOf('function')
+  }
+})
+
+it('counts preview-only operations separately from available service writes', () => {
+  const modes = { read: 0, preview: 0, reviewed: 0 }
+  for (const action of operatorActions) {
+    if (action.effect === 'read') modes.read++
+    else if (action.previewOnly) modes.preview++
+    else modes.reviewed++
+  }
+  expect(modes).toEqual({ read: 28, preview: 2, reviewed: 63 })
+})
+
+it('requires a single unambiguous human confirmation source and live decision evidence', () => {
+  for (const tool of operatorActions) {
+    expect(tool, tool.name).not.toHaveProperty('handoff')
+    if (tool.retype) expect(tool.fields[tool.retype], tool.name).toMatchObject({ type: 'string', required: true })
+    if (tool.retypeEvidence) {
+      expect(tool.retype).toBeUndefined()
+      expect(tool.fields).not.toHaveProperty(tool.retypeEvidence)
+      expect(tool.review).toBeTypeOf('function')
+    }
+    if (tool.effect === 'bulk' || tool.effect === 'decide') expect(tool.review, tool.name).toBeTypeOf('function')
   }
 })

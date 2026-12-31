@@ -3,6 +3,7 @@ import 'server-only'
 import { z } from 'zod'
 import { hasPermission } from '@/lib/auth/roles'
 import { withStaff, independent } from './staff'
+import { financialBatches } from './financialBatches'
 import { identityActions } from './identity'
 import { serverSvcUrl } from '@/lib/services/bff'
 import {
@@ -28,13 +29,19 @@ async function campaignRequest(ctx: ActionContext, token: string, id: string, su
   const path = '/api/v1/campaigns/' + id + suffix
   return fetch(serverSvcUrl('campaign-service', 'campaign', 8128, path), {
     method, cache: 'no-store', redirect: 'error', signal: ctx.signal,
-    headers: { authorization: 'Bearer ' + token, 'x-request-id': ctx.requestId },
+    headers: {
+      authorization: 'Bearer ' + token, 'x-request-id': ctx.requestId,
+      ...(method === 'POST' ? { 'idempotency-key': ctx.requestId } : {}),
+    },
   })
 }
 
+// BulkAdmissionService accepts a lower configured cap but rejects anything
+// above this service ceiling. A segment revision fixes criteria, not membership.
+const maxAudience = 100_000
 const run = z.object({
   id: uuid, campaignId: uuid, state: z.enum(['PREPARING', 'RUNNING', 'HELD', 'COMPLETED']),
-  admitted: count, failures: count, audienceCount: count.nullish(), updatedAt: z.string().min(1),
+  admitted: count, failures: count, audienceCount: count.max(maxAudience).nullish(), snapshotAt: z.iso.datetime({ offset: true }).nullish(), updatedAt: z.string().min(1),
 })
 const campaign = z.object({
   id: uuid, state: z.literal('ACTIVE'), updatedAt: z.string().min(1),
@@ -69,6 +76,8 @@ const reviewCampaign = withStaff('campaign:create', async (args, ctx, token) => 
     if (current.id !== args.runId || current.campaignId !== id || current.state !== 'HELD'
       || current.updatedAt !== args.expectedUpdatedAt) return failure(409)
     if (!independent(current.createdBy, token, ctx)) return failure(403)
+    if ((current.snapshotAt == null) !== (current.audienceCount == null)
+      || (current.audienceCount == null && (current.admitted || current.failures))) return failure(409)
     latest = run.parse(current)
   } else {
     const source = await campaignRequest(ctx, token, id, '/bulk-runs')
@@ -78,7 +87,22 @@ const reviewCampaign = withStaff('campaign:create', async (args, ctx, token) => 
     if (runs.some(row => row.campaignId !== id || row.state !== 'COMPLETED')
       || (latest?.id ?? null) !== (args.previousRunId ?? null)) return failure(409)
   }
-  return Response.json({ campaignId: id, segmentRef, updatedAt, latest })
+  // Only an already frozen HELD job resumes from a specific audience.
+  // A previous completed job gives no assurance about a new extraction.
+  const snapshot = args.runId && latest?.snapshotAt ? latest : null
+  return Response.json({
+    campaignId: id, segmentRef, updatedAt, latest,
+    audience: {
+      selection: snapshot ? 'STORED_SNAPSHOT' : 'LIVE_SEGMENT_AT_EXTRACTION',
+      snapshotAt: snapshot?.snapshotAt ?? null, count: snapshot?.audienceCount ?? null,
+      maximumRecipients: maxAudience,
+      scope: snapshot
+        ? 'Continue the same stored audience from its saved cursor. A failed page may be revisited.'
+        : 'Membership and count may change until extraction. The service freezes the live segment after confirmation.',
+      limit: 'The service may enforce a lower limit or hold the entire job before admission.',
+    },
+    outcome: 'Acceptance records one job. Admission and delivery can fail or pause. Check campaignProgress before retrying.',
+  })
 })
 
 // Each call is a single service-owned job. No fan-out, automatic retries or
@@ -88,10 +112,23 @@ const submitRun = withStaff('campaign:create', async (args, ctx, token) => {
   const suffix = args.runId ? '/bulk-runs/' + args.runId + '/resume' : '/bulk-runs'
   const response = await campaignRequest(ctx, token, String(args.campaignId), suffix, 'POST')
   if (!response.ok) return failure(response.status)
-  const result = run.parse(await response.json())
-  if (result.campaignId !== args.campaignId || (args.runId && result.id !== args.runId)) return failure(502)
+  // A 202 may also represent a policy proposal. An unrecognized response
+  // is an unknown outcome, never proof that an admission job exists.
+  const parsed = run.safeParse(await response.json().catch(() => null))
+  if (!parsed.success) return failure(502)
+  const result = parsed.data
+  if (result.campaignId !== args.campaignId || (args.runId && result.id !== args.runId)
+    || (!args.runId && args.previousRunId === result.id)) return failure(502)
   return Response.json(result, { status: 202 })
 })
+
+// Campaign Studio's enrol button uses this same bounded admission API.
+export const campaignAdmission: Omit<OperatorAction, 'name'> = {
+  path: '/campaigns', permission: 'campaign:create', effect: 'bulk',
+  description: 'Start one approved live segment run, up to 100000 parties. Membership is fixed during extraction.',
+  fields: { campaignId, previousRunId: { ...runId, required: false, description: 'Latest completed run UUID. Omit only for the first run.' } },
+  review: reviewCampaign, execute: submitRun,
+}
 
 const client = z.object({
   clientId: z.string().refine(isClientId), activeGrants: count, activeConnections: count,
@@ -289,22 +326,17 @@ const channelActions: OperatorAction[] = [
 ]
 
 export const batchActions: OperatorAction[] = [
-  ...channelActions, ...identityActions,
+  ...channelActions, ...identityActions, ...financialBatches,
   {
     name: 'admin.bulk.campaignProgress', path: '/campaigns', permission: 'campaign:view', effect: 'read',
     description: 'Read recent campaign runs or a specific run with admission, failure and audience counts.',
     fields: { campaignId, runId: { ...runId, required: false } },
     execute: withStaff('campaign:view', progress),
   },
-  {
-    name: 'admin.bulk.startCampaign', path: '/campaigns', permission: 'campaign:create', effect: 'bulk',
-    description: 'Start a bounded audience run on an active four-eyes approved campaign.',
-    fields: { campaignId, previousRunId: { ...runId, required: false, description: 'Latest completed run UUID. Omit only for the first run.' } },
-    review: reviewCampaign, execute: submitRun,
-  },
+  { ...campaignAdmission, name: 'admin.bulk.startCampaign' },
   {
     name: 'admin.bulk.resumeCampaign', path: '/campaigns', permission: 'campaign:create', effect: 'bulk',
-    description: 'Resume a held run as a different operator from the run creator.',
+    description: 'Independently resume a held run. With no saved audience the service extracts the live segment after confirmation.',
     fields: { campaignId, runId, expectedUpdatedAt: { type: 'string', required: true, maxLength: 64, description: 'Exact updatedAt from campaignProgress' } },
     review: reviewCampaign, execute: submitRun,
   },

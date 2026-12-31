@@ -12,7 +12,7 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** One staff OBO session row (ADR-0224 D2). `roleCeiling` is a JSON array string of ROLE_* names. */
+/** One staff OBO session row (ADR-0224 D2). `roleCeiling` is a JSON array of realm roles and bounded UI catalog grants. */
 @Entity
 @Table(name = "agent_session")
 class AgentSessionEntity : PanacheEntityBase {

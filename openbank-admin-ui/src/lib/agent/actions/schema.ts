@@ -47,10 +47,10 @@ export function actionDefinition(action: OperatorAction) {
   const read = action.effect === 'read'
   return {
     name: action.name,
-    description: action.description + (read ? '' : ' Prepare only. A human must review the exact request in the operator console.'),
+    description: action.description + (read || action.previewOnly ? '' : ' Prepare only. A human must review the exact request in the operator console.'),
     inputSchema: { type: 'object', additionalProperties: false, properties, required: keys.filter(key => action.fields[key].required) },
     annotations: { readOnlyHint: read, destructiveHint: !read, idempotentHint: read },
-    _meta: { effect: action.effect, path: action.path, handoff: action.handoff === true },
+    _meta: { ...(action.previewOnly ? { previewOnly: true } : {}), ...(action.retype ? { retype: action.retype } : {}), ...(action.retypeEvidence ? { retypeEvidence: action.retypeEvidence } : {}), effect: action.effect, path: action.path },
   }
 }
 

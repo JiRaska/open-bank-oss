@@ -9,7 +9,7 @@ import type { ApprovedQueueKey } from './businessApprovals'
 
 // Resolve only these fixed services. Every path below is selected by the domain
 // operation. The only variable path segments are validated UUIDs or declared roles.
-export async function service(key: 'factoring-service' | 'product-catalog' | ApprovedQueueKey, context: ActionContext, permission: Permission) {
+export async function service(key: 'factoring-service' | 'product-catalog' | 'lending-service' | ApprovedQueueKey, context: ActionContext, permission: Permission) {
   const user = (await auth())?.user
   if (user?.error || !user?.accessToken || user.id !== context.userId
     || !hasPermission(user.roles ?? [], permission) || !hasPermission(context.roles, permission)) return null
@@ -35,4 +35,9 @@ export async function service(key: 'factoring-service' | 'product-catalog' | App
     })
   }
   return { baseUrl, fetcher }
+}
+
+// Keep the receivable target and its native approval permission inseparable.
+export function invoiceService(context: ActionContext) {
+  return service('factoring-service', context, 'factoring:approve')
 }

@@ -2,13 +2,12 @@
 import 'server-only'
 import { z } from 'zod'
 import { ROLES, type Permission } from '@/lib/auth/roles'
-import { forwardToSanctionsService } from '@/lib/sanctions/upstream'
 import { classifyApprovalRisk } from '@/lib/approvals/risk'
 import { createCatalogV2Client } from '@/lib/product-catalog-v2'
 import { revisionApprovalPermission } from '@/lib/revision-approval'
 import { accountingListSchema, availabilitySchema, receivableSchema } from '@/components/factoring/contracts'
 import { blockingAccounting, nextStep } from '@/components/factoring/model'
-import { service } from './approvalService'
+import { invoiceService, service } from './approvalService'
 import { checker, confirmed, failure, independent } from './checker'
 import type { ActionContext, ActionField, OperatorAction } from './contract'
 
@@ -20,7 +19,7 @@ async function invoiceReview({ id }: Input, context: ActionContext) {
   if (!recordId.safeParse(id).success) return failure(400)
   const principal = await checker(context)
   if (!principal) return failure(403)
-  const upstream = await service('factoring-service', context, 'factoring:approve')
+  const upstream = await invoiceService(context)
   if (!upstream) return failure(403)
   const base = upstream.baseUrl + '/api/v1/factoring'
   const path = base + '/receivables/' + id
@@ -51,7 +50,7 @@ async function invoiceReview({ id }: Input, context: ActionContext) {
 async function invoiceApprove(args: Input, context: ActionContext) {
   const evidence = await invoiceReview(args, context)
   if (!evidence.ok || !await confirmed(evidence, context) || context.signal.aborted) return failure(evidence.ok ? 409 : evidence.status)
-  const upstream = await service('factoring-service', context, 'factoring:approve')
+  const upstream = await invoiceService(context)
   if (!upstream) return failure(403)
   const url = upstream.baseUrl + '/api/v1/factoring/receivables/' + args.id + '/approval'
   const response = await upstream.fetcher(url, { method: 'POST' })
@@ -123,10 +122,10 @@ function revisionApproval(role: 'LEGAL_COUNSEL' | 'PRODUCT_OWNER', name: string)
   }
 }
 
-// Only bound non-payment actions with the shared PendingApproval contract.
+// Only explicit service-bound actions with the shared PendingApproval contract.
 // A human sees the complete service summary. PATCH records a single disposition,
 // never a retry of the maker's command or a customer payment authorization.
-export type ApprovedQueueKey = 'notification-service' | 'communication-service' | 'party-service'
+export type ApprovedQueueKey = 'sanctions-service' | 'notification-service' | 'communication-service' | 'party-service'
 
 interface Queue {
   name: string
@@ -142,8 +141,30 @@ const envelope = z.object({
   id: z.uuid(), action: z.string(), domain: z.string(), status: z.string(),
   makerId: z.string().trim().min(1), makerActorKind: z.enum(['HUMAN', 'AI_AGENT', 'SERVICE_ACCOUNT']),
   resourceId: z.string().nullable(), createdAt: z.iso.datetime({ offset: true }), decidedBy: z.string().nullable(),
-  summary: z.string().min(1).max(8192),
+  summary: z.string().min(1).max(8192), decidedAt: z.string().nullish(),
+  expiresAt: z.iso.datetime({ offset: true }).nullish(), expired: z.boolean().optional(),
 })
+
+// ApprovalRequestBindings renders the method and redacted canonical arguments.
+// Never accept an incidental ID in the maker's free-text review note as a binding.
+const screeningArgs = z.strictObject({
+  cmd: z.strictObject({
+    checkId: recordId, newStatus: z.enum(['CLEAR', 'POTENTIAL_HIT', 'HIT', 'WHITELISTED', 'ESCALATED']),
+    note: z.string().trim().min(1),
+  }),
+})
+
+function boundScreening({ resourceId, summary }: z.infer<typeof envelope>) {
+  if (!resourceId || summary.includes('***')) return false
+  const prefix = /^action=sanctions\.clear endpoint=SanctionsResource(?:V3)?#review resource=([a-fA-F0-9-]+) args=/.exec(summary)
+  if (!prefix || prefix[1] !== resourceId) return false
+  try {
+    const argumentsValue = screeningArgs.safeParse(JSON.parse(summary.slice(prefix[0].length)))
+    return argumentsValue.success && argumentsValue.data.cmd.checkId === resourceId
+  } catch {
+    return false
+  }
+}
 
 function governedQueue(policy: Queue): OperatorAction {
   const base = '/api/v1/' + policy.collection + '/approvals'
@@ -163,11 +184,20 @@ function governedQueue(policy: Queue): OperatorAction {
     if (!parsed.success) return failure(409)
     const item = parsed.data
     if (item.action !== policy.action || item.domain !== policy.domain || item.status !== 'PENDING'
-      || item.decidedBy !== null || !item.summary.trim() || (item.summary.length === 1024 && item.summary.endsWith('…'))
-      || classifyApprovalRisk(item.domain, item.action) === 'MONEY_PATH') return failure(409)
+      || item.decidedBy !== null || item.decidedAt || item.expired || (item.expiresAt != null && !(Date.parse(item.expiresAt) > Date.now()))
+      || !item.summary.trim() || (item.summary.length >= 1024 && item.summary.endsWith('…'))) return failure(409)
+    const riskClass = classifyApprovalRisk(item.domain, item.action)
+    // Sanctions is a gated screening clearance. Only the checker disposition
+    // under the stepped-up staff session is in scope. Require an exact check
+    // reference, the service's complete bound evidence and a single human review.
+    // The maker's retry and any separately signed payment stay outside this flow.
+    if (item.action === 'sanctions.clear') {
+      if (!boundScreening(item)) return failure(409)
+    } else if (riskClass === 'MONEY_PATH') return failure(409)
     if (!independent(item.makerId, principal, context)) return failure(403)
     return Response.json({
-      ...item, maker: item.makerId, version: item.createdAt,
+      ...item, maker: item.makerId, version: item.createdAt, riskClass,
+      checkerOnly: true, retryByMaker: true,
       consequence: 'Records one disposition on the service-bound request. The maker must retry independently.',
     })
   }
@@ -194,7 +224,8 @@ function governedQueue(policy: Queue): OperatorAction {
       const { maker, version, summary } = await evidence.json()
       if (!result.success || result.data.id !== id || result.data.domain !== policy.domain
         || result.data.action !== policy.action || result.data.makerId !== maker || result.data.createdAt !== version
-        || result.data.summary !== summary || result.data.status !== (approve ? 'APPROVED' : 'REJECTED')
+        || result.data.summary !== summary || result.data.resourceId !== context.reviewed?.resourceId
+        || result.data.makerActorKind !== context.reviewed?.makerActorKind || result.data.status !== (approve ? 'APPROVED' : 'REJECTED')
         || result.data.decidedBy !== await checker(context)) return failure(502)
       return Response.json({ id, domain: policy.domain, status: result.data.status, executed: false })
     },
@@ -202,23 +233,10 @@ function governedQueue(policy: Queue): OperatorAction {
 }
 
 export const businessApprovals: OperatorAction[] = [
-  {
+  governedQueue({
     name: 'admin.approvals.sanctionsReview', permission: 'sanctions:review', path: '/sanctions',
-    effect: 'decide', handoff: true,
-    description: 'Open the native sanctions clearance review for money-path authentication.',
-    fields: { id: uuid },
-    review: async ({ id }, context) => {
-      if (!recordId.safeParse(id).success) return failure(400)
-      const response = await forwardToSanctionsService('/api/v1/sanctions/approvals?limit=200')
-      if (!response.ok) return failure(response.status)
-      const pending = await response.json().catch(() => null)
-      if (!Array.isArray(pending)) return failure(502)
-      const cases = pending.filter(row => row?.id === id && row.action === 'sanctions.clear' && row.status === 'PENDING')
-      if (cases.length !== 1 || !independent(cases[0].makerId, await checker(context), context)) return failure(409)
-      return Response.json({ href: '/sanctions?approvalId=' + id + '#sanctions-approval-id', status: 'PENDING' })
-    },
-    execute: async () => failure(409),
-  },
+    key: 'sanctions-service', domain: 'sanctions', collection: 'sanctions', action: 'sanctions.clear',
+  }),
   governedQueue({
     name: 'admin.approvals.messageDecision', permission: 'opsmessage:approve', path: '/notifications',
     key: 'notification-service', domain: 'notification', collection: 'notifications', action: 'opsmessage.compose',

@@ -943,3 +943,13 @@ Revoke the session to withdraw admission. Do not cache the response or log
 credentials. The session check grants no authority to decide a case.
 The domain service still authorizes the staff member and enforces any
 independent review and transaction-specific authentication.
+
+### Catalog and pension grants in the operator console
+
+The staff console can request explicit catalog and pension projections.
+Both session issuance and the current exchange must carry the corresponding
+staff scope. A pension decision also needs the matching office and strong
+human authentication. If a form is missing, compare the effective grant in
+both legs under the client's configured ceiling. Never log the bearer. An
+absent grant hides the operation. Domain services check the actor again.
+The projections are confined to the console session view.

@@ -404,7 +404,7 @@ src/app/treasury/page.tsx	/treasury
 src/app/treasury/positions/page.tsx	/treasury/positions button.onClick.inline button.onClick.inline
 src/components/agent/AgentDock.tsx	button.onClick.inline button.onClick.inline button.onClick.send
 src/components/agent/AgentInsightsPanel.tsx	button.onClick.inline button.onClick.inline
-src/components/agent/OperatorActions.tsx	button.onClick.clear button.onClick.inline button.onClick.inline button.onClick.load form form.onSubmit.inline
+src/components/agent/OperatorActions.tsx	button.onClick.clear button.onClick.clear button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load form form.onSubmit.inline
 src/components/agent/OperatorNavigation.tsx	button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
 src/components/agent/OperatorQuery.tsx	form form.onSubmit.run
 src/components/agent/OperatorToolCatalog.tsx	button.onClick.discover button.onClick.inline
@@ -515,12 +515,21 @@ src/components/ui/HumanReference.tsx	button.onClick.inline
 src/components/ui/LoadMoreControl.tsx	button.onClick.onLoadMore
 src/components/ui/Tabs.tsx	button.onClick.inline
 src/components/workqueue/AssignmentControl.tsx	form form.onSubmit.inline
+src/lib/agent/actions/amlRegister.ts	admin.approvals.amlCase admin.approvals.amlQueue
 src/lib/agent/actions/approvals.ts	admin.approvals.agentDecision admin.approvals.amlDecision admin.approvals.inbox admin.approvals.nativeReview admin.approvals.operatorDecision admin.approvals.operatorStatus admin.approvals.strApproval
+src/lib/agent/actions/audienceReviews.ts	admin.approvals.audienceDecision
 src/lib/agent/actions/banking.ts	admin.form.account.close admin.form.account.freeze admin.form.account.unfreeze admin.form.card.activate admin.form.card.block admin.form.card.cancel admin.form.card.resume admin.form.card.suspend admin.form.lending.compliance.decide admin.form.lending.compliance.propose admin.form.lending.policy.decide admin.form.lending.policy.propose
 src/lib/agent/actions/batch.ts	admin.bulk.campaignProgress admin.bulk.clientExposure admin.bulk.closeReview admin.bulk.connections admin.bulk.decide admin.bulk.openReviews admin.bulk.pending admin.bulk.proposeRevocation admin.bulk.proposeUnsuspend admin.bulk.resumeCampaign admin.bulk.revokeConnection admin.bulk.startCampaign admin.bulk.suspend
 src/lib/agent/actions/businessApprovals.ts	admin.approvals.invoiceApproval admin.approvals.mergeDecision admin.approvals.messageDecision admin.approvals.revisionLegalApproval admin.approvals.revisionOwnerApproval admin.approvals.sanctionsReview admin.approvals.styleDecision
-src/lib/agent/actions/campaignForms.ts	admin.form.campaign.activate admin.form.campaign.close admin.form.campaign.enrol admin.form.campaign.pause admin.form.campaign.resume admin.form.campaign.submit admin.form.referral.publish
-src/lib/agent/actions/forms.ts	admin.form.assignment.propose admin.form.grant.propose admin.form.payment.review admin.form.protected.notice admin.form.protected.propose admin.form.protected.request admin.form.protected.withdraw admin.form.referral.draft
+src/lib/agent/actions/campaignForms.ts	admin.form.campaign.activate admin.form.campaign.close admin.form.campaign.createDraft admin.form.campaign.duplicate admin.form.campaign.enrol admin.form.campaign.pause admin.form.campaign.resume admin.form.campaign.reviseDraft admin.form.campaign.submit admin.form.referral.publish
+src/lib/agent/actions/caseAccess.ts	admin.approvals.assignmentDecision admin.form.assignment.propose admin.form.assignment.queue admin.form.assignment.revoke
+src/lib/agent/actions/financialBatches.ts	admin.bulk.decidePensionStrategy admin.bulk.importCurves admin.bulk.nostroReconciliation admin.bulk.proposePensionStrategy
+src/lib/agent/actions/forms.ts	admin.form.grant.approve admin.form.grant.propose admin.form.grant.revoke admin.form.protected.notice admin.form.protected.propose admin.form.protected.request admin.form.protected.withdraw admin.form.referral.draft
 src/lib/agent/actions/identity.ts	admin.approvals.communicationDecide admin.approvals.communicationPending admin.approvals.identityCases admin.approvals.identityConfirm admin.approvals.identityPropose admin.approvals.identityReopen
+src/lib/agent/actions/ledgerReviews.ts	admin.approvals.ledgerDecision admin.approvals.ledgerVoidDecision
+src/lib/agent/actions/merchantForms.ts	admin.form.merchant.list admin.form.merchant.locations admin.form.merchant.logoRemove admin.form.merchant.logoSources admin.form.merchant.remove admin.form.merchant.save admin.form.merchant.siteRemove admin.form.merchant.siteSave admin.form.merchant.unmatched
+src/lib/agent/actions/paymentForms.ts	admin.form.payment.domestic admin.form.payment.review admin.form.payment.sepa
+src/lib/agent/actions/protectedReviews.ts	admin.approvals.protectedDecision admin.approvals.withdrawalDecision
+src/lib/agent/actions/regulatoryForms.ts	admin.approvals.finrepApprove admin.form.finrep.open admin.form.finrep.package
 src/lib/agent/operatorWorkflows.ts	admin.accounts.queue admin.aml.case admin.aml.queue admin.disputes.queue admin.reference.open admin.review.open admin.transactions.queue
 src/lib/navigation/operatorMcp.ts	admin.ui.navigate admin.ui.pages admin.ui.record admin.ui.search

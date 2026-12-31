@@ -11,7 +11,7 @@ import { ROLES } from '@/lib/auth/roles'
 
 vi.mock('@/lib/discovery', () => ({ inCluster: () => false }))
 vi.mock('@/lib/services/fleet', () => ({ getProxyAllowlist: () => ({
-  'notification-service': { port: 8112 },
+  'notification-service': { port: 8112 }, 'sanctions-service': { port: 8123 },
   'communication-service': { port: 8158 }, 'party-service': { port: 8111 },
   'factoring-service': { port: 8160 }, 'product-catalog': { port: 8104 },
 }) }))
@@ -79,7 +79,8 @@ describe('MCP governed approvals', () => {
     const fields = { domain: 'settlement', id }
     const sources = Object.fromEntries(APPROVAL_DOMAINS.map(source => [source, 'ok']))
     const item = { id, domain: 'settlement', maker: 'other', resourceId: null, proposedAt: instant, action: 'settlement.create' }
-    expect(action.handoff).toBe(true)
+    expect(action.effect).toBe('read')
+    expect(action).not.toHaveProperty('handoff')
     for (const extra of [{ userId: 'other' }, { approve: true }, { href: '/admin' }, { id: './' }, { domain: 'other' }]) {
       expect(checkedArguments(action, { ...fields, ...extra })).toBe(false)
     }
@@ -87,21 +88,153 @@ describe('MCP governed approvals', () => {
     const snapshot = (items: unknown[], state = 'ok') =>
       requests.mockResolvedValueOnce(Response.json({ sources: { ...sources, settlement: state }, items }) as never)
     snapshot([item, { ...item, domain: 'sca' }])
-    const result = await (await action.review!(fields, context)).json()
-    expect(result).toMatchObject({ href: '/approvals/settlement/' + id, maker: 'other', version: instant, status: 'PENDING' })
+    const result = await (await action.execute(fields, context)).json()
+    expect(result).toMatchObject({ href: '/approvals/settlement/' + id, status: 'PENDING' })
     snapshot([{ ...item, domain: 'sca' }])
-    expect((await action.review!(fields, context)).status).toBe(409)
+    expect((await action.execute(fields, context)).status).toBe(409)
     snapshot([item], 'forbidden')
-    expect((await action.review!(fields, context)).status).toBe(409)
+    expect((await action.execute(fields, context)).status).toBe(409)
     snapshot([{ ...item, maker: 'checker' }])
-    expect((await action.review!(fields, context)).status).toBe(403)
+    expect((await action.execute(fields, context)).status).toBe(403)
     snapshot([{ ...item, maker: null }])
-    expect((await action.review!(fields, context)).status).toBe(403)
+    expect((await action.execute(fields, context)).status).toBe(403)
     snapshot([item])
-    const limited = await action.review!(fields, { ...context, roles: [ROLES.COMPLIANCE] })
-    expect((await limited.json()).href).toBe('/approvals')
-    expect((await action.review!(fields, { ...context, userId: 'other' })).status).toBe(403)
-    expect((await action.execute(fields, context)).ok).toBe(false)
+    const limited = await action.execute(fields, { ...context, roles: [ROLES.COMPLIANCE] })
+    expect(await limited.json()).toMatchObject({ href: '/approvals', decisions: [] })
+    expect((await action.execute(fields, { ...context, userId: 'other' })).status).toBe(403)
+    expect(result).not.toHaveProperty('maker')
+    expect(result).not.toHaveProperty('summary')
+    expect(result.decisions).toEqual([{ name: 'admin.approvals.operatorDecision', fields, binding: expect.any(String) }])
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
+  const lifecycle = {
+    id, delegationId: requestId, operation: 'REINSTATE', state: 'PROPOSED', proposedBy: 'private-maker',
+    proposedAt: instant, requestedReason: 'private evidence', expectedLifecycleRevision: 7,
+    decidedBy: null, decidedAt: null, decisionReason: null, executedAt: null,
+  }
+  function lifecycleSnapshot(operation: string) {
+    const sources = Object.fromEntries(APPROVAL_DOMAINS.map(source => [source, 'ok']))
+    const item = {
+      id, domain: 'delegation', action: 'delegation.' + operation.toLowerCase(), maker: lifecycle.proposedBy,
+      proposedAt: instant, resourceId: requestId,
+    }
+    vi.mocked(pendingApprovals).mockResolvedValueOnce(Response.json({ sources, items: [item] }) as never)
+  }
+  it.each(['SUSPEND', 'REINSTATE', 'REVOKE'])('reads only bound lifecycle metadata for %s without client-action decisions', async operation => {
+    lifecycleSnapshot(operation)
+    upstream.mockResolvedValueOnce(Response.json({ ...lifecycle, operation }))
+    const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
+    const body = await result.json()
+    expect(body).toMatchObject({ id, domain: 'delegation', href: '/approvals/delegation/' + id, decisions: [] })
+    expect(body.lifecycle).toEqual({ operation, state: 'PROPOSED', expectedLifecycleRevision: 7, readOnly: true })
+    expect(JSON.stringify(body)).not.toContain('private')
+    expect(JSON.stringify(body)).not.toContain(requestId)
+    expect(upstream).toHaveBeenCalledTimes(1)
+    expect(String(upstream.mock.calls[0][0])).toContain('/api/v1/delegations/approvals/' + id)
+    expect(upstream.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store', redirect: 'error' })
+  })
+
+  it.each([
+    { id: requestId }, { delegationId: id }, { operation: 'UNSUSPEND' }, { operation: 'REVOKE' },
+    { proposedBy: 'other' }, { proposedBy: 'checker' }, { proposedAt: '2021-01-01T00:00:00Z' },
+    { state: 'EXECUTED' }, { decidedBy: 'checker' }, { expectedLifecycleRevision: -1 },
+  ])('refuses mismatched, decided or ambiguous lifecycle evidence %j', async patch => {
+    lifecycleSnapshot(lifecycle.operation)
+    upstream.mockResolvedValueOnce(Response.json({ ...lifecycle, ...patch }))
+    const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
+    expect([403, 409]).toContain(result.status)
+    expect(upstream.mock.calls.map(([, options]) => options.method)).toEqual(['GET'])
+  })
+
+  it('requires the domain grant before requesting lifecycle evidence and preserves upstream denial', async () => {
+    const fields = { id, domain: 'delegation' }
+    lifecycleSnapshot(lifecycle.operation)
+    expect((await tool('nativeReview').execute(fields, { ...context, roles: [ROLES.COMPLIANCE] })).status).toBe(403)
+    expect(upstream).not.toHaveBeenCalled()
+    lifecycleSnapshot(lifecycle.operation)
+    upstream.mockResolvedValueOnce(Response.json(lifecycle, { status: 404 }))
+    const result = await tool('nativeReview').execute(fields, context)
+    expect(result.status).toBe(404)
+    expect(await result.text()).not.toContain('private')
+  })
+
+  const segment = {
+    name: 'existing-users', version: 23, createdBy: 'maker', state: 'PENDING_APPROVAL', approvedBy: null,
+    rules: ['PARTY_STATUS_IS(ACTIVE)', 'TENURE_AT_LEAST_DAYS(30)'],
+  }
+  const audience = { id: 'existing-users@23' }
+  it.each(['../users@1', 'users@0', 'users@01', 'users@2147483648', 'users@3@4', 'users@1/approve', 'users%40@1', id])(
+    'rejects malformed or cross-domain audience references %s before catalogue access', async key => {
+      expect(tool('audienceDecision').validate!({ id: key })).toBe(false)
+      expect((await tool('audienceDecision').review!({ id: key }, context)).status).toBe(400)
+      expect((await tool('nativeReview').execute({ id: key, domain: 'audience' }, context)).status).toBe(400)
+      expect(upstream).not.toHaveBeenCalled()
+    })
+
+  it('pins the exact audience DSL, independent maker, pending version and checked receipt', async () => {
+    const action = tool('audienceDecision')
+    expect(action.validate!(audience)).toBe(true)
+    expect(checkedArguments(action, { ...audience, approvedBy: 'checker' })).toBe(false)
+    expect(tool('nativeReview').validate!({ ...audience, domain: 'campaign' })).toBe(false)
+    expect(tool('nativeReview').validate!({ ...audience, domain: 'audience' })).toBe(true)
+    upstream.mockResolvedValueOnce(Response.json([segment])).mockResolvedValueOnce(Response.json([segment]))
+      .mockResolvedValueOnce(Response.json({ ...segment, state: 'APPROVED', approvedBy: 'checker' }))
+    const reviewed = await (await action.review!(audience, context)).json()
+    expect(reviewed).toMatchObject({ maker: segment.createdBy, rules: segment.rules, version: 23 })
+    const response = await action.execute(audience, { ...context, reviewed })
+    expect(await response.json()).toEqual({ ...audience, status: 'APPROVED' })
+    const [url, options] = upstream.mock.calls[2]
+    expect(String(url)).toContain('/api/v1/audiences/existing-users/23/approve')
+    expect(options.method).toBe('POST')
+    expect(options.body).toBeUndefined()
+    expect(options.headers.get('Idempotency-Key')).toBe(requestId)
+  })
+
+  it.each([
+    [], [segment, segment], [{ ...segment, state: 'APPROVED' }], [{ ...segment, rules: [] }],
+    [{ ...segment, createdBy: 'checker' }], [{ ...segment, createdBy: context.userId }],
+    [{ ...segment, version: 24 }], [{ ...segment, rules: ['Changed'] }],
+  ].map(rows => ({ rows })))('refuses ambiguous, stale or self-made audience evidence $rows', async ({ rows }) => {
+    const action = tool('audienceDecision')
+    upstream.mockResolvedValueOnce(Response.json([segment])).mockResolvedValueOnce(Response.json(rows))
+    const reviewed = await (await action.review!(audience, context)).json()
+    expect((await action.execute(audience, { ...context, reviewed })).ok).toBe(false)
+    expect(upstream.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET'])
+  })
+
+  it('returns an unavailable outcome for an uncorrelated audience activation receipt', async () => {
+    upstream.mockResolvedValueOnce(Response.json([segment])).mockResolvedValueOnce(Response.json([segment]))
+      .mockResolvedValueOnce(Response.json({ ...segment, state: 'APPROVED', approvedBy: 'other' }))
+    expect((await confirm('audienceDecision', audience, context)).status).toBe(502)
+  })
+
+  it.each([
+    ['audience', 'campaign.audience.approve', 'audienceDecision', { id: 'existing-users@23' }],
+    ['campaign', 'campaign.activate', 'admin.form.campaign.activate', { campaignId: id }],
+    ['compliance-pack', 'lending.compliancePack.activate', 'admin.form.lending.compliance.decide', { id }],
+    ['sca', 'device.revoke', 'operatorDecision', { domain: 'sca', id }],
+    ['sca', 'unknown', null, {}],
+    ['settlement', 'other', null, {}],
+    ['sanctions', 'sanctions.clear', 'sanctionsReview', { id }],
+    ['notification', 'opsmessage.compose', 'messageDecision', { id }],
+    ['ledger-backfill', 'lending.ledgerBackfill.decide', 'ledgerDecision', { id }],
+    ['agent', 'case.review', 'agentDecision', { id }],
+    ['identity-case', 'identity.case.secondApproval', 'identityConfirm', { caseId: id }],
+    ['communication', 'commstyle.publish', 'communicationDecide', { approvalId: id }],
+    ['party', 'party.merge', 'mergeDecision', { id }],
+    ['swift', 'swift.send', null, {}],
+    ['sanctions', 'other.clear', null, {}],
+  ] as const)('maps only verified references to visible adapters for %s / %s', async (domain, action, suffix, fields) => {
+    const sources = Object.fromEntries(APPROVAL_DOMAINS.map(source => [source, 'ok']))
+    const reference = domain === 'audience' ? 'existing-users@23' : id
+    const item = { id: reference, domain, action, maker: 'independent', resourceId: requestId, proposedAt: instant, summary: 'private' }
+    vi.mocked(pendingApprovals).mockResolvedValueOnce(Response.json({ sources, items: [item] }) as never)
+    const result = await tool('nativeReview').execute({ id: reference, domain }, { ...context, roles: [ROLES.ADMIN] })
+    const body = await result.json()
+    const name = suffix?.startsWith('admin.') ? suffix : 'admin.approvals.' + suffix
+    expect(body.decisions).toEqual(suffix ? [{ name, fields, binding: expect.any(String) }] : [])
+    expect(JSON.stringify(body)).not.toContain('private')
     expect(upstream).not.toHaveBeenCalled()
   })
 
@@ -307,6 +440,8 @@ describe('Bound non-payment queues', () => {
     id, action: 'opsmessage.compose', domain: 'notification', status: 'PENDING', createdAt: instant, makerId: 'original',
     resourceId: requestId, summary: 'Service-bound screening review', makerActorKind: 'HUMAN', decidedBy: null,
   }
+  const screening = 'action=sanctions.clear endpoint=SanctionsResourceV3#review resource=' + requestId +
+    ' args=' + JSON.stringify({ cmd: { checkId: requestId, note: 'False positive', newStatus: 'CLEAR' } })
   it.each([
     { summary: null }, { summary: 'x'.repeat(1023) + '…' }, { makerId: 'checker' }, { makerActorKind: 'UNKNOWN' },
     { action: 'settlement.create' }, { domain: 'sanctions' }, { status: 'APPROVED' }, { decidedBy: 'other' },
@@ -321,13 +456,40 @@ describe('Bound non-payment queues', () => {
     expect(upstream.mock.calls[0][1].method).toBeUndefined()
   })
 
-  it('reserves the money-path sanctions gate for native independent step-up', async () => {
-    const action = tool('sanctionsReview')
-    expect(action.handoff).toBe(true)
-    upstream.mockResolvedValueOnce(Response.json([{ ...request, action: 'sanctions.clear', domain: 'sanctions' }]))
-    expect((await (await action.review!({ id }, context)).json()).href).toContain('/sanctions?approvalId=' + id)
-    expect((await action.execute({ id }, context)).ok).toBe(false)
+  it.each([
+    { summary: null }, { summary: 'No screening ID' }, { resourceId: null }, { resourceId: 'external' },
+    { summary: screening.replace('False positive', '***') }, { summary: screening.replace('#review', '#other') },
+    { summary: screening.slice(0, -1) }, { summary: screening.replace(requestId, id) },
+    { summary: screening.replaceAll(requestId, id) }, { summary: screening.replace('CLEAR', 'UNKNOWN') },
+    { summary: 'Review ' + requestId }, { makerId: 'checker' }, { expiresAt: instant },
+  ])('refuses incomplete or stale screening evidence %j', async patch => {
+    vi.mocked(auth).mockResolvedValue({ user: {
+      id: context.userId, roles: context.roles, accessToken: 'staff-token',
+    } } as never)
+    upstream.mockResolvedValueOnce(Response.json([{ ...request, action: 'sanctions.clear', domain: 'sanctions',
+      summary: screening, ...patch }]))
+    const result = await tool('sanctionsReview').review!({ id, approve: true }, context)
+    expect(result.ok).toBe(false)
     expect(upstream).toHaveBeenCalledTimes(1)
+  })
+  it('records only the human sanctions checker vote and leaves the original command to the maker', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: {
+      id: context.userId, roles: context.roles, accessToken: 'staff-token',
+    } } as never)
+    const action = tool('sanctionsReview')
+    const bound = { ...request, domain: 'sanctions', action: 'sanctions.clear', summary: screening }
+    const fields = { id, approve: true }
+    upstream.mockResolvedValueOnce(Response.json([bound])).mockResolvedValueOnce(Response.json([bound]))
+      .mockResolvedValueOnce(Response.json({ ...bound, status: 'APPROVED', decidedBy: 'checker' }))
+    const reviewed = await (await action.review!(fields, context)).json()
+    expect(reviewed).toMatchObject({ checkerOnly: true, resourceId: requestId, summary: bound.summary })
+    expect(await (await action.execute(fields, { ...context, reviewed })).json()).toEqual({ id, domain: 'sanctions', status: 'APPROVED', executed: false })
+    expect(upstream).toHaveBeenCalledTimes(3)
+    const [url, init] = upstream.mock.calls[2]
+    expect(String(url)).toContain('/api/v1/sanctions/approvals/' + id)
+    expect(init.method).toBe('PATCH')
+    expect(JSON.parse(init.body)).toEqual({ approve: true })
+    expect(init.headers.get('Idempotency-Key')).toBe(requestId)
   })
   it.each([
     ['messageDecision', 'notification', 'notifications', 'opsmessage.compose'],

@@ -152,19 +152,17 @@ describe('referral program drafts', () => {
   })
 })
 
-describe('native handoff', () => {
-  it('validates payment amounts, access scope, and never executes the native operation', async () => {
+describe('validated form inputs', () => {
+  it('validates payment amounts, access scope, and exposes typed operations for every form', async () => {
     expect(valid('payment.review', { rail: 'sepa', amount: '1.50' })).toBe(true)
     expect(valid('payment.review', { rail: 'sepa', amount: '1e9' })).toBe(false)
     expect(valid('assignment.propose', { principalId: 'staff', caseId: id, purpose: 'AML_INVESTIGATION', rootRef: 'aml-case:' + key, hours: 2 })).toBe(false)
-    for (const tool of formActions.filter(item => item.handoff)) {
-      expect((await tool.execute({}, context())).ok).toBe(false)
-    }
+    expect(formActions.filter(tool => tool.handoff)).toEqual([])
     expect(upstream).not.toHaveBeenCalled()
   })
 })
 
-describe('typed native form routing', () => {
+describe('typed reviewed forms', () => {
   const grant = {
     bankId: id, establishmentId: partyId, offeringId: key, hostCountry: 'DE', mode: 'FOS',
     channel: 'BRANCH', customerSegment: 'retail', packSetDigest: 'a'.repeat(64), evidenceRef: 'evidence-test',
@@ -174,9 +172,67 @@ describe('typed native form routing', () => {
     expect(valid('grant.propose', grant)).toBe(true)
     for (const extra of [{ packSetDigest: 'bad' }, { effectiveFrom: '2033-01-01T00:00:00Z' },
       { effectiveUntil: '2031-02-01T00:00' }, { approved: true }]) expect(valid('grant.propose', { ...grant, ...extra })).toBe(false)
-    expect(await (await action('grant.propose').review!(grant, context())).json()).toEqual({
-      href: '/markets/grants/new', independentApproval: true,
+    const maker = action('grant.propose')
+    const ctx = context([ROLES.OPERATOR, ROLES.CATALOG_AUTHOR])
+    const reviewed = await (await maker.review!(grant, ctx)).json()
+    expect(reviewed.independentApproval).toBe(true)
+    expect(upstream).not.toHaveBeenCalled()
+    upstream.mockResolvedValueOnce(Response.json({ grantId: key, internal: 'internal' }, { status: 201 }))
+    const result = await maker.execute(grant, { ...ctx, reviewed })
+    expect(await result.json()).toEqual({ grantId: key, state: 'PROPOSED' })
+    expect(upstream).toHaveBeenCalledTimes(1)
+    const [url, options] = upstream.mock.calls[0]
+    expect(String(url)).toMatch(/\/api\/v2\/passport-grants$/)
+    expect(options?.method).toBe('POST')
+    expect(new Headers(options?.headers).get('authorization')).toBe('Bearer test-session')
+    expect(JSON.parse(String(options?.body))).toEqual({ ...grant,
+      effectiveFrom: new Date(grant.effectiveFrom).toISOString(), effectiveUntil: new Date(grant.effectiveUntil).toISOString(),
     })
+    expect((await maker.execute(grant, context())).ok).toBe(false)
+    expect(upstream).toHaveBeenCalledTimes(1)
+  })
+
+  it('binds approval to the complete live proposal, including its maker and digest', async () => {
+    const publish = action('grant.approve')
+    expect(publish.retype).toBe('grantId')
+    const fields = { grantId: id, reason: 'Authority verified' }
+    for (const bad of [{ actor: 'someone' }, { confirmation: id }, { grantId: '../other' }, { reason: '  ' }]) {
+      expect(valid('grant.approve', { ...fields, ...bad })).toBe(false)
+    }
+    const ctx = context([ROLES.OPERATOR, ROLES.CATALOG_PUBLISH])
+    const row = { ...grant, grantId: id, state: 'PROPOSED', proposedBy: partyId, decisionEvidenceIncluded: true }
+    for (const mutation of [{ decisionEvidenceIncluded: false }, { proposedBy: null }, { revokedAt: '2030-01-03' }, { grantId: key }, { approvedBy: key }]) {
+      upstream.mockResolvedValueOnce(Response.json({ ...row, ...mutation }))
+      expect((await publish.review!(fields, ctx)).ok).toBe(false)
+    }
+    upstream.mockResolvedValueOnce(Response.json({ ...row, stateEvaluatedAt: 'dynamic', note: 'hidden' }))
+    const reviewed = await (await publish.review!(fields, ctx)).json()
+    expect(reviewed).toEqual(row)
+    upstream.mockResolvedValueOnce(Response.json({ ...row, packSetDigest: 'b'.repeat(64) }))
+    expect((await publish.execute(fields, { ...ctx, reviewed })).status).toBe(409)
+    expect(upstream.mock.calls.every(([, options]) => !options?.method)).toBe(true)
+    upstream.mockResolvedValueOnce(Response.json(row)).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect(await (await publish.execute(fields, { ...ctx, reviewed })).json()).toEqual({ grantId: id, status: 'APPROVED' })
+    const [url, options] = upstream.mock.calls.at(-1)!
+    expect(String(url)).toContain('/api/v2/passport-grants/' + id + '/approve')
+    expect(JSON.parse(String(options?.body))).toEqual({ reason: 'Authority verified' })
+    expect((await publish.execute(fields, { ...context(), reviewed })).status).toBe(403)
+  })
+
+  it('reads withdrawal scope without exposing evidence or invoking an immediate revocation', async () => {
+    const revoke = action('grant.revoke')
+    expect(revoke.effect).toBe('read')
+    expect(valid('grant.revoke', { grantId: id, reason: 'Authority withdrawn' })).toBe(false)
+    const ctx = context([ROLES.OPERATOR, ROLES.CATALOG_PUBLISH])
+    upstream.mockResolvedValueOnce(Response.json({
+      ...grant, grantId: id, state: 'ACTIVE', proposedBy: partyId, approvedBy: key, decisionEvidenceIncluded: true,
+    }))
+    const row = await (await revoke.execute({ grantId: id }, ctx)).json()
+    expect(row).toMatchObject({ grantId: id, withdrawal: 'BLOCKED' })
+    expect(row).not.toHaveProperty('evidenceRef')
+    expect(row).not.toHaveProperty('proposedBy')
+    expect(upstream.mock.calls[0][1]?.method).toBeUndefined()
+    expect(upstream).toHaveBeenCalledTimes(1)
   })
 
   it('binds every access purpose to its approved root and a bounded lifetime', async () => {
@@ -192,7 +248,10 @@ describe('typed native form routing', () => {
       for (const extra of [{ rootRef: 'unknown:' + key }, { hours: 745 }, { makerId: 'other' }]) {
         expect(valid('assignment.propose', { ...fields, ...extra })).toBe(false)
       }
-      expect(await (await assignment.review!(fields, context([ROLES.ADMIN]))).json()).toEqual({ href: '/audit', independentApproval: true })
+      const draft = { ...context([ROLES.ADMIN]), preparedAt: Date.parse('2030-01-01T00:00:00Z') }
+      expect(await (await assignment.review!(fields, draft)).json()).toEqual({
+        validTo: '2030-01-01T02:00:00.000Z', independentApproval: true,
+      })
     }
     expect(upstream).not.toHaveBeenCalled()
   })
@@ -203,8 +262,10 @@ describe('typed native form routing', () => {
       const payment = action('payment.review')
       expect(valid('payment.review', args)).toBe(true)
       expect(valid('payment.review', { ...args, signingCredential: 'disallowed' })).toBe(false)
-      expect(await (await payment.review!(args, context())).json()).toEqual({ href: '/payments', currency })
-      expect((await payment.execute(args, context())).ok).toBe(false)
+      expect(payment.effect).toBe('read')
+      expect(await (await payment.execute(args, context())).json()).toMatchObject({
+        rail, currency, status: 'AMOUNT_CHECKED',
+      })
       expect(upstream).not.toHaveBeenCalled()
     })
 })

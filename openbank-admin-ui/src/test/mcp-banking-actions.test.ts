@@ -6,7 +6,7 @@ import { ROLES } from '@/lib/auth/roles'
 import { bankingActions } from '@/lib/agent/actions/banking'
 import type { ActionContext } from '@/lib/agent/actions/contract'
 
-const staff = vi.hoisted(() => ({ user: { id: 'checker', accessToken: 'test', roles: [] as string[] } }))
+const staff = vi.hoisted(() => ({ user: { id: 'checker', email: 'checker@example.test', accessToken: 'test', roles: [] as string[] } }))
 vi.mock('@/auth', () => ({ auth: async () => staff }))
 
 const upstream = vi.fn<typeof fetch>()
@@ -110,43 +110,133 @@ describe.each([
   })
 })
 
-describe('native banking controls', () => {
+describe('reviewed banking lifecycle submissions', () => {
+  const audit = 'Reviewed case'
+  const account = {
+    id, accountNumber: 'private-ref', partyId: id, productId: id, currencyCode: 'CZK', accountType: 'CURRENT',
+    openedAt: '2025-01-01T10:00:00Z', status: 'ACTIVE',
+  }
+  const card = {
+    id, accountId: requestId, partyId: requestId, productCode: 'TEST', cardType: 'DEBIT', network: 'VISA',
+    maskedPan: '**** **** **** 1234', cardholderName: 'Demo', embossedName: 'Demo', expiryDate: '01/30',
+    dailyLimitMinorUnits: 1, monthlyLimitMinorUnits: 2, currency: 'CZK', createdAt: '2026-01-01T00:00:00Z', status: 'ACTIVE',
+  }
+
+  const approval = { status: 'PENDING_APPROVAL', approvalId: requestId }
+  const revision = expect.stringMatching(/^[a-f0-9]{64}$/)
+
   it.each([
-    ['freeze', 'ACTIVE'], ['unfreeze', 'FROZEN'], ['close', 'ACTIVE'],
-  ])('binds account %s to the verified detail page only', async (operation, status) => {
+    ['account.freeze', 'ACTIVE', 'FROZEN', false], ['account.unfreeze', 'FROZEN', 'ACTIVE', false],
+    ['account.close', 'ACTIVE', 'CLOSED', true], ['account.close', 'DORMANT', 'CLOSED', true],
+    ['card.block', 'ACTIVE', 'BLOCKED', true], ['card.cancel', 'BLOCKED', 'CANCELLED', true],
+  ] as const)('projects %s from %s without dispatch, even with fabricated approval evidence', async (name, status, target, irreversible) => {
     const ctx = context([ROLES.ADMIN])
-    const account = {
-      id, accountNumber: 'private-ref', partyId: id, productId: id, currencyCode: 'CZK', accountType: 'CURRENT',
-      openedAt: '2025-01-01T10:00:00Z', status,
-    }
-    const transition = tool('account.' + operation)
-    upstream.mockResolvedValueOnce(Response.json(account)).mockResolvedValueOnce(Response.json({ ...account, status: 'CLOSED' }))
-    expect(await (await transition.review!({ accountId: id }, ctx)).json()).toEqual({ href: '/accounts/' + id, status, reasonRequired: true })
-    expect((await transition.review!({ accountId: id }, ctx)).status).toBe(409)
-    expect((await transition.execute({ accountId: id }, ctx)).status).toBe(403)
-    expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+    const [entity, action] = name.split('.')
+    const isCard = entity === 'card'
+    const transition = tool(name)
+    expect(transition.effect).toBe('read')
+    expect(transition.review).toBeUndefined()
+    expect(Object.keys(transition.fields)).toEqual([entity + 'Id'])
+    const args = { [entity + 'Id']: id }
+    upstream.mockResolvedValueOnce(Response.json({ ...(isCard ? card : account), status }))
+    const result = await transition.execute(args, { ...ctx, reviewed: { ...approval, id, action, target, checker: 'someone' } })
+    expect(result.status).toBe(200)
+    const projection = await result.json()
+    expect(projection).toEqual({ href: '/' + entity + 's/' + id, id, action, status, target, reasonRequired: true,
+      irreversible, revision, submission: 'BLOCKED', requiredApproval: expect.stringContaining('distinct from the maker') })
+    expect(JSON.stringify(projection)).not.toContain(isCard ? card.maskedPan : account.accountNumber)
+    expect(upstream).toHaveBeenCalledTimes(1)
+    const [url, options] = upstream.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/api/v1/' + entity + 's/' + id)
+    expect(options?.method).toBe('GET')
+    expect(options?.body).toBeUndefined()
   })
 
   it.each([
     ['activate', 'PENDING', 'ACTIVE', false],
     ['suspend', 'ACTIVE', 'SUSPENDED', false],
     ['resume', 'SUSPENDED', 'ACTIVE', false],
-    ['block', 'ACTIVE', 'BLOCKED', true],
-    ['cancel', 'BLOCKED', 'CANCELLED', true],
-  ] as const)('checks card %s and omits cardholder and payment details', async (operation, status, target, reasonRequired) => {
+  ] as const)('reviews and executes the typed %s card transition', async (operation, status, target, reasonRequired) => {
     const ctx = context([ROLES.OPERATOR])
-    const card = {
-      id, accountId: requestId, partyId: requestId, productCode: 'TEST', cardType: 'DEBIT', network: 'VISA',
-      maskedPan: '**** **** **** 1234', cardholderName: 'Demo', embossedName: 'Demo', expiryDate: '01/30',
-      dailyLimitMinorUnits: 1, monthlyLimitMinorUnits: 2, currency: 'CZK', createdAt: '2026-01-01T00:00:00Z', status,
-    }
-    upstream.mockResolvedValueOnce(Response.json(card)).mockResolvedValueOnce(Response.json({ ...card, status: 'CANCELLED' }))
+    const args = { cardId: id, ...(reasonRequired ? { reason: audit } : {}) }
     const transition = tool('card.' + operation)
-    expect(await (await transition.review!({ cardId: id }, ctx)).json()).toEqual({
-      href: '/cards/' + id, status, target, reasonRequired,
-    })
-    expect((await transition.review!({ cardId: id }, ctx)).status).toBe(409)
-    expect((await transition.execute({ cardId: id }, ctx)).status).toBe(403)
+    upstream.mockResolvedValueOnce(Response.json({ ...card, status }))
+      .mockResolvedValueOnce(Response.json({ ...card, status: target }))
+    const reviewed = await (await transition.review!(args, ctx)).json()
+    expect(reviewed).toEqual({ href: '/cards/' + id, id, action: operation, status, target,
+      reasonRequired, irreversible: reasonRequired, revision })
+    expect(JSON.stringify(reviewed)).not.toContain(card.maskedPan)
+    expect(await (await transition.execute(args, { ...ctx, reviewed })).json()).toEqual({ id, status: target })
+    const [url, options] = upstream.mock.calls[1]
+    expect(new URL(String(url)).pathname).toBe('/api/v1/cards/' + id + '/' + operation)
+    expect(options?.method).toBe('POST')
+    expect(options?.body).toBe(reasonRequired ? JSON.stringify({ reason: audit }) : undefined)
+    const headers = new Headers(options?.headers)
+    expect(headers.get('x-operator-id')).toBe('admin-ui:' + staff.user.email)
+    expect(headers.get('idempotency-key')).toBe(requestId)
+    expect(headers.get('x-request-id')).toBe(requestId)
+    expect(headers.has('x-approval-id')).toBe(false)
+    expect(headers.get('authorization')).toBe('Bearer ' + staff.user.accessToken)
+    expect(upstream).toHaveBeenCalledTimes(2)
+  })
+
+  it('distinguishes a parked approval from a completed change and strips upstream fields', async () => {
+    const ctx = context([ROLES.OPERATOR])
+    const transition = tool('card.suspend')
+    const args = { cardId: id }
+    upstream.mockResolvedValueOnce(Response.json(card))
+      .mockResolvedValueOnce(Response.json({ ...approval, actor: 'private' }, { status: 202 }))
+    const reviewed = await (await transition.review!(args, ctx)).json()
+    const result = await transition.execute(args, { ...ctx, reviewed })
+    expect(result.status).toBe(202)
+    expect(await result.json()).toEqual(approval)
+    expect(upstream).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects invalid source states, mismatched identities and closed accounts', async () => {
+    const ctx = context([ROLES.OPERATOR])
+    for (const entity of [{ ...card, status: 'CANCELLED' }, { ...card, id: requestId }]) {
+      upstream.mockResolvedValueOnce(Response.json(entity))
+      expect((await tool('card.block').execute({ cardId: id }, ctx)).status).toBe(409)
+    }
+    for (const entity of [{ ...account, status: 'CLOSED' }, { ...account, id: requestId }]) {
+      upstream.mockResolvedValueOnce(Response.json(entity))
+      expect((await tool('account.freeze').execute({ accountId: id }, ctx)).status).toBe(409)
+    }
     expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+  })
+
+  it('invalidates changed evidence even if the state remained ACTIVE', async () => {
+    const ctx = context([ROLES.OPERATOR])
+    const transition = tool('card.suspend')
+    upstream.mockResolvedValueOnce(Response.json(card))
+      .mockResolvedValueOnce(Response.json({ ...card, updatedAt: '2026-02-01T10:00:00Z' }))
+    const args = { cardId: id }
+    const initial = await (await transition.review!(args, ctx)).json()
+    const changed = await (await transition.review!(args, ctx)).json()
+    expect(initial.revision).not.toEqual(changed.revision)
+    expect((await transition.execute(args, ctx)).status).toBe(403)
+    expect((await transition.execute(args, { ...ctx, reviewed: { ...changed, id: requestId } })).status).toBe(403)
+    expect((await transition.execute({ cardId: id, reason: ' ' }, { ...ctx, reviewed: changed })).status).toBe(400)
+    staff.user.roles = [ROLES.VIEWER]
+    expect((await transition.execute(args, { ...ctx, reviewed: changed })).status).toBe(403)
+    expect(upstream.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+  })
+
+  it('does not disclose ambiguous responses or retry a refusal', async () => {
+    const ctx = context([ROLES.OPERATOR])
+    const transition = tool('card.suspend')
+    const args = { cardId: id }
+    for (const [body, status, expected] of [
+      [card, 200, 502], [{ ...card, id: requestId, status: 'SUSPENDED' }, 200, 502],
+      [{ status: 'PENDING_APPROVAL' }, 202, 502], [{ error: 'private' }, 403, 403],
+    ] as const) {
+      upstream.mockResolvedValueOnce(Response.json(card)).mockResolvedValueOnce(Response.json(body, { status }))
+      const reviewed = await (await transition.review!(args, ctx)).json()
+      const result = await transition.execute(args, { ...ctx, reviewed })
+      expect(result.status).toBe(expected)
+      expect(await result.text()).not.toContain('private')
+    }
+    expect(upstream).toHaveBeenCalledTimes(8)
   })
 })
