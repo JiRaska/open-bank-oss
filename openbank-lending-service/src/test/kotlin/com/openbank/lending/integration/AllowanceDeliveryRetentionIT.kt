@@ -148,6 +148,8 @@ class AllowanceDeliveryRetentionIT {
             "DROP TABLE loan_forbearance_measure; " +
                 "DROP INDEX idx_loan_provisioning_as_of; " +
                 "DROP INDEX idx_lending_outbox_rescheduled; " +
+                dropLoanExit() +
+                dropProductIrShadow() +
                 dropRepaymentAllocation() +
                 "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
                 "DROP FUNCTION lending_guard_fos_transition(); " +
@@ -165,7 +167,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44', '45'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
@@ -197,6 +199,32 @@ class AllowanceDeliveryRetentionIT {
         assertThat(scalar("SELECT count(*) FROM lending_close_job_run")).isEqualTo("1")
         assertThat(postingState()).isEqualTo(AllowancePostings(0, 1, 0, covered = false))
     }
+
+    /** Takes away what V45 added, before the V43 tables its triggers are on. */
+    private fun dropLoanExit(): String = "DROP TRIGGER loan_frozen_during_exit ON loan; " +
+        "DROP TRIGGER loan_repayment_refused_during_exit ON loan_repayment; " +
+        "DROP TRIGGER installment_frozen_during_exit ON installment; " +
+        "DROP FUNCTION refuse_change_during_loan_exit(); " +
+        "DROP TABLE loan_exit; " +
+        "DROP FUNCTION refuse_loan_exit_rewrite(); "
+
+    /** Takes away what V44 added, before [dropRepaymentAllocation]: a shadow input points at a repayment. */
+    private fun dropProductIrShadow(): String = "DROP TABLE lending_product_shadow_input; " +
+        "DROP TABLE lending_product_revision_ir; " +
+        "DROP FUNCTION forbid_lending_revision_ir_mutation(); " +
+        "ALTER TABLE loan " +
+        "DROP COLUMN product_ir_state, " +
+        "DROP COLUMN product_ir_product_code, " +
+        "DROP COLUMN product_ir_revision_id, " +
+        "DROP COLUMN product_ir_revision_number, " +
+        "DROP COLUMN product_ir_version, " +
+        "DROP COLUMN product_ir_hash; " +
+        "ALTER TABLE loan_application " +
+        "DROP COLUMN catalog_ir_state, " +
+        "DROP COLUMN catalog_ir_product_code, " +
+        "DROP COLUMN catalog_ir_revision_number, " +
+        "DROP COLUMN catalog_ir_version, " +
+        "DROP COLUMN catalog_ir_hash; "
 
     /** Takes away what V43 added, so that the V29 schema can be rebuilt. */
     private fun dropRepaymentAllocation(): String = "DROP TABLE loan_ledger_void; " +
