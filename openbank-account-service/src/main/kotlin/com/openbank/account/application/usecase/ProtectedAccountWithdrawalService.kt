@@ -8,6 +8,7 @@ import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.domain.event.ProtectedAccountRequestWithdrawnEvent
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
+import com.openbank.account.domain.model.protectedaccount.StaffActor
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.util.UUID
@@ -21,7 +22,7 @@ class ProtectedAccountWithdrawalService(
     /** Record the debtor's signed withdrawal; a second identity must confirm it. */
     suspend fun requestWithdrawal(
         id: UUID,
-        by: String,
+        by: StaffActor,
         reason: String,
         documentReference: String,
     ): ProtectedAccountRequest {
@@ -32,7 +33,7 @@ class ProtectedAccountWithdrawalService(
     }
 
     /** Second identity: confirm (request ends) or decline (pending withdrawal cleared). */
-    suspend fun decideWithdrawal(id: UUID, by: String, confirm: Boolean): ProtectedAccountRequest {
+    suspend fun decideWithdrawal(id: UUID, by: StaffActor, confirm: Boolean): ProtectedAccountRequest {
         val now = clock.instant()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
             if (!confirm) return@transition ProtectedAccountChange(current.declineWithdrawal(by), emptyList())

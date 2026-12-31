@@ -15,6 +15,7 @@ import com.openbank.account.domain.model.protectedaccount.Redesignation
 import com.openbank.account.domain.model.protectedaccount.RedesignationCompletion
 import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
 import com.openbank.account.domain.model.protectedaccount.Rejection
+import com.openbank.account.domain.model.protectedaccount.StaffSubjects
 import com.openbank.account.domain.model.protectedaccount.Withdrawal
 import com.openbank.account.domain.model.protectedaccount.WithdrawalRequest
 import jakarta.persistence.Column
@@ -208,6 +209,31 @@ class ProtectedAccountRequestEntity {
     @Column(name = "requested_by")
     var requestedBy: String? = null
 
+    // Token `sub` behind each username above (V49); null on a step recorded before it.
+    @Column(name = "court_notice_recorded_by_sub")
+    var noticeRecordedBySub: String? = null
+
+    @Column(name = "proposed_by_sub")
+    var proposedBySub: String? = null
+
+    @Column(name = "approved_by_sub")
+    var approvedBySub: String? = null
+
+    @Column(name = "withdrawal_requested_by_sub")
+    var withdrawalRequestedBySub: String? = null
+
+    @Column(name = "withdrawal_confirmed_by_sub")
+    var withdrawalConfirmedBySub: String? = null
+
+    @Column(name = "redesignation_requested_by_sub")
+    var redesignationRequestedBySub: String? = null
+
+    @Column(name = "redesignation_designated_by_sub")
+    var redesignationDesignatedBySub: String? = null
+
+    @Column(name = "redesignation_confirmed_by_sub")
+    var redesignationConfirmedBySub: String? = null
+
     @Version
     @Column(name = "version", nullable = false)
     var version: Long = 0
@@ -264,6 +290,16 @@ class ProtectedAccountRequestEntity {
         escalation = escalationReason?.let { ProtectedAccountEscalation(it, checkNotNull(escalatedAt)) },
         enforcedAccountId = debtorEnforcedAccountId,
         redesignation = redesignationStatus?.let { redesignationToDomain(it) },
+        subjects = StaffSubjects(
+            noticeRecorder = noticeRecordedBySub,
+            proposer = proposedBySub,
+            approver = approvedBySub,
+            withdrawalRequester = withdrawalRequestedBySub,
+            withdrawalConfirmer = withdrawalConfirmedBySub,
+            redesignationRequester = redesignationRequestedBySub,
+            designationRecorder = redesignationDesignatedBySub,
+            redesignationConfirmer = redesignationConfirmedBySub,
+        ),
         version = version,
     )
 
@@ -324,6 +360,17 @@ class ProtectedAccountRequestEntity {
         redesignationEscalatedAt = r?.escalatedAt
     }
 
+    private fun copySubjects(s: StaffSubjects) {
+        noticeRecordedBySub = s.noticeRecorder
+        proposedBySub = s.proposer
+        approvedBySub = s.approver
+        withdrawalRequestedBySub = s.withdrawalRequester
+        withdrawalConfirmedBySub = s.withdrawalConfirmer
+        redesignationRequestedBySub = s.redesignationRequester
+        redesignationDesignatedBySub = s.designationRecorder
+        redesignationConfirmedBySub = s.redesignationConfirmer
+    }
+
     /** Copy every mutable fact of [d] onto this (possibly managed) entity; the version is untouched. */
     fun copyFrom(d: ProtectedAccountRequest): ProtectedAccountRequestEntity = apply {
         requestedBy = d.requestedBy
@@ -360,6 +407,7 @@ class ProtectedAccountRequestEntity {
         escalatedAt = d.escalation?.at
         debtorEnforcedAccountId = d.enforcedAccountId
         copyRedesignation(d.redesignation)
+        copySubjects(d.subjects)
     }
 
     companion object {

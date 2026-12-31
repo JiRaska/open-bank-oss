@@ -102,12 +102,20 @@ class ProtectedAccountRedesignationIT {
 
         // maker == checker: the same identity recorded the designation (and issued the call).
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403)
-        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z' WHERE id = ?", id)
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z', " +
+                "redesignation_designated_by_sub = 'intake-z' WHERE id = ?",
+            id,
+        )
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
         assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
             .isEqualTo(oldSource.toString())
 
-        db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z' WHERE id = ?", id)
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z', " +
+                "redesignation_requested_by_sub = 'officer-z' WHERE id = ?",
+            id,
+        )
         val done = confirmation(version).post("$PATH/$id/redesignation/confirm")
             .then().statusCode(200).extract().jsonPath()
         assertThat(done.getString("enforcedAccountId")).isEqualTo(newSource.toString())
@@ -217,7 +225,8 @@ class ProtectedAccountRedesignationIT {
             .extract().jsonPath().getLong("redesignation.reviewVersion")
         db.sql(
             "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
-                "redesignation_requested_by = 'o' WHERE id = ?",
+                "redesignation_designated_by_sub = 'i', " +
+                "redesignation_requested_by = 'o', redesignation_requested_by_sub = 'o' WHERE id = ?",
             id,
         )
         rejection(originalVersion, "signature mismatch").post("$PATH/$id/redesignation/reject")
@@ -231,7 +240,11 @@ class ProtectedAccountRedesignationIT {
             .post("$PATH/$id/redesignation/designation").then().statusCode(200).extract().jsonPath()
         val replacementVersion = replacement.getLong("redesignation.reviewVersion")
         assertThat(replacementVersion).isGreaterThan(originalVersion)
-        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'i' WHERE id = ?", id)
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
+                "redesignation_designated_by_sub = 'i' WHERE id = ?",
+            id,
+        )
         val beforeEvents = db.outboxTypes(id)
 
         json().body("""{"expectedVersion":$replacementVersion.5}""")
@@ -280,7 +293,8 @@ class ProtectedAccountRedesignationIT {
             val (id, _) = seedEstablished(UUID.randomUUID())
             db.sql(
                 "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
-                    "redesignation_requested_by = 'o', redesignation_requested_on = ?, " +
+                    "redesignation_requested_by = 'o', redesignation_requested_by_sub = 'o', " +
+                    "redesignation_requested_on = ?, " +
                     "redesignation_letter_ref = 'POISON', redesignation_due_by = ?, " +
                     "redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
                     "WHERE id = ?",
@@ -422,7 +436,9 @@ class ProtectedAccountRedesignationIT {
             .extract().jsonPath().getLong("redesignation.reviewVersion")
         db.sql(
             "UPDATE protected_account_requests SET redesignation_requested_by = 'intake-race', " +
-                "redesignation_designated_by = 'officer-race' WHERE id = ?",
+                "redesignation_requested_by_sub = 'intake-race', " +
+                "redesignation_designated_by = 'officer-race', " +
+                "redesignation_designated_by_sub = 'officer-race' WHERE id = ?",
             id,
         )
         return DesignationSeed(id to oldSource, designatedAccount, version)
@@ -447,6 +463,7 @@ class ProtectedAccountRedesignationIT {
         db.sql(
             """
             UPDATE protected_account_requests SET status = 'ESTABLISHED', approved_by = 'approver-x',
+                approved_by_sub = 'approver-x',
                 opened_account_id = ?, account_id = ?, established_on = ?, debtor_enforced_account_id = ?
             WHERE id = ?
             """.trimIndent(),

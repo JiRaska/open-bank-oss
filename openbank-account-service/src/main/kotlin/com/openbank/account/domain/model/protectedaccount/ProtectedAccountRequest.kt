@@ -32,6 +32,10 @@ import java.util.UUID
  *   DISCOVERS it and must notify the courts within seven days of that discovery.
  * - **Three identities** — intake/counsel records the notice, an officer proposes the opening, a
  *   different approver approves it. No identity holds two of those roles on one request.
+ * - **Identity** — two steps are by the same person when the username OR the token `sub` matches
+ *   ([StaffActor], [subjects]). A step recorded without a `sub` cannot support an approval or a
+ *   confirmation. It can still be refused (reject, decline), and the step then taken again; the
+ *   notice and the re-designation call are re-recorded with the same facts.
  * - **No dead ends** — an approver may reject a proposal (back to READY for a new proposal).
  * - **Withdrawal is four-eyes too** — one identity records the debtor's signed withdrawal (with
  *   its document reference), a different one confirms or declines it; neither may be the
@@ -83,6 +87,8 @@ data class ProtectedAccountRequest(
     val escalation: ProtectedAccountEscalation? = null,
     /** §304c(4): the current re-designation cycle of the enforced account, if any. */
     val redesignation: Redesignation? = null,
+    /** Token `sub` of the people behind the usernames above; compared, never shown. */
+    val subjects: StaffSubjects = StaffSubjects(),
     /** Optimistic-lock version, carried through so a stale write fails instead of overwriting. */
     val version: Long = 0,
 ) {
@@ -90,18 +96,23 @@ data class ProtectedAccountRequest(
 
     val establishedLate: Boolean get() = establishedOn != null && establishedOn.isAfter(dueBy)
 
-    fun receiveCourtNotice(notice: CourtNotice, calendar: BusinessCalendar): ProtectedAccountRequest {
-        val verificationRetry = status == ProtectedAccountRequestStatus.READY &&
-            courtNotice?.verification == NoticeVerification.UNVERIFIED &&
-            notice.verification == NoticeVerification.VERIFIED &&
-            notice == courtNotice.copy(verification = NoticeVerification.VERIFIED)
-        if (verificationRetry) return copy(courtNotice = notice)
+    /** [recorder] is the person [CourtNotice.recordedBy] names. */
+    fun receiveCourtNotice(
+        notice: CourtNotice,
+        recorder: StaffActor,
+        calendar: BusinessCalendar,
+    ): ProtectedAccountRequest {
+        val recorded = subjects.copy(noticeRecorder = recorder.subject)
+        if (verificationRetry(notice, recorder) || recorderIdentified(notice)) {
+            return copy(courtNotice = notice, subjects = recorded)
+        }
         check(status == ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE) {
             "court notice already recorded for protected-account request $id"
         }
         return copy(
             status = ProtectedAccountRequestStatus.READY,
             courtNotice = notice,
+            subjects = recorded,
             operationalDueBy = operationalDueBy(dueBy, notice, calendar),
             // A COURT_NOTICE_MISSING escalation is resolved by the notice; the escalation event
             // already in the outbox remains the record that it happened.
@@ -109,28 +120,47 @@ data class ProtectedAccountRequest(
         )
     }
 
+    /** The recorder repeats the same notice after its source message became verifiable. */
+    private fun verificationRetry(notice: CourtNotice, recorder: StaffActor): Boolean =
+        status == ProtectedAccountRequestStatus.READY &&
+            courtNotice?.verification == NoticeVerification.UNVERIFIED &&
+            notice.verification == NoticeVerification.VERIFIED &&
+            notice == courtNotice.copy(verification = NoticeVerification.VERIFIED) &&
+            subjects.noticeRecorder == recorder.subject
+
+    /** The same facts recorded again because the first recorder's `sub` is unknown; never a downgrade. */
+    private fun recorderIdentified(notice: CourtNotice): Boolean = status == ProtectedAccountRequestStatus.READY &&
+        subjects.noticeRecorder == null &&
+        pendingWithdrawal == null &&
+        courtNotice?.copy(recordedBy = notice.recordedBy, verification = notice.verification) == notice &&
+        (notice.verification == NoticeVerification.VERIFIED || courtNotice?.verification == notice.verification)
+
     /** Maker: propose opening the protected account. Never the officer who recorded the notice. */
-    fun proposeOpening(by: String): ProtectedAccountRequest {
+    fun proposeOpening(by: StaffActor): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.READY) {
             "protected-account request $id cannot be proposed from $status"
         }
-        require(by.isNotBlank()) { "maker identity is required" }
         check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
-        if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the maker recorded the court notice")
-        return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedBy = by)
+        requireOther(by, listOf(noticeStep("the maker recorded the court notice")), completes = true)
+        return copy(
+            status = ProtectedAccountRequestStatus.PENDING_APPROVAL,
+            proposedBy = by.username,
+            subjects = subjects.copy(proposer = by.subject),
+        )
     }
 
     /** Checker: refuse the proposal with a reason; the request returns to READY for a new proposal. */
-    fun reject(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+    fun reject(by: StaffActor, reason: String, at: Instant): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be rejected from $status"
         }
         require(reason.isNotBlank()) { "rejection reason is required" }
-        fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
+        requireOther(by, openingSteps(), completes = false)
         return copy(
             status = ProtectedAccountRequestStatus.READY,
             proposedBy = null,
-            lastRejection = Rejection(by, reason, at),
+            subjects = subjects.copy(proposer = null),
+            lastRejection = Rejection(by.username, reason, at),
         )
     }
 
@@ -139,12 +169,16 @@ data class ProtectedAccountRequest(
      * that can have changed since the proposal: four-eyes, the court notice and — when verification
      * is required — the nonblank opaque version of its exact reviewed evidence snapshot.
      */
-    fun approveOpening(by: String, requireVerifiedNotice: Boolean, evidenceVersion: String?): ProtectedAccountRequest {
+    fun approveOpening(
+        by: StaffActor,
+        requireVerifiedNotice: Boolean,
+        evidenceVersion: String?,
+    ): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }
         check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
-        fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
+        requireOther(by, openingSteps(), completes = true)
         val notice = checkNotNull(courtNotice)
         if (requireVerifiedNotice &&
             (notice.verification != NoticeVerification.VERIFIED || evidenceVersion.isNullOrBlank())
@@ -153,10 +187,17 @@ data class ProtectedAccountRequest(
         }
         return copy(
             status = ProtectedAccountRequestStatus.OPENING,
-            approvedBy = by,
+            approvedBy = by.username,
+            subjects = subjects.copy(approver = by.subject),
             approvalEvidenceVersion = evidenceVersion?.takeIf { it.isNotBlank() },
         )
     }
+
+    /**
+     * Whether [actor] approved this opening and may resume or replay it. This GRANTS, so only the
+     * `sub` decides: a username is not enough.
+     */
+    fun approvedBy(actor: StaffActor): Boolean = subjects.approver == actor.subject
 
     /** Persist the account the opening use case returned, before completing. */
     fun recordOpenedAccount(accountId: UUID): ProtectedAccountRequest {
@@ -193,37 +234,50 @@ data class ProtectedAccountRequest(
      * Record the debtor's signed withdrawal. Not by the proposer or the notice recorder — the
      * people with a stake in the request's outcome cannot also end it.
      */
-    fun requestWithdrawal(by: String, reason: String, documentReference: String, at: Instant): ProtectedAccountRequest {
+    fun requestWithdrawal(
+        by: StaffActor,
+        reason: String,
+        documentReference: String,
+        at: Instant,
+    ): ProtectedAccountRequest {
         check(status in WITHDRAWABLE) { "protected-account request $id cannot be withdrawn from $status" }
         check(pendingWithdrawal == null) { "protected-account request $id already has a pending withdrawal" }
         require(reason.isNotBlank()) { "withdrawal reason is required" }
         require(documentReference.isNotBlank()) { "the debtor's signed withdrawal document reference is required" }
-        withdrawalConflict(by)?.let { throw SameMakerCheckerException(id, it) }
-        return copy(pendingWithdrawal = WithdrawalRequest(by, reason, documentReference, at))
+        requireOther(by, withdrawalSteps(), completes = true)
+        return copy(
+            pendingWithdrawal = WithdrawalRequest(by.username, reason, documentReference, at),
+            subjects = subjects.copy(withdrawalRequester = by.subject),
+        )
     }
 
     /** A second identity confirms the withdrawal; the request ends. */
-    fun confirmWithdrawal(by: String, at: Instant): ProtectedAccountRequest {
+    fun confirmWithdrawal(by: StaffActor, at: Instant): ProtectedAccountRequest {
         val pending = checkNotNull(pendingWithdrawal) { "protected-account request $id has no pending withdrawal" }
         check(status in WITHDRAWABLE) { "protected-account request $id cannot be withdrawn from $status" }
-        confirmerConflict(by, pending)?.let { throw SameMakerCheckerException(id, it) }
+        requireOther(by, withdrawalSteps(pending), completes = true)
         return copy(
             status = ProtectedAccountRequestStatus.WITHDRAWN,
             pendingWithdrawal = null,
-            withdrawal = Withdrawal(pending.by, by, pending.reason, pending.documentReference, at),
+            withdrawal = Withdrawal(pending.by, by.username, pending.reason, pending.documentReference, at),
+            subjects = subjects.copy(withdrawalConfirmer = by.subject),
         )
     }
 
     /** A second identity declines the withdrawal (e.g. the signed document does not check out). */
-    fun declineWithdrawal(by: String): ProtectedAccountRequest {
+    fun declineWithdrawal(by: StaffActor): ProtectedAccountRequest {
         val pending = checkNotNull(pendingWithdrawal) { "protected-account request $id has no pending withdrawal" }
-        confirmerConflict(by, pending)?.let { throw SameMakerCheckerException(id, it) }
-        return copy(pendingWithdrawal = null)
+        requireOther(by, withdrawalSteps(pending), completes = false)
+        return copy(pendingWithdrawal = null, subjects = subjects.copy(withdrawalRequester = null))
     }
 
-    /** §304c(4) maker step 1: record the bank's call on the debtor to designate a new enforced account. */
+    /**
+     * §304c(4) maker step 1: record the bank's call on the debtor to designate a new enforced
+     * account. Repeating an open call whose caller's `sub` was never recorded only names the
+     * caller; the letter, its date and the frozen deadline stay.
+     */
     fun requestRedesignation(
-        by: String,
+        by: StaffActor,
         letterReference: String,
         requestedOn: LocalDate,
         deadline: RedesignationDeadline,
@@ -232,11 +286,22 @@ data class ProtectedAccountRequest(
         check(status == ProtectedAccountRequestStatus.ESTABLISHED) {
             "protected-account request $id cannot start a re-designation from $status"
         }
+        val called = subjects.copy(
+            redesignationRequester = by.subject,
+            designationRecorder = null,
+            redesignationConfirmer = null,
+        )
+        val unnamed = redesignation?.takeIf {
+            it.status == RedesignationStatus.REQUESTED && subjects.redesignationRequester == null &&
+                it.letterReference == letterReference && it.requestedOn == requestedOn
+        }
+        if (unnamed != null) return copy(redesignation = unnamed.copy(requestedBy = by.username), subjects = called)
         check(redesignation?.open != true) { "protected-account request $id already has an open re-designation" }
         return copy(
+            subjects = called,
             redesignation = Redesignation(
                 status = RedesignationStatus.REQUESTED,
-                requestedBy = by,
+                requestedBy = by.username,
                 requestedOn = requestedOn,
                 letterReference = letterReference,
                 dueBy = deadline.dueBy,
@@ -253,7 +318,7 @@ data class ProtectedAccountRequest(
      */
     fun recordDesignation(
         accountId: UUID,
-        by: String,
+        by: StaffActor,
         documentReference: String,
         at: Instant,
     ): ProtectedAccountRequest {
@@ -263,39 +328,42 @@ data class ProtectedAccountRequest(
         return copy(
             redesignation = cycle.copy(
                 status = RedesignationStatus.DESIGNATED,
-                designation = Designation(accountId, by, documentReference, at),
+                designation = Designation(accountId, by.username, documentReference, at),
             ),
+            subjects = subjects.copy(designationRecorder = by.subject),
         )
     }
 
     /** Checker: confirm the designation; the enforced account switches. Never the caller or the recorder. */
-    fun confirmRedesignation(by: String, on: LocalDate, at: Instant): ProtectedAccountRequest {
+    fun confirmRedesignation(by: StaffActor, on: LocalDate, at: Instant): ProtectedAccountRequest {
         val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
         val designation = checkNotNull(cycle.designation)
-        redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
+        requireOther(by, redesignationSteps(cycle), completes = true)
         return copy(
+            subjects = subjects.copy(redesignationConfirmer = by.subject),
             enforcedAccountId = designation.accountId,
             redesignation = cycle.copy(
                 status = RedesignationStatus.COMPLETED,
                 designation = null,
-                completion = RedesignationCompletion(designation, by, enforcedAccountId, on, at),
+                completion = RedesignationCompletion(designation, by.username, enforcedAccountId, on, at),
             ),
         )
     }
 
     /** Checker: reject the recorded designation; the cycle returns to REQUESTED, deadline unchanged. */
-    fun rejectDesignation(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+    fun rejectDesignation(by: StaffActor, reason: String, at: Instant): ProtectedAccountRequest {
         val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
         require(reason.isNotBlank()) { "rejection reason is required" }
         require(reason.codePointCount(0, reason.length) <= MAX_REDESIGNATION_REJECTION_REASON) {
             "rejection reason exceeds $MAX_REDESIGNATION_REJECTION_REASON characters"
         }
-        redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
+        requireOther(by, redesignationSteps(cycle), completes = false)
         return copy(
+            subjects = subjects.copy(designationRecorder = null),
             redesignation = cycle.copy(
                 status = RedesignationStatus.REQUESTED,
                 designation = null,
-                lastRejection = Rejection(by, reason, at),
+                lastRejection = Rejection(by.username, reason, at),
             ),
         )
     }
@@ -356,9 +424,8 @@ data class ProtectedAccountRequest(
             courtNotice: CourtNotice?,
             calendar: BusinessCalendar,
             at: Instant,
-            requestedBy: String,
+            requestedBy: StaffActor,
         ): ProtectedAccountRequest {
-            require(requestedBy.isNotBlank()) { "requesting staff identity is required" }
             val due = dueBy(form.requestedOn, calendar)
             return ProtectedAccountRequest(
                 id = id,
@@ -376,7 +443,9 @@ data class ProtectedAccountRequest(
                 },
                 courtNotice = courtNotice,
                 createdAt = at,
-                requestedBy = requestedBy,
+                requestedBy = requestedBy.username,
+                // Whoever files the request together with the notice is the notice's recorder.
+                subjects = StaffSubjects(noticeRecorder = courtNotice?.let { requestedBy.subject }),
             )
         }
 
@@ -387,26 +456,43 @@ data class ProtectedAccountRequest(
     }
 }
 
-private fun ProtectedAccountRequest.confirmerConflict(by: String, pending: WithdrawalRequest): String? =
-    if (by == pending.by) "the confirmer recorded the withdrawal" else withdrawalConflict(by)
-
-private fun ProtectedAccountRequest.withdrawalConflict(by: String): String? = when (by) {
-    proposedBy -> "the proposer cannot withdraw the request"
-    courtNotice?.recordedBy -> "the court-notice recorder cannot withdraw the request"
-    else -> null
+/**
+ * Refuses [actor] when they took one of [steps]. When the action [completes] a two-person rule it
+ * also refuses a step whose `sub` is unknown; refusing or declining stays possible on such a step.
+ */
+private fun ProtectedAccountRequest.requireOther(actor: StaffActor, steps: List<EarlierStep>, completes: Boolean) {
+    steps.firstOrNull { it.takenBy(actor) }?.let { throw SameMakerCheckerException(id, it.why) }
+    if (completes && steps.any { it.unidentified }) {
+        throw SameMakerCheckerException(id, "an earlier step was recorded without a token subject")
+    }
 }
 
-private fun redesignationConflict(by: String, cycle: Redesignation): String? = when (by) {
-    cycle.designation?.by -> "the confirmer recorded the designation"
-    cycle.requestedBy -> "the confirmer issued the re-designation call"
-    else -> null
-}
+private fun ProtectedAccountRequest.noticeStep(why: String) =
+    EarlierStep(courtNotice?.recordedBy, subjects.noticeRecorder, why)
 
-private fun ProtectedAccountRequest.fourEyesViolation(by: String): String? = when (by) {
-    proposedBy -> "the approver proposed the opening"
-    courtNotice?.recordedBy -> "the approver recorded the court notice"
-    else -> null
-}
+private fun ProtectedAccountRequest.openingSteps() = listOf(
+    EarlierStep(proposedBy, subjects.proposer, "the approver proposed the opening"),
+    noticeStep("the approver recorded the court notice"),
+)
+
+private fun ProtectedAccountRequest.withdrawalSteps(pending: WithdrawalRequest? = null) = listOf(
+    EarlierStep(pending?.by, subjects.withdrawalRequester, "the confirmer recorded the withdrawal"),
+    EarlierStep(proposedBy, subjects.proposer, "the proposer cannot withdraw the request"),
+    noticeStep("the court-notice recorder cannot withdraw the request"),
+)
+
+private fun ProtectedAccountRequest.redesignationSteps(cycle: Redesignation) = listOf(
+    EarlierStep(
+        cycle.designation?.by,
+        subjects.designationRecorder,
+        "the confirmer recorded the designation",
+    ),
+    EarlierStep(
+        cycle.requestedBy,
+        subjects.redesignationRequester,
+        "the confirmer issued the re-designation call",
+    ),
+)
 
 enum class ProtectedAccountRequestStatus {
     AWAITING_COURT_NOTICE,

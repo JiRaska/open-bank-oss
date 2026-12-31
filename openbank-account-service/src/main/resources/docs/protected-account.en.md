@@ -58,6 +58,25 @@ overdraft. An approval interrupted after the account was opened resumes on that 
 original pin without asking the catalog again. Until the CZ jurisdiction pack leaves `design` and a
 checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
 
+## How two people are told apart
+
+Every step stores the username, which the API and events show, and the token `sub`, which stays the
+same when an account is renamed and is never shown. Two steps are by the same person when **either**
+matches: a renamed account is still recognised, and someone who received a former username is
+refused as well. A token without a `sub` cannot change a request (403).
+
+A step recorded before migration V49 has no `sub`. A decision that rests on it is refused with 403
+`FOUR_EYES_SAME_IDENTITY` until the step is taken again:
+
+| Stored without a `sub` | Way on |
+|---|---|
+| Proposal | An approver rejects it; an officer proposes again. |
+| Court notice | In READY, intake or counsel records the same notice again; every fact must be equal. |
+| Withdrawal | An approver declines it; it is recorded again. |
+| Designation | An approver rejects it; it is recorded again. |
+| Re-designation call | In REQUESTED, an officer sends the same letter reference and date again; the deadline stays. |
+| Approval of an interrupted opening | None: let every request in `OPENING` finish before the rollout of V49. |
+
 ## Re-designation of the enforced account (§304c(4))
 
 Once a protected account is ESTABLISHED, the bank may call on the debtor to designate a new

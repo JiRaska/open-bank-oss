@@ -1711,3 +1711,20 @@ than the answers themselves; standing that could not be established is counted a
 `false`. The counts are operational data for internal dashboards. **D:** a metric that fails is logged and
 the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
 network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.
+
+## 2026-12-31 — Protected-account steps compare the token subject (#18908)
+
+**S/E:** the protected-account rules that need different people (notice recorder, proposer, approver;
+withdrawal requester and confirmer; re-designation caller, recorder and confirmer) compare the verified
+token `sub` as well as the username. Either match means the same person, so a username change does not make
+one person two, and the next holder of a former username is refused too. Resuming an interrupted opening
+grants, so there only the `sub` counts. A token without a `sub` changes nothing (403).
+**T:** V49 stores the `sub` next to each username; its CHECKs refuse equal subjects on both sides, and a
+trigger clears a `sub` when only the username beside it changed (an older replica during the rollout).
+**R:** a step recorded before V49 has no `sub` and is not backfilled. A decision that rests on it is refused;
+rejecting, declining or recording the same facts again leads on. Requests in `OPENING` finish before the
+rollout, because their approver could not be recognised afterwards. **I:** the `sub` is in no API response,
+event or log. Refusals keep their codes; no new endpoint, role or network edge.
+**Residual:** two staff accounts of one human have two subjects and count as two people; issuing one account
+per person stays an identity-administration control. Evidence: `ProtectedAccountRequestTest`,
+`ProtectedAccountRedesignationTest`, `ProtectedAccountApiIT`.
