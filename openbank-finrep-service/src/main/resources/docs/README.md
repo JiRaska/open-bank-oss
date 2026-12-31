@@ -78,7 +78,7 @@ The amounts come from `GET /api/v1/lending/reporting/exposure-quality` for the r
 | `OPENBANK_FINREP_LENDING_ENABLED` | `false` | While off, both templates render with no cells and the data gap `EXPOSURE_QUALITY_UNAVAILABLE`. |
 | `LENDING_SERVICE_URL` | `http://localhost:8126` | Deployed environments use lending's mTLS listener with the finrep client certificate. |
 
-Switch the read on only after the running lending image serves the route. With the read on, a failed or incomplete lending answer fails the request and is counted with the reason `LENDING_UNAVAILABLE`; a failed call or a missing required field never produces figures.
+Switch the read on only after the running lending image serves the route. With the read on, a failed call or a missing required field never produces figures. The request fails as described under [Failed reads](#failed-reads) and is counted with the reason `LENDING_UNAVAILABLE`.
 
 The outstanding principal is compared with GL 1200 and the expected credit loss with GL 1400. A difference is reported as `LOAN_BOOK_NOT_TIED_TO_LEDGER` or `LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER` with both amounts.
 
@@ -86,6 +86,16 @@ Both templates always carry data gaps, so the preflight blocks their packaging:
 
 - **Always:** counterparty sector. F18.00 also lacks credit impairment at origination, and F19.00 lacks refinancing.
 - **When the data shows it:** an incomplete provisioning cycle, loans without an assessment, a demonstration risk model, a performing loan more than 90 days past due, foreign-currency loans or security, a reschedule without a recorded measure, an unknown status before forbearance, a forborne loan whose exit from forbearance cannot be judged, accrued interest, and treasury exposures.
+
+## Failed reads
+
+Finrep reads figures from ledger, lending and the risk engine. A fault there is never reported as an error of the caller, and no figures are returned:
+
+| Status | Code | Meaning |
+|---|---|---|
+| 409 | `LEDGER_PERIOD_NOT_ATTESTED` | The month is not closed with attested ledger evidence. This is a state of the period, not an outage. |
+| 502 | `LEDGER_ANSWER_UNUSABLE`, `LENDING_ANSWER_UNUSABLE`, `RISK_ENGINE_ANSWER_UNUSABLE` | The service refused or failed the read, or its answer lacks or contradicts a required fact. The finrep log names the reason. |
+| 503 | `LEDGER_READ_UNAVAILABLE`, `LENDING_READ_UNAVAILABLE`, `RISK_ENGINE_READ_UNAVAILABLE` | The service gave no answer. The same request may succeed later. |
 
 ## COREP liquidity coverage previews
 
