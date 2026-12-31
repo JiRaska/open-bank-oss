@@ -128,12 +128,14 @@ data class ProtectedAccountRequest(
             notice == courtNotice.copy(verification = NoticeVerification.VERIFIED) &&
             subjects.noticeRecorder == recorder.subject
 
-    /** The same facts recorded again because the first recorder's `sub` is unknown; never a downgrade. */
+    /**
+     * The same facts recorded again because the first recorder's `sub` is unknown. The verification is the
+     * current one, also when it is worse: approval requires a verified notice and checks it again.
+     */
     private fun recorderIdentified(notice: CourtNotice): Boolean = status == ProtectedAccountRequestStatus.READY &&
         subjects.noticeRecorder == null &&
         pendingWithdrawal == null &&
-        courtNotice?.copy(recordedBy = notice.recordedBy, verification = notice.verification) == notice &&
-        (notice.verification == NoticeVerification.VERIFIED || courtNotice?.verification == notice.verification)
+        courtNotice?.copy(recordedBy = notice.recordedBy, verification = notice.verification) == notice
 
     /** Maker: propose opening the protected account. Never the officer who recorded the notice. */
     fun proposeOpening(by: StaffActor): ProtectedAccountRequest {

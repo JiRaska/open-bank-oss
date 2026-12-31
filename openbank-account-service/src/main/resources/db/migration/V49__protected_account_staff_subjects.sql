@@ -8,8 +8,9 @@
 -- withdrawal or reject the designation, then take the step again; record the same court notice, or the
 -- same re-designation call, again.
 --
--- Before the rollout let every request in status OPENING finish: only its approver may resume it, and
--- an approver recorded without a `sub` cannot be recognised.
+-- Before the rollout, and before rolling forward again after a rollback, stop new approvals and let
+-- every request in status OPENING finish: only its approver may resume it, and an approver recorded
+-- without a `sub` cannot be recognised. Steps: docs/runbooks/protected-account-rollout-rollback.md.
 --   SELECT id FROM protected_account_requests WHERE status = 'OPENING';
 --
 -- Rollback: additive only. Return to the earlier image with
@@ -44,6 +45,8 @@ ALTER TABLE protected_account_requests
 
 -- An older replica changes a username and leaves the `sub` of the previous person beside it. A `sub`
 -- that did not change together with its username is cleared, so it never describes someone else.
+-- The trigger cannot tell this from one renamed person who starts the next re-designation cycle. That
+-- `sub` is cleared too, the confirmation is refused, and repeating the same call stores it.
 CREATE FUNCTION protected_account_staff_subjects() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.court_notice_recorded_by IS DISTINCT FROM OLD.court_notice_recorded_by AND NEW.court_notice_recorded_by_sub IS NOT DISTINCT FROM OLD.court_notice_recorded_by_sub THEN

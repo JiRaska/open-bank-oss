@@ -80,6 +80,35 @@ class ProtectedAccountRedesignationIT {
             Claim(key = "sub", value = "legal-rd"),
         ],
     )
+    fun `a call stored without its caller's subject is repeated, and the deadline stays`() {
+        val (id, _) = seedEstablished(UUID.randomUUID())
+        fun stored(column: String) = db.query("SELECT $column FROM protected_account_requests WHERE id = ?", id)
+        fun call(letter: String) = json().body(mapOf("letterReference" to letter, "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then()
+        call("LTR-1").statusCode(200)
+        // The username alone changes, as an older replica (or a rename between two cycles) leaves it.
+        db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'legal-former' WHERE id = ?", id)
+        assertThat(stored("redesignation_requested_by_sub")).isNull()
+        val due = stored("redesignation_due_by")
+
+        call("LTR-2").statusCode(422)
+        call("LTR-1").statusCode(200)
+
+        assertThat(stored("redesignation_requested_by_sub")).isEqualTo("legal-rd")
+        assertThat(stored("redesignation_requested_by")).isEqualTo("legal-rd")
+        assertThat(stored("redesignation_due_by")).isEqualTo(due)
+        call("LTR-1").statusCode(422)
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd"),
+            Claim(key = "sub", value = "legal-rd"),
+        ],
+    )
     fun `call, designate, confirm by a different identity switches the enforced account`() {
         val party = UUID.randomUUID()
         val (id, oldSource) = seedEstablished(party)

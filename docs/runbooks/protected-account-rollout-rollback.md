@@ -30,6 +30,18 @@ Before enabling traffic:
 5. Deploy account with `LEGAL_PROCESS_SERVICE_URL`, named M2M secret, TLS material and product UUID.
    Then deploy admin-ui. Attest a synthetic receipt as a person and verify it from account M2M.
 
+## Rolling out account V49 (token subjects)
+
+From V49 only the approver recognised by the token `sub` can resume an interrupted opening. A replica
+on the earlier version stores no `sub`, so an opening it approves cannot be resumed afterwards. Use this
+order for the first rollout, and again before rolling forward after a rollback:
+
+1. Set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` in a rollout of its own with the current image.
+2. Stop new approvals by removing account's protected-product configuration.
+3. Wait until `SELECT id FROM protected_account_requests WHERE status = 'OPENING'` returns no row.
+4. Roll out the image with V49 and wait until no earlier replica is running.
+5. Repeat the query, then restore the product configuration.
+
 ## Rollback by state
 
 Stop new approvals first by removing account's protected-product configuration. Do not disable
@@ -37,7 +49,7 @@ verified-notice enforcement. Keep legal evidence, accounts, migrations and outbo
 
 - `PENDING_APPROVAL`: no account exists. Withdraw through the normal two-person path or leave the
   request held while the old account/legal-process versions are restored.
-- `OPENING` without `openedAccountId`: repeat resume only after legal-process and the evidence are
+- `OPENING` without `openedAccountId`: the approver repeats resume only after legal-process and the evidence are
   healthy. The fingerprinted idempotent opening prevents deliberate duplicate creation.
 - `OPENING` with `openedAccountId`: resume uses only the stored account after an exact evidence
   version match. Do not open another account or delete the recorded account automatically.

@@ -739,8 +739,26 @@ class ProtectedAccountApiIT {
         }
 
         // What an older replica writes: the username alone.
-        db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-next' WHERE id = ?", id)
-        assertThat(db.query("SELECT proposed_by_sub FROM protected_account_requests WHERE id = ?", id)).isNull()
+        val withdrawing = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "intake-w")
+        listOf(
+            "court_notice_recorded_by",
+            "proposed_by",
+            "approved_by",
+            "withdrawal_requested_by",
+            "withdrawal_confirmed_by",
+            "redesignation_confirmed_by",
+        ).forEach { step ->
+            fun sub() = db.query("SELECT ${step}_sub FROM protected_account_requests WHERE id = ?", withdrawing)
+            db.sql(
+                "UPDATE protected_account_requests SET $step = ?, ${step}_sub = ? WHERE id = ?",
+                "a-$step",
+                "s-$step",
+                withdrawing,
+            )
+            assertThat(sub()).describedAs(step).isEqualTo("s-$step")
+            db.sql("UPDATE protected_account_requests SET $step = ? WHERE id = ?", "b-$step", withdrawing)
+            assertThat(sub()).describedAs(step).isNull()
+        }
     }
 
     @Test

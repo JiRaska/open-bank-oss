@@ -313,6 +313,9 @@ class ProtectedAccountRequestTest {
         val legacy = pending().run { copy(subjects = subjects.copy(proposer = null)) }
         assertThatThrownBy { legacy.approveOpening(by("approver-b"), true, evidenceVersion) }
             .isInstanceOf(SameMakerCheckerException::class.java)
+        val unnamedNotice = pending().run { copy(subjects = subjects.copy(noticeRecorder = null)) }
+        assertThatThrownBy { unnamedNotice.approveOpening(by("approver-b"), true, evidenceVersion) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
         assertThatThrownBy { legacy.requestWithdrawal(by("intake-z"), "r", "d", at) }
             .isInstanceOf(SameMakerCheckerException::class.java)
         val again = legacy.reject(by("approver-b"), "propose again", at).proposeOpening(by("officer-a"))
@@ -330,16 +333,26 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
-    fun `a notice without its recorder's subject is recorded again with the same facts, never downgraded`() {
+    fun `a notice without its recorder's subject is recorded again with the same facts and the current verification`() {
         val legacy = open("2026-11-30", notice()).run { copy(subjects = subjects.copy(noticeRecorder = null)) }
         assertThatThrownBy { legacy.proposeOpening(by("officer-a")) }
             .isInstanceOf(SameMakerCheckerException::class.java)
         val second = notice().copy(recordedBy = "intake-d")
-        listOf(second.copy(reference = "other"), second.copy(verification = NoticeVerification.UNVERIFIED))
-            .forEach { changed ->
-                assertThatThrownBy { legacy.receiveCourtNotice(changed, by("intake-d"), cz) }
-                    .isInstanceOf(IllegalStateException::class.java)
-            }
+        assertThatThrownBy { legacy.receiveCourtNotice(second.copy(reference = "other"), by("intake-d"), cz) }
+            .isInstanceOf(IllegalStateException::class.java)
+        val withdrawing = legacy.copy(pendingWithdrawal = WithdrawalRequest("intake-z", "r", "d", at))
+        assertThatThrownBy { withdrawing.receiveCourtNotice(second, by("intake-d"), cz) }
+            .isInstanceOf(IllegalStateException::class.java)
+        // Evidence that no longer verifies: withdrawal is open again, approval is not.
+        val unverified = legacy.receiveCourtNotice(
+            second.copy(verification = NoticeVerification.UNVERIFIED),
+            by("intake-d"),
+            cz,
+        )
+        assertThat(unverified.requestWithdrawal(by("intake-z"), "r", "d", at).pendingWithdrawal).isNotNull()
+        assertThatThrownBy {
+            unverified.proposeOpening(by("officer-a")).approveOpening(by("approver-b"), true, evidenceVersion)
+        }.isInstanceOf(CourtNoticeUnverifiedException::class.java)
         val named = legacy.receiveCourtNotice(second, by("intake-d"), cz)
         assertThat(named.courtNotice?.recordedBy).isEqualTo("intake-d")
         assertThat(named.operationalDueBy).isEqualTo(legacy.operationalDueBy)
