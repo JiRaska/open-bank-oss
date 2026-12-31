@@ -5,7 +5,8 @@
 
 An elevated admin holds a legal role for a limited time. `rules.yaml: admin_elevation` decides what
 that role may then reach, in three lists: read_actions (READ and WRITE elevations), write_actions
-(WRITE only) and excluded_actions (never). This gate fails when a service that accepts elevations
+(WRITE only) and excluded_actions (never). restricted.read_actions re-opens single excluded reads
+for the separately approved restricted scope (D7). This gate fails when a service that accepts elevations
 serves an action to an elevatable role and the action is in none of them, so each new action gets a
 decision in the change that adds it. rest.rego refuses the same gap at run time.
 
@@ -23,11 +24,13 @@ WHAT COUNTS AS CALLABLE
 
 FINDINGS: an unclassified action; an action in two lists; a listed action no endpoint serves; an
 invalid name (it would void the whole block at run time); a READ action served by anything but GET;
-a WRITE action served only by GET; a lifecycle action in a list; and any endpoint without @Authorize,
-whatever its roles: OPA never sees such a request, so no list applies to it. NO_POLICY holds the few
-exceptions: each covers exactly one read, names no elevatable role, and fails once the endpoint's
-access is no longer the one written down. Endpoints inherited from an interface in the shared
-libraries count as the service's own.
+a WRITE action served only by GET; a lifecycle action in a list; a restricted entry that is not
+excluded, is not named `.read` or is served by anything but GET or HEAD (the scope could then change
+or erase data); any other list under `restricted`; and any endpoint without @Authorize, whatever its
+roles: OPA never sees such a request, so no list applies to it. NO_POLICY holds the few exceptions:
+each covers exactly one read, names no elevatable role, and fails once the endpoint's access is no
+longer the one written down. Endpoints inherited from an interface in the shared libraries count as
+the service's own.
 
 Anything the reader cannot parse is a finding too: an action that is not a string literal, a role
 that does not resolve to one constant, an annotation bound to no function, an annotation list
@@ -87,6 +90,8 @@ NO_POLICY = {
 LIBS = "openbank-libs*/src/main"
 VERBS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
 SAFE = {"GET", "HEAD", "OPTIONS"}
+# What may serve an action the restricted scope re-opens.
+RESTRICTED_VERBS = {"GET", "HEAD"}
 # The only annotations a resource function without a HTTP method may carry; another may be a method.
 INERT = {"Suppress", "Inject", "PostConstruct", "PreDestroy"}
 
@@ -468,6 +473,30 @@ def policy_grants(root: Path, module: str, rules: dict, actions: set[str], roles
     return out
 
 
+def restricted_reads(block: dict, listed: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+    """The excluded actions the restricted scope re-opens, and what is wrong with that list."""
+    at, findings = f"{RULES}: admin_elevation.restricted", []
+    scope = block.get("restricted")
+    if not isinstance(scope, dict):
+        return [], [f"{at} is missing"]
+    if extra := sorted(str(k) for k in set(scope) - {"ttl_minutes", "read_actions"}):
+        findings.append(f"{at}: unknown key {', '.join(extra)}; the scope has one list, for reads")
+    values = scope.get("read_actions")
+    if not isinstance(values, list) or not values:
+        return [], [*findings, f"{at}.read_actions is not a filled list"]
+    for v in values:
+        if not isinstance(v, str) or not re.fullmatch(NAME, v):
+            findings.append(f"{at}.read_actions: invalid action name {v!r}; it would void the list")
+            continue
+        if not v.endswith(".read"):
+            findings.append(f"{v}: the restricted scope may re-open only an action named `.read`")
+        if listed.get(v) != ["excluded_actions"]:
+            findings.append(f"{v}: in restricted.read_actions, but not only in excluded_actions")
+        if values.count(v) > 1:
+            findings.append(f"{v}: listed more than once in restricted.read_actions")
+    return sorted({v for v in values if isinstance(v, str)}), findings
+
+
 def named_in_policy(root: Path, module: str, rules: dict) -> set[str]:
     """Every action name written in the module's policies or in the role matrix."""
     text = "".join(p.read_text() for p in (root / REST, extension(root, module)))
@@ -508,6 +537,8 @@ def check(root: Path, use_opa: bool = False, notices: list[str] | None = None) -
             findings.append(f"{action}: listed more than once ({', '.join(keys)})")
         if action in lifecycle:
             findings.append(f"{action}: a lifecycle action is always reachable and must not be listed")
+    restricted, found = restricted_reads(block, listed)
+    findings += found
 
     modules = services(root)
     declared = {Path(p).name.removesuffix(".yaml") for p in block.get("sandbox_manifests") or []}
@@ -571,6 +602,12 @@ def check(root: Path, use_opa: bool = False, notices: list[str] | None = None) -
     for path, name in sorted(NO_POLICY):
         if (n := excused.count((path, name))) != 1:
             findings.append(f"{path} {name}: in NO_POLICY for one endpoint without @Authorize, but {n} exist")
+    for action in restricted:
+        verbs = {e.verb for e in served.get(action, [])}
+        if not verbs:
+            findings.append(f"{action}: listed in restricted.read_actions, but no endpoint serves it")
+        elif wrong := sorted(verbs - RESTRICTED_VERBS):
+            findings.append(f"{action}: the restricted scope may re-open reads only, but {', '.join(wrong)} serves it")
     for action, keys in sorted(listed.items()):
         verbs = {e.verb for e in served.get(action, [])}
         if not verbs:
@@ -722,6 +759,29 @@ def self_test(root: Path) -> int:
             ("lifecycle listed", {RULES: ("  write_actions:\n", "  write_actions:\n    - legal.admin-elevation.end\n")}, "must not be listed"),
             ("list missing", {RULES: ("  write_actions:\n", "  other_actions:\n")}, "write_actions is not a filled list"),
             ("manifest missing", {RULES: ("    - openbank-infra/gitops/components/balances/balance-service.yaml\n", "")}, "differ from"),
+            ("restricted re-opens an erasure", {RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.reply.withdraw\n"), ("    - legal.reply.withdraw\n    - legal.reply.requeue", "    - legal.reply.requeue"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.reply.withdraw\n")]}, "only an action named `.read`"),
+            ("restricted re-opens the real erasure", {
+                RULES: [("    read_actions:\n", "    read_actions:\n      - account.protected.client-document-erase\n")],
+            }, "account.protected.client-document-erase: the restricted scope may re-open only an action named `.read`"),
+            ("restricted erasure named as a read", {
+                "new": resource('@Authorize(action = "legal.made-up.read")')["new"].replace("@GET", "@DELETE"), RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.made-up.read\n"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.made-up.read\n")]}, "re-open reads only, but DELETE serves it"),
+            ("restricted read served by OPTIONS", {
+                "new": resource('@Authorize(action = "legal.made-up.read")')["new"].replace("@GET", "@OPTIONS"), RULES: [
+                ("  excluded_actions:\n", "  excluded_actions:\n    - legal.made-up.read\n"),
+                ("    read_actions:\n", "    read_actions:\n      - legal.made-up.read\n")]}, "re-open reads only, but OPTIONS serves it"),
+            ("restricted entry twice", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.court-notification.unmatched.read\n")]},
+             "listed more than once in restricted.read_actions"),
+            ("restricted entry not a string", {RULES: [("    read_actions:\n", "    read_actions:\n      - 7\n")]}, "invalid action name 7; it would void the list"),
+            ("restricted keys not strings", {RULES: [("    read_actions:\n", "    7: x\n    other: x\n    read_actions:\n")]}, "unknown key 7, other"),
+            ("restricted entry not excluded", {RULES: [("    read_actions:\n", "    read_actions:\n      - account.protected.read\n")]}, "not only in excluded_actions"),
+            ("restricted entry stale", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.gone.read\n")]}, "restricted.read_actions, but no endpoint"),
+            ("restricted entry invalid", {RULES: [("    read_actions:\n", "    read_actions:\n      - legal.Gone.read\n")]}, "it would void the list"),
+            ("restricted write list", {RULES: [("    read_actions:\n", "    write_actions:\n      - legal.reply.withdraw\n    read_actions:\n")]}, "unknown key write_actions"),
+            ("restricted list missing", {RULES: [("    read_actions:\n", "    other:\n")]}, "restricted.read_actions is not a filled list"),
             ("policy pattern changed", {REST: ("a-zA-Z0-9-]*(", "a-z0-9-]*(")}, "differs from the pattern"),
         ]
         if use_opa:
@@ -750,11 +810,15 @@ def self_test(root: Path) -> int:
                     rel, text = change[0], (base / change[0]).read_text() + change[1]
                 else:
                     text = (base / rel).read_text()
-                    if text.count(change[0]) < 1:
+                    steps = change if isinstance(change, list) else [change]
+                    missing = False
+                    for old, new in steps:
+                        missing |= old not in text
+                        text = text.replace(old, new, 1)
+                    if missing:
                         print(f"FAIL {name}: the text to change is not in {rel}")
                         bad += 1
                         continue
-                    text = text.replace(change[0], change[1], 1)
                 undo.setdefault(rel, (base / rel).read_text() if (base / rel).exists() else None)
                 (base / rel).write_text(text)
             notices: list[str] = []

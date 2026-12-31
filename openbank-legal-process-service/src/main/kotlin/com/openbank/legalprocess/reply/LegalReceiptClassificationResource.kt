@@ -27,7 +27,7 @@ internal class LegalReceiptClassificationResource(private val store: PostgresRep
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.receipt.classify", resource = "#id")
     fun classify(@PathParam("id") id: UUID, request: ClassificationRequest?): Response = http.handle {
-        val actor = http.actor(RECEIPT_CLASSIFY)
+        val actor = http.actor(RECEIPT_CLASSIFY, write = true)
         val restricted = request?.restricted ?: throw BadRequestException()
         val bases = request.allowedBases?.toSet() ?: throw BadRequestException()
         val classification = store.classify(id, actor, restricted, bases, request.reason.orEmpty())

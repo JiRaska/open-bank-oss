@@ -5,8 +5,10 @@
 'use client'
 
 // One invoice: where it is, the single next step and who does it, the money, the bookings, the history.
-import { use, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Suspense, use, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { invoiceScope, scopedQuery } from '@/components/factoring/invoiceScope'
 import { ArrowLeft, Check, CircleDashed, CircleDot, HandCoins, TriangleAlert } from 'lucide-react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { factoringUrl, useCommand, type CommandResult } from '@/components/factoring/api'
@@ -17,7 +19,7 @@ import {
 import css from '@/components/factoring/factoring.module.css'
 import { MatchDrawer } from '@/components/factoring/MatchDrawer'
 import {
-  accountingLabel, accountingState, amountCents, badge, blockingAccounting, eventFacts, eventLabel, failureText, isSystemActor, nextStep,
+  accountingLabel, accountingState, isView, amountCents, badge, blockingAccounting, eventFacts, eventLabel, failureText, isSystemActor, nextStep,
   parseAmount, refusalText, steps, type Action, type Limits,
 } from '@/components/factoring/model'
 import { FactoringUnavailable, NoticeCard, useFactoringFormat, type Notice } from '@/components/factoring/shared'
@@ -35,6 +37,20 @@ const MAX_REFRESHES = 60
 export default function FactoringInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   return <AuthGuard permission="factoring:view"><Invoice key={id} id={id} /></AuthGuard>
+}
+
+function InvoiceBackLink() {
+  const { t } = useLanguage()
+  const params = useSearchParams()
+  const scope = params && invoiceScope(params)
+  if (scope === 'invalid') return null
+  const view = params?.get('view') ?? null
+  const query = scope ? scopedQuery(scope, isView(view) ? view : 'all', params?.get('search') ?? '') : ''
+  return (
+    <Link href={`/factoring${query}`} prefetch={false} className="btn btn-secondary btn-sm">
+      <ArrowLeft size={14} aria-hidden="true" /> {t('Zpět na faktoring', 'Back to factoring')}
+    </Link>
+  )
 }
 
 type Loaded = { invoice: Receivable; operations: Accounting[] | null; events: FactoringEvent[] | null }
@@ -114,7 +130,7 @@ function Invoice({ id }: { id: string }) {
   useEffect(() => (running ? () => setNotice(null) : undefined), [running])
   const refreshNow = () => { setRefreshes(0); void load() }
 
-  const back = <Link href="/factoring" className="btn btn-secondary btn-sm"><ArrowLeft size={14} aria-hidden="true" /> {t('Zpět na faktoring', 'Back to factoring')}</Link>
+  const back = <Suspense fallback={null}><InvoiceBackLink /></Suspense>
   if (unavailable === 'not_found') {
     return (
       <div className={css.stack}>

@@ -11,12 +11,11 @@ import java.util.UUID
 /**
  * Outbound port for the GDPR Art. 20 portability aggregation (ADR-0204): fetches the subject's
  * accounts (with transaction history) and card metadata from the owning services. Best-effort
- * like [GdprAggregationPort] — a downstream outage degrades to an empty slice, never blocks the
- * subject's request (the DPO follows up from the log); a 401/403 still fails hard, because a
- * refused read is indistinguishable from "no data" only at the cost of silently shipping an
- * empty export as if it were complete.
+ * like [GdprAggregationPort] — a downstream outage never blocks the subject's request. A slice that
+ * could not be read is null, never empty, so the export can name it as missing; the same holds for
+ * [PortabilityAccount.transactions]. A 401/403 fails hard.
  */
 interface PortabilityAggregationPort {
-    suspend fun fetchAccountsWithTransactions(partyId: UUID): List<PortabilityAccount>
-    suspend fun fetchCards(partyId: UUID): List<PortabilityCard>
+    suspend fun fetchAccountsWithTransactions(partyId: UUID): List<PortabilityAccount>?
+    suspend fun fetchCards(partyId: UUID): List<PortabilityCard>?
 }

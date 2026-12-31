@@ -61,7 +61,15 @@ def start_postgres(name, run, image, owned, options, command):
 FIXTURE = """
 BEGIN;
 INSERT INTO factoring_facilities VALUES ('facility', 'synthetic-seller', 200000, .8, .01, '2026-01-01T00:00:00Z');
-INSERT INTO factoring_debtor_limits VALUES ('00000000', 200000, '2026-01-01T00:00:00Z');
+INSERT INTO factoring_debtor_limits (debtor_ico, credit_limit, updated_at)
+ VALUES ('00000000', 200000, '2026-01-01T00:00:00Z');
+INSERT INTO factoring_party_links (party_id, facility_id, debtor_ico, evidence_id, evidence_version, verified_at, valid_until)
+ VALUES ('00000000-0000-4000-8000-000000000011', 'facility', '00000000',
+ '00000000-0000-4000-8000-000000000012', 1, '2026-01-01T00:00:00Z', '2030-01-01T00:00:00Z');
+INSERT INTO factoring_debtor_limit_reviews (id, debtor_ico, proposed_limit, baseline_limit, baseline_version,
+ proposed_by, proposer_person_id, proposed_at, expires_at, status)
+ VALUES ('synthetic-review', '00000000', 250000, 200000, 1, 'synthetic-maker', 'staff-1',
+ '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', 'PENDING');
 INSERT INTO factoring_receivables (id, facility_id, seller_id, debtor_ico, invoice_number, invoice_key,
  original_value, outstanding_value, funded_amount, collected_amount, credited_amount, recourse_amount,
  due_date, status, verified_by, approved_by, created_at, funding_journal_id, funding_record_only_id)
@@ -106,6 +114,8 @@ TABLES = {
     "factoring_facilities": "id", "factoring_debtor_limits": "debtor_ico", "factoring_receivables": "id",
     "factoring_receipts": "id", "factoring_allocations": "id", "factoring_accounting_operations": "id",
     "factoring_events": "id", "factoring_idempotency_commands": "command_key",
+    "factoring_debtor_limit_reviews": "id",
+    "factoring_party_links": "party_id",
 }
 
 
@@ -132,6 +142,37 @@ def snapshot(container):
 def verify_constraints(container):
     sql(container, fixture_ids("""
 DO $$ BEGIN
+    BEGIN
+        UPDATE factoring_debtor_limit_reviews SET status = 'APPROVED', decided_by = 'other-account',
+            decider_person_id = proposer_person_id, decided_at = proposed_at, reason = 'synthetic'
+            WHERE id = 'synthetic-review';
+        RAISE EXCEPTION 'same-person decision accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE factoring_debtor_limit_reviews SET status = 'REJECTED', decided_by = proposed_by,
+            decider_person_id = 'staff-2', decided_at = proposed_at, reason = 'synthetic'
+            WHERE id = 'synthetic-review';
+        RAISE EXCEPTION 'same-account rejection accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE factoring_debtor_limit_reviews SET status = 'APPROVED', decided_by = 'checker',
+            decider_person_id = 'staff-2', decided_at = expires_at, reason = 'synthetic'
+            WHERE id = 'synthetic-review';
+        RAISE EXCEPTION 'expired decision accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE factoring_party_links SET valid_until = verified_at;
+        RAISE EXCEPTION 'empty evidence window accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE factoring_party_links SET evidence_version = -1;
+        RAISE EXCEPTION 'negative attestation revision accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
     BEGIN
         INSERT INTO factoring_idempotency_commands SELECT * FROM factoring_idempotency_commands LIMIT 1;
         RAISE EXCEPTION 'duplicate command accepted';

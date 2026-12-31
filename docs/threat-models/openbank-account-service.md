@@ -1714,6 +1714,12 @@ network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountT
 
 ## 2026-12-27 — Payment limit reservations (ADR-0374 D5, #15724)
 
+The SEPA Instant deployment supplies ACCOUNT_SERVICE_URL for the new reservation calls.
+When payment limits are enabled, only the winning dispatch claimant sends the stored account,
+payment ID, currency and amount using the SEPA Instant machine identity. On a timeout or
+incomplete reservation response the rail stops before dispatch. If settlement is uncertain,
+reconcile the reservation against scheme records before releasing capacity.
+
 Three new write operations let a payment rail reserve, confirm and release a payment's part of the
 account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
 instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can

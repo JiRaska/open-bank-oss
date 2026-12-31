@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.12.2...kyb-service-v0.13.0) (2026-12-30)
+
+
+### Features
+
+* **factoring-service:** review debtor limits independently and show verified company exposure ([#20757](https://github.com/JiRaska/open-bank-oss/issues/20757)) ([0975d7b](https://github.com/JiRaska/open-bank-oss/commit/0975d7b893efe84f6e0fefe125af2114dd7b763f))
+
 ## [0.12.2](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.12.1...kyb-service-v0.12.2) (2026-12-23)
 
 

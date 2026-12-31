@@ -218,6 +218,30 @@ class PartyMergeAuditAdoptionIT {
         assertThat(full.map { it.eventType }).containsExactlyInAnyOrder("PARTY_MERGED", "PARTY_MERGED", "PARTY_CREATED")
     }
 
+    /**
+     * The customer's page is cut after the filter: entries the customer is not shown must not make
+     * it shorter, and it still follows a merge.
+     */
+    @Test
+    fun `a filtered page is full whatever else the trail holds`() {
+        val retired = UUID.randomUUID()
+        val survivor = UUID.randomUUID()
+        onEventLoop {
+            val c = consumerFor()
+            c.consume(partyLifecycleEvent("PARTY_CREATED", retired, "2026-01-01T09:00:00Z"))
+            c.consume(partyMergedEvent(retired, survivor, "2026-01-02T09:00:00Z"))
+            c.consume(partyLifecycleEvent("PARTY_UPDATED", survivor, "2026-01-03T09:00:00Z"))
+            c.consume(partyLifecycleEvent("KYC_STATUS_CHANGED", survivor, "2026-01-04T09:00:00Z"))
+            c.consume(partyLifecycleEvent("KYC_STATUS_CHANGED", survivor, "2026-01-05T09:00:00Z"))
+        }
+
+        val page = onEventLoop {
+            repository.findByAggregateId(survivor.toString(), 2, setOf("PARTY_CREATED", "PARTY_UPDATED"))
+        }
+
+        assertThat(page.map { it.eventType }).containsExactly("PARTY_UPDATED", "PARTY_CREATED")
+    }
+
     /** An id nothing was ever merged into behaves exactly as before — the common case. */
     @Test
     fun `a party that was never merged sees only its own rows`() {

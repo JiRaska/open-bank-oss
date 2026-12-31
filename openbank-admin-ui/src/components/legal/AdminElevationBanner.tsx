@@ -39,7 +39,17 @@ export function AdminElevationBannerView({
           ? t('Převzetí právních oprávnění čeká na schválení', 'Legal take-over awaiting approval')
           : t('Převzatá právní oprávnění', 'Legal rights taken over')}
       </strong>
-      <span>{roles} · {elevation.access} · {elevation.ticketRef}</span>
+      {elevation.restricted && (
+        <strong
+          data-testid="admin-elevation-restricted"
+          style={{ padding: '1px 8px', border: '1px solid var(--danger-border)', background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 4, textTransform: 'uppercase' }}
+        >
+          {t('Omezený přístup', 'Restricted')} · {elevation.caseId
+            ? <>{t('Spis', 'Case')} <code>{elevation.caseId}</code></>
+            : t('Chybí ID spisu', 'Case ID missing')}
+        </strong>
+      )}
+      <span>{roles} · {elevation.restricted ? t('Jen čtení', 'Read only') : elevation.access} · {elevation.ticketRef}</span>
       {!pending && (
         <span data-testid="admin-elevation-countdown" style={{ fontFamily: 'monospace' }}>
           {t('vyprší za', 'expires in')} {formatCountdown(remainingMs(elevation, now))}

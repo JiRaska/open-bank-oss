@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.9...pension-service-v3.2.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare document and pension retention inventories for tests ([#20345](https://github.com/JiRaska/open-bank-oss/issues/20345)) ([2935c55](https://github.com/JiRaska/open-bank-oss/commit/2935c5578a93638f7fc4ed80ef790e1f177268fa))
+
 ## [3.1.9](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.8...pension-service-v3.1.9) (2026-12-23)
 
 
