@@ -53,12 +53,13 @@ class FieldProtectorTaxIdVault(private val protector: FieldProtector?) : TaxIdVa
 }
 
 /**
- * Wires the tax id key. Without an address or an index pepper there is no key service, which only mode
- * `plaintext` accepts: that mode writes no ciphertext and must start without either. The mode is checked
- * at startup, so a pod that could not protect a tax id does not take traffic.
+ * Wires the tax id key. After `V35` this image starts only in mode `encrypted`, so a pod cannot write
+ * the plaintext that the contract migration just removed. Encrypted mode needs the key service and
+ * the index pepper. The mode is checked at startup, so a pod that could refill plaintext does not
+ * take traffic.
  */
 class TaxIdVaultProducer(
-    @ConfigProperty(name = "openbank.party.tax-id.storage-mode", defaultValue = "plaintext")
+    @ConfigProperty(name = "openbank.party.tax-id.storage-mode", defaultValue = "encrypted")
     mode: String,
     @ConfigProperty(name = "openbank.party.tax-id.openbao.address")
     private val address: Optional<String>,
@@ -91,8 +92,12 @@ class TaxIdVaultProducer(
     @Produces
     @Singleton
     @Startup
-    fun protection(vault: TaxIdVault, metrics: TaxIdMetricsPort): TaxIdProtection =
-        TaxIdProtection(vault, storageMode, metrics)
+    fun protection(vault: TaxIdVault, metrics: TaxIdMetricsPort): TaxIdProtection {
+        check(storageMode == TaxIdStorageMode.ENCRYPTED) {
+            "V35 has cleared plaintext tax ids; openbank.party.tax-id.storage-mode must be encrypted"
+        }
+        return TaxIdProtection(vault, storageMode, metrics)
+    }
 
     private fun protector(openBao: String, pepper: String): FieldProtector {
         val trust = caFile.filter { it.isNotBlank() }.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }

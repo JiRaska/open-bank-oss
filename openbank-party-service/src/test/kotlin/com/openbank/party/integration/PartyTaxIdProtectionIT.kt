@@ -24,6 +24,7 @@ import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.uni
 import io.vertx.core.Vertx
+import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
@@ -61,7 +62,7 @@ class PartyTaxIdProtectionIT {
         override fun getEnabledAlternatives() = setOf(FaultyVault::class.java)
         override fun getConfigOverrides() = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
-            "openbank.party.tax-id.storage-mode" to "dual",
+            "openbank.party.tax-id.storage-mode" to "encrypted",
             // This profile also proves that the service starts when one of these lists has become empty.
             "openbank.party.erasure.act-without-answering" to "",
             "openbank.party.erasure.kept-by-decision" to "",
@@ -84,6 +85,7 @@ class PartyTaxIdProtectionIT {
 
     /** Real AES-GCM with the party as associated data; sealing fails for the parties in [down]. */
     @Alternative
+    @Priority(200)
     @ApplicationScoped
     class FaultyVault : TaxIdVault {
         private val real = FieldProtectorTaxIdVault(
@@ -120,10 +122,10 @@ class PartyTaxIdProtectionIT {
     }
 
     @Test
-    fun `a created party has a ciphertext and an index next to the plaintext`() {
+    fun `a created party has a ciphertext and an index and no plaintext`() {
         val taxId = newTaxId()
         val row = row(create(taxId))
-        assertThat(row.plain).isEqualTo(taxId)
+        assertThat(row.plain).isNull()
         assertThat(row.cipher).startsWith("vault:v1:").doesNotContain(taxId)
         assertThat(row.index).hasSize(64)
     }
@@ -190,7 +192,8 @@ class PartyTaxIdProtectionIT {
         val taxId = newTaxId()
         val id = create(taxId)
         run(maxRows = 100)
-        assertThat(listOf(row(id).plain, row(id).cipher, row(id).index, row(id).verified)).doesNotContainNull()
+        assertThat(row(id).plain).isNull()
+        assertThat(listOf(row(id).cipher, row(id).index)).doesNotContainNull()
 
         given().delete("/api/v1/parties/$id").then().statusCode(204)
 

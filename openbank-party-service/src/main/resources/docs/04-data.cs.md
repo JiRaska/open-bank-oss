@@ -106,7 +106,7 @@ Flyway, neměnné forward-only skripty (`db/migration/`):
 | `party_id` | pseudonymní identifikátor |
 | `pep_flag`, `risk_rating`, `fatca_status`, `crs_status` | zvláštní compliance metadata |
 
-Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může obsahovat **rodné číslo** a je uložené čitelně, dokud neskončí zavedení šifrování; viz `06-compliance.md`, Minimalizace dat.
+Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může obsahovat **rodné číslo**. Po `V35` je čitelná hodnota pryč a služba startuje jen v režimu `encrypted`; viz `06-compliance.md`, Minimalizace dat.
 
 | Sloupec (V32) | Obsah |
 |---|---|

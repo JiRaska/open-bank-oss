@@ -43,11 +43,11 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 
 ## Tax id at rest (#16898)
 
-`parties.tax_id` may hold a birth number. The expand step adds a Transit ciphertext and a keyed index next to it and is inert until `openbank.party.tax-id.storage-mode` leaves `plaintext`.
+`parties.tax_id` may hold a birth number. After `V35` this image starts only when `openbank.party.tax-id.storage-mode` is `encrypted`, and a new write stores the ciphertext and the index only.
 
 | Threat | Control | Residual risk / verification |
 | --- | --- | --- |
-| Disclosure from a database copy or backup | AES-256-GCM through OpenBao Transit; the key never leaves OpenBao. Search uses an HMAC with a separate pepper and its own domain. | The plaintext stays until the contract migration, and older backups keep it for their own retention. |
+| Disclosure from a database copy or backup | AES-256-GCM through OpenBao Transit; the key never leaves OpenBao. Search uses an HMAC with a separate pepper and its own domain. | Older backups keep the former plaintext for their own retention. |
 | A ciphertext moved to another row to read it through that party's export | The party id is associated data; the export answers 503. A plaintext in the same row is never used as a fallback. | `PartyTaxIdProtectionIT`. The backfill first proves that the key enforces this and refuses to run otherwise. |
 | The index is guessed (birth numbers are few enough to enumerate) | Guessing needs the pepper, held apart from the database. Search stays exact and authorised. | Whoever holds both the pepper and the database can enumerate. |
 | The key service is down | `dual` keeps the plaintext and counts the row; `encrypted` refuses the write; the export answers 503. | In `encrypted` mode a party cannot be created with a tax id while OpenBao is down. |

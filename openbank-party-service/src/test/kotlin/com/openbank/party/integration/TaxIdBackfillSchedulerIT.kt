@@ -30,7 +30,7 @@ class TaxIdBackfillSchedulerIT {
         override fun getEnabledAlternatives() = setOf(PartyTaxIdProtectionIT.FaultyVault::class.java)
         override fun getConfigOverrides() = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
-            "openbank.party.tax-id.storage-mode" to "dual",
+            "openbank.party.tax-id.storage-mode" to "encrypted",
             "openbank.party.tax-id.backfill.enabled" to "true",
             "openbank.party.tax-id.backfill.every" to "1s",
             "openbank.party.tax-id.backfill.initial-delay" to "1s",

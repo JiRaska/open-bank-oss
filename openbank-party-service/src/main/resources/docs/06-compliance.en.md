@@ -36,9 +36,8 @@ party-service holds customer identity (PII) and the KYC/AML lifecycle, so it is 
 ### Data minimisation
 
 - **`parties.tax_id` holds the identifier the customer or operator supplied, and for a Czech natural person that is the birth number (rodné číslo).** What is stored depends on `openbank.party.tax-id.storage-mode` (#16898):
-  - `plaintext` (default): the clear value, as it has been since the service exists.
-  - `dual`: the clear value and a ciphertext (OpenBao Transit, bound to the party id), plus a keyed blind index. Used while the backfill seals older rows.
-  - `encrypted`: new rows get the ciphertext and the index only. Older rows keep their clear value until the later contract migration removes it.
+  - `plaintext` and `dual` remain in the code of earlier rollout steps, but this release has applied `V35` and refuses to start unless the mode is `encrypted`.
+  - `encrypted`: new rows get the ciphertext and the index only. `V35` removes a verified clear value, and a later write does not put it back.
 - The only read that returns the clear value is the Art. 15 export. Events, staff views, the Art. 20 export, logs and the analytics feed do not carry it.
 - When a birth-number pepper is configured, party-service also stores the birth number's blind index (`rc_blind_index`) for de-duplication. Without the pepper there is no index and no de-duplication.
 - `pid-service` holds the birth number as a blind index only. Its `birth_number_encrypted` column exists, but no code path fills it.
