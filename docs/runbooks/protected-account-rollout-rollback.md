@@ -44,6 +44,16 @@ afterwards; an approver rejects it and the steps are taken again. An account alr
    `SELECT id FROM protected_account_requests WHERE status = 'OPENING' AND approved_by_sub IS NULL`
    returns to a legal approver, who rejects each one with a reason. Their statutory deadline keeps running.
 
+Before returning to an image without V50, let every `READY` or `PENDING_APPROVAL` request that already
+has an account finish: only the V50 image refuses to withdraw it. `opened_account_id` can be empty, so
+look for the opening key:
+
+```sql
+SELECT r.id FROM protected_account_requests r
+JOIN account_idempotency i ON i.idempotency_key = 'protected-account:' || r.id
+WHERE r.status IN ('READY', 'PENDING_APPROVAL');
+```
+
 ## Rollback by state
 
 Stop new approvals first by removing account's protected-product configuration. Do not disable

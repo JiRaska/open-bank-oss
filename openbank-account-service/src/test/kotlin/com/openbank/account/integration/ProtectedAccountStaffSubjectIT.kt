@@ -202,6 +202,14 @@ class ProtectedAccountStaffSubjectIT {
 
         json().body(mapOf("reason" to "debtor withdrew", "documentReference" to "doc-1"))
             .post("$PATH/$id/withdrawal").then().statusCode(422)
+        // A withdrawal an older replica recorded meanwhile cannot be confirmed either.
+        db.sql(
+            "UPDATE protected_account_requests SET withdrawal_requested_by = 'w', withdrawal_requested_by_sub = 'w', " +
+                "withdrawal_reason = 'x', withdrawal_document_ref = 'doc-1', withdrawal_requested_at = now() " +
+                "WHERE id = ?",
+            id,
+        )
+        protectedRequest().post("$PATH/$id/withdrawal/confirm").then().statusCode(422)
         assertThat(db.status(id)).isEqualTo("READY")
         assertThat(db.query("SELECT id FROM accounts WHERE party_id = ?", party)).isEqualTo(opened)
     }
