@@ -112,12 +112,14 @@ quarkus:
       url: ${DOMESTIC_PAYMENT_SERVICE_URL:http://localhost:8116}
       connect-timeout: 2000
       read-timeout: 10000
+    # No default address for the two SEPA services: without one a call has to fail, not reach
+    # this pod. The deployment sets them once both serve TLS.
     sepa-payment:
-      url: ${SEPA_PAYMENT_SERVICE_URL:http://localhost:8115}
+      url: ${SEPA_PAYMENT_SERVICE_URL:https://sepa-payment.invalid}
       connect-timeout: 2000
       read-timeout: 10000
     sepa-instant:
-      url: ${SEPA_INSTANT_SERVICE_URL:http://localhost:8127}
+      url: ${SEPA_INSTANT_SERVICE_URL:https://sepa-instant.invalid}
       connect-timeout: 2000
       read-timeout: 10000
 
