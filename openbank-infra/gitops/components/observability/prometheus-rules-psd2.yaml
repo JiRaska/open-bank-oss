@@ -18,7 +18,7 @@ spec:
             severity: warning
             team: security
           annotations:
-            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-psd2.md#psd2fundsconfirmationlimitreached
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-psd2-service/src/main/resources/docs/05-operations.en.md#psd2fundsconfirmationlimitreached
             subject_period: "continuous"
             absence: "not-applicable:the limits hold without the metric, and a missing psd2 pod has its own alert"
             summary: "A consent reached its limit of questions about available funds"

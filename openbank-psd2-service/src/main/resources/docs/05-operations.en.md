@@ -107,6 +107,19 @@ Its result is unknown. The service looks it up in the payment service every 30 s
 2. An approval is good for one hour, also across midnight. After that the payment is only looked up. If the payment service holds it, its real status is reported. If it holds none and the last attempt is over ten minutes old, the payment ends as `RJCT`. If the lookup fails, the result stays unknown until the lookup works again.
 3. `Payment service answered 401/403/409` in the log (ERROR), repeating for one payment, is not cured by repeating the call. `401`/`403`: check the `openbank-psd2` client and the policy of the payment service. `409`: compare the order in the payment service with the one in `payment_initiation`.
 
+### Psd2FundsConfirmationLimitReached
+
+A consent used up one of its limits in the last hour. It can be a customer whose card was declined three times for ever smaller amounts, or an issuer that asks in order to learn the balance.
+
+Per consent in 24 hours the service answers at most `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` (30) questions and `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` (3) answers "no" to a smaller amount than before. After that every question gets `429` until 24 hours after the first one.
+
+1. The log line `Funds confirmation: the limit of ... is reached` names the consent.
+2. Read when it asked from `ais_access` (resource `funds`) for the last days, and the counts of the current 24 hours from `funds_check_window`. Amounts and answers are not kept on purpose. One day at the limit is normal. The limit on several days or for several consents of one TPP, or many questions within seconds, is not.
+3. For such a pattern contact the TPP through compliance; the customer's consent can be revoked meanwhile.
+4. If ordinary traffic keeps reaching a limit, propose new values with the measured numbers.
+
+**Both defaults are estimates.** Check them against real card traffic: compare the rows per consent and day in `ais_access` (resource `funds`) and the counts in `funds_check_window` with the limits before and after confirmation of funds is switched on.
+
 ### Outbox lag growing
 
 1. Count pending rows: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.

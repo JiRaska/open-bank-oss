@@ -107,6 +107,19 @@ Její výsledek není známý. Služba ji každých 30 s dohledává v platební
 2. Schválení platí jednu hodinu, i přes půlnoc. Potom se platba jen dohledává. Pokud ji platební služba má, vrací se její skutečný stav. Pokud ji nemá a poslední pokus je starší než deset minut, platba skončí jako `RJCT`. Když dohledání selže, výsledek zůstává neznámý, dokud dohledání zase nefunguje.
 3. Opakovaný záznam `Payment service answered 401/403/409` (ERROR) u jedné platby další volání nevyřeší. `401`/`403`: zkontrolujte klienta `openbank-psd2` a politiku platební služby. `409`: porovnejte příkaz v platební službě s příkazem v `payment_initiation`.
 
+### Psd2FundsConfirmationLimitReached
+
+Některý souhlas za poslední hodinu vyčerpal jeden ze svých limitů. Může jít o klienta, kterému byla karta třikrát odmítnuta pro stále menší částky, nebo o vydavatele, který se ptá, aby zjistil zůstatek.
+
+Na jeden souhlas služba za 24 hodin odpoví nejvýš na `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` (30) dotazů a nejvýš `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` (3) odpověďmi „ne“ na menší částku než dřív. Potom každý dotaz dostane `429`, dokud neuplyne 24 hodin od prvního.
+
+1. Souhlas je uvedený v logu na řádku `Funds confirmation: the limit of ... is reached`.
+2. Časy dotazů za poslední dny přečtěte z `ais_access` (resource `funds`), počty za aktuálních 24 hodin z `funds_check_window`. Částky a odpovědi se záměrně neukládají. Jeden den na limitu je běžný. Limit ve více dnech nebo u více souhlasů jednoho TPP ani mnoho dotazů během sekund běžné nejsou.
+3. U takového vzorce kontaktujte TPP přes compliance; souhlas klienta lze mezitím odvolat.
+4. Pokud na limit opakovaně naráží běžný provoz, navrhněte nové hodnoty podle naměřených čísel.
+
+**Obě výchozí hodnoty jsou odhady.** Ověřte je na skutečném karetním provozu: před zapnutím potvrzení prostředků i po něm porovnejte s limity počet řádků na souhlas a den v `ais_access` (resource `funds`) a počty v `funds_check_window`.
+
 ### Roste zpoždění outboxu
 
 1. Spočítejte čekající řádky: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
