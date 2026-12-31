@@ -12,6 +12,21 @@ reversible until the last one. Do not start a step before the check of the previ
 | 5 | Set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
 | 6 | Release the contract change, which removes the plaintext | Its migration refuses to run while any plaintext lacks `tax_id_verified_at` |
 
+### Creating the index secret (step 2)
+
+It is a random value in its own OpenBao entry, `openbank/party-tax-id`, field `INDEX_PEPPER`. Create it once, with an
+identity that may write there. The value goes from the generator straight into OpenBao, so nobody sees it, and `-cas=0`
+refuses to replace an entry that already exists:
+
+```sh
+set -o pipefail
+openssl rand -hex 32 | tr -d '\n' | bao kv put -mount=openbank -cas=0 party-tax-id INDEX_PEPPER=-
+```
+
+Then the ExternalSecret `party/party-tax-id-index` becomes `Ready` within an hour. Check that and the length only (64),
+never the value. Without the value the ExternalSecret stays in error, but no pod reads it before step 3, so
+party-service starts and runs in `plaintext` as before.
+
 In step 3 the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
 canary and the old pods keep serving. In `plaintext` the pod starts without them.
 
