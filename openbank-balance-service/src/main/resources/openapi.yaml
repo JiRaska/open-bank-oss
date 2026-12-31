@@ -1320,7 +1320,7 @@ components:
 
     MoneyMovementRequest:
       type: object
-      required: [amount, currency, referenceId, description]
+      required: [amount, currency, referenceId]
       properties:
         amount:
           type: number
@@ -1330,6 +1330,8 @@ components:
           type: string
         description:
           type: string
+          deprecated: true
+          description: Ignored for both movements. The native operation records only the reference ID.
 
     InitializeBalanceRequest:
       type: object
