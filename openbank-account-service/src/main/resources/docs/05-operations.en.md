@@ -275,3 +275,40 @@ Account balance reads accept an optional ISO 4217 currency. An explicit currency
 ## Test JVM heap
 
 Account tests that declare `@TestProfile` run in `accountProfileTest`, one class per JVM. The task selects each annotated class, including a profile class declared in another test file. The rest of the suite stays in the shared 3g worker. A `@TestProfile` boot leaves its classloader retained, and raising the heap again does not bound that growth. Forking every test class released the heap and overran the 45-minute service CI timeout, so only the profile classes leave the shared worker (#18722).
+
+## Independent review of a pending request
+
+**Scope.** `account.freeze`.
+
+Confirm the exact account and the reason for the freeze. This queue is separate from the account lifecycle proposal form.
+
+Use `/api/v1/accounts/approvals/{id}/review` with the approval UUID from this service. The checker
+needs a service role (`ROLE_OPERATOR`, `ROLE_ADMIN`), an interactive staff session with strong authentication
+and a verified person identity. Both the account and the person must differ
+from the human maker. The service authorizes GET with `account.approval.read` and
+PATCH with `account.approval.decide`. The role alone cannot authorize either call.
+
+1. Use GET to inspect one `PENDING` request. Verify the target and complete
+   instruction in `approval.summary`. Stop if fields are missing, cut or masked.
+2. In Admin MCP, `admin.approvals.accountDisposition` prepares the vote. Its staff session
+   needs an operator or admin seat, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` and the service role. During human review,
+   the checker inspects the evidence, retypes the approval
+   UUID and confirms once in the stepped-up console (ADR-0224 D7).
+3. PATCH binds an explicit Boolean `approve` to the exact `requestFingerprint`,
+   `action` and `createdAt` from GET. The service records one terminal vote
+   and repeats the identity checks. After `APPROVED`, only the original maker
+   may retry the identical command with `X-Approval-Id` and its usual signing,
+   SCA, authorization and idempotency checks where applicable. `REJECTED` ends this proposal.
+
+For 401/403 check authentication, authority and independence. For 404/409
+refresh the service queue. After a timeout, reconcile the approval record and
+request ID before acting again. Keep evidence and fingerprints out of logs.
+
+**Rollout gate.** Track `four_eyes_enforcement.allowlist` in
+`openbank-libs/governance/rules.yaml` (#15748, expiry 2027-03-15).
+The default for `AUTHZ_FOUR_EYES_ENFORCE` remains `false`. An empty queue
+does not establish enforcement. Before activation, demonstrate the pending
+pause, self-review denial, one independent decision, maker retry and replay
+protection. The rollout change must cover every workload and retire this
+service's exception together. No enrolment occurs through the review API.

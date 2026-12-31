@@ -289,3 +289,28 @@ An unset configuration leaves reservations unavailable. Each rail has its own ac
 
 These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
 product catalogue, per product.
+
+## Independent operator review
+
+For freeze, unfreeze, close, use `/api/v1/accounts/{id}/lifecycle-proposals/{operation}`.
+Both staff members need the operation's own entitlement, a verified person identity and a passkey step-up within five minutes.
+GET `/state` supplies the source status, destination and revision. POST a revision and a short case reference
+without personal information. Only a 202 receipt with status `PENDING` identifies this proposal.
+The proposal expires after fifteen minutes. A different person with a different login reads
+`/{approvalId}/review` and sends PATCH `/{approvalId}` with the exact fingerprint and an explicit
+boolean vote. Rejection never changes the resource. Approval checks the current state again and
+the database compares the revision on write. Generic approvals cannot dispatch these actions.
+
+The approval store reserves execution before the database mutation. Only a successful PATCH response
+with `EXECUTED` confirms application. On an uncertain result, reconcile the audit and live resource
+before making another proposal. Never automatically repeat a vote.
+
+Only administrators may close an account. Unfreeze requires an operator freeze. Release and closure require a fresh legal standing without active restrictions.
+
+### Retrying a proposal
+
+Send `Idempotency-Key` on every proposal POST (1–128 characters using letters A–Z, a–z, digits,
+period, underscore, colon or hyphen). The operator console uses the reviewed ticket's request UUID.
+A retry within 24 hours returns the original 202 receipt if its transition, target, reason and revision
+match. A changed request or an unresolved submission returns 409. Reconcile uncertain outcomes in the
+staff inbox. Keep the key and never assume the original queue receipt confirms execution.

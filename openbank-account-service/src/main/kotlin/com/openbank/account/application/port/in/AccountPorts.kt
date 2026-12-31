@@ -57,11 +57,26 @@ data class OpenAccountCommand(
     val pinnedRevision: ProductRevisionPin? = null,
 )
 
-data class CloseAccountCommand(val accountId: UUID, val reason: String?, val requestedBy: UUID)
+data class CloseAccountCommand(
+    val accountId: UUID,
+    val reason: String?,
+    val requestedBy: UUID,
+    val expectedVersion: Long? = null,
+)
 
-data class FreezeAccountCommand(val accountId: UUID, val reason: String, val requestedBy: UUID)
+data class FreezeAccountCommand(
+    val accountId: UUID,
+    val reason: String,
+    val requestedBy: UUID,
+    val expectedVersion: Long? = null,
+)
 
-data class UnfreezeAccountCommand(val accountId: UUID, val reason: String, val requestedBy: UUID)
+data class UnfreezeAccountCommand(
+    val accountId: UUID,
+    val reason: String,
+    val requestedBy: UUID,
+    val expectedVersion: Long? = null,
+)
 
 data class GetAccountQuery(val accountId: UUID)
 data class GetAccountByIbanQuery(val iban: String)

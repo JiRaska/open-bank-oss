@@ -1,6 +1,6 @@
 # API & contracts
 
-The REST contract is described in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, `info.version: 1.1.0`). The endpoints below are the authoritative set as implemented in `CardResource`; where the committed `openapi.yaml` and the code disagree, the code wins and the gap is flagged inline (the spec is not yet fully reconciled — see notes at the end).
+The REST contract is described in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, `info.version: 1.11.0`). The endpoints below are the authoritative set as implemented in `CardResource` and `CardLifecycleProposalResource`; where the committed `openapi.yaml` and the code disagree, the code wins and the gap is flagged inline (the spec is not yet fully reconciled — see notes at the end).
 
 ## Base path
 
@@ -200,3 +200,28 @@ Each Kafka record carries `ce-id` (= event id), `idempotency-key` (= event id) a
 The single-card read admits the delegation and customer-edge service accounts, while the party-card list admits the party and customer-edge service accounts. Customer-edge derives the customer party from the authenticated session and checks card ownership or delegation before returning card data. These read grants do not change the separate secure-details or mutation authorization. Both require a verified JWT whose `azp` identifies the named client and whose subject and Keycloak service-account username agree. Staff read roles are accepted only for verified interactive user sessions. A different service holding a staff role cannot use that role to bypass the named caller check.
 
 Card-read HTTP test fixtures provide interactive staff JWT claims together with their roles, so tests exercise the same caller binding as the resource guard.
+
+## Independent operator review
+
+For block, cancel, use `/api/v1/cards/{id}/lifecycle-proposals/{operation}`.
+Both staff members need the operation's own entitlement, a verified person identity and a passkey step-up within five minutes.
+GET `/state` supplies the source status, destination and revision. POST a revision and a short case reference
+without personal information. Only a 202 receipt with status `PENDING` identifies this proposal.
+The proposal expires after fifteen minutes. A different person with a different login reads
+`/{approvalId}/review` and sends PATCH `/{approvalId}` with the exact fingerprint and an explicit
+boolean vote. Rejection never changes the resource. Approval checks the current state again and
+the database compares the revision on write. Generic approvals cannot dispatch these actions.
+
+The approval store reserves execution before the database mutation. Only a successful PATCH response
+with `EXECUTED` confirms application. On an uncertain result, reconcile the audit and live resource
+before making another proposal. Never automatically repeat a vote.
+
+GET `/api/v1/cards/lifecycle-proposals` returns only pending references for another checker.
+
+### Retrying a proposal
+
+Send `Idempotency-Key` on every proposal POST (1–128 characters using letters A–Z, a–z, digits,
+period, underscore, colon or hyphen). The operator console uses the reviewed ticket's request UUID.
+A retry within 24 hours returns the original 202 receipt if its transition, target, reason and revision
+match. A changed request or an unresolved submission returns 409. Reconcile uncertain outcomes in the
+staff inbox. Keep the key and never assume the original queue receipt confirms execution.

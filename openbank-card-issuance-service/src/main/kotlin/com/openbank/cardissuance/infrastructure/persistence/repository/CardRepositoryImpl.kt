@@ -32,12 +32,21 @@ class CardRepositoryImpl(private val outboxRepository: CardOutboxRepositoryImpl)
     override suspend fun save(card: Card, event: OutboxMessage): Card = Panache.withTransaction {
         find("id", card.id).firstResult().flatMap { existing ->
             val persisted = if (existing != null) {
+                // Reject an aggregate loaded before another commit. @Version also protects
+                // the race between this managed read and the flush containing the outbox row.
+                if (existing.lifecycleVersion != card.lifecycleVersion) {
+                    throw jakarta.persistence.OptimisticLockException("Card changed after review")
+                }
                 existing.applyFrom(card)
                 io.smallrye.mutiny.Uni.createFrom().item(existing)
             } else {
                 persist(card.toEntity())
             }
-            persisted.chain { _ -> outboxRepository.persistInTransaction(event) }.replaceWith(card)
+            persisted.chain { managed ->
+                outboxRepository.persistInTransaction(event)
+                    .flatMap { Panache.getSession().flatMap { it.flush() } }
+                    .map { managed.toDomain() }
+            }
         }
     }.awaitSuspending()
 
