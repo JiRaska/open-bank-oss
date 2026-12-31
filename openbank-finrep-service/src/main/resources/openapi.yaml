@@ -501,7 +501,7 @@ paths:
             submission changed while packaging, for example by a parallel package call (code
             CONFLICT); nothing was written, read the submission again before retrying. Or the month
             has no valid attested ledger evidence (code LEDGER_PERIOD_NOT_ATTESTED); nothing was
-            written, close the month in ledger first.
+            written, close the month in ledger or resolve the failed evidence check first.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
