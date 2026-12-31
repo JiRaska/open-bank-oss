@@ -77,8 +77,11 @@ class PartyLoanOutstandingIT {
     fun `a finished loan owes nothing although its schedule keeps unpaid rows`(status: String) {
         installment(loan(status), 1, "CZK")
 
-        assertThat(listed().single().path("outstandingPrincipal").path("amount").decimalValue())
-            .isEqualByComparingTo("0")
+        val owed = listed().single().path("outstandingPrincipal").path("amount")
+
+        // An absent field also reads as decimal zero, so the figure has to be there first.
+        assertThat(owed.isNumber).isTrue()
+        assertThat(owed.decimalValue()).isEqualByComparingTo("0")
     }
 
     @Test
