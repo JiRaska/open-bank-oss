@@ -586,8 +586,8 @@ components:
           type: [string, 'null']
           description: >-
             Why the payment is REJECTED, otherwise null. The customer edge reads DECLINED in place of a
-            reason the customer cannot act on. psd2-service always reads null. BENEFICIARY_ACCOUNT_CLOSED comes only from the scheme's
-            answer; a status transition that names it is refused with 400.
+            reason the customer cannot act on. psd2-service always reads null. BENEFICIARY_ACCOUNT_CLOSED
+            comes only from the scheme's answer; a status transition that names it is refused with 400.
           enum:
             - INSUFFICIENT_FUNDS
             - INVALID_IBAN
