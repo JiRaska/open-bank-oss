@@ -150,7 +150,8 @@ osobě. Další postup určuje stav:
 4. Pokud podklady ukazují, že jde o osobu ze seznamu, nastaví `HIT` a postupuje jako u potvrzené shody.
 
 **Kdo rozhoduje.** Analytik případ připraví. Rozhodne pracovník compliance, který ho nepřipravoval.
-Prověření ukládá jednoho přezkoumávajícího a druhou osobu nevynucuje, proto případ uvádí obě.
+Se zapnutou kontrolou čtyř očí, jako v sandboxu, služba navíc každý přezkum pozdrží, dokud ho neschválí
+druhá osoba. Samotné prověření ukládá jednoho přezkoumávajícího, proto případ uvádí obě osoby.
 
 **Na základě čeho.** Úplné jméno z dokladu totožnosti, datum a místo narození, státní příslušnost,
 adresa a u platby údaje protistrany a účel. Porovnávají se přímo se zdrojovými seznamy, ne jen se

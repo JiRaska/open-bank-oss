@@ -182,7 +182,8 @@ against the person. The status says what to do:
    confirmed match.
 
 **Who decides.** The analyst prepares the case. A compliance officer who did not prepare it decides.
-The check stores one reviewer and does not enforce the second person, so the case names both.
+With four-eyes enforcement on, as in the sandbox, this service also holds every review until a second
+person approves it. The check itself stores one reviewer, so the case names both people.
 
 **On what evidence.** The complete name from the identity document, date and place of birth,
 nationality, address and, for a payment, the counterparty's data and the purpose. These are compared
