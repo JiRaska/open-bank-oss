@@ -102,7 +102,8 @@ class SepaPaymentResource(
         // ADR-0400 D7: only the verified customer-edge workload may say a payment came from an MCP
         // proposal; anyone else naming an origin is refused (403) before the key is reserved.
         val origin = request.initiationOrigin?.let(::edgeAssertedOrigin)
-        val command = request.toCommand(idempotencyKey, requestHash).copy(initiationOrigin = origin)
+        val command = request.toCommand(idempotencyKey, requestHash)
+            .copy(initiationOrigin = origin, initiator = identity.initiator())
         when (
             val reservation = idempotencyStore.reserve(
                 scope,
