@@ -30,7 +30,10 @@ class PaymentWorkflowImplTest {
     fun setUp() {
         env = TestWorkflowEnvironment.newInstance()
         worker = env.newWorker(TASK_QUEUE)
-        worker.registerWorkflowImplementationTypes(PaymentWorkflowImpl::class.java, BranchPaymentWorkflowImpl::class.java)
+        worker.registerWorkflowImplementationTypes(
+            PaymentWorkflowImpl::class.java,
+            BranchPaymentWorkflowImpl::class.java,
+        )
     }
 
     @AfterEach
