@@ -1372,8 +1372,8 @@ complete after the loan closed, because `complete()` does not re-check the freez
   ledger refuses it, the settlement answers 503, the exit stays open and the loan stays frozen.
   `LendingExitOpenTooLong` reports it; there is no manual override.
 
-Residual: the finished accrual debits Interest Receivable, but the settlement credits its whole amount to
-Loans Receivable, so the receivable stays open (#20510). An accrual completed before the settlement already
+Residual: the finished accrual debits Interest Receivable, but the settlement credits the quoted
+principal and day interest to Loans Receivable, so the receivable stays open (#20510). An accrual completed before the settlement already
 did the same. Income is not booked twice.
 
 ## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
