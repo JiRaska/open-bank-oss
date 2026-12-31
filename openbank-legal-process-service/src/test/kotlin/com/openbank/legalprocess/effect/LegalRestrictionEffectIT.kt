@@ -318,7 +318,7 @@ class LegalRestrictionEffectIT {
         val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
         val id = proposed.restrictionId
         fun next(disposition: RestrictionDisposition) = effects.propose(
-            MAKER_ACTOR,
+            LegalCaseActor("legal-second-maker", false, personSub = "subject-second-maker"),
             ProposeRestriction(
                 caseId,
                 instrumentId,
@@ -338,6 +338,8 @@ class LegalRestrictionEffectIT {
         assertThrows(FourEyesViolation::class.java) { confirmAs(CHECKER_ACTOR, caseId, proposed) }
         assertThrows(IllegalArgumentException::class.java) { next(RestrictionDisposition.RELEASE) }
         val replaced = next(RestrictionDisposition.HOLD)
+        // Who proposed the replaced revision stays excluded, by username.
+        assertThrows(FourEyesViolation::class.java) { confirmAs(MAKER_ACTOR, caseId, replaced) }
         assertEquals(2L, confirmAs(CHECKER_ACTOR, caseId, replaced).confirmedRevision)
         assertEquals(2L, outboxRows(id), "only the replacement is delivered")
     }

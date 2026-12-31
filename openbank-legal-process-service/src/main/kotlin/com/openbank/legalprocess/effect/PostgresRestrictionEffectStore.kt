@@ -56,9 +56,9 @@ internal data class OutboxDelivery(
  * "Different" means by username AND by token `sub` ([StaffPerson]). A proposal recorded without a
  * `sub` can never be confirmed; the next revision may be proposed over it instead.
  */
-@ApplicationScoped
 // Same shape as PostgresLegalCaseStore: SQL column indexes, one rollback for every failure, and the
 // four-eyes refusals as distinct, explicit throws in one transaction.
+@ApplicationScoped
 @Suppress("TooManyFunctions", "MagicNumber", "ThrowsCount", "LongMethod", "TooGenericExceptionCaught")
 internal class PostgresRestrictionEffectStore(private val dataSource: DataSource) {
     fun propose(actor: LegalCaseActor, command: ProposeRestriction): RestrictionEffectView {
@@ -160,7 +160,9 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             val proposed = terms(db, state, revision)
             if (proposed.first.contentSha256 != contentSha256) throw RestrictionEffectConflict("digest differs")
             val proposer = proposed.second
-            if (!proposer.identified || proposer.matches(actor.person)) throw FourEyesViolation()
+            if (!proposer.identified || proposer.matches(actor.person) || proposedBefore(db, state, actor)) {
+                throw FourEyesViolation()
+            }
             val instrument = currentInstrument(db, caseId, state.instrumentId)
             if (instrument.revision != proposed.first.instrumentRevision) {
                 throw RestrictionEffectConflict("the instrument was revised after the proposal")
@@ -391,6 +393,16 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                 getObject("case_id", UUID::class.java), state.instrumentId, getInt("instrument_revision"),
             ) to StaffPerson(getString("proposed_by"), getString("proposed_by_sub"))
         }
+
+    /** Whether [actor] proposed, by username, an unconfirmed revision that the current one replaced. */
+    private fun proposedBefore(db: Connection, state: RestrictionRow, actor: LegalCaseActor): Boolean = db.query(
+        "SELECT 1 FROM legal_restriction_revision " +
+            "WHERE restriction_id = ? AND revision > ? AND revision < ? AND proposed_by = ?",
+        state.restrictionId,
+        state.confirmedRevision ?: 0L,
+        state.currentRevision,
+        actor.subject,
+    ) { next() }
 
     private fun audit(db: Connection, caseId: UUID, actor: LegalCaseActor, action: String, revision: Long?) = db.update(
         "INSERT INTO legal_case_audit (case_id, actor_subject, action, object_revision) VALUES (?, ?, ?, ?)",
