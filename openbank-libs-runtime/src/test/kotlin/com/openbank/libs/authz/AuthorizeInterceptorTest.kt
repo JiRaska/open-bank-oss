@@ -1216,7 +1216,6 @@ class AuthorizeInterceptorTest {
         val target = UUID.randomUUID()
         val reason = "independent case review"
         val maker = interactiveOperator("maker", "person-1")
-        val checker = interactiveOperator("checker", "person-2")
         asOperator(maker)
         val first = makeCtx(method, target, FreezeAccountRequest(reason))
         val id = held(first)
@@ -1230,8 +1229,10 @@ class AuthorizeInterceptorTest {
         // The checker has only the GET projection, never the store row. A second
         // login for the same verified person cannot inspect this proposal.
         asOperator(interactiveOperator("other-login", "person-1"))
-        assertThatThrownBy { runBlocking { reviewed.inspect(id, identity) } }.isInstanceOf(ForbiddenException::class.java)
-        asOperator(checker)
+        assertThatThrownBy {
+            runBlocking { reviewed.inspect(id, identity) }
+        }.isInstanceOf(ForbiddenException::class.java)
+        asOperator(interactiveOperator("checker", "person-2"))
         val evidence = runBlocking { reviewed.inspect(id, identity) }.entity as Map<*, *>
         val row = evidence["approval"] as ApprovalResponse
         assertThat(evidence["dispositionOnly"]).isEqualTo(true)
@@ -1252,15 +1253,7 @@ class AuthorizeInterceptorTest {
         assertThat(disposition.requestFingerprint).isEqualTo(binding.fingerprint)
         assertThat(disposition.createdAt).isEqualTo(saved.createdAt.toString())
         val receipt = runBlocking { reviewed.decide(id, disposition, identity) }.entity as ApprovalResponse
-        assertThat(receipt.id).isEqualTo(row.id)
-        assertThat(receipt.domain).isEqualTo(row.domain)
-        assertThat(receipt.action).isEqualTo(row.action)
-        assertThat(receipt.createdAt).isEqualTo(row.createdAt)
-        assertThat(receipt.makerId).isEqualTo(row.makerId)
-        assertThat(receipt.resourceId).isEqualTo(row.resourceId)
-        assertThat(receipt.summary).isEqualTo(row.summary)
-        assertThat(receipt.decidedBy).isEqualTo("checker")
-        assertThat(receipt.status).isEqualTo("APPROVED")
+        assertThat(receipt).isEqualTo(row.copy(decidedBy = "checker", status = "APPROVED"))
         io.mockk.verify(exactly = 0) { first.proceed() }
 
         withApprovalHeader(id)

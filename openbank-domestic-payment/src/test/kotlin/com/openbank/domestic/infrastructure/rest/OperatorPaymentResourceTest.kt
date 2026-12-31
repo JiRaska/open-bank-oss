@@ -104,6 +104,7 @@ class OperatorPaymentResourceTest {
 
     @Test
     fun `only the console scheme and a single payer are accepted`() {
+        subject.identity = mockk()
         for (invalid in listOf(order.copy(currency = "USD"), order.copy(amount = BigDecimal.ZERO))) {
             assertThatThrownBy { runBlocking { subject.propose(invalid) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
