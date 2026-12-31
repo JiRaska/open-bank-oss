@@ -198,7 +198,7 @@ paths:
         ROLE_API is accepted from psd2-service only, which reads only payments created under its own key
         namespace; any other answers 404.
       security:
-        - bearerAuth: [ROLE_VIEWER, ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS, ROLE_API]
+        - bearerAuth: [ROLE_VIEWER, ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS]
       parameters:
         - $ref: '#/components/parameters/paymentId'
       responses:
