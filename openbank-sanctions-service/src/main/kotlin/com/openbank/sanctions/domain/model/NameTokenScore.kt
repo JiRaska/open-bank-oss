@@ -90,8 +90,7 @@ object NameTokenScore {
          */
         fun best(entryNames: Collection<String>): Double = bestWithin(entryNames, Work(Int.MAX_VALUE)) ?: 0.0
 
-        private fun bestOf(entryName: List<Part>): Double =
-            spellings.maxOfOrNull { scoreParts(it, entryName) } ?: 0.0
+        private fun bestOf(entryName: List<Part>): Double = spellings.maxOfOrNull { scoreParts(it, entryName) } ?: 0.0
 
         /** Null when [work] does not cover this entry. */
         private fun bestWithin(entryNames: Collection<String>, work: Work): Double? {
