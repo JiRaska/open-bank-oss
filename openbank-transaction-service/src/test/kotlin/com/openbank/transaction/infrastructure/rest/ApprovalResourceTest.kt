@@ -99,6 +99,7 @@ class ApprovalResourceTest {
     @Test
     fun `decide falls back to anonymous when the security identity has no principal`(): Unit = runBlocking {
         val store = mockk<ApprovalStore>()
+        coEvery { store.find("appr-2") } returns null
         coEvery { store.decide("appr-2", "anonymous", false) } returns null
 
         assertThatThrownBy {
