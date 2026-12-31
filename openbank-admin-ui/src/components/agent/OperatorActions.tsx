@@ -193,10 +193,72 @@ function suggestions(action: Operation, output: unknown, tools: Operation[]): Su
   return selected
 }
 
-function ReviewedAction({ action, tools, choose, prefill }: {
+// A queue row is a read reference only. Re-discover the operator catalogue and
+// ask the server which decision, if any, is available for that exact reference.
+type QueueTarget = { domain: string; id: string }
+
+export function QueueReview({ domain, id }: QueueTarget) {
+  const scope = useOperatorScope()
+  if (!scope) return null
+  return <QueueCase key={JSON.stringify([scope.key, domain, id])} domain={domain} id={id} />
+}
+
+function QueueCase({ domain, id }: QueueTarget) {
+  const { t } = useLanguage()
+  const [state, setState] = useState<'idle' | 'busy' | 'blocked' | 'ready'>('idle')
+  const [selection, select] = useState<{ action: Operation; fields: Record<string, string> } | null>(null)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function inspect() {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30000)])
+    setState('busy')
+    try {
+      const catalog = await invoke(null, {}, signal)
+      const tools: Operation[] = catalog.tools.map(schemaToAction)
+      const review = tools.find(tool => tool.name === 'admin.approvals.nativeReview')
+      if (review?.effect !== 'read' || !review.fields.domain?.enum?.includes(domain)) throw new Error()
+      const rpc = await invoke(review.name, { domain, id }, signal)
+      const evidence = rpc.structuredContent
+      if (rpc.isError || evidence?.result?.id !== id || evidence.result.domain !== domain) throw new Error()
+      const options = suggestions(review, evidence, tools)
+      const action = tools.find(tool => tool.name === options[0]?.name)
+      if (options.length !== 1 || !action || signal.aborted) throw new Error()
+      select({ action, fields: options[0].fields })
+      setState('ready')
+    } catch {
+      setState('blocked')
+    } finally {
+      pending.current = null
+    }
+  }
+
+  if (!selection) return <>
+    <button type="button" className="btn btn-secondary" disabled={state === 'busy'}
+      aria-busy={state === 'busy'} onClick={inspect}>
+      {t('Ověřit možnost nezávislé kontroly', 'Check eligibility for independent review')}
+    </button>
+    {state === 'blocked' && <p role="status">{t(
+      'Rozhodnutí není dostupné. Ověřte oprávnění, aktuální stav a dostupnost služby.',
+      'Decision unavailable. Check your permissions, the current status and service availability.',
+    )}</p>}
+  </>
+  return <div style={{ flexBasis: '100%' }}>
+    <button type="button" className="btn btn-secondary" onClick={() => { select(null); setState('idle') }}>
+      {t('Zavřít kontrolu', 'Close review')}
+    </button>
+    <ReviewedAction action={selection.action} tools={[]} prefill={selection.fields} locked />
+  </div>
+}
+
+function ReviewedAction({ action, tools, choose, prefill, locked }: {
+  locked?: boolean
   action: Operation
   tools: Operation[]
-  choose: (name: string, preset: Record<string, string>) => void
+  choose?: (name: string, preset: Record<string, string>) => void
   prefill: Record<string, string>
 }) {
   const payment = action.previewOnly
@@ -237,6 +299,7 @@ function ReviewedAction({ action, tools, choose, prefill }: {
   async function run(commit: boolean) {
     if (pending.current || !form.current) return
     const args = readForm(form.current, action)
+    if (locked) Object.assign(args, prefill)
     if (commit && (!draft || !checked || !hasTarget || Date.now() >= draft.expiresAt
       || JSON.stringify(args) !== JSON.stringify(original.current))) {
       clear()
@@ -296,7 +359,9 @@ function ReviewedAction({ action, tools, choose, prefill }: {
     <form ref={form} onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}
       onChange={clear} autoComplete="off">
       <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
-        {Object.entries(action.fields).map(([name, field]) => <Field key={name} name={name} spec={field} initial={prefill[name]} />)}
+        {Object.entries(action.fields).map(([name, field]) => locked && prefill[name]
+          ? <p key={name}>{field.description} <code>{prefill[name]}</code></p>
+          : <Field key={name} name={name} spec={field} initial={prefill[name]} />)}
         <button type="submit" className="btn btn-secondary" disabled={!!draft}>
           {action.effect === 'read' ? t('Načíst', 'Read') : t('Připravit ke kontrole', 'Prepare for review')}
         </button>
@@ -318,6 +383,10 @@ function ReviewedAction({ action, tools, choose, prefill }: {
     {/Disposition$/.test(action.name) && <p role="note">{t(
       'Hlasujete o pozastaveném požadavku. Po schválení musí původní zadavatel znovu předložit stejný příkaz ve zdrojové službě.',
       'You are voting on a paused request. After approval, the original maker must resubmit the same command to the service.',
+    )}</p>}
+    {action.name === 'admin.approvals.delegationDecision' && <p role="note">{t(
+      'Schválení ihned pozastaví, obnoví nebo odvolá delegaci. Ověřte ID, revizi a důvod návrhu. Vlastní návrh nemůžete schválit ani zamítnout.',
+      'Approval immediately suspends, reinstates or revokes the delegation. Check the ID, revision and proposal reason. You cannot approve or reject your own proposal.',
     )}</p>}
     {action.name.endsWith('treasuryDecision') && <p role="note">{t(
       'Schválení může obchod okamžitě zaúčtovat. Před potvrzením ověřte částku, měnu, kurz a protistranu.',
@@ -364,7 +433,7 @@ function ReviewedAction({ action, tools, choose, prefill }: {
       </>}
     </section>}
     {output !== null && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' }}>{JSON.stringify(output, null, 2)}</pre>}
-    {suggestions(action, output, tools).map(item =>
+    {choose && suggestions(action, output, tools).map(item =>
       <p key={item.name + item.binding}>
         <button type="button" className="btn btn-secondary" onClick={() => choose(item.name, item.fields)}>
           {item.fields.rail ? t('Vyplnit platební příkaz', 'Fill payment order') : t('Připravit rozhodnutí', 'Prepare decision')} · {item.name}

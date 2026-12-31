@@ -13,6 +13,7 @@ import type { ActionContext } from './contract'
 export const lifecycle = z.object({
   id: z.uuid(), delegationId: z.uuid(), state: z.literal('PROPOSED'),
   operation: z.enum(['SUSPEND', 'REINSTATE', 'REVOKE']),
+  makerVerified: z.boolean().optional(),
   proposedBy: z.string().min(1), proposedAt: z.iso.datetime({ offset: true }),
   expectedLifecycleRevision: z.number().int().nonnegative().nullable(),
   decidedBy: z.null().optional(), decidedAt: z.null().optional(), executedAt: z.null().optional(),
@@ -37,6 +38,7 @@ export function delegationEvidence(item: ApprovalInboxItem, context: ActionConte
       || record.proposedBy !== item.maker || record.proposedAt !== item.proposedAt) return failure(409)
     return Response.json({
       operation: record.operation, state: record.state, expectedLifecycleRevision: record.expectedLifecycleRevision,
+      makerVerified: record.makerVerified === true,
     })
   })({}, context)
 }

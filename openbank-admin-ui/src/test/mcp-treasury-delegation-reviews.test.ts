@@ -41,7 +41,7 @@ const returned = {
 const on = { mutationsEnabled: true, reviewedDecision: true }
 const proposal = {
   id, delegationId: requestId, operation: 'SUSPEND', proposedBy: 'maker', proposedAt: at, state: 'PROPOSED',
-  expectedLifecycleRevision: 8, requestedReason: 'Downgrade grant', decidedBy: null, decidedAt: null, executedAt: null,
+  makerVerified: true, expectedLifecycleRevision: 8, requestedReason: 'Downgrade grant', decidedBy: null, decidedAt: null, executedAt: null,
 }
 const choice = { approvalId: id, approve: true, reason: 'Verified exact mandate' }
 const receipt = {
@@ -147,7 +147,7 @@ describe('dormant bank lifecycle disposition', () => {
     })
   })
 
-  it.each([{ proposedBy: 'checker' }, { expectedLifecycleRevision: null }, { operation: 'BULK_REVOKE' },
+  it.each([{ makerVerified: false }, { makerVerified: undefined }, { proposedBy: 'checker' }, { expectedLifecycleRevision: null }, { operation: 'BULK_REVOKE' },
     { state: 'REJECTED' }, { requestedReason: 'Changed' }, { expectedLifecycleRevision: 9 }, { id: requestId }])(
     'refuses a stale, unbound, client-channel or self-proposed disposition %j', async patch => {
       replies(on, proposal, on, { ...proposal, ...patch })

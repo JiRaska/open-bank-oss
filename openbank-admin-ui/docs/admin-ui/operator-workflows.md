@@ -17,11 +17,18 @@ Schvalovatel pracuje ve své vlastní relaci. Další účet téhož člověka n
    shodu příjemce. Druhá osoba zadá celý příkaz z nezávislého podkladu.
    Služba porovná obsah s uloženým otiskem. I po schválení příkaz čeká na
    podpis transakce. Převod peněz tímto krokem neproběhne.
-3. Ve společné frontě vyberte zdroj a zkontrolujte ID přes
-   `admin.approvals.nativeReview`. Dostupný odkaz předvyplní identifikátory.
-   Ověřte podklady a vyberte schválit nebo zamítnout. Treasury může schválením
-   ihned zaúčtovat obchod. U delegací musí služba výslovně povolit rozhodování.
+3. Otevřete **Schvalování**. U čekající položky zvolte **Ověřit možnost
+   nezávislé kontroly**. Panel načte aktuální oprávnění a znovu dohledá návrh
+   pomocí `admin.approvals.nativeReview`. ID zůstává uzamčené. Rozhodnutí vyberte
+   sami. Pokud kontrola není dostupná, ověřte stav ve zdrojové službě.
    Nedostupný zdroj není prázdná fronta.
+   - Treasury může schválením ihned zaúčtovat obchod.
+   - U delegací (`admin.approvals.delegationDecision`) zkontrolujte delegaci,
+     revizi, operaci a důvod. Doplňte vlastní zdůvodnění a přepište ID návrhu.
+     Schválení přímo pozastaví, obnoví nebo odvolá delegaci. Zamítnutí ji ponechá
+     beze změny. Návrhy bez ověřeného zadavatele nebo revize lze pouze číst.
+     Rozhodnutí vyžaduje jinou osobu a živé potvrzení služby pro nezávislé
+     schvalování (`mutationsEnabled` i `reviewedDecision`).
 4. U níže uvedených 13 zdrojů kontrolor hlasuje pouze o konkrétním pozastaveném
    příkazu. Po schválení jej znovu předkládá původní zadavatel se stejnými
    parametry a odkazem na schválení ve zdrojové službě. Nadále platí její
@@ -45,16 +52,25 @@ A separate account for the same person cannot provide independent review.
   requires payee verification. The checker independently enters the exact
   original order and the approval ID. A matching positive vote still requires
   a separate transaction signature. The proposal and vote transfer no funds.
-- Inspect one inbox item with `admin.approvals.nativeReview`. A visible
-  action can carry references to a fresh review. Choose the vote yourself.
-  Treasury approval may immediately book a deal. Delegation decisions require
-  the reviewed lifecycle capability. A missing source has unknown queue depth.
+- Open **Approvals** and select **Check eligibility for independent review**
+  on a pending item. The panel loads current permissions and checks the proposal
+  again with `admin.approvals.nativeReview`. The ID is locked. Choose the vote
+  yourself. If review is unavailable, check the owning service. A missing
+  source has unknown queue depth.
+  - Treasury approval may immediately book a deal.
+  - For delegations (`admin.approvals.delegationDecision`), verify the grant,
+    revision, operation and proposal reason. Add your rationale and retype the
+    approval ID. Approval immediately suspends, reinstates or revokes the grant.
+    Rejection leaves it unchanged. Cases lacking a verified maker or revision
+    stay read-only. The checker must be a different person. The service must
+    report both `mutationsEnabled` and `reviewedDecision` at review and commit.
 - For the following 13 sources a positive vote permits the maker to retry
   under native policy. The maker supplies the same request and approval ID.
   A checker can also reject. Incomplete or ambiguous evidence stops review.
-  A service must already be creating bound pending items under its own
-  four-eyes policy. See #15748 for phased rollout and ADR-0224 D7 for
-  channel restrictions. No rollout switch is part of an MCP request.
+  The source service enforces four eyes and binds a pending request to its
+  maker and exact command. An MCP request cannot toggle enforcement. Review
+  the full evidence and keep the original reference for reconciliation.
+  ADR-0224 D7 describes channel restrictions.
 
 | Zdroj / Source | Akce / Action | Nástroj / Tool |
 |---|---|---|

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { OperatorActions } from '@/components/agent/OperatorActions'
+import { OperatorActions, QueueReview } from '@/components/agent/OperatorActions'
 
 const session = vi.hoisted(() => ({ key: 'checker' }))
 vi.mock('@/lib/agent/useOperatorScope', () => ({ useOperatorScope: () => session }))
@@ -212,3 +212,56 @@ it('carries only a checked rail and amount into a visible unsigned order without
   expect((screen.getByLabelText(/Rail/) as HTMLSelectElement).value).toBe('sepa')
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+const queueId = '11111111-2222-4333-8444-555555555555'
+
+function inspectQueue(domain: string, key: string, name: string, result: object) {
+  const request = vi.fn()
+    .mockResolvedValueOnce(rpc({ tools: [{
+      name: 'admin.approvals.nativeReview', description: 'Resolve one case', _meta: { path: '/approvals', effect: 'read' },
+      inputSchema: { properties: {
+        id: { type: 'string', description: 'Pending ID' },
+        domain: { type: 'string', enum: [domain], description: 'Queue' },
+      }, required: ['id', 'domain'] },
+    }, {
+      name, description: 'Check the evidence', _meta: { path: '/approvals', effect: 'decide' },
+      inputSchema: { properties: {
+        [key]: { type: 'string', format: 'uuid', description: 'Pending ID' },
+        approve: { type: 'boolean', description: 'Disposition' },
+      }, required: [key, 'approve'] },
+    }] }))
+    .mockResolvedValueOnce(rpc({ structuredContent: { state: 'read', result: {
+      domain, id: queueId, status: 'PENDING', decisions: [
+        { name, fields: { [key]: queueId }, binding: 'Server-verified reference' },
+      ], ...result,
+    } } }))
+  vi.stubGlobal('fetch', request)
+  const view = render(<QueueReview domain={domain} id={queueId} />)
+  fireEvent.click(screen.getByText('Check eligibility for independent review'))
+  return { request, view }
+}
+
+it.each([
+  ['delegation', 'approvalId', 'admin.approvals.delegationDecision', 'Approval immediately'],
+  ['billing', 'id', 'admin.approvals.billingDisposition', 'After approval, the original maker'],
+])('re-reads %s from the shared queue, locks the reference and never preselects a vote', async (domain, key, name, note) => {
+  const { request, view } = inspectQueue(domain, key, name, {})
+  await screen.findByText(new RegExp(note))
+  expect(JSON.parse(request.mock.calls[1][1].body).params).toEqual({ name: 'admin.approvals.nativeReview', arguments: { id: queueId, domain } })
+  expect(screen.getByText(queueId).tagName).toBe('CODE')
+  expect((screen.getByLabelText(/Disposition/) as HTMLSelectElement).value).toBe('')
+  expect(request).toHaveBeenCalledTimes(2)
+  session.key = 'other-checker'
+  view.rerender(<QueueReview domain={domain} id={queueId} />)
+  expect(screen.queryByText(queueId)).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+})
+
+it.each([{ domain: 'account' }, { id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }, { status: 'EXECUTED' }, { decisions: [] }])(
+  'leaves a changed or ineligible delegation read-only %j', async patch => {
+    const { request } = inspectQueue('delegation', 'approvalId', 'admin.approvals.delegationDecision', patch)
+    await screen.findByText(/Decision unavailable/)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(request).toHaveBeenCalledTimes(2)
+  },
+)

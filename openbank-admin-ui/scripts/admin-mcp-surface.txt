@@ -404,7 +404,7 @@ src/app/treasury/page.tsx	/treasury
 src/app/treasury/positions/page.tsx	/treasury/positions button.onClick.inline button.onClick.inline
 src/components/agent/AgentDock.tsx	button.onClick.inline button.onClick.inline button.onClick.send
 src/components/agent/AgentInsightsPanel.tsx	button.onClick.inline button.onClick.inline
-src/components/agent/OperatorActions.tsx	button.onClick.clear button.onClick.clear button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.load form form.onSubmit.inline
+src/components/agent/OperatorActions.tsx	button.onClick.clear button.onClick.clear button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inline button.onClick.inspect button.onClick.load form form.onSubmit.inline
 src/components/agent/OperatorNavigation.tsx	button.onClick.inline button.onClick.inline button.onClick.inline form form.onSubmit.submit
 src/components/agent/OperatorQuery.tsx	form form.onSubmit.run
 src/components/agent/OperatorToolCatalog.tsx	button.onClick.discover button.onClick.inline

@@ -17,6 +17,7 @@ const input = z.strictObject({
   approvalId: z.uuid(), approve: z.boolean(), reason: z.string().trim().min(1).max(500),
 })
 const evidence = lifecycle.extend({
+  makerVerified: z.literal(true),
   requestedReason: z.string().min(1).max(500),
   expectedLifecycleRevision: z.number().int().nonnegative(),
   decisionReason: z.null().optional(),

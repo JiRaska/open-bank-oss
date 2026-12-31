@@ -110,7 +110,7 @@ describe('MCP governed approvals', () => {
 
   const lifecycle = {
     id, delegationId: requestId, operation: 'REINSTATE', state: 'PROPOSED', proposedBy: 'private-maker',
-    proposedAt: instant, requestedReason: 'private evidence', expectedLifecycleRevision: 7,
+    makerVerified: true, proposedAt: instant, requestedReason: 'private evidence', expectedLifecycleRevision: 7,
     decidedBy: null, decidedAt: null, decisionReason: null, executedAt: null,
   }
   function lifecycleSnapshot(operation: string) {
@@ -127,13 +127,23 @@ describe('MCP governed approvals', () => {
     const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
     const body = await result.json()
     expect(body).toMatchObject({ id, domain: 'delegation', href: '/approvals/delegation/' + id, decisions: [] })
-    expect(body.lifecycle).toEqual({ operation, state: 'PROPOSED', expectedLifecycleRevision: 7, readOnly: true })
+    expect(body.lifecycle).toEqual({ operation, state: 'PROPOSED', expectedLifecycleRevision: 7, readOnly: true, makerVerified: true })
     expect(JSON.stringify(body)).not.toContain('private')
     expect(JSON.stringify(body)).not.toContain(requestId)
     expect(upstream).toHaveBeenCalledTimes(2)
     expect(String(upstream.mock.calls[0][0])).toContain('/api/v1/delegations/approvals/' + id)
     expect(upstream.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store', redirect: 'error' })
   })
+
+  it.each([{ makerVerified: false }, { makerVerified: undefined }, { expectedLifecycleRevision: null }])(
+    'keeps unbound lifecycle proposals read-only even on an enabled service %j', async patch => {
+      lifecycleSnapshot(lifecycle.operation)
+      upstream.mockResolvedValueOnce(Response.json({ ...lifecycle, ...patch }))
+      const result = await tool('nativeReview').execute({ id, domain: 'delegation' }, context)
+      expect(await result.json()).toMatchObject({ lifecycle: { readOnly: true }, decisions: [] })
+      expect(upstream).toHaveBeenCalledOnce()
+    },
+  )
 
   it('only links a live reviewed delegation with both lifecycle switches and an independent checker', async () => {
     lifecycleSnapshot(lifecycle.operation)

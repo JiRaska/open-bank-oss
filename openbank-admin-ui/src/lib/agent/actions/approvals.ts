@@ -152,9 +152,12 @@ async function nativeReview({ id, domain }: Input, context: ActionContext) {
   if (!independent(item.maker, principal, context)) return failure(403)
   const detail = item.domain === 'delegation' ? await delegationEvidence(item, context, principal) : null
   if (detail && !detail.ok) return detail
-  const decisions = dispositions(item, context.roles, !!detail && await liveDelegationChecker(context))
+  const lifecycle = detail ? await detail.json() : null
+  const canReview = lifecycle?.makerVerified === true && lifecycle.expectedLifecycleRevision !== null
+    && await liveDelegationChecker(context)
+  const decisions = dispositions(item, context.roles, canReview)
   return Response.json({
-    ...(detail && { lifecycle: { ...await detail.json(), readOnly: !decisions.length } }),
+    ...(lifecycle && { lifecycle: { ...lifecycle, readOnly: !decisions.length } }),
     ...(item.domain === 'account' && item.action.startsWith('operator.account.') && item.resourceId && isApprovalId(item.resourceId) && { resourceId: item.resourceId }),
     id, domain: item.domain, status: 'PENDING', makerActorKind: item.makerActorKind,
     version: item.proposedAt, riskClass: item.riskClass, href: workbench(item, context.roles),
