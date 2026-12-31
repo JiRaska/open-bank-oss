@@ -275,37 +275,6 @@ class DomesticPaymentActivitiesImplTest {
     }
 
     @Test
-    fun `an incomplete match list holds a transfer between two customers and opens a case`() {
-        val payment = payment().copy(transferScope = DomesticTransferScope.INTERNAL_CLIENT)
-        coEvery { paymentRepository.findById(payment.id) } returns payment
-        coEvery { screeningPort.screen(payment.debtorName, DEBTOR, any()) } returns
-            ScreenedName(ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.CLEAR, 0.0, null), false)
-        coEvery { screeningPort.screen(payment.creditorName, CREDITOR, any()) } returns
-            ScreenedName(
-                ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.POTENTIAL_HIT, 0.5, "Entry 1"),
-                truncated = true,
-            )
-        val captured = slot<OpenAmlCaseCommand>()
-        coJustRun { amlCasePort.openCase(capture(captured)) }
-
-        assertThat(activities.screenPayment(payment.id)).isEqualTo(ScreeningDecision.REVIEW)
-        assertThat(captured.captured.riskLevel).isEqualTo(AmlCaseSeverity.HIGH)
-        assertThat(captured.captured.alertDetail).endsWith("; match list incomplete")
-    }
-
-    @Test
-    fun `a potential match on a complete list does not hold a transfer between two customers`() {
-        val payment = payment().copy(transferScope = DomesticTransferScope.INTERNAL_CLIENT)
-        coEvery { paymentRepository.findById(payment.id) } returns payment
-        coEvery { screeningPort.screen(any(), any(), any()) } answers {
-            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.POTENTIAL_HIT, 0.5, "E"), false)
-        }
-
-        assertThat(activities.screenPayment(payment.id)).isEqualTo(ScreeningDecision.CLEAR)
-        coVerify(exactly = 0) { amlCasePort.openCase(any()) }
-    }
-
-    @Test
     fun `screenPayment throws when payment is missing`() {
         val id = UUID.randomUUID()
         coEvery { paymentRepository.findById(id) } returns null

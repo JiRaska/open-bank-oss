@@ -167,7 +167,7 @@ class DomesticAdmissionChain(
         }
         results.forEach { meter(it.result) }
         val decision = DomesticScreeningScope.decide(payment.transferScope, results)
-        // An incomplete match list gives a reviewer nothing final to decide on: held without a case.
+        // An incomplete match list leaves this step without a result: no case covers it.
         if (decision == ScreeningDecision.REVIEW && results.any { it.truncated == true }) {
             return StepOutcome.Unavailable(UnavailableCause.MISSING_DATA)
         }
