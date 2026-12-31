@@ -57,7 +57,7 @@ Partitionování podle `booking_date` činí z archivace v roční granularitě 
 | čl. 5 / 6 | Rámec řízení ICT rizik | hexagonální služba, závislost na centralizovaném `openbank-libs` |
 | čl. 9 | Ochrana & prevence | `/api/v1/info` build identita (gitCommit, buildTime), security hlavičky, OIDC |
 | čl. 10 | Detekce | Micrometer/Prometheus metriky, OpenTelemetry traces, alerting na chybovost / latenci |
-| čl. 11 | Reakce & obnova | **kompenzace** platební ságy (reverze journalu, vrácení na kapsu, uvolnění holdu); retry outboxu; runbooky v [05 — Provoz](./05-operations.md) |
+| čl. 11 | Reakce & obnova | **kompenzace** platební ságy (uvolnění holdu, jakmile ledger potvrdí, že platný journal neexistuje); retry outboxu; runbooky v [05 — Provoz](./05-operations.md) |
 | čl. 16 | Řízení incidentů | události životního cyklu emitované do audit-service pro důkaz |
 | čl. 28 | Riziko třetích stran | žádné SaaS třetích stran — ledger/balance/fx jsou self-hosted interní služby |
 

@@ -116,13 +116,13 @@ sequenceDiagram
     Saga->>Bal: credit(cíl, amount)
   end
   Saga->>Saga: → COMPLETED
-  Note over Saga,Led: Při jakékoli výjimce → COMPENSATING:<br/>reverze journalu, vrácení zachyceného debetu,<br/>uvolnění holdu → COMPENSATED
+  Note over Saga,Led: Při neúspěšném zaúčtování dotaz do ledgeru:<br/>journal platí → COMPLETED<br/>žádný journal → uvolnění holdu → COMPENSATED<br/>bez odpovědi → nový dotaz, zůstává PENDING
 ```
 
 Klíčové invarianty:
 - **Idempotentní vstup** — `startSaga` vrátí existující ságu pro známý `idempotencyKey`; zaúčtování v ledgeru má klíč `saga-{id}-ledger`.
 - **TTL holdu jako pojistka** — nebranchový hold nese TTL 1500 s, déle než 10minutové okno placeHold plus 10minutové okno retry journalu, takže balance-service jej expiruje i když `releaseHold` selže a neuvolní krytí, dokud booking ještě může retryovat.
-- **Kompenzace vrací na kapsu** — samotná reverze journalu by peníze na zaúčtovaný zůstatek nevrátila, proto se zachycený debet explicitně připíše zpět (idempotency tag `compensation-{txId}`).
+- **Kompenzace jen uvolní hold** — běží, když ledger nemá platný journal, takže není co vracet. Workflow journal nikdy nereverzuje.
 - **Příchozí kredit bez zdrojového účtu** přeskočí etapy rezervace prostředků a zaúčtuje rovnou do ledgeru.
 
 ## Outbox tok

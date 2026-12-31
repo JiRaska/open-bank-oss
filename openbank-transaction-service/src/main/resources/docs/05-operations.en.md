@@ -73,7 +73,7 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 ### Saga stuck in-flight
 1. Query `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (covered by the partial index).
 2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires a non-branch hold after the 1500 s TTL, so no funds leak.
-3. Verify ledger consistency: a posted journal is reversed during compensation; a captured debit is refunded (`compensation-{txId}`).
+3. Verify ledger consistency: a payment with a standing journal ends COMPLETED, and the workflow never reverses a journal. Do not reverse the journal of a PENDING payment by hand: the workflow is still asking the ledger and completes the payment when it finds the journal. A FAILED payment with a standing journal is an inconsistency that needs a person.
 
 ### Flyway checksum mismatch on startup
 - Never rewrite an applied migration. If a checksum mismatch blocks startup, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the DB settle, then remove it.

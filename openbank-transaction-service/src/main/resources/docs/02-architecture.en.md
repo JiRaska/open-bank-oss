@@ -116,13 +116,13 @@ sequenceDiagram
     Saga->>Bal: credit(target, amount)
   end
   Saga->>Saga: → COMPLETED
-  Note over Saga,Led: On any exception → COMPENSATING:<br/>reverse journal, refund captured debit,<br/>release hold → COMPENSATED
+  Note over Saga,Led: On a failed posting ask the ledger:<br/>journal stands → COMPLETED<br/>no journal → release hold → COMPENSATED<br/>no answer → ask again, stay PENDING
 ```
 
 Key invariants:
 - **Idempotent entry** — `startSaga` returns the existing saga for a known `idempotencyKey`; the ledger post is keyed `saga-{id}-ledger`.
 - **Hold TTL safety net** — a non-branch hold carries a 1500 s TTL, longer than the 10-minute placeHold window plus the 10-minute journal retry window, so balance-service expires it even if `releaseHold` fails and does not free cover while booking can still retry.
-- **Compensation refunds the pocket** — a journal reversal alone would not return money to the booked balance, so a captured debit is explicitly credited back (idempotency-tagged `compensation-{txId}`).
+- **Compensation only releases the hold** — it runs when the ledger holds no standing journal, so there is no booked money to return. The workflow never reverses a journal.
 - An **incoming credit with no source account** skips the fund-reservation legs and posts straight to the ledger.
 
 ## Outbox flow
