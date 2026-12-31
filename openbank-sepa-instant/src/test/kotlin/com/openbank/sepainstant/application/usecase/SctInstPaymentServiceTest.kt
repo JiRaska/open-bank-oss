@@ -124,6 +124,8 @@ class SctInstPaymentServiceTest {
 
         assertThat(rejected.status).isEqualTo(SctInstStatus.REJECTED)
         assertThat(rejected.rejectReason).isEqualTo("PAYMENT_LIMIT")
+        // Unsent: the stored rejection must not keep the dispatch claim.
+        assertThat(rejected.schemeDispatchedAt).isNull()
         verify(exactly = 0) { schemeGatewayPort.submit(any()) }
         verify(exactly = 0) { limits.settle(any(), any()) }
     }
@@ -171,6 +173,22 @@ class SctInstPaymentServiceTest {
         verify(exactly = 0) { limits.reserve(any()) }
         verify(exactly = 0) { schemeGatewayPort.submit(any()) }
         verify(exactly = 0) { settlementPort.settle(any()) }
+    }
+
+    @Test
+    fun `replay of an expired unsent rejection still releases the reservation`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+        val saved = payment(status = SctInstStatus.REJECTED).copy(
+            rejectReason = "TIMEOUT",
+            schemeCleared = true,
+            schemeDispatchedAt = null,
+        )
+        every { repo.findByIdempotencyKey(any()) } returns Uni.createFrom().item(saved)
+
+        buildService(true, limits).submit(command()).await().indefinitely()
+
+        verify(exactly = 1) { limits.settle(saved, PaymentLimitSettlement.RELEASE) }
     }
 
     @Test

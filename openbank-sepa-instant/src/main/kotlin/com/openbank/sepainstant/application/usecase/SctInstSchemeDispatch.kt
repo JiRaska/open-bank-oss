@@ -137,12 +137,18 @@ internal fun SctInstPayment.mayRetryScheme(clock: Clock, timeoutSeconds: Long): 
 }
 
 /**
- * Only rows owned by the scheme path have both markers. PENDING can be a live
+ * Only rows owned by the scheme path have both markers, except a payment rejected because the limit
+ * answer came too late: that rejection gives the claim back, and its reservation must still be released.
+ * PENDING can be a live
  * submission, a lost response or a pending verdict. None allows a release.
  * A recall follows acceptance, so it cannot undo the original limit use.
  */
 internal fun SctInstPayment.recordedLimitSettlement(): PaymentLimitSettlement? {
-    if (!schemeCleared || schemeDispatchedAt == null) return null
+    if (!schemeCleared) return null
+    if (schemeDispatchedAt == null) {
+        val expiredUnsent = status == SctInstStatus.REJECTED && rejectReason == "TIMEOUT"
+        return if (expiredUnsent) PaymentLimitSettlement.RELEASE else null
+    }
     return when (status) {
         SctInstStatus.PROCESSING, SctInstStatus.SETTLED, SctInstStatus.RECALLED -> PaymentLimitSettlement.CONFIRM
         SctInstStatus.REJECTED -> if (rejectReason == "PAYMENT_LIMIT") null else PaymentLimitSettlement.RELEASE

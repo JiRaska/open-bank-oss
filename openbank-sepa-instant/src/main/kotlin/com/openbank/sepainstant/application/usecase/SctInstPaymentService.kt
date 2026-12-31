@@ -258,9 +258,9 @@ class SctInstPaymentService(
 
     private fun applyDispatch(result: SchemeDispatchResult): Uni<SctInstPayment> = when (result) {
         is SchemeDispatchResult.LimitRefused ->
-            rejectScheme(result.payment, "PAYMENT_LIMIT", "rejected before dispatch: payment limit")
+            rejectScheme(result.payment.unsent(), "PAYMENT_LIMIT", "rejected before dispatch: payment limit")
         is SchemeDispatchResult.Expired ->
-            rejectScheme(result.payment, "TIMEOUT", "rejected before dispatch: limit answer arrived too late")
+            rejectScheme(result.payment.unsent(), "TIMEOUT", "rejected before dispatch: limit answer arrived too late")
                 .call { _ -> paymentLimits.settle(result.payment, PaymentLimitSettlement.RELEASE) }
         is SchemeDispatchResult.Existing -> Uni.createFrom().item(result.payment)
         is SchemeDispatchResult.Held ->
@@ -316,7 +316,13 @@ class SctInstPaymentService(
             Uni.createFrom().item(processing)
         }
 
-    /** RJCT from the scheme: the claimed row is already stored, so reject it in place. */
+    /**
+     * Nothing was sent, so the rejection gives the dispatch claim back in the same write. Clearing it
+     * first, on its own, would let a concurrent retry claim the payment and send it.
+     */
+    private fun SctInstPayment.unsent(): SctInstPayment = copy(schemeDispatchedAt = null)
+
+    /** Reject the stored PENDING row in place: a scheme RJCT, or a local refusal of an unsent payment. */
     private fun rejectScheme(
         base: SctInstPayment,
         reasonCode: String?,

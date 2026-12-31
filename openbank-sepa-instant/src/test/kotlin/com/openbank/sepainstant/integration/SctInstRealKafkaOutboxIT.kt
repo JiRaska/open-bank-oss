@@ -8,6 +8,8 @@ import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import com.openbank.sepainstant.application.port.out.SctInstPaymentRepository
+import com.openbank.sepainstant.application.port.out.SctInstSchemeClaimRepository
+import com.openbank.sepainstant.domain.event.SctInstPaymentRejected
 import com.openbank.sepainstant.domain.event.SctInstPaymentSettled
 import com.openbank.sepainstant.domain.model.SctInstStatus
 import com.openbank.sepainstant.infrastructure.outbox.SctInstOutboxDispatcher
@@ -44,6 +46,8 @@ class SctInstRealKafkaOutboxIT {
     @Inject lateinit var dataSource: DataSource
 
     @Inject lateinit var repository: SctInstPaymentRepository
+
+    @Inject lateinit var claims: SctInstSchemeClaimRepository
 
     @Inject lateinit var dispatcher: SctInstOutboxDispatcher
 
@@ -176,6 +180,39 @@ class SctInstRealKafkaOutboxIT {
             }
         }
         awaitSent(paymentId)
+    }
+
+    @Test
+    @TestSecurity(user = "operator-real-kafka", roles = ["ROLE_OPERATOR"])
+    fun `rejecting an unsent payment clears its dispatch claim in the same write`() {
+        val template = submitClaimingSyntheticSctInstPayment()
+        val now = OffsetDateTime.now(ZoneOffset.UTC)
+        val key = UUID.randomUUID().toString()
+        val stored = onEventLoop {
+            val claimed = requireNotNull(repository.findByPaymentId(template).awaitSuspending()).copy(
+                id = 0,
+                paymentId = UUID.randomUUID(),
+                idempotencyKey = key,
+                endToEndId = "E2E-$key",
+                status = SctInstStatus.PENDING,
+                schemeCleared = true,
+                schemeDispatchedAt = now,
+            )
+            claims.reserveForScheme(claimed).awaitSuspending()
+            repository.updateWithEvent(
+                claimed.copy(
+                    status = SctInstStatus.REJECTED,
+                    rejectReason = "PAYMENT_LIMIT",
+                    schemeDispatchedAt = null,
+                ),
+                SctInstStatus.PENDING,
+                SctInstPaymentRejected(paymentId = claimed.paymentId, reason = "PAYMENT_LIMIT", occurredAt = now),
+            ).awaitSuspending()
+            requireNotNull(repository.findByPaymentId(claimed.paymentId).awaitSuspending())
+        }
+
+        assertThat(stored.status).isEqualTo(SctInstStatus.REJECTED)
+        assertThat(stored.schemeDispatchedAt).isNull()
     }
 
     private fun settle(paymentId: UUID, suppliedSynthetic: Boolean) {
