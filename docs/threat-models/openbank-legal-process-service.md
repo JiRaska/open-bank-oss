@@ -171,9 +171,10 @@ Residual risks of the restricted scope:
 - **`disclosedFields` is the maker's declaration.** Nothing parses the PDF attachments to check
   that they contain only the declared categories; the approver is the control that reads them
   (four eyes), and the digest proves they approved exactly those bytes.
-- **Maker ≠ checker is per principal, not per human.** One person holding two identities (e.g. a
-  personal and a second staff account) defeats it; preventing that is an identity-governance
-  control in the realm (one human, one staff identity), not something this service can see.
+- **Maker ≠ checker is per staff account, not per human.** The username and the token `sub` are both
+  compared (2026-12-31 section), so renaming an account changes nothing. One human holding two
+  accounts still counts as two people; preventing that is an identity-governance control in the realm
+  (one human, one staff identity), not something this service can see.
 - Reconciliation relies on ISDS listing the sent message within the retry delay (10 min).
 
 ## 2026-12-18 — Elevation verification for account and balance, approver inbox (ADR-0406 slice 2)
@@ -191,3 +192,19 @@ Residual risks of the restricted scope:
 
 The sandbox grants ordinary requests without a second approver, so they never reach the inbox there; tests prove that path.
 Restricted requests always wait in it for a second administrator, in the sandbox too, and expire after 60 minutes.
+
+## 2026-12-31 — Two-person decisions compare the token subject (#18908)
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| **S/E** A username change makes one person two, or hands a former username's rights to its next holder | Reply maker and approver, triager and maker, restriction proposer and confirmer are compared by the verified token `sub` as well as by username; either match is the same person. Withdrawing one's own draft grants, so there the `sub` decides. | `ReplyRulesTest`, `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
+| **E** A token or a stored step without a `sub` slips past the comparison | Refused, never compared by username alone. A caller without a `sub` cannot triage, draft, approve, propose or confirm. A step stored before V19 supports no decision: withdraw and redraft the reply, triage the receipt again, propose the next restriction revision. | `LegalReplyHttpTest`, `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
+| **T** A `sub` is changed after the fact, or the application check is bypassed | V19 CHECKs refuse equal subjects on both sides; the row guards freeze the maker's and proposer's `sub`. | `ReplyWorkflowTest`, `LegalRestrictionEffectIT` |
+| **I** A new identifier of staff is disclosed | The `sub` is stored only; it is in no API response, event or log. | `LegalReplyHttpTest` |
+
+**Accepted:** the newest triage is the one a reply relies on, so that one must name its person by `sub`. An older
+triage without a `sub` still excludes its person, but by username only: the append-only record cannot be
+completed, and refusing the receipt for ever would stop a statutory reply.
+
+V19 is additive. During the rollout an older replica leaves the new columns empty, and the newer one refuses
+to complete a decision on such a row. Refusals keep their codes; no new endpoint, role or network edge.

@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.StaffPerson
 import com.openbank.legalprocess.courtnotification.PostgresCourtNotifications
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.PRAGUE
@@ -32,8 +33,11 @@ internal data class ReplyActor(
     /** Recorded on triage so this person keeps sight of a receipt they restrict (ADR-0406 D7). */
     val triagerSub: String? = null,
     val restrictedCaseId: UUID? = operator.restrictedCaseId,
+    /** The verified token `sub`; without one nobody drafts, triages or approves. */
+    val personSub: String? = null,
 ) {
     val subject: String get() = operator.subject
+    val person: StaffPerson get() = StaffPerson(operator.subject, personSub)
     val machine: Boolean get() = ReplyRules.isMachineSubject(operator.subject)
 }
 
@@ -125,7 +129,7 @@ internal class PostgresReplyStore(
         val replyId = Ids.randomId()
         insert(
             db,
-            NewReply(replyId, receiptId, input, restricted, recipient to source, override?.reason, due, actor.subject),
+            NewReply(replyId, receiptId, input, restricted, recipient to source, override?.reason, due, actor.person),
         )
         audit(db, replyId, actor.subject, "CREATE", 0)
         if (source == RecipientSource.SUPERVISOR_OVERRIDE) audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
@@ -143,7 +147,7 @@ internal class PostgresReplyStore(
         val recipient: Pair<String, RecipientSource>,
         val overrideReason: String?,
         val due: ReplyDueDate,
-        val maker: String,
+        val maker: StaffPerson,
     )
 
     private fun validate(input: ReplyDraftInput, override: RecipientOverride?, statutory: StatutoryDraft?) {
@@ -167,7 +171,7 @@ internal class PostgresReplyStore(
             triage,
             input.legalBasis,
             input.restricted,
-            actor.subject,
+            actor.person,
             classifiers(db, receiptId),
         )
         if (restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
@@ -214,7 +218,8 @@ internal class PostgresReplyStore(
             sql.setString(14, digest)
             sql.setObject(15, r.due.date)
             sql.setString(16, r.due.source.name)
-            sql.setString(17, r.maker)
+            sql.setString(17, r.maker.username)
+            sql.setString(18, r.maker.sub)
             check(sql.executeUpdate() == 1)
         }
         input.attachments.forEachIndexed { position, file ->
@@ -304,11 +309,13 @@ internal class PostgresReplyStore(
     fun approve(replyId: UUID, actor: ReplyActor, expectedVersion: Int, expectedDigest: String): ReplyView =
         transaction { db ->
             val reply = visible(db, replyId, actor, lock = true)
-            ReplyRules.approver(reply.makerSubject, actor.subject, actor.machine)
+            val maker = maker(db, replyId)
+            ReplyRules.approver(maker, actor.person, actor.machine)
             // Four eyes across triage too: no one who ever triaged this receipt makes or approves.
             val classifiers = classifiers(db, reply.receiptId)
-            if (reply.makerSubject in classifiers) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_MAKER)
-            if (actor.subject in classifiers) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_CHECKER)
+            ReplyRules.triagedByIdentifiedPerson(classifiers)
+            if (classifiers.any(maker::matches)) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_MAKER)
+            if (classifiers.any(actor.person::matches)) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_CHECKER)
             val storedRestricted = db.query("SELECT restricted FROM legal_reply WHERE reply_id = ?", replyId) {
                 check(next())
                 getBoolean(1)
@@ -328,9 +335,11 @@ internal class PostgresReplyStore(
             val next = Math.addExact(expectedVersion, 1)
             val updated = db.update(
                 "UPDATE legal_reply SET status = 'APPROVED', version = ?, approver_subject = ?, " +
-                    "approved_at = clock_timestamp() WHERE reply_id = ? AND version = ? AND status = 'DRAFT'",
+                    "approver_sub = ?, approved_at = clock_timestamp() " +
+                    "WHERE reply_id = ? AND version = ? AND status = 'DRAFT'",
                 next,
                 actor.subject,
+                actor.personSub,
                 replyId,
                 expectedVersion,
             )
@@ -343,7 +352,7 @@ internal class PostgresReplyStore(
     /** A draft is withdrawn by its maker or a supervisor. An approved reply is already on its way. */
     fun withdraw(replyId: UUID, actor: ReplyActor, expectedVersion: Int): ReplyView = transaction { db ->
         val reply = visible(db, replyId, actor, lock = true)
-        if (reply.makerSubject != actor.subject && !actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
+        if (!isMaker(maker(db, replyId), actor.person) && !actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
         if (reply.status != ReplyStatus.DRAFT) throw ReplyRefused(ReplyRefusal.NOT_A_DRAFT)
         if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
         val next = Math.addExact(expectedVersion, 1)
@@ -443,7 +452,7 @@ internal class PostgresReplyStore(
         bases: Set<LegalBasis>,
         reason: String,
     ): ReceiptClassification = transaction { db ->
-        if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
+        if (actor.machine || !actor.person.identified) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
         ReplyRules.classification(restricted, bases, reason)
         val current = classification(db, receiptId, lock = "FOR UPDATE")
         // Without clearance a restricted receipt's triage does not exist; nobody may lower it.
@@ -456,13 +465,14 @@ internal class PostgresReplyStore(
         ) { if (!next()) throw ReplyMissing() }
         db.update(
             "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by, " +
-                "triager_sub) VALUES (?, ?, ?, ?, ?, ?)",
+                "triager_sub, classified_by_sub) VALUES (?, ?, ?, ?, ?, ?, ?)",
             receiptId,
             restricted,
             db.createArrayOf("text", bases.map { it.name }.sorted().toTypedArray()),
             reason.trim(),
             actor.subject,
             actor.triagerSub,
+            actor.personSub,
         )
         db.update(
             "INSERT INTO legal_inbox_audit (receipt_id, actor_subject, action, review_revision) VALUES (?, ?, 'CLASSIFY', 0)",
@@ -495,10 +505,22 @@ internal class PostgresReplyStore(
         }
     }
 
-    private fun classifiers(db: Connection, receiptId: UUID): Set<String> = db.query(
-        "SELECT DISTINCT classified_by FROM legal_receipt_classification WHERE receipt_id = ?",
+    /** Everyone who ever triaged the receipt, newest first. */
+    private fun classifiers(db: Connection, receiptId: UUID): List<StaffPerson> = db.query(
+        "SELECT classified_by, classified_by_sub FROM legal_receipt_classification " +
+            "WHERE receipt_id = ? ORDER BY id DESC",
         receiptId,
-    ) { buildSet { while (next()) add(getString(1)) } }
+    ) { buildList { while (next()) add(StaffPerson(getString(1), getString(2))) } }
+
+    private fun maker(db: Connection, replyId: UUID): StaffPerson =
+        db.query("SELECT maker_subject, maker_sub FROM legal_reply WHERE reply_id = ?", replyId) {
+            check(next())
+            StaffPerson(getString(1), getString(2))
+        }
+
+    /** Being the maker GRANTS a withdrawal, so the `sub` decides; the username only where none was recorded. */
+    private fun isMaker(maker: StaffPerson, actor: StaffPerson): Boolean =
+        if (maker.identified) maker.sub == actor.sub else maker.username == actor.username
 
     private fun visible(db: Connection, replyId: UUID, actor: ReplyActor, lock: Boolean): ReplyView {
         val sql = "SELECT 1 FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
@@ -576,8 +598,8 @@ internal class PostgresReplyStore(
         private const val INSERT = """
             INSERT INTO legal_reply (reply_id, receipt_id, status, legal_basis, disclosed_fields, restricted,
                 recipient_box, recipient_source, override_reason, annotation, to_hands, recipient_ref_number,
-                sender_ref_number, sender_ident, content_sha256, due_date, due_source, maker_subject)
-            VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                sender_ref_number, sender_ident, content_sha256, due_date, due_source, maker_subject, maker_sub)
+            VALUES (?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
         internal fun view(db: Connection, replyId: UUID): ReplyView {
