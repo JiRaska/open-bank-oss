@@ -7,8 +7,9 @@
 #
 # Application source is the upstream tag archive, vendored and checksum-pinned so the
 # image build does not depend on GitHub being reachable. go.mod and go.sum next to this file
-# replace the ones in the archive; the source itself is unchanged. The UI is rebuilt from that
-# tree because the binary embeds ui/build.
+# replace the ones in the archive. The source has one mechanical change, made in the build stage:
+# the Prometheus library moved two parser functions onto a parser object. The UI is rebuilt from
+# that tree because the binary embeds ui/build.
 #
 # Bump = change PYRRA_VERSION, the vendored archive, and the checksum together, then take
 # go.mod and go.sum from the new archive and raise what is still older than the floors below.
@@ -30,6 +31,14 @@ ARG PYRRA_VERSION
 WORKDIR /src
 COPY --from=ui /src /src
 COPY go.mod go.sum /src/
+# Prometheus 0.311 removed the package functions ParseExpr and ParseMetricSelector. Call the same
+# functions on a parser with default options. The count fails the build when a new archive has more
+# or fewer calls, so a bump gets a fresh look here.
+RUN set -eu; \
+    find . -name '*.go' | xargs sed -i -E \
+      's/([^.A-Za-z0-9_])parser\.(ParseExpr|ParseMetricSelector)\(/\1parser.NewParser(parser.Options{}).\2(/g'; \
+    calls=$(find . -name '*.go' | xargs cat | grep -c 'parser\.NewParser(parser\.Options{})\.'); \
+    [ "$calls" = 65 ] || { echo "expected 65 parser calls, found $calls" >&2; exit 1; }
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -mod=readonly -trimpath \
       -ldflags "-s -w -X main.version=${PYRRA_VERSION}" \
       -o /out/pyrra
