@@ -28,6 +28,7 @@ spec:
               or
               (openbank_party_tax_id_backfill_rows_total{outcome="mismatch"} > 0 unless openbank_party_tax_id_backfill_rows_total{outcome="mismatch"} offset 30m)
             ) > 0
+          for: 1m
           labels:
             severity: critical
             team: platform
@@ -56,6 +57,7 @@ spec:
               or
               (openbank_party_tax_id_backfill_rows_total{outcome="failed"} > 0 unless openbank_party_tax_id_backfill_rows_total{outcome="failed"} offset 30m)
             ) > 0
+          for: 1m
           labels:
             severity: warning
             team: platform
