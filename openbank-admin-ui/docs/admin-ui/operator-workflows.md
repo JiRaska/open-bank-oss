@@ -89,6 +89,32 @@ reconcile the account and proposal first. Closing the form leaves the proposal
 on the service. Switching operators or accounts or refreshing clears the local
 request.
 
+### Ruční opakování / Manual resubmission
+
+V **Systém → Agent** zvolte **Znovu předložit po schválení**. Pro každou akci
+z tabulky existuje nástroj `admin.form.retry.<akce>`, například
+`admin.form.retry.transaction.reverse`. Původní zadavatel zadá `approvalId`
+a přesný obsah žádosti z původního podkladu. Zkontroluje údaje, ručně přepíše
+ID schválení a potvrdí jedno odeslání. MCP připraví pouze návrh k potvrzení.
+Při 403 ověřte oprávnění a silné přihlášení. Při 409 zkontrolujte původní
+žádost a výsledek ve službě. Při 202 nebo ztrátě spojení ověřte stav před
+dalším krokem. Obsah příkazu nevkládejte do běžného chatu.
+
+In **System → Agent**, choose **Resubmit after approval**. Each action in the
+table has a tool named `admin.form.retry.<action>`. Use the original approval ID
+and exact inputs from the approved submission. The original maker reviews
+the fields, retypes the ID and confirms once in the console. MCP prepares
+the review. A 403 requires checking permissions and strong authentication.
+For 409, verify approval status and original inputs. Reconcile 202 and lost
+responses at the source before acting again. Keep command data out of chat.
+
+| Akce / Action | Původní klíče / Original keys |
+|---|---|
+| `transaction.reverse` | `originalIdempotencyKey` → body `idempotencyKey` |
+| `fx.convert` | `originalIdempotencyKey` → header `Idempotency-Key` |
+| `swift.send` | `idempotencyKey`, optional original `orderingPartyId` |
+| `consent.grant` | `originalRequestId` → `X-Request-ID`, `tppTransactionId` → body. Preserve each omission independently. Set `originalRedirectUri` to the original HTTPS callback if present. |
+
 | Zdroj / Source | Akce / Action | Nástroj / Tool |
 |---|---|---|
 | lending | `lending.disburse`, `lending.collateralRegister` | `admin.approvals.lendingDisposition` |

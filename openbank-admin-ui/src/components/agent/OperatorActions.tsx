@@ -23,6 +23,7 @@ async function invoke(name: string | null, args: Args, signal: AbortSignal) {
   })
   const rpc = await response.json()
   if (!response.ok || rpc?.jsonrpc !== '2.0' || rpc.id !== 1 || rpc.error || !rpc.result) {
+    if (rpc?.error?.message === 'reconcile_first') throw new Error('expired')
     throw new Error(rpc?.error?.message === 'step_up_required' ? 'stepup' : 'denied')
   }
   return rpc.result
@@ -90,7 +91,13 @@ function ActionPanel() {
     {tools.length > 0 && <label style={{ display: 'block', marginBlock: 12 }}>{t('Postup', 'Workflow')}
       <select value={selection} onChange={event => choose(event.target.value)} className="input">
         <option value="">{t('Vyberte operaci', 'Choose operation')}</option>
-        {tools.map(tool => <option key={tool.name} value={tool.name}>{tool.name}</option>)}
+        {tools.filter(tool => !tool.name.startsWith('admin.form.retry.')).map(tool =>
+          <option key={tool.name} value={tool.name}>{tool.name}</option>)}
+        {tools.some(tool => tool.name.startsWith('admin.form.retry.')) &&
+          <optgroup label={t('Znovu předložit po schválení', 'Resubmit after approval')}>
+            {tools.filter(tool => tool.name.startsWith('admin.form.retry.')).map(tool =>
+              <option key={tool.name} value={tool.name}>{tool.name.slice('admin.form.retry.'.length)}</option>)}
+          </optgroup>}
       </select>
     </label>}
     {action && <ReviewedAction key={selection} action={action} tools={tools} choose={choose} prefill={prefill} />}
@@ -118,7 +125,8 @@ function readForm(form: HTMLFormElement, action: Operation) {
   const data = new FormData(form)
   const args: Args = {}
   for (const [name, field] of Object.entries(action.fields)) {
-    const value = String(data.get(name) ?? '').trim()
+    const raw = String(data.get(name) ?? '')
+    const value = action.name.startsWith('admin.form.retry.') ? raw : raw.trim()
     if (!value) continue
     if (field.type === 'array') args[name] = value.split(/\r?\n/).map(entry => entry.trim())
     else if (field.type === 'integer') args[name] = Number(value)
@@ -263,6 +271,7 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
 }) {
   const payment = action.previewOnly
   const order = /^admin\.form\.payment\.(?:domestic|sepa)$/.test(action.name)
+  const retry = action.name.startsWith('admin.form.retry.')
   const vote = action.name.endsWith('Disposition') && action.effect === 'decide'
   const { t } = useLanguage()
   const [phase, setPhase] = useState<Phase>('idle')
@@ -337,7 +346,7 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
             headers: { 'Content-Type': 'application/json', 'X-OpenBank-Review': 'human' },
             body: JSON.stringify({ name: action.name, arguments: args, ticket: prepared.ticket, inspect: true }),
           })
-          if (!review.ok) throw new Error()
+          if (!review.ok) throw new Error(review.status === 409 ? 'expired' : 'denied')
           const proof = await review.json()
           if (!proof.snapshot || proof.snapshot.tool !== action.name || typeof proof.challenge !== 'string'
             || proof.requestId !== prepared.requestId || !(prepared.expiresAt > Date.now())) throw new Error()
@@ -347,7 +356,8 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
       }
       setPhase('idle')
     } catch (error) {
-      setPhase(commit ? 'unknown' : error instanceof Error && error.message === 'stepup' ? 'stepup' : 'denied')
+      const issue = error instanceof Error ? error.message : ''
+      setPhase(commit ? 'unknown' : issue === 'stepup' || issue === 'expired' ? issue : 'denied')
     } finally {
       pending.current = null
     }
@@ -374,8 +384,16 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
       {t('Ověřit přístupovým klíčem a znovu připravit návrh', 'Verify with passkey and prepare again')}
     </button>}
     {phase === 'denied' && <p role="alert">{t('Operace není dostupná. Ověřte vstupy, stav a oprávnění.', 'Operation unavailable. Check inputs, state and permissions.')}</p>}
-    {phase === 'expired' && <p role="alert">{t('Kontrola již neplatí. Obnovte podklady.', 'Review expired or changed. Reload the evidence.')}</p>}
+    {retry && phase === 'expired' && <p role="alert">{t(
+      'Zkontrolujte schválení a původní údaje. Žádost může čekat na rozhodnutí, být zamítnutá, použitá nebo po lhůtě. Další pokus se neodešle automaticky.',
+      'Check the approval and original inputs. The request may still be pending, declined, consumed or expired. No automatic retry will run.',
+    )}</p>}
+    {!retry && phase === 'expired' && <p role="alert">{t('Kontrola již neplatí. Obnovte podklady.', 'Review expired or changed. Reload the evidence.')}</p>}
     {phase === 'unknown' && <p role="alert">{t('Výsledek není znám. Před dalším pokusem ověřte stav ve službě.', 'Outcome unknown. Reconcile with the service before another attempt.')}</p>}
+    {retry && <p role="note">{t(
+      'Pouze původní zadavatel. Počkejte na souhlas druhé osoby. Zadejte původní ID schválení a přesně stejný příkaz. Při nejasném výsledku nejprve ověřte stav ve zdrojové službě.',
+      'Original maker only. Wait for a different person to approve. Enter the approval ID and the exact original command. If the result is uncertain, reconcile with the service first.',
+    )}</p>}
     {action.name === 'admin.approvals.nativeReview' && <p role="note">{t(
       'Vyberte zdroj a zadejte ID návrhu. Každé rozhodnutí vyžaduje novou kontrolu podkladů jinou osobou.',
       'Choose a source and enter its proposal ID. Each decision requires a fresh evidence check by a different person.',
@@ -414,7 +432,8 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
         <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zavřít návrh', 'Close draft')}</button>
       ) : <>
         {retype && <label style={{ display: 'block', marginBlock: 12 }}>
-          {action.retypeEvidence ? t('Znovu zadejte přesný odkaz na dokument', 'Retype the exact document reference')
+          {retry ? t('Pro opětovné odeslání přepište ID schválení', 'Retype the approval ID to resubmit')
+            : action.retypeEvidence ? t('Znovu zadejte přesný odkaz na dokument', 'Retype the exact document reference')
             : action.retype === 'packageHash' ? t('Znovu zadejte kontrolní součet balíčku', 'Retype the reviewed package hash')
             : action.retype === 'amount' ? t('Znovu zadejte přesnou částku včetně desetinných míst', 'Retype the exact amount, including decimal places')
             : t('Pro potvrzení znovu zadejte identifikátor cíle', 'Retype the target identifier to confirm')} ({retype})
@@ -425,13 +444,18 @@ function ReviewedAction({ action, tools, choose, prefill, locked }: {
           {t('Ověřil jsem podklady, rozsah a dopad této operace.', 'I reviewed the evidence, scope and impact of this operation.')}</label>
         <div style={{ display: 'flex', gap: 12 }}>
           <button type="button" className="btn btn-primary" disabled={!checked || !hasTarget} onClick={() => run(true)}>
-            {order ? t('Uložit návrh ke schválení', 'Park order for approval')
+            {retry ? t('Jednou odeslat schválený příkaz', 'Submit approved command once')
+                : order ? t('Uložit návrh ke schválení', 'Park order for approval')
                 : action.effect === 'decide' ? t('Zaznamenat moje rozhodnutí', 'Record my decision') : t('Potvrdit odeslání', 'Confirm submission')}
           </button>
           <button type="button" className="btn btn-secondary" onClick={clear}>{t('Zrušit', 'Cancel')}</button>
         </div>
       </>}
     </section>}
+    {retry && isObject(output) && output.state === 'accepted' && <p role="status">{t(
+      'Služba příkaz přijala ke zpracování (202). Ověřte výsledek ve zdrojové službě. Příkaz znovu neposílejte.',
+      'The service accepted the request for processing (202). Reconcile there before any further action.',
+    )}</p>}
     {output !== null && <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto' }}>{JSON.stringify(output, null, 2)}</pre>}
     {choose && suggestions(action, output, tools).map(item =>
       <p key={item.name + item.binding}>

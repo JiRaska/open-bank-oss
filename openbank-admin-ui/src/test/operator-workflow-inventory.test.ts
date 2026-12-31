@@ -93,7 +93,7 @@ it('counts preview-only operations separately from available service writes', ()
     else if (action.previewOnly) modes.preview++
     else modes.reviewed++
   }
-  expect(modes).toEqual({ read: 24, preview: 0, reviewed: 92 })
+  expect(modes).toEqual({ read: 24, preview: 0, reviewed: 109 })
 })
 
 it('requires a single unambiguous human confirmation source and live decision evidence', () => {

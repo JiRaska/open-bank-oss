@@ -30,3 +30,15 @@ Do not place orders, review payloads or credentials in tool results for the
 model. A timeout after a vote requires reconciliation. The local challenge
 cache cannot guarantee cross-replica delivery. See operator-actions.test.tsx,
 mcp-pending-decisions.test.ts and ADR-0224 D7 for checks and limitations.
+
+### Manual resubmission after approval (#20857)
+
+Treat all 17 maker forms as writes. Bind the exact arguments and approval ID to
+a short-lived human review, step-up and live session. Fixed service adapters
+own methods, routes and headers. Derive staff identity from the bearer.
+The maker must retain the original authorized request securely. Avoid putting
+its contents in chat or logs. The owning service binds the fingerprint to the
+verified maker and an independent reviewer, then consumes the approval once.
+An interrupted dispatch can leave a consumed approval with an unknown outcome.
+Reconcile before further action. Exercise maker-retry.test.ts and
+operator-maker-retry.test.tsx alongside the runtime interceptor tests.

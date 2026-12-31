@@ -17,7 +17,7 @@ afterEach(() => {
 const name = 'admin.form.retry.transaction.reverse'
 const args = {
   approvalId: '4bf548dd-e049-49f4-a137-b66e6236f3a5',
-  originalRequestId: 'd6d68212-b64a-4304-91f4-4b13aea8dfaa',
+  originalIdempotencyKey: 'd6d68212-b64a-4304-91f4-4b13aea8dfaa',
   transactionId: 'b6fcaeef-1840-4b82-9a28-c3cd92201a41',
   reason: 'Misallocated reference',
 }
@@ -35,7 +35,7 @@ async function prepare() {
     .mockResolvedValueOnce(rpc({ tools: [{
       name, description: 'Original maker only.', _meta: { path: '/system/agent', effect: 'submit', retype: 'approvalId' },
       inputSchema: { properties: Object.fromEntries(Object.keys(args).map(key => [
-        key, { type: 'string', description: key, ...(key !== 'reason' && { format: 'uuid' }) },
+        key, { type: 'string', description: key, ...(key.endsWith('Id') && { format: 'uuid' }) },
       ])), required: Object.keys(args) },
     }] }))
     .mockResolvedValueOnce(rpc({ structuredContent: {
@@ -73,7 +73,7 @@ it.each([
 ] as const)('submits once through human review and explains result %d without a replay', async (status, message) => {
   const { request, input, view } = await prepare()
   const submit = screen.getByText('Submit approved command once') as HTMLButtonElement
-  fireEvent.change(input, { target: { value: args.originalRequestId } })
+  fireEvent.change(input, { target: { value: args.originalIdempotencyKey } })
   fireEvent.click(screen.getByRole('checkbox'))
   expect(submit.disabled).toBe(true)
   fireEvent.change(input, { target: { value: args.approvalId } })

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Offline cross-service contract for the Admin MCP vote-only four-eyes adapters (#20857).
+"""Offline cross-service contract for the Admin MCP independent vote and maker retry adapters (#20857).
 
 The typed queue literals supply actions, roles and route segments. Never run the
 application, a build, the cluster or a code generator to discover the inventory.
@@ -48,6 +48,51 @@ def literals(text, pattern):
     if len(set(values)) != len(values):
         raise AssertionError(f"Duplicate queue member in {text}")
     return set(values)
+
+
+class NativeMakerContractTest(unittest.TestCase):
+    def contract(self, service):
+        path = ROOT / f"openbank-{service}/src/main/resources/openapi.yaml"
+        return yaml.safe_load(read(path))
+
+    def test_status_payloads_use_the_native_rejection_fields(self):
+        for rail in ("domestic", "sepa"):
+            with self.subTest(rail=rail):
+                module = f"{rail}-payment"
+                api = self.contract(module)
+                patch = api["paths"][f"/api/v1/{rail}-payments/{{paymentId}}/status"]["patch"]
+                payload = patch["requestBody"]["content"]["application/json"]["schema"]
+                self.assertEqual(payload["$ref"], "#/components/schemas/TransitionStatusRequest")
+                schema = api["components"]["schemas"]["TransitionStatusRequest"]
+                self.assertEqual(schema["required"], ["targetStatus"])
+                fields = schema["properties"]
+                self.assertTrue(fields["reason"]["deprecated"])
+                self.assertEqual(fields["rejectDetail"]["type"], "string")
+                kotlin = ROOT / f"openbank-{module}/src/main/kotlin"
+                model = read(next(kotlin.rglob(f"{rail.title()}Payment.kt")))
+                reasons = model.split(f"enum class {rail.title()}RejectReason", 1)[1].split("}", 1)[0].split(";", 1)[0]
+                codes = re.findall(r"^    ([A-Z_]+),", reasons, re.M)
+                # DECLINED is a projection for customer reads only.
+                self.assertCountEqual(fields["rejectReason"]["enum"], [code for code in codes if code != "DECLINED"])
+                dto = read(next(kotlin.rglob(f"{rail.title()}PaymentDtos.kt")))
+                native = dto.split(f"data class Transition{rail.title()}PaymentStatusRequest(", 1)[1].split(")", 1)[0]
+                self.assertEqual(re.findall(r"val (\w+):", native), ["targetStatus", "rejectReason", "rejectDetail"])
+
+    def test_consent_revoke_records_the_owner_and_rationale(self):
+        api = self.contract("consent-service")
+        revoke = api["paths"]["/api/v1/consents/{id}"]["delete"]
+        query = {field["name"]: field for field in revoke["parameters"] if field.get("in") == "query"}
+        self.assertEqual(query["partyId"]["schema"]["format"], "uuid")
+        self.assertTrue(query["partyId"]["x-required-at-runtime"])
+        self.assertFalse(query["granteeId"]["required"])
+        body = revoke["requestBody"]
+        self.assertTrue(body["x-required-at-runtime"])
+        self.assertEqual(body["content"]["application/json"]["schema"], {"$ref": "#/components/schemas/RevokeConsentRequest"})
+        request = api["components"]["schemas"]["RevokeConsentRequest"]
+        self.assertEqual(request["required"], ["reason"])
+        self.assertEqual(request["properties"]["reason"]["type"], "string")
+        self.assertIn("200", revoke["responses"])
+        self.assertIn("204", revoke["responses"])
 
 
 class NativeReviewContractTest(unittest.TestCase):

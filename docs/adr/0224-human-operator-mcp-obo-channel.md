@@ -287,8 +287,8 @@ supply an actor, bearer, permission, service address or execution method.
 
 ### Decision review for #20857
 
-The registry has 116 typed operations across 53 forms, 17 bulk tools and
-46 approval tools. It has 24 reads and 92 operations with a reviewed service
+The registry has 133 typed operations across 70 forms, 17 bulk tools and
+46 approval tools. It has 24 reads and 109 operations with a reviewed service
 write. Discovery intersects these numbers with native roles and capabilities.
 A submitted job may still be pending.
 
@@ -328,7 +328,16 @@ still lack the evidence, capability or grant for disposition.
   fingerprint. A second account for the maker cannot cast a vote. Refuse
   incomplete evidence. The store serializes competing votes. Only the maker
   can retry the native command under the existing execution policy.
-  ADR-0223 D4 and #15748 apply at command
+- **How does the maker resume work?** The 17 static maker forms share the
+  decision inventory. MCP prepares one reviewed command. In the console the
+  original maker checks its fields, retypes the approval ID and explicitly
+  submits once. Rebuild only the registered domain request with its original
+  keys. The service authenticates the staff member again, matches the stored
+  maker, person, resource, action and argument fingerprint, then atomically
+  claims the approved row before dispatch. Invalid explicit retries return
+  409 without creating another proposal. A claim alone cannot prove the
+  business effect. Reconcile a lost response at the owning service.
+- **Which policy applies?** ADR-0223 D4 and #15748 apply at command
   granularity. For the 17 staff actions bound to 13 native queues, require
   a verified staff maker and checker, MFA, a positive policy decision and
   durable approval storage. Exact verified automation grants retain the
