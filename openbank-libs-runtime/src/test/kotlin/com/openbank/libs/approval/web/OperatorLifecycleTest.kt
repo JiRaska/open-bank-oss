@@ -75,6 +75,11 @@ class OperatorLifecycleTest {
     private val checker by lazy { staff(checkerId, "person-b") }
 
     @Test
+    fun `a vote alone is never a lifecycle receipt`() {
+        assertThrows<IllegalArgumentException> { LifecycleReceipt(UUID.randomUUID().toString(), ApprovalStatus.APPROVED) }
+    }
+
+    @Test
     fun `a restored proposal process replays only the same staff target operation and draft`(): Unit = runBlocking {
         val operator = identity(makerId, "person-a")
         val key = "staff-queue"
@@ -154,7 +159,7 @@ class OperatorLifecycleTest {
     fun `maker never dispatches and a bound checker consumes only once`(): Unit = runBlocking {
         val receipt = maker.propose(action, target, draft) { revision }
         val id = receipt.approvalId
-        assertThat(receipt.status).isEqualTo(LifecycleReceiptStatus.PENDING)
+        assertThat(receipt.status).isEqualTo(ApprovalStatus.PENDING)
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         assertThat(maker.pending(setOf(action))).isEmpty()
         assertThat(checker.pending(setOf(action)).single().approvalId).isEqualTo(id)
@@ -167,7 +172,7 @@ class OperatorLifecycleTest {
             assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.EXECUTED)
             calls++
         }
-        assertThat(result.status).isEqualTo(LifecycleReceiptStatus.EXECUTED)
+        assertThat(result.status).isEqualTo(ApprovalStatus.EXECUTED)
         assertThrows<ClientErrorException> {
             runBlocking { checker.decide(evidence, decision, { revision }) { calls++ } }
         }
@@ -216,7 +221,7 @@ class OperatorLifecycleTest {
         assertThrows<ClientErrorException> { runBlocking { checker.decide(review, decision, { stale }, apply) } }
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         val denied = checker.decide(review, decision.copy(approve = false), { stale }, apply)
-        assertThat(denied.status).isEqualTo(LifecycleReceiptStatus.REJECTED)
+        assertThat(denied.status).isEqualTo(ApprovalStatus.REJECTED)
     }
 
     @Test
