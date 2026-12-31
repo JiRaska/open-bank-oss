@@ -79,11 +79,16 @@ class TransactionPactConsumerSelectorTest {
         assertThat(loadedConsumers()).containsExactlyInAnyOrder(REQUESTED, OTHER)
     }
 
+    /** Why the script also sets the raw selector: without it the main branch is not requested. */
     @Test
-    fun `the consumers property alone does not limit the current broker endpoint`() {
+    fun `the consumers property alone selects the consumer but not its main branch`() {
         System.setProperty("pactbroker.consumers", REQUESTED)
 
-        assertThat(loadedConsumers()).containsExactlyInAnyOrder(REQUESTED, OTHER)
+        assertThat(loadedConsumers()).containsExactly(REQUESTED)
+
+        val selector = selectionRequests.single()["consumerVersionSelectors"].single()
+        assertThat(selector["consumer"].asText()).isEqualTo(REQUESTED)
+        assertThat(selector.has("mainBranch")).isFalse()
     }
 
     @Test
@@ -102,9 +107,12 @@ class TransactionPactConsumerSelectorTest {
         assertThat(loadedConsumers()).containsExactlyInAnyOrder(REQUESTED, OTHER)
     }
 
-    /** An empty list here would read as "nothing to verify", so a rejected login must stop the replay. */
+    /**
+     * The loader must report the rejection, not return an empty list. The provider test ignores I/O errors
+     * from the broker, so refusing a replay with nothing to verify is the job of [TransactionPactConsumerScope].
+     */
     @Test
-    fun `a broker that rejects the login fails the scoped replay instead of loading nothing`() {
+    fun `a broker that rejects the login is reported instead of read as no pacts`() {
         selectionStatus = HTTP_UNAUTHORIZED
         SCOPE.forEach { (key, value) -> System.setProperty(key, value) }
 
@@ -124,7 +132,7 @@ class TransactionPactConsumerSelectorTest {
 
             path == "/selection" -> {
                 val request = mapper.readTree(exchange.requestBody)
-                selectionRequests += request
+                selectionRequests.add(request)
                 mapOf("_embedded" to mapOf("pacts" to selected(request).map(::selectedPact)))
             }
 
