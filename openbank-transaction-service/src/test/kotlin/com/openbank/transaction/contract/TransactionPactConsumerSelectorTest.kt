@@ -11,6 +11,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -36,6 +37,7 @@ class TransactionPactConsumerSelectorTest {
     private lateinit var broker: HttpServer
     private lateinit var baseUrl: String
     private var modernEndpoint = true
+    private var selectionStatus = HTTP_OK
 
     @BeforeEach
     fun startBroker() {
@@ -100,6 +102,16 @@ class TransactionPactConsumerSelectorTest {
         assertThat(loadedConsumers()).containsExactlyInAnyOrder(REQUESTED, OTHER)
     }
 
+    /** An empty list here would read as "nothing to verify", so a rejected login must stop the replay. */
+    @Test
+    fun `a broker that rejects the login fails the scoped replay instead of loading nothing`() {
+        selectionStatus = HTTP_UNAUTHORIZED
+        SCOPE.forEach { (key, value) -> System.setProperty(key, value) }
+
+        assertThatThrownBy { loadedConsumers() }.hasFieldOrPropertyWithValue("status", HTTP_UNAUTHORIZED)
+        assertThat(selectionRequests).hasSize(1)
+    }
+
     private fun loadedConsumers(): List<String> {
         val annotation = TransactionPactProviderVerificationTest::class.java.getAnnotation(PactBroker::class.java)
         return PactBrokerLoader(annotation).load(PROVIDER).map { it.consumer.name }
@@ -124,7 +136,7 @@ class TransactionPactConsumerSelectorTest {
         }
         val bytes = mapper.writeValueAsBytes(body)
         exchange.responseHeaders.add("Content-Type", "application/hal+json")
-        exchange.sendResponseHeaders(HTTP_OK, bytes.size.toLong())
+        exchange.sendResponseHeaders(if (path == "/selection") selectionStatus else HTTP_OK, bytes.size.toLong())
         exchange.responseBody.write(bytes)
     }
 
@@ -171,6 +183,7 @@ class TransactionPactConsumerSelectorTest {
         const val REQUESTED = "openbank-billing-service"
         const val OTHER = "openbank-sepa-payment"
         const val HTTP_OK = 200
+        const val HTTP_UNAUTHORIZED = 401
 
         /** The properties verify-provider.sh sets on the Gradle Test task for a scoped replay. */
         val SCOPE = mapOf(
