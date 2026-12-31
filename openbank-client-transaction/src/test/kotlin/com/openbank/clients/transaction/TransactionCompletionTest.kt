@@ -80,10 +80,21 @@ class TransactionCompletionTest {
     fun `reverse validates the new credit completion and not the reversed original`() {
         listOf("FAILED", "PENDING", "REVERSED").forEach { state ->
             val response = response(state, 200)
-            every { api.reverseTransaction(id, reversal) } returns Uni.createFrom().item(response)
+            every { api.reverseTransaction(id, reversal, xApprovalId = null) } returns Uni.createFrom().item(response)
             assertUncertain { client.reverse(id, reversal).await().indefinitely() }
             verify(exactly = 1) { response.close() }
         }
+    }
+
+    @Test
+    fun `an explicit approved retry forwards the same reversal and the exact approval header once`() {
+        val response = response("COMPLETED", 200)
+        val approval = UUID.randomUUID().toString()
+        every { api.reverseTransaction(id, reversal, xApprovalId = approval) } returns Uni.createFrom().item(response)
+        assertThat(client.reverse(id, reversal, xApprovalId = approval).await().indefinitely())
+            .isInstanceOf(TransactionCallOutcome.HttpSuccess::class.java)
+        verify(exactly = 1) { api.reverseTransaction(id, reversal, xApprovalId = approval) }
+        verify(exactly = 1) { response.close() }
     }
 
     @Test
@@ -91,7 +102,7 @@ class TransactionCompletionTest {
         val response = response("COMPLETED")
         every { response.close() } throws IllegalStateException("fixture close failure")
         every { api.initiateTransaction(request) } returns Uni.createFrom().item(response)
-        every { api.reverseTransaction(id, reversal) } returns Uni.createFrom().item(response)
+        every { api.reverseTransaction(id, reversal, xApprovalId = null) } returns Uni.createFrom().item(response)
         assertThat(
             client.initiate(request).await().indefinitely(),
         ).isInstanceOf(TransactionCallOutcome.HttpSuccess::class.java)
@@ -150,7 +161,7 @@ class TransactionCompletionTest {
         }
         val response = response("COMPLETED")
         every { response.hasEntity() } returns false
-        every { api.reverseTransaction(id, reversal) } returns Uni.createFrom().item(response)
+        every { api.reverseTransaction(id, reversal, xApprovalId = null) } returns Uni.createFrom().item(response)
         assertThatThrownBy { client.reverse(id, reversal).await().indefinitely() }
             .isInstanceOfSatisfying(TransactionCompletionUncertainException::class.java) {
                 assertThat(it.completionFailure).isEqualTo(TransactionCompletionFailure.UNPROVEN)
