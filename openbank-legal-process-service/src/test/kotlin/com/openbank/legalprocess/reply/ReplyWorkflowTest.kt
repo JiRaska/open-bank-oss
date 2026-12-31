@@ -296,6 +296,19 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a maker who triages the receipt afterwards cannot have the reply approved`() {
+        val reply = draft()
+        store.classify(
+            reply.receiptId,
+            actor("renamed-officer", cleared = true, sub = "sub-officer-subject"),
+            false,
+            OPEN_BASES,
+            "triaged after drafting",
+        )
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) { store.approve(reply.replyId, approver, 0, reply.contentSha256) }
+    }
+
+    @Test
     fun `an older triage is matched by its triager sub under a changed username`() {
         val reply = draft()
         withoutGuards(
