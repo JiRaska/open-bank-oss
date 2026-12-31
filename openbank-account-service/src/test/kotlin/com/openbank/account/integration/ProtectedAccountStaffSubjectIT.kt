@@ -240,7 +240,6 @@ class ProtectedAccountStaffSubjectIT {
             "approved_by",
             "withdrawal_requested_by",
             "withdrawal_confirmed_by",
-            "redesignation_designated_by",
             "redesignation_confirmed_by",
         ).forEach { step ->
             fun sub() = db.query("SELECT ${step}_sub FROM protected_account_requests WHERE id = ?", withdrawing)

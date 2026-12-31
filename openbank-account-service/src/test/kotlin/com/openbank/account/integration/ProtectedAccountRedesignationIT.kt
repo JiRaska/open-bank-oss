@@ -131,11 +131,11 @@ class ProtectedAccountRedesignationIT {
 
         // maker == checker: the same identity recorded the designation (and issued the call).
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403)
-        db.sql(
-            "UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z', " +
-                "redesignation_designated_by_sub = 'intake-z' WHERE id = ?",
-            id,
-        )
+        // An older replica writes the username alone: the previous person's subject is dropped with it.
+        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-y' WHERE id = ?", id)
+        assertThat(db.query("SELECT redesignation_designated_by_sub FROM protected_account_requests WHERE id = ?", id))
+            .isNull()
+        takenBy(id, "redesignation_designated_by", "intake-z")
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
         assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
             .isEqualTo(oldSource.toString())
