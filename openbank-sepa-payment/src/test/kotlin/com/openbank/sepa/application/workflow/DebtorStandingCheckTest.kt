@@ -60,7 +60,8 @@ class DebtorStandingCheckTest {
     fun `every outcome is a series from the start and carries only the rail and the outcome`() {
         val registry = SimpleMeterRegistry()
         val metrics = DebtorStandingMetrics().also { it.bindTo(registry) }
-        assertThat(registry.find(DebtorStandingMetrics.METRIC).counters().map { it.count() }).containsExactly(0.0, 0.0, 0.0)
+        val atStart = registry.find(DebtorStandingMetrics.METRIC).counters().map { it.count() }
+        assertThat(atStart).containsExactly(0.0, 0.0, 0.0)
 
         metrics.record(AccountStandingLookup.Known(mayDebit = true))
         repeat(2) { metrics.record(AccountStandingLookup.Known(mayDebit = false)) }
