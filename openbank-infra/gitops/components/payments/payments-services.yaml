@@ -210,6 +210,8 @@ spec:
             # error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
           startupProbe:
             tcpSocket:
               port: management
@@ -624,6 +626,8 @@ spec:
             # fine-grained PEP. The money-path canary analysis (openbank-money-path-canary)
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
+              value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
               value: "true"
           startupProbe:
             tcpSocket:
@@ -1053,6 +1057,8 @@ spec:
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
           startupProbe:
             tcpSocket:
               port: management
@@ -1416,6 +1422,8 @@ spec:
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
           startupProbe:
             tcpSocket:
               port: management
@@ -1738,6 +1746,8 @@ spec:
             # fine-grained PEP. The money-path canary analysis (openbank-money-path-canary)
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
+              value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
               value: "true"
           startupProbe:
             tcpSocket:
@@ -3486,6 +3496,8 @@ spec:
             # money-path canary analysis (openbank-money-path-canary) aborts the
             # rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
+              value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
               value: "true"
           startupProbe:
             tcpSocket:

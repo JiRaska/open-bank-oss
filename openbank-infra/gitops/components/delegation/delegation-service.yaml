@@ -259,6 +259,9 @@ spec:
             # the sole declared caller is the admin-ui relaying a human operator's token.
             - name: AUTHZ_ENFORCE
               value: "true"
+            # ADR-0224 D7. Require a reviewed decision and distinct verified people.
+            - name: OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED
+              value: "true"
           resources:
             requests:
               cpu: 100m

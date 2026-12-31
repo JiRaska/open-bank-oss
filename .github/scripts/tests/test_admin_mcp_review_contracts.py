@@ -146,6 +146,18 @@ class NativeReviewContractTest(unittest.TestCase):
         self.assertCountEqual(fields["action"]["enum"], operations)
         self.assertEqual(spec.count("\n    ApprovalResponse:\n"), 1)
 
+    def test_delegation_review_enabled(self):
+        manifest = COMPONENTS / "delegation/delegation-service.yaml"
+        setting = "OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED"
+        rows = [entry for obj in yaml.safe_load_all(read(manifest))
+                if obj and obj.get("kind") in {"Deployment", "Rollout"}
+                for container in obj["spec"]["template"]["spec"]["containers"]
+                if container["name"] == "delegation-service"
+                for entry in container["env"] if entry["name"] == setting]
+        self.assertEqual(rows, [{"name": setting, "value": "true"}])
+        config = read(ROOT / "openbank-delegation-service/src/main/resources/application.yaml")
+        self.assertIn("mutations-enabled: ${" + setting + ":true}", config)
+
     def test_native_review_contract(self):
         adapter = read(UI / "agent/actions/pendingDecisions.ts")
         inbox = read(UI / "approvals/pendingUpstream.ts")
@@ -156,6 +168,10 @@ class NativeReviewContractTest(unittest.TestCase):
         queues = QUEUE.findall(raw)
         self.assertCountEqual([q[1] for q in queues], DOMAINS)
         self.assertEqual(len({q[0] for q in queues}), len(DOMAINS))
+        policy = read(APPROVALS.parents[1] / "authz/NativeFourEyes.kt")
+        covered = policy.split("val actions = setOf(", 1)[1].split(")", 1)[0].strip()
+        required = literals(covered, r'"([\w.-]+)"')
+        inventory = set()
         native = {}
         for file in ROOT.glob("openbank-*/src/main/kotlin/com/openbank/*/infrastructure/rest/ApprovalResource.kt"):
             source = read(file)
@@ -174,9 +190,13 @@ class NativeReviewContractTest(unittest.TestCase):
                 self.assertIn(f'@Path("/api/v1/{collection}/approvals")', native[module])
                 self.assert_namespace(inbox, key, service, collection)
                 operations = literals(actions, r"'([\w.-]+)'")
+                inventory.update(operations)
+                self.assertIn("store: redis", read(config / "application.yaml"))
                 self.assert_resource(native[module], operations, literals(roles, r"ROLES\.([A-Z_]+)"))
                 spec = read(config / "openapi.yaml")
                 self.assert_spec(spec, f"/api/v1/{collection}/approvals/{{id}}/review", operations)
+
+        self.assertEqual(inventory, required)
 
     def hosts(self, inbox):
         hosts = inbox.split("export const approvalHosts = {", 1)[1].split("} as const", 1)[0]
@@ -192,6 +212,15 @@ class NativeReviewContractTest(unittest.TestCase):
         group = "fx-service" if namespace == "fx" else namespace
         manifest = "payments-services" if namespace == "payments" else service
         source = read(COMPONENTS / group / f"{manifest}.yaml")
+        workloads = [s for s in source.split("\n---") if re.search(r"^kind: (?:Deployment|Rollout)$", s, re.M) and f"\n  name: {service}\n" in s]
+        self.assertEqual(len(workloads), 1)
+        deployment = yaml.safe_load(workloads[0])
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        primary = next(container for container in containers if container["name"] == service)
+        env = {entry["name"]: entry for entry in primary["env"]}
+        self.assertEqual(env["AUTHZ_ENFORCE"].get("value"), "true")
+        self.assertEqual(env["AUTHZ_FOUR_EYES_NATIVE"].get("value"), "true")
+        self.assertIn("QUARKUS_REDIS_HOSTS", env)
         services = [s for s in source.split("\n---") if "\nkind: Service\n" in s and f"\n  name: {service}\n" in s]
         self.assertEqual(len(services), 1)
         self.assertIn(f"\n  namespace: {namespace}\n", services[0])

@@ -104,3 +104,28 @@ request.
 | consent | `consent.grant`, `consent.revoke` | `admin.approvals.consentDisposition` |
 | balance | `balance.credit`, `balance.debit` | `admin.approvals.balanceDisposition` |
 | billing | `billing.post`, `billing.reverse` | `admin.approvals.billingDisposition` |
+
+
+## Ověření nasazení / Release verification
+
+U 13 zdrojů v tabulce vyžaduje všech 17 příkazů pracovníka nezávislé schválení.
+Před povolením příkazů ověřte připojení ke společnému úložišti dané služby,
+vynucení přístupové politiky a dostupnost nezávislého schvalovatele. V testovacím
+prostředí ověřte odpověď 202 bez změny cíle, zamítnutí druhého účtu stejné osoby,
+zamítnutí změněných údajů a právě jedno provedení po návratu zadavatele.
+Do logů ani do chatu nekopírujte obsah kontrolovaného příkazu.
+
+Deploy the review APIs and operator console before rolling out the shared
+interceptor. The 13 workloads pin `AUTHZ_FOUR_EYES_NATIVE=true` and
+`AUTHZ_ENFORCE=true`. Each uses its own Redis approval store. Check readiness
+with distinct authorized staff in a non-production environment. Confirm a
+pending response, an independent vote and one explicit maker retry. Check
+the resulting domain state before repeating an ambiguous write. Monitor
+denials, pending age and expired requests. If evidence becomes unavailable,
+pause affected commands and reconcile queued work with the owning service.
+
+Apply delegation migration V70 before enabling reviewed writes. Confirm both
+capabilities in the staff session. A pending proposal without verified maker
+evidence needs a fresh proposal. To suspend new lifecycle writes, set
+`OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED=false` and reconcile
+the receipts before resuming.

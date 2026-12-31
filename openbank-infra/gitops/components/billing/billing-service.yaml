@@ -179,6 +179,8 @@ spec:
             # fine-grained PEP.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
           startupProbe:
             httpGet:
               path: /q/health/started
