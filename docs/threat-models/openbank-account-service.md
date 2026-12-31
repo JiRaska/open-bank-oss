@@ -1757,7 +1757,8 @@ it already opened stays with the request, which then cannot be withdrawn. During
 usernames only. **I:** the `sub` is in no API response,
 event or log. Refusals keep their codes; no new endpoint, role or network edge.
 **Voided steps:** a rejected proposal or designation and a declined withdrawal are cleared, with or without a
-`sub`; the new step is judged by its own person, so the earlier one may review it. An account opened before a
+`sub`; the system copies nothing into the new step. A colleague may record the same values again and then
+answers for them, so the earlier person may review that step. An account opened before a
 rejected interrupted opening stays, and still needs a new proposal and approval by two people. The filer
 (`requested_by`, V45) is not one of the three identities, as before, unless they file together with the
 notice, which makes them its recorder.

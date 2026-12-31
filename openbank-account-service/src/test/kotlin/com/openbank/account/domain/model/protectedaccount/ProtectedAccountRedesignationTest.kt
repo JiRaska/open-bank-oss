@@ -217,4 +217,16 @@ class ProtectedAccountRedesignationTest {
             assertThat(done.redesignation?.completion?.designation?.documentReference).isEqualTo("SIGNED-8")
         }
     }
+
+    @Test
+    fun `the same designation recorded again belongs to whoever recorded it`() {
+        val on = LocalDate.parse("2026-12-10")
+        val again = designated().rejectDesignation(by("approver-d"), "unsigned", at)
+            .recordDesignation(newSource, by("intake-n"), "SIGNED-7", at)
+        assertThatThrownBy { again.confirmRedesignation(by("intake-n"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        val done = again.confirmRedesignation(by("intake-c"), on, at)
+        assertThat(done.redesignation?.completion?.designation?.by).isEqualTo("intake-n")
+        assertThat(done.enforcedAccountId).isEqualTo(newSource)
+    }
 }

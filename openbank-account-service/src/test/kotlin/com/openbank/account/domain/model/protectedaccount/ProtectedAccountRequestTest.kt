@@ -439,6 +439,17 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
+    fun `the same withdrawal recorded again belongs to whoever recorded it`() {
+        val again = open("2026-11-30", notice()).requestWithdrawal(by("intake-z"), "r", "d", at)
+            .declineWithdrawal(by("approver-b"))
+            .requestWithdrawal(by("intake-n"), "r", "d", at)
+        assertThatThrownBy { again.confirmWithdrawal(by("intake-n"), at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        assertThat(again.confirmWithdrawal(by("intake-z"), at).withdrawal)
+            .isEqualTo(Withdrawal("intake-n", "intake-z", "r", "d", at))
+    }
+
+    @Test
     fun `the account of a rejected interrupted opening needs a new proposal and a new approval by two people`() {
         val stuck =
             pending().approveOpening(by("approver-b"), true, evidenceVersion).recordOpenedAccount(UUID.randomUUID())
