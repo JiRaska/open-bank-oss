@@ -39,16 +39,8 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
 
     /**
      * Options for the terminal write (#4238). Patient in SHAPE — retrying is strictly better than
-     * giving up, because by the time this runs the money has already moved — but bounded like every
-     * other activity in this workflow, and for a reason that is not about durability.
-     *
-     * `TransactionService` blocks the caller's HTTP request on `stub.execute()` inside
-     * `Dispatchers.IO` until the workflow closes, so an activity's window is also a bound on a
-     * pinned IO thread. The earlier 30-minute window with no attempt cap made a database failover
-     * pin one thread per already-journalled payment for half an hour, which exhausts the dispatcher
-     * and takes down endpoints that have nothing to do with payments. Ten minutes and
-     * [MAX_ATTEMPTS] is what the four side-effecting activities already use, so the worst case
-     * grows by one activity's window instead of by three.
+     * giving up, because by the time this runs the money has already moved — but bounded like the
+     * hold and posting activities of an ordinary payment.
      *
      * What this costs: an outage longer than ten minutes now fails the WORKFLOW rather than
      * converging. That is the same visible-in-Temporal outcome the 30-minute window ended in — it
@@ -125,7 +117,7 @@ class PaymentWorkflowImpl(private val durableBranch: Boolean = false) : PaymentW
             if (postingAttempted && ledgerHoldsJournal(transactionId)) {
                 // The money moved, so the payment is complete. It is not reversed: the ledger is the
                 // golden source (ADR-0039), the customer asked for this payment, and only the answer
-                // was lost. The hold stays for the projection, exactly as on the ordinary path.
+                // was lost. The hold is left to the projection, or to its expiry if that comes first.
                 log.warn("Payment workflow $transactionId lost the ledger answer; the journal is posted", ex)
                 SagaState.COMPLETED
             } else {

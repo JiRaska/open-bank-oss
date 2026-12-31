@@ -60,7 +60,8 @@ open class PaymentActivitiesImpl(
         // Safety net: if releasing a hold ever fails, balance-service expires it after this TTL so a
         // reservation can never leak indefinitely. placeHold and postJournal each retry for 10
         // minutes, and a replay returns the original expires_at, so cover must outlive both windows.
-        // 25 minutes leaves a margin past that 20-minute booking span.
+        // 25 minutes leaves a margin past that 20-minute booking span. It does not cover a payment that
+        // stays open longer because the ledger cannot be asked; no posting is attempted after the span.
         const val HOLD_TTL_SECONDS = 1500L
 
         const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"

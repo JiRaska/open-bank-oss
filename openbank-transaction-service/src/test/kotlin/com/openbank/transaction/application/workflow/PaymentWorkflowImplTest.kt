@@ -30,7 +30,7 @@ class PaymentWorkflowImplTest {
     fun setUp() {
         env = TestWorkflowEnvironment.newInstance()
         worker = env.newWorker(TASK_QUEUE)
-        worker.registerWorkflowImplementationTypes(PaymentWorkflowImpl::class.java)
+        worker.registerWorkflowImplementationTypes(PaymentWorkflowImpl::class.java, BranchPaymentWorkflowImpl::class.java)
     }
 
     @AfterEach
@@ -158,6 +158,49 @@ class PaymentWorkflowImplTest {
         assertThat(reverseCalls.get()).isZero()
     }
 
+    @Test
+    fun `a branch payment whose posting ended without an answer completes when the ledger holds the journal`() {
+        val releaseCalls = AtomicInteger(0)
+        val activities = RecordingActivities(
+            placeHoldResult = UUID.randomUUID(),
+            postJournalResult = null, // ends for good, as a refused refund does
+            releaseCalls = releaseCalls,
+            reverseCalls = AtomicInteger(0),
+            journalState = LedgerJournalState.POSTED,
+        )
+        worker.registerActivitiesImplementations(activities)
+        env.start()
+
+        assertThat(newBranchWorkflow().execute(UUID.randomUUID())).isEqualTo(SagaState.COMPLETED)
+
+        assertThat(activities.completedCalls.get()).isEqualTo(1)
+        assertThat(activities.failedCalls.get()).isZero()
+        assertThat(releaseCalls.get()).isZero()
+    }
+
+    @Test
+    fun `a branch payment without a journal is failed and its hold released`() {
+        val releaseCalls = AtomicInteger(0)
+        val activities = RecordingActivities(
+            placeHoldResult = UUID.randomUUID(),
+            postJournalResult = null,
+            releaseCalls = releaseCalls,
+            reverseCalls = AtomicInteger(0),
+        )
+        worker.registerActivitiesImplementations(activities)
+        env.start()
+
+        assertThat(newBranchWorkflow().execute(UUID.randomUUID())).isEqualTo(SagaState.COMPENSATED)
+
+        assertThat(activities.failedCalls.get()).isEqualTo(1)
+        assertThat(releaseCalls.get()).isEqualTo(1)
+    }
+
+    private fun newBranchWorkflow(): BranchPaymentWorkflow = env.workflowClient.newWorkflowStub(
+        BranchPaymentWorkflow::class.java,
+        WorkflowOptions.newBuilder().setTaskQueue(TASK_QUEUE).setWorkflowId("payment-${UUID.randomUUID()}").build(),
+    )
+
     /** In-process activities stub that records compensation calls and can fail placeHold/postJournal. */
     private class RecordingActivities(
         private val placeHoldResult: UUID,
@@ -165,6 +208,7 @@ class PaymentWorkflowImplTest {
         private val releaseCalls: AtomicInteger,
         private val reverseCalls: AtomicInteger,
         private val failPlaceHold: Boolean = false,
+        private val journalState: LedgerJournalState = LedgerJournalState.ABSENT,
         val completedCalls: AtomicInteger = AtomicInteger(0),
         val failedCalls: AtomicInteger = AtomicInteger(0),
     ) : PaymentActivities {
@@ -184,7 +228,7 @@ class PaymentWorkflowImplTest {
         override fun postJournal(transactionId: UUID): UUID =
             postJournalResult ?: throw ApplicationFailure.newNonRetryableFailure("ledger down", "LedgerError")
 
-        override fun ledgerJournalState(transactionId: UUID) = LedgerJournalState.ABSENT
+        override fun ledgerJournalState(transactionId: UUID) = journalState
 
         override fun releaseHold(holdId: UUID) {
             releaseCalls.incrementAndGet()

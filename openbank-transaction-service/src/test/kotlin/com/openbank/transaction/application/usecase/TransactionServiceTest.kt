@@ -47,6 +47,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletableFuture.completedFuture
 import java.util.concurrent.TimeoutException
 
 class TransactionServiceTest {
@@ -127,7 +129,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(any()) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.PENDING)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
         val result = service.initiateTransaction(command)
         assertThat(result.sourceBookingContext).isEqualTo(source)
         assertThat(result.targetBookingContext).isEqualTo(target)
@@ -201,7 +203,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED, bookingClock)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = serviceAt(bookingClock).initiateTransaction(command)
         assertThat(result.bookingDate).isEqualTo(bankDate)
@@ -332,7 +334,7 @@ class TransactionServiceTest {
             coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
             every { eventPublisher.initiatedPayload(any()) } returns "{\"event\":\"initiated\"}"
             stubWorkflowCommitted(TransactionStatus.COMPLETED)
-            every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+            every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
             val result = service.initiateTransaction(command)
 
@@ -364,7 +366,7 @@ class TransactionServiceTest {
     @Test
     fun `initiate transaction drives through Temporal payment workflow`(): Unit = runBlocking {
         val command = initiateCommand()
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
@@ -399,7 +401,7 @@ class TransactionServiceTest {
             coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
             every { eventPublisher.initiatedPayload(any()) } returns "{}"
             stubWorkflowCommitted(TransactionStatus.COMPLETED)
-            every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+            every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
             val result = service.initiateTransaction(command)
 
@@ -431,7 +433,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -465,7 +467,7 @@ class TransactionServiceTest {
             coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
             every { eventPublisher.initiatedPayload(any()) } returns "{}"
             stubWorkflowCommitted(TransactionStatus.COMPLETED)
-            every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+            every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
             val result = service.initiateTransaction(command)
 
@@ -492,7 +494,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -520,7 +522,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -542,7 +544,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -564,7 +566,7 @@ class TransactionServiceTest {
         } returns FxRateView("EUR", "CZK", BigDecimal("24.50"), BigDecimal("25.00"))
         every { eventPublisher.initiatedPayload(any()) } returns "{\"event\":\"initiated\"}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -588,7 +590,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -605,7 +607,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -620,7 +622,8 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.PENDING)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } throws TimeoutException("still running")
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns
+            CompletableFuture.failedFuture(TimeoutException("still running"))
 
         val result = service.initiateTransaction(command)
 
@@ -637,7 +640,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{\"event\":\"initiated\"}"
         stubWorkflowCommitted(TransactionStatus.FAILED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.FAILED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.FAILED)
 
         val result = service.initiateTransaction(command)
 
@@ -698,7 +701,7 @@ class TransactionServiceTest {
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
         // The original is read by id too; the reversal credit's own reload comes from the stub above.
         coEvery { transactionRepository.findById(original.id) } returns original
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.reverseTransaction(command)
 
@@ -766,7 +769,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 
@@ -794,7 +797,7 @@ class TransactionServiceTest {
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
         every { eventPublisher.initiatedPayload(any()) } returns "{\"event\":\"initiated\"}"
         stubWorkflowCommitted(TransactionStatus.COMPLETED)
-        every { workflowStub.getResult(any(), any(), SagaState::class.java) } returns SagaState.COMPLETED
+        every { workflowStub.getResultAsync(any(), any(), SagaState::class.java) } returns completedFuture(SagaState.COMPLETED)
 
         val result = service.initiateTransaction(command)
 

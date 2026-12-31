@@ -9,6 +9,7 @@ import com.openbank.libs.temporal.TemporalConfig
 import com.openbank.transaction.domain.saga.SagaState
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.temporal.client.WorkflowClientOptions
+import io.temporal.internal.common.WorkflowExecutionHistory
 import io.temporal.serviceclient.Version
 import io.temporal.testing.TestEnvironmentOptions
 import io.temporal.testing.TestWorkflowEnvironment
@@ -45,6 +46,32 @@ class PaymentWorkflowReplayTest {
             if (Version.LIBRARY_VERSION == "1.25.1" && sdk.startsWith("1.40.0")) {
                 // Captured evidence: SDK 1.40 records flag 3 even on the simple payment path.
                 // Missing resources or arbitrary failures must not satisfy this boundary check.
+                assertThatThrownBy { replay() }.hasStackTraceContaining("Unknown SDK flag:3")
+            } else {
+                replay()
+            }
+        }
+    }
+
+    /**
+     * [BranchPaymentWorkflow] runs the payment code under its own type name, and no branch history was
+     * ever captured. The payment histories, renamed to that type, hold it to the same command order.
+     */
+    @ParameterizedTest(name = "SDK {0} history as a branch payment: {1}")
+    @MethodSource("histories")
+    fun `a branch payment replays the same command sequence`(sdk: String, scenario: String) {
+        val resource = checkNotNull(javaClass.classLoader.getResource("temporal/payment/sdk-$sdk/$scenario.json"))
+        val history = resource.readText().replace("\"PaymentWorkflow\"", "\"${BranchPaymentWorkflow.TYPE}\"")
+        assertThat(history).contains("\"${BranchPaymentWorkflow.TYPE}\"")
+        replayEnvironment().use { env ->
+            val replay = {
+                WorkflowReplayer.replayWorkflowExecution(
+                    WorkflowExecutionHistory.fromJson(history),
+                    env,
+                    BranchPaymentWorkflowImpl::class.java,
+                )
+            }
+            if (Version.LIBRARY_VERSION == "1.25.1" && sdk.startsWith("1.40.0")) {
                 assertThatThrownBy { replay() }.hasStackTraceContaining("Unknown SDK flag:3")
             } else {
                 replay()

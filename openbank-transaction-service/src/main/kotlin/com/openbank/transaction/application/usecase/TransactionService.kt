@@ -24,6 +24,7 @@ import com.openbank.transaction.application.port.out.FxRatePort
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.application.workflow.PaymentWorkflow
+import com.openbank.transaction.application.workflow.outcomeWithin
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
@@ -48,8 +49,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.UUID
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 @ApplicationScoped
 class TransactionService(
@@ -124,7 +123,7 @@ class TransactionService(
         private const val TRANSACTION_REVERSED_EVENT = "openbank.transactions.transaction.reversed"
 
         /** A request waits this long for its workflow, then answers with the stored row. */
-        private const val WORKFLOW_WAIT_SECONDS = 60L
+        private val WORKFLOW_WAIT: Duration = Duration.ofSeconds(60)
 
         // The completed/failed event types moved with the terminal write into
         // PaymentActivitiesImpl (#4238) — they are emitted by the workflow, not by this caller.
@@ -293,7 +292,7 @@ class TransactionService(
         }
 
         // ADR-0120 Phase 5: Temporal is the sole orchestrator — PaymentSagaOrchestrator removed.
-        // Waiting for the result is a blocking Temporal client call, so it runs on the IO dispatcher.
+        // Starting the workflow is a blocking Temporal client call, so it runs on the IO dispatcher.
         val state: SagaState? = withContext(Dispatchers.IO) {
             val stub = workflowClient.get().newUntypedWorkflowStub(
                 PaymentWorkflow::class.java.simpleName,
@@ -303,15 +302,9 @@ class TransactionService(
                     .build(),
             )
             stub.start(saved.id)
-            try {
-                stub.getResult(WORKFLOW_WAIT_SECONDS, TimeUnit.SECONDS, SagaState::class.java)
-            } catch (_: TimeoutException) {
-                // The workflow is durable and goes on; only this request stops waiting. While the ledger
-                // cannot be asked, a payment stays open for as long as that lasts, and each waiting
-                // request holds an IO thread. The caller gets the stored PENDING row, and a replay of
-                // its key returns the outcome later.
-                null
-            }
+            // Null: still open. The caller gets the stored PENDING row, and a replay of its key returns
+            // the outcome later.
+            stub.outcomeWithin(WORKFLOW_WAIT)
         }
 
         // #4238: the terminal status write and its outbox message are NOT done here. The workflow
