@@ -4,6 +4,24 @@
   },
   "interactions": [
     {
+      "description": "GET the balance of another customer's account",
+      "providerStates": [
+        {
+          "name": "another customer owns the account"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/customer/v1/balances/33333333-3333-3333-3333-333333333333"
+      },
+      "response": {
+        "status": 403
+      }
+    },
+    {
       "description": "GET the current FX rates",
       "providerStates": [
         {

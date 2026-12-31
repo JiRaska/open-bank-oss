@@ -162,6 +162,30 @@ class CustomerEdgePactConsumerTest {
         assertThat(balance.path("availableAmount").decimalValue()).isEqualByComparingTo(BigDecimal("950.00"))
     }
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun forbiddenBalancePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("another customer owns the account")
+        .uponReceiving("GET the balance of another customer's account")
+        .path(balancesPath(ACCOUNT_ID))
+        .method("GET")
+        .headers(mapOf("Accept" to "application/json"))
+        .willRespondWith()
+        .status(403)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "forbiddenBalancePact")
+    fun `getBalances is forbidden for an account owned by another customer`(mockServer: MockServer) {
+        val path = clientDerivedPath("getBalances", ACCOUNT_ID)
+        assertClientPathMatches(balancesPath(ACCOUNT_ID), path)
+        given()
+            .baseUri(mockServer.getUrl())
+            .accept("application/json")
+            .get(path)
+            .then()
+            .statusCode(403)
+    }
+
     // --- transactions ---------------------------------------------------------------------------
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)

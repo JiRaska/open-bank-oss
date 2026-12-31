@@ -49,7 +49,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * all seven upstream services plus the Keycloak token endpoint, since customer-edge is a BFF that
  * calls out through one generic `UpstreamClient`, not seven typed REST clients. Ownership-gated
  * reads (balances, transactions, statements) additionally need the account-ownership lookup
- * (`GET /api/v1/accounts/{accountId}`) stubbed — [ownedAccountFixture] is that shared fixture.
+ * (`GET /api/v1/accounts/{accountId}`) stubbed — [accountFixture] is that shared fixture.
  */
 @QuarkusTest
 @QuarkusTestResource(StubUpstreamResource::class, restrictToAnnotatedClass = true)
@@ -79,9 +79,9 @@ class CustomerEdgeContractProviderVerificationTest {
     }
 
     /** account-service's ownership-check response every ownership-gated read needs first. */
-    private fun ownedAccountFixture(): String = """
+    private fun accountFixture(partyId: String = PARTY_ID): String = """
         {"id":"$ACCOUNT_ID","accountNumber":"123456789/0800","accountType":"CURRENT",
-         "partyId":"$PARTY_ID","productId":"current-standard","currencyCode":"CZK"}
+         "partyId":"$partyId","productId":"current-standard","currencyCode":"CZK"}
     """.trimIndent()
 
     @State("the customer has one account")
@@ -92,9 +92,18 @@ class CustomerEdgeContractProviderVerificationTest {
         )
     }
 
+    @State("another customer owns the account")
+    fun anotherCustomerOwnsTheAccount() {
+        StubUpstreamResource.stub(
+            "/api/v1/accounts/$ACCOUNT_ID",
+            body = accountFixture("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+        )
+        StubUpstreamResource.stub("/api/v1/delegations/check", body = """{"granted":false}""")
+    }
+
     @State("the customer owns an account with a balance")
     fun customerOwnsAnAccountWithABalance() {
-        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = ownedAccountFixture())
+        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = accountFixture())
         StubUpstreamResource.stub(
             "/api/v1/balances/$ACCOUNT_ID",
             // `BalanceResource.getBalances` wraps its list. A bare array here kept the pact green
@@ -105,7 +114,7 @@ class CustomerEdgeContractProviderVerificationTest {
 
     @State("the customer owns an account with transactions")
     fun customerOwnsAnAccountWithTransactions() {
-        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = ownedAccountFixture())
+        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = accountFixture())
         StubUpstreamResource.stub(
             "/api/v1/transactions",
             body = """
@@ -143,7 +152,7 @@ class CustomerEdgeContractProviderVerificationTest {
 
     @State("the customer owns an account with statements")
     fun customerOwnsAnAccountWithStatements() {
-        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = ownedAccountFixture())
+        StubUpstreamResource.stub("/api/v1/accounts/$ACCOUNT_ID", body = accountFixture())
         StubUpstreamResource.stub(
             "/api/v1/statements/$ACCOUNT_ID",
             body = """
