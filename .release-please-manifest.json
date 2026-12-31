@@ -1,6 +1,6 @@
 {
   "openbank-account-service": "0.51.1",
-  "openbank-admin-ui": "6.16.0",
+  "openbank-admin-ui": "6.17.0",
   "openbank-agent-service": "1.39.2",
   "openbank-aml-service": "0.24.0",
   "openbank-anacredit-service": "0.11.3",
@@ -34,7 +34,7 @@
   "openbank-kyc-service": "0.20.0",
   "openbank-ledger-service": "1.54.1",
   "openbank-legal-process-service": "0.6.8",
-  "openbank-lending-service": "0.58.0",
+  "openbank-lending-service": "0.59.0",
   "openbank-mcp-service": "0.31.5",
   "openbank-notification-service": "0.42.3",
   "openbank-onboarding-service": "0.11.1",
