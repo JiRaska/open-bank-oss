@@ -5,8 +5,11 @@
 package com.openbank.party.application.usecase
 
 import com.openbank.libs.domain.error.Unavailable
+import com.openbank.libs.security.DecryptionRejectedException
 import com.openbank.libs.security.FieldProtectionException
+import com.openbank.party.application.port.out.TaxIdFailureReason
 import com.openbank.party.application.port.out.TaxIdMetricsPort
+import com.openbank.party.application.port.out.TaxIdOperation
 import com.openbank.party.application.port.out.TaxIdVault
 import com.openbank.party.domain.model.StoredTaxId
 import com.openbank.party.domain.model.TaxIdStorageMode
@@ -35,7 +38,7 @@ class TaxIdProtection(
         if (taxId.isNullOrBlank()) return StoredTaxId.NONE
         return when (mode) {
             TaxIdStorageMode.PLAINTEXT -> StoredTaxId(plaintext = taxId)
-            TaxIdStorageMode.ENCRYPTED -> orUnavailable { seal(partyId, taxId) }
+            TaxIdStorageMode.ENCRYPTED -> orUnavailable(TaxIdOperation.SEAL) { seal(partyId, taxId) }
             TaxIdStorageMode.DUAL -> try {
                 seal(partyId, taxId).copy(plaintext = taxId)
             } catch (e: FieldProtectionException) {
@@ -48,7 +51,7 @@ class TaxIdProtection(
 
     /** The ciphertext wins. A ciphertext that does not open throws: a plaintext is never substituted for it. */
     suspend fun reveal(partyId: UUID, stored: StoredTaxId): String? =
-        stored.ciphertext?.let { orUnavailable { vault.open(partyId, it) } } ?: stored.plaintext
+        stored.ciphertext?.let { orUnavailable(TaxIdOperation.OPEN) { vault.open(partyId, it) } } ?: stored.plaintext
 
     fun searchIndex(normalized: String): String? = vault.index(StoredTaxId.normalize(normalized))
 
@@ -58,10 +61,15 @@ class TaxIdProtection(
         indexKeyVersion = INDEX_KEY_VERSION,
     )
 
-    /** 503 for the caller. The cause names the key, so it stays in the log. */
-    private suspend fun <T> orUnavailable(block: suspend () -> T): T = try {
+    /** 503 for the caller, and counted. The cause names the key, so it stays in the log. */
+    private suspend fun <T> orUnavailable(operation: TaxIdOperation, block: suspend () -> T): T = try {
         block()
     } catch (e: FieldProtectionException) {
+        val rejected = e is DecryptionRejectedException
+        metrics.requestFailed(
+            operation,
+            if (rejected) TaxIdFailureReason.REJECTED else TaxIdFailureReason.UNAVAILABLE,
+        )
         throw Unavailable("A protected field is temporarily unavailable", internalDetail = e.message, cause = e)
     }
 

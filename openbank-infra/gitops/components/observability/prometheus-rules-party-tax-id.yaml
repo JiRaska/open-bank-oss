@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: Apache-2.0
+# Encryption of the party tax id (#16898). Every counter here registers on its first failure, so it is born
+# with 1 and `increase` alone would miss it: the `unless ... offset` branch catches that first sample.
+# No series means no failure. A backfill that does not run or stops early is WorkflowLivenessStale on
+# workflow="party-tax-id-backfill".
+#
+# Runbook: docs/runbooks/0038-party-tax-id-encryption.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-party-tax-id-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.party.tax-id
+      interval: 1m
+      rules:
+        - alert: PartyTaxIdMismatch
+          expr: |
+            sum by (namespace) (
+              (increase(openbank_party_tax_id_request_failed_total{reason="rejected"}[30m]) > 0)
+              or
+              (openbank_party_tax_id_request_failed_total{reason="rejected"} > 0 unless openbank_party_tax_id_request_failed_total{reason="rejected"} offset 30m)
+              or
+              (increase(openbank_party_tax_id_backfill_rows_total{outcome="mismatch"}[30m]) > 0)
+              or
+              (openbank_party_tax_id_backfill_rows_total{outcome="mismatch"} > 0 unless openbank_party_tax_id_backfill_rows_total{outcome="mismatch"} offset 30m)
+            ) > 0
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            absence: "not-applicable: the counters register on the first mismatch, so no series is the healthy state"
+            subject_period: continuous
+            summary: "A stored tax id does not open, or its index does not match"
+            description: >-
+              A ciphertext was refused for its own party, or the backfill found a ciphertext or an index that does
+              not match the value. Do not go on with the rollout, and do not change the key or the index secret.
+              Find out which key or index secret wrote the row.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md"
+
+        - alert: PartyTaxIdEncryptionFailed
+          expr: |
+            sum by (namespace) (
+              (increase(openbank_party_tax_id_seal_failed_total[30m]) > 0)
+              or
+              (openbank_party_tax_id_seal_failed_total > 0 unless openbank_party_tax_id_seal_failed_total offset 30m)
+              or
+              (increase(openbank_party_tax_id_request_failed_total{reason="unavailable"}[30m]) > 0)
+              or
+              (openbank_party_tax_id_request_failed_total{reason="unavailable"} > 0 unless openbank_party_tax_id_request_failed_total{reason="unavailable"} offset 30m)
+              or
+              (increase(openbank_party_tax_id_backfill_rows_total{outcome="failed"}[30m]) > 0)
+              or
+              (openbank_party_tax_id_backfill_rows_total{outcome="failed"} > 0 unless openbank_party_tax_id_backfill_rows_total{outcome="failed"} offset 30m)
+            ) > 0
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "not-applicable: the counters register on the first failure, so no series is the healthy state"
+            subject_period: continuous
+            summary: "A tax id could not be encrypted or decrypted"
+            description: >-
+              The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill
+              seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of
+              party-service.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md"
