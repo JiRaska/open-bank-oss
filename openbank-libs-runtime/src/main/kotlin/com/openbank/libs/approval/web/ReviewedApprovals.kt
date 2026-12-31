@@ -64,7 +64,7 @@ class ReviewedApprovals(private val store: ApprovalStore, private vararg val act
     }
 }
 
-private fun PendingApproval.requireIndependentStaff(checker: String, checkerPerson: String) {
+internal fun PendingApproval.requireIndependentStaff(checker: String, checkerPerson: String) {
     if (makerActorKind != MakerActorKind.HUMAN || makerPersonId.isNullOrBlank() || makerId.isBlank()) {
         throw ForbiddenException()
     }
@@ -77,7 +77,7 @@ private fun PendingApproval.requireIndependentStaff(checker: String, checkerPers
     }
 }
 
-private fun PendingApproval.requireReviewEvidence() {
+internal fun PendingApproval.requireReviewEvidence() {
     val evidence = summary ?: throw ClientErrorException(Response.Status.CONFLICT)
     val bound = !requestFingerprint.isNullOrBlank() && !hasCutSummary() && !evidence.contains("***")
     val matches = evidence.startsWith("action=$action endpoint=") &&
@@ -85,7 +85,7 @@ private fun PendingApproval.requireReviewEvidence() {
     if (!bound || !matches) throw ClientErrorException(Response.Status.CONFLICT)
 }
 
-private fun verifiedChecker(identity: SecurityIdentity): String {
+internal fun verifiedChecker(identity: SecurityIdentity): String {
     val subject = identity.principal as? JsonWebToken ?: throw ForbiddenException()
     val staff = StaffIdentities.from(subject)
     if (!ServiceAccountIdentity.isInteractiveHumanToken(subject) || !staff.strongAuth || staff.person == null) {

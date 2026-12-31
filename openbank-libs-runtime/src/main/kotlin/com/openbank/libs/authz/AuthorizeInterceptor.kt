@@ -190,6 +190,10 @@ class AuthorizeInterceptor {
     @ConfigProperty(name = "authz.four-eyes.enforce", defaultValue = "false")
     var fourEyesEnforce: Boolean = false
 
+    /** Exact issuer actions (#20857) graduate independently of the service-wide flag. */
+    @ConfigProperty(name = "authz.four-eyes.native", defaultValue = "true")
+    var nativeFourEyes: Boolean = true
+
     /**
      * [PolicyDecisionPoint.allow] and [ApprovalStore] calls suspend. The dispatch bridge must
      * preserve suspend, Uni and CompletionStage return shapes without parking the event loop.
@@ -228,7 +232,7 @@ class AuthorizeInterceptor {
                 .getOrElse { ex ->
                     if (ex is CancellationException) throw ex
                     record(annotation.action, "pdp_unavailable", query.principal.type)
-                    if (!enforce) {
+                    if (!NativeFourEyes.enforced(annotation.action, enforce, nativeFourEyes)) {
                         log.warnf(
                             "advisory: PDP unavailable for action=%s: %s — proceeding (enforce=false)",
                             annotation.action,
@@ -248,7 +252,7 @@ class AuthorizeInterceptor {
             // The rollout signal: outcome=deny + enforced=false is the "would DENY" population that
             // a service's advisory window has to show empty before AUTHZ_ENFORCE can flip.
             record(annotation.action, "deny", query.principal.type, decision.reason ?: "unspecified")
-            if (!enforce) {
+            if (!NativeFourEyes.enforced(annotation.action, enforce, nativeFourEyes)) {
                 log.warnf(
                     "advisory: would DENY action=%s resource=%s principal=%s reason=%s — proceeding (enforce=false)",
                     annotation.action,
@@ -270,7 +274,9 @@ class AuthorizeInterceptor {
         }
         record(annotation.action, "allow", query.principal.type, decision.reason ?: "unspecified")
         m2mDecisionLine(annotation.action, query.principal.id, "allow", decision.reason)?.let(log::info)
-        if (decision.attributes["four_eyes_required"] == true) requireFourEyes(ctx, annotation, query)
+        if (NativeFourEyes.requiresReview(query, decision, identity.get(), ctx.method, nativeFourEyes)) {
+            requireFourEyes(ctx, annotation, query)
+        }
     }
 
     /**
@@ -283,7 +289,7 @@ class AuthorizeInterceptor {
         // No query was built yet, so the principal type is not yet known — hence the "unknown" tag.
         record(action, outcome, UNKNOWN)
         val method = "${ctx.method.declaringClass.simpleName}.${ctx.method.name}"
-        if (!enforce) {
+        if (!NativeFourEyes.enforced(action, enforce, nativeFourEyes)) {
             log.warnf("advisory: %s for @Authorize method %s — proceeding (enforce=false)", fault, method)
             return null
         }
@@ -314,22 +320,23 @@ class AuthorizeInterceptor {
      * case that exists, not a hypothetical.
      */
     private fun record(action: String, outcome: String, principalType: String, securityReason: String? = null) {
-        meters?.authzDecision(action, outcome, enforce, principalType)
+        val enforced = NativeFourEyes.enforced(action, enforce, nativeFourEyes)
+        meters?.authzDecision(action, outcome, enforced, principalType)
         if (securityReason != null && securityTelemetry.isResolvable) {
             val decision = if (outcome == "deny") {
                 SecurityTelemetry.AuthzDecision.DENY
             } else {
                 SecurityTelemetry.AuthzDecision.ALLOW
             }
-            securityTelemetry.get().recordAuthorizationDecision(decision, securityReason, enforce)
+            securityTelemetry.get().recordAuthorizationDecision(decision, securityReason, enforced)
         }
     }
 
     /**
      * ADR-0155: gate an otherwise-allowed money-path action behind a second
-     * approver; called only when OPA flagged it `four_eyes_required`. No-op (proceeds
-     * immediately) unless the service opted in via [fourEyesEnforce]; once it has,
-     * a missing [ApprovalStore] fails closed with 503.
+     * approver. Native staff commands require this by default, including when
+     * the PDP omits `four_eyes_required`. Other actions follow [fourEyesEnforce].
+     * A missing [ApprovalStore] fails closed with 503 when review is required.
      *
      * The pending approval is bound to this exact call ([ApprovalRequestBindings]): the retry that
      * carries `X-Approval-Id` must hit the same endpoint with the same arguments, or the approval
@@ -341,11 +348,7 @@ class AuthorizeInterceptor {
      * (an IllegalStateException, so 422 with its message).
      */
     private suspend fun requireFourEyes(ctx: InvocationContext, annotation: Authorize, query: AuthzQuery) {
-        if (!fourEyesEnforce) {
-            // OPA asked for a second approver and we are about to proceed without one. Nothing
-            // recorded this before, which made it indistinguishable from "four-eyes not required" —
-            // so a fleet where authz.four-eyes.enforce is false everywhere (the current default,
-            // and never overridden in gitops) looked exactly like a fleet with no flagged actions.
+        if (!NativeFourEyes.enforced(annotation.action, fourEyesEnforce, nativeFourEyes)) {
             meters?.authzFourEyes(annotation.action, "required_not_enforced")
             // debug, not warn (issue #1391): this is normal/expected state fleet-wide today, not a
             // misconfiguration — flipping authz.four-eyes.enforce is a deliberate, separate
@@ -365,9 +368,7 @@ class AuthorizeInterceptor {
             // Fails CLOSED (503, a wiring fault) like the missing-PDP branch: an enforced action
             // must not execute without a place to record its approval. This used to proceed.
             log.errorf(
-                "four-eyes: action=%s is flagged four_eyes_required with authz.four-eyes.enforce=true, " +
-                    "but no ApprovalStore bean is wired — refusing. Wire an ApprovalStore for this service " +
-                    "or set authz.four-eyes.enforce=false until it is.",
+                "four-eyes: action=%s requires a second approver but no ApprovalStore bean is wired — refusing.",
                 annotation.action,
             )
             throw PolicyDecisionException("four-eyes approval store not configured")
@@ -383,6 +384,7 @@ class AuthorizeInterceptor {
             val approval = store.find(approvalId)
             if (
                 approval.satisfies(annotation.action, resourceId, maker, binding.fingerprint) &&
+                NativeFourEyes.matchesVerifiedMaker(approval, identity.get()) &&
                 store.markExecuted(approvalId)?.also { fourEyesConsumption.record(approvalId) } != null
             ) {
                 meters?.authzFourEyes(annotation.action, "approval_satisfied")

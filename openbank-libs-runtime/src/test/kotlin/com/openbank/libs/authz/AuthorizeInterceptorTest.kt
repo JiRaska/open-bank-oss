@@ -225,21 +225,16 @@ class AuthorizeInterceptorTest {
 
     @Test
     fun `dotted-path resource expression resolves the named field, not the whole request`() {
-        every { identity.roles } returns emptySet()
         val capturedQuery = mutableListOf<AuthzQuery>()
-        val pdp = object : PolicyDecisionPoint {
-            override suspend fun allow(query: AuthzQuery): AuthzDecision {
-                capturedQuery += query
-                return AuthzDecision(allow = true, reason = "ok", policyVersion = "test")
-            }
-        }
-        wirePdp(pdp)
         val ctx =
             makeCtx(
                 annotatedMethodWithDottedResource,
                 DummyRequest(granteeId = "party-service:marketing-comms", scopes = listOf("x")),
             )
-        interceptor.authorize(ctx)
+        wirePdpAndStore(InMemoryApprovalStore(), enforce = false)
+        wirePdp(recordingPdp(capturedQuery))
+        asOperator(interactiveOperator("maker", "person-1"))
+        held(ctx)
         assertThat(capturedQuery).hasSize(1)
         assertThat(capturedQuery[0].resource?.id).isEqualTo("party-service:marketing-comms")
         assertThat(capturedQuery[0].resource?.type).isEqualTo("consent")
@@ -307,18 +302,12 @@ class AuthorizeInterceptorTest {
 
     @Test
     fun `dotted-path resource expression with a null param fails closed to no resource`() {
-        every { identity.roles } returns emptySet()
         val capturedQuery = mutableListOf<AuthzQuery>()
-        wirePdp(
-            object : PolicyDecisionPoint {
-                override suspend fun allow(query: AuthzQuery): AuthzDecision {
-                    capturedQuery += query
-                    return AuthzDecision(allow = true, reason = "ok", policyVersion = "test")
-                }
-            },
-        )
         val ctx = makeCtx(annotatedMethodWithDottedResource, null)
-        interceptor.authorize(ctx)
+        wirePdpAndStore(InMemoryApprovalStore(), enforce = false)
+        wirePdp(recordingPdp(capturedQuery))
+        asOperator(interactiveOperator("maker", "person-1"))
+        held(ctx)
         assertThat(capturedQuery).hasSize(1)
         assertThat(capturedQuery[0].resource).isNull()
     }
@@ -327,16 +316,11 @@ class AuthorizeInterceptorTest {
     fun `dotted-path resource expression whose field resolves to null fails closed to no resource`() {
         every { identity.roles } returns emptySet()
         val capturedQuery = mutableListOf<AuthzQuery>()
-        wirePdp(
-            object : PolicyDecisionPoint {
-                override suspend fun allow(query: AuthzQuery): AuthzDecision {
-                    capturedQuery += query
-                    return AuthzDecision(allow = true, reason = "ok", policyVersion = "test")
-                }
-            },
-        )
         val ctx = makeCtx(annotatedMethodWithNullableFieldResource, DummyRequestWithNullableField(granteeId = null))
-        interceptor.authorize(ctx)
+        wirePdpAndStore(InMemoryApprovalStore(), enforce = false)
+        wirePdp(recordingPdp(capturedQuery))
+        asOperator(interactiveOperator("maker", "person-1"))
+        held(ctx)
         assertThat(capturedQuery).hasSize(1)
         assertThat(capturedQuery[0].resource).isNull()
     }
@@ -1180,6 +1164,141 @@ class AuthorizeInterceptorTest {
     @Authorize(action = "account.freeze", resource = "#accountId")
     fun freezeAccount(accountId: UUID, request: FreezeAccountRequest) = Unit
 
+    private class NativeCommands {
+        @Authorize(action = "account.freeze")
+        fun accountFreeze() = Unit
+
+        @Authorize(action = "balance.credit")
+        fun balanceCredit() = Unit
+
+        @Authorize(action = "balance.debit")
+        fun balanceDebit() = Unit
+
+        @Authorize(action = "billing.post")
+        fun billingPost() = Unit
+
+        @Authorize(action = "billing.reverse")
+        fun billingReverse() = Unit
+
+        @Authorize(action = "clearingBatch.settle")
+        fun clearingBatchSettle() = Unit
+
+        @Authorize(action = "consent.grant")
+        fun consentGrant() = Unit
+
+        @Authorize(action = "consent.revoke")
+        fun consentRevoke() = Unit
+
+        @Authorize(action = "domestic-payment.transitionStatus")
+        fun transitionDomesticStatus() = Unit
+
+        @Authorize(action = "fx.convert")
+        fun fxConvert() = Unit
+
+        @Authorize(action = "ledger.reverse")
+        fun ledgerReverse() = Unit
+
+        @Authorize(action = "lending.disburse")
+        fun lendingDisburse() = Unit
+
+        @Authorize(action = "lending.collateralRegister")
+        fun lendingCollateralRegister() = Unit
+
+        @Authorize(action = "sctInstPayment.recall")
+        fun sctInstPaymentRecall() = Unit
+
+        @Authorize(action = "sepaPayment.transitionStatus")
+        fun sepaPaymentTransitionStatus() = Unit
+
+        @Authorize(action = "swift.send")
+        fun swiftSend() = Unit
+
+        @Authorize(action = "transaction.reverse")
+        fun transactionReverse() = Unit
+    }
+
+    @Test
+    fun `all native operations park for independent review with advisory flags and missing PDP obligation`() {
+        val store = InMemoryApprovalStore(approvalId = { UUID.randomUUID().toString() })
+        wirePdpAndStore(store, enforce = false)
+        wirePdp(allowingPdp())
+        interceptor.enforce = false
+        assertThat(interceptor.nativeFourEyes).isTrue()
+        asOperator(interactiveOperator("maker", "person-1"))
+        val commands = NativeCommands::class.java.declaredMethods.filter {
+            it.isAnnotationPresent(Authorize::class.java)
+        }
+        commands.forEach { held(makeCtx(it)) }
+        assertThat(store.created.map { it.action }).containsExactlyInAnyOrderElementsOf(NativeFourEyes.actions)
+        assertThat(store.created).hasSize(17)
+    }
+
+    @Test
+    fun `legacy simulation profile cannot weaken the existing enforced PDP obligation`() {
+        interceptor.nativeFourEyes = false
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store, enforce = true)
+        asOperator(interactiveOperator("maker", "person-1"))
+        held(makeCtx(freezeMethod, UUID.randomUUID(), FreezeAccountRequest("case")))
+        assertThat(store.created).hasSize(1)
+    }
+
+    private val freezeMethod: Method
+        get() = AuthorizeInterceptorTest::class.java.getDeclaredMethod(
+            "freezeAccount",
+            UUID::class.java,
+            FreezeAccountRequest::class.java,
+        )
+
+    @Test
+    fun `advisory switches cannot ignore native denial missing PDP missing store or weak actor`() {
+        interceptor.enforce = false
+        asOperator(interactiveOperator("maker", "person-1"))
+        val ctx = makeCtx(freezeMethod, UUID.randomUUID(), FreezeAccountRequest("case"))
+        interceptor.pdp = mockk { every { isResolvable } returns false }
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        wirePdp(denyingPdp())
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDeniedException::class.java)
+        wirePdp(allowingPdp())
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        asOperator(interactiveOperator("maker", ""))
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDeniedException::class.java)
+        val weak = interactiveOperator("maker", "person-1")
+        every { weak.getClaim<Any?>("amr") } returns listOf("pwd")
+        asOperator(weak)
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDeniedException::class.java)
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    @Test
+    fun `automation keeps only the action-specific verified policy grant`() {
+        val token: JsonWebToken = mockk(relaxed = true) {
+            every { name } returns "service-account-openbank-transaction"
+            every { subject } returns "transaction-subject"
+            every { getClaim<Any?>(any<String>()) } returns null
+            every { getClaim<Any?>("azp") } returns "openbank-transaction"
+            every { getClaim<Any?>("preferred_username") } returns "service-account-openbank-transaction"
+        }
+        every { sc.userPrincipal } returns token
+        every { identity.principal } returns token
+        every { identity.roles } returns setOf("ROLE_API")
+        val methods = NativeCommands::class.java.declaredMethods.associateBy {
+            it.getAnnotation(Authorize::class.java)?.action
+        }
+        val ctx = makeCtx(methods.getValue("ledger.reverse"))
+        wirePdp(allowingPdp())
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDeniedException::class.java)
+        wirePdp(object : PolicyDecisionPoint {
+            override suspend fun allow(query: AuthzQuery) = AuthzDecision(true, "service-transaction-ledger-write")
+        })
+        assertThat(interceptor.authorize(ctx)).isEqualTo("ok")
+        val unrelated = makeCtx(methods.getValue("account.freeze"))
+        assertThatThrownBy { interceptor.authorize(unrelated) }.isInstanceOf(PolicyDeniedException::class.java)
+        every { token.getClaim<Any?>("azp") } returns "another-client"
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDeniedException::class.java)
+        io.mockk.verify(exactly = 1) { ctx.proceed() }
+    }
+
     private fun interactiveOperator(account: String, person: String): JsonWebToken = mockk(relaxed = true) {
         every { name } returns account
         every { subject } returns "subject-$account"
@@ -1206,13 +1325,9 @@ class AuthorizeInterceptorTest {
     @Test
     fun `native account command flows from enforced review to one exact maker retry`() {
         val store = InMemoryApprovalStore(approvalId = { UUID.randomUUID().toString() })
-        wirePdpAndStore(store, enforce = true)
+        wirePdpAndStore(store, enforce = false)
         val reviewed = ReviewedApprovals(store, "account.freeze")
-        val method = AuthorizeInterceptorTest::class.java.getDeclaredMethod(
-            "freezeAccount",
-            UUID::class.java,
-            FreezeAccountRequest::class.java,
-        )
+        val method = freezeMethod
         val target = UUID.randomUUID()
         val reason = "independent case review"
         val maker = interactiveOperator("maker", "person-1")
@@ -1257,6 +1372,8 @@ class AuthorizeInterceptorTest {
         io.mockk.verify(exactly = 0) { first.proceed() }
 
         withApprovalHeader(id)
+        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        asOperator(interactiveOperator("maker", "different-person"))
         assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
         asOperator(maker)
         assertThat(held(makeCtx(method, target, FreezeAccountRequest("changed")))).isNotEqualTo(id)
@@ -1384,6 +1501,7 @@ class AuthorizeInterceptorTest {
         // decision of this kind". sanctions.clear was in exactly that state until the resource
         // expression was narrowed to the specific check id.
         // The approval carries grantee-B's request fingerprint, so only the resource differs.
+        asOperator(interactiveOperator("user-42", "person-1"))
         val requestB = DummyRequest("grantee-B", emptyList())
         catchThrowableOfType(WebApplicationException::class.java) {
             interceptor.authorize(makeCtx(annotatedMethodWithDottedResource, requestB))
