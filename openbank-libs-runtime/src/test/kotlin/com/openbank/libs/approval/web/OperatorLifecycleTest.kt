@@ -154,7 +154,7 @@ class OperatorLifecycleTest {
     fun `maker never dispatches and a bound checker consumes only once`(): Unit = runBlocking {
         val receipt = maker.propose(action, target, draft) { revision }
         val id = receipt.approvalId
-        assertThat(receipt.status).isEqualTo(ApprovalStatus.PENDING)
+        assertThat(receipt.status).isEqualTo(LifecycleReceiptStatus.PENDING)
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         assertThat(maker.pending(setOf(action))).isEmpty()
         assertThat(checker.pending(setOf(action)).single().approvalId).isEqualTo(id)
@@ -167,7 +167,7 @@ class OperatorLifecycleTest {
             assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.EXECUTED)
             calls++
         }
-        assertThat(result.status).isEqualTo(ApprovalStatus.EXECUTED)
+        assertThat(result.status).isEqualTo(LifecycleReceiptStatus.EXECUTED)
         assertThrows<ClientErrorException> {
             runBlocking { checker.decide(evidence, decision, { revision }) { calls++ } }
         }
@@ -216,7 +216,7 @@ class OperatorLifecycleTest {
         assertThrows<ClientErrorException> { runBlocking { checker.decide(review, decision, { stale }, apply) } }
         assertThat(store.find(id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         val denied = checker.decide(review, decision.copy(approve = false), { stale }, apply)
-        assertThat(denied.status).isEqualTo(ApprovalStatus.REJECTED)
+        assertThat(denied.status).isEqualTo(LifecycleReceiptStatus.REJECTED)
     }
 
     @Test
