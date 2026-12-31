@@ -256,7 +256,7 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
     return out
 
 
-_KT_TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*')
+_KT_TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|//[^\n]*|/\*')
 _KT_COMMENT_EDGE = re.compile(r"/\*|\*/")
 _CONST = re.compile(r'\bconst\s+val\s+(\w+)\s*(?::\s*String\s*)?=\s*"([^"$\\\n]*)"')
 _WITH_TOPIC = re.compile(r"\bwithTopic\s*\(")
@@ -264,13 +264,13 @@ _TOPIC_ARG = re.compile(r'\s*(?:"([^"$\\\n]+)"|([\w.]+))\s*,?\s*\)')
 
 
 def strip_kt_comments(src: str) -> str:
-    """Drop `//` and (nesting) `/* */` comments, leaving string literals intact."""
+    """Drop `//` and (nesting) `/* */` comments, leaving string and char literals intact."""
     out: list[str] = []
     pos = 0
     while m := _KT_TOKEN.search(src, pos):
         out.append(src[pos:m.start()])
         pos = m.end()
-        if m.group().startswith('"'):
+        if m.group()[0] in "\"'":
             out.append(m.group())
         elif m.group() == "/*":
             depth = 1
@@ -309,6 +309,12 @@ def code_topics(sources: dict[str, str]) -> tuple[set[str], set[str]]:
                 shown = arg.group(2) if arg else text[call.end():].split("\n", 1)[0].strip()
                 unresolved.add(f"{path}#{shown}")
     return topics, unresolved
+
+
+def _no_principal(module: pathlib.Path) -> bool:
+    """True for a library: openbank-libs-runtime carries an application.yaml but never runs itself."""
+    return (module.name.startswith("openbank-libs")
+            or not (module / "src/main/resources/application.yaml").is_file())
 
 
 def module_sources(module: pathlib.Path) -> dict[str, str]:
@@ -554,10 +560,13 @@ def selftest() -> int:
             'builder.withTopic(\n    Topics.OTHER,\n)\n'
             '// builder.withTopic("openbank.commented.line")\n'
             '/* outer /* nested */ builder.withTopic("openbank.commented.block") */\n'
-            'val url = "https://x"; b.withTopic("openbank.demo.after-url")\n'),
+            'val url = "https://x"; b.withTopic("openbank.demo.after-url")\n'
+            # A quote as a char literal must not open a string that hides the call after it.
+            "val q = '\"' + \"https://x\"; b.withTopic(\"openbank.demo.after-quote\")\n"),
         "a/Topics.kt": 'object Topics { const val OTHER: String = "openbank.demo.other" }\n',
     }
-    want = {"openbank.demo.status-changed", "openbank.demo.other", "openbank.demo.after-url"}
+    want = {"openbank.demo.status-changed", "openbank.demo.other", "openbank.demo.after-url",
+            "openbank.demo.after-quote"}
     if code_topics(demo) != (want, set()):
         print(f"selftest FAIL: code topics derived as {code_topics(demo)}, expected {sorted(want)}")
         return 1
@@ -567,6 +576,9 @@ def selftest() -> int:
         return 1
     if evaluate(status, [("topic:openbank.demo.status-changed", "literal", {"Write"})], set()):
         print("selftest FAIL: a granted code topic was flagged")
+        return 1
+    if not _no_principal(REPO / "openbank-libs-runtime") or _no_principal(REPO / "openbank-account-service"):
+        print("selftest FAIL: a library was taken for a service with its own KafkaUser, or the reverse")
         return 1
     dynamic = {"a/P.kt": 'b.withTopic(entry.topic)\nb.withTopic("openbank.$x")\nb.withTopic(if (a) B else C)\nb.withTopic(DUP)\n',
                "a/C1.kt": 'const val DUP = "one"', "a/C2.kt": 'const val DUP = "two"'}
@@ -608,7 +620,7 @@ def main() -> int:
             if not (module / "src" / "main").is_dir():
                 continue
             named, unresolved = code_topics(module_sources(module))
-            if named and not (module / "src/main/resources/application.yaml").is_file():
+            if named and _no_principal(module):
                 unresolved |= {f"{module.name}#{t}" for t in named}
             in_code[module.name] = named
             for site in sorted(unresolved):
