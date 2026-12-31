@@ -59,7 +59,7 @@ WHERE r.status IN ('READY', 'PENDING_APPROVAL');
 Stop new approvals first by removing account's protected-product configuration. Do not disable
 verified-notice enforcement. Keep legal evidence, accounts, migrations and outbox history.
 
-- `PENDING_APPROVAL`: no account exists. Withdraw through the normal two-person path or leave the
+- `PENDING_APPROVAL`: no account exists, unless the query above lists the request; then finish it. Otherwise withdraw through the normal two-person path or leave the
   request held while the old account/legal-process versions are restored.
 - `OPENING` without `openedAccountId`: the approver repeats resume only after legal-process and the evidence are
   healthy. The fingerprinted idempotent opening prevents deliberate duplicate creation.
