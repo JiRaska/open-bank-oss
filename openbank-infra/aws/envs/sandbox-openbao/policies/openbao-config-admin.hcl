@@ -33,6 +33,16 @@ path "auth/oidc/role/openbank-sso-writer" {
   capabilities = ["create", "read", "update"]
 }
 
+# This stack also declares the break-glass policy and role, so a plan has to refresh them. Read only: a
+# change to either one stays bootstrap-class (runbook 0027).
+path "sys/policies/acl/openbao-breakglass" {
+  capabilities = ["read"]
+}
+
+path "auth/oidc/role/openbao-breakglass" {
+  capabilities = ["read"]
+}
+
 # Platform review is required to provision or change the transfer owner (runbook 0027).
 # Routine plans only refresh the two definitions.
 path "sys/policies/acl/openbank-sandbox-transfer-owner" {
