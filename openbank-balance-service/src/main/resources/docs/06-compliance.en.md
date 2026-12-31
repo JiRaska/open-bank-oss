@@ -83,4 +83,7 @@ that deployment is labelled as the sandbox. ADR-0406 D5 describes the switch and
 - **Refused by role.** A request refused by `@RolesAllowed` is recorded after the refusal. If that
   write fails it is logged, because nothing was served.
 - **Scope.** Requesting and approving a release both need a WRITE elevation. READ opens neither.
+- **Restricted scope.** It never applies here. legal-process ties a restricted elevation to one case and
+  does not report it to this service, because the case limit cannot be enforced here. An administrator
+  who holds only a restricted elevation has no legal role in this service.
 - **Four eyes.** Unchanged. The person who made a request cannot approve it, elevated or not.
