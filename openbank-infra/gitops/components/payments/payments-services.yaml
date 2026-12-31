@@ -486,7 +486,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-eef874dc@sha256:5881d5410e05b0b30928580e41a80fa190f31d22dc87b05a4e54dff5083013f8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-4691ca1b@sha256:73f5cd16dbe3d6892cc0b1da5cf595095830b39aacb41338b81d13a0ab3f1394
 
           imagePullPolicy: IfNotPresent
           ports:
