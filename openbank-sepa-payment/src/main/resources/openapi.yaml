@@ -218,12 +218,21 @@ paths:
 
   /api/v1/sepa-payments/{paymentId}/status:
     patch:
+      x-four-eyes-action: "sepaPayment.transitionStatus"
       tags: [SEPA Payments]
       summary: Transition SEPA payment status
       operationId: transitionSepaPaymentStatus
       security:
         - bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS]
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/paymentId'
       requestBody:
         required: true
@@ -232,6 +241,19 @@ paths:
             schema:
               $ref: '#/components/schemas/TransitionStatusRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Updated payment
           content:
