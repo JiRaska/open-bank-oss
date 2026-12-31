@@ -222,8 +222,8 @@ def run(path: str, days: int) -> int:
              for r in aws("ecr", "describe-pull-through-cache-rules")["pullThroughCacheRules"]}
     repos = sorted({r for r, _ in images})
     with ThreadPoolExecutor(4) as pool:
-        policies = dict(zip(repos, pool.map(read_policy, repos)))
-        details = dict(zip(images, pool.map(read_detail, images)))
+        policies = dict(zip(repos, pool.map(read_policy, repos), strict=True))
+        details = dict(zip(images, pool.map(read_detail, images), strict=True))
     findings, refetchable = evaluate(images, details, policies, upstream_probe(rules),
                                      dt.datetime.now(dt.timezone.utc), days, KNOWN_MISSING)
     print(f"{len(images)} images in use from {len(repos)} repositories; window {days} days.")
@@ -426,6 +426,8 @@ def main() -> int:
         return self_test()
     if args.check_wiring:
         problems = check_wiring()
+        captures = CRONJOB.read_text().count(">> /tmp/images.tsv") if CRONJOB.exists() else 0
+        print(f"SUBJECTS={captures}  # cluster captures the CronJob makes")
         print("\n".join(f"FAIL: {p}" for p in problems) or "OK: image-expiry-watch is wired.")
         return 1 if problems else 0
     try:
