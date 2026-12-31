@@ -152,6 +152,9 @@ class ProtectedAccountStaffSubjectIT {
 
         assertThat(db.query("SELECT court_notice_recorded_by_sub FROM protected_account_requests WHERE id = ?", id))
             .isEqualTo("legal-approver")
+        assertThat(
+            db.query("SELECT court_notice_superseded_recorded_by FROM protected_account_requests WHERE id = ?", id),
+        ).isEqualTo("intake-old")
     }
 
     @Test
