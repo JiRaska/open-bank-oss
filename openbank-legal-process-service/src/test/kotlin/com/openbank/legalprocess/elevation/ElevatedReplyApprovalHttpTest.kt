@@ -140,7 +140,12 @@ class ElevatedReplyApprovalHttpTest {
     fun `an elevated admin approves another person's reply and the log names the elevation`() {
         val draft = replies.create(
             receipt(),
-            ReplyActor(InboxOperator("other-officer", listOf("isds:synthetic-inbox")), false, false),
+            ReplyActor(
+                InboxOperator("other-officer", listOf("isds:synthetic-inbox")),
+                supervisor = false,
+                restrictedClearance = false,
+                personSub = "sub-other-officer",
+            ),
             ReplyDraftInput(
                 LegalBasis.COURT_EXECUTOR,
                 setOf(DisclosureField.ACCOUNT_BALANCE),
@@ -217,7 +222,8 @@ class ElevatedReplyApprovalHttpTest {
             db.createStatement().use {
                 it.execute(
                     "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, " +
-                        "classified_by) VALUES ('$receipt', false, ARRAY['COURT_EXECUTOR'], 'test', 'intake-person')",
+                        "classified_by, classified_by_sub) VALUES ('$receipt', false, ARRAY['COURT_EXECUTOR'], " +
+                        "'test', 'intake-person', 'sub-intake-person')",
                 )
             }
         }
