@@ -61,6 +61,8 @@ data class SepaPayment(
     val requestHash: String? = null,
     /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
     val initiationOrigin: InitiationOrigin? = null,
+    /** The account that created the payment and its person. Null when no creator is stored. */
+    val initiator: PaymentInitiator? = null,
     val returnIntent: SepaReturnIntent? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
