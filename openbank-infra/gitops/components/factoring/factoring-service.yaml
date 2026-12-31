@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "e9e3ad641d014f3f"
+        openbank.tech/policy-checksum: "05aa0e76e9cca6c5"
       labels:
         app.kubernetes.io/name: factoring-service
         app.kubernetes.io/part-of: factoring
@@ -43,6 +43,8 @@ spec:
           ports:
             - name: http
               containerPort: 8160
+            - name: https
+              containerPort: 8443
             - name: management
               containerPort: 8085
           env:
@@ -64,6 +66,24 @@ spec:
                   name: factoring-service-m2m-oidc
                   key: OIDC_M2M_CLIENT_SECRET
                   optional: false
+            # TLS listener for customer-edge. The other callers keep using 8160.
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: /mnt/accounting-tls/tls.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: /mnt/accounting-tls/tls.key
+            # Re-read the pair cert-manager rewrites before expiry.
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
+            # Person, company, facility and KYB case of each customer read grant. Kept in a Secret because
+            # it identifies customers. Without the Secret every customer read answers 403.
+            - name: FACTORING_CUSTOMER_READ_GRANTS
+              valueFrom:
+                secretKeyRef:
+                  name: factoring-customer-read-grants
+                  key: grants
+                  optional: true
             - name: FACTORING_ACCOUNTING_ENABLED
               value: "true"
             - name: OPENBANK_TEMPORAL_ENABLED
@@ -206,4 +226,5 @@ spec:
     app.kubernetes.io/name: factoring-service
   ports:
     - {name: http, port: 8160, targetPort: http}
+    - {name: https, port: 8443, targetPort: https}
     - {name: management, port: 8085, targetPort: management}
