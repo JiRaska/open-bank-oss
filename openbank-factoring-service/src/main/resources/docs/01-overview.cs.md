@@ -65,8 +65,10 @@ Financování a podání klientem vyžadují samostatné kontroly.
 
 Tato změna nemá obsluhu požadavku ani nasazené pravidlo postoupení. Před zapnutím zápisu ověřte
 ověřené zdroje pracovníků a případů, aktuální zastoupení, čerstvost adresáře, databázová práva,
-uchování a přístup k auditu. Nejdřív aplikujte V10 a před nasazením V12 srovnejte vyhrazenou
-posloupnost migrací. Při návratu zastavte zápis a ponechte historii posouzení i stažení.
+uchování a přístup k auditu. Databáze zapisuje každý návrh, rozhodnutí a stažení do
+`factoring_events` v téže transakci. Identifikátory osob pracovníků a subjektů podepisujících
+zatím nejsou propojené, takže pracovník, který je zároveň podepisujícím, se nerozpozná.
+Aplikujte V10 před V12. Při návratu zastavte zápis a ponechte historii posouzení i stažení.
 Chybějící řádek nikdy neberte jako oprávnění.
 
 ## Čtení pro zákazníka

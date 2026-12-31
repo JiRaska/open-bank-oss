@@ -28,6 +28,9 @@ CREATE TABLE factoring_assignment_reviews (
     decided_at TIMESTAMPTZ,
     reason_code VARCHAR(48),
     revoked_at TIMESTAMPTZ,
+    revoked_by VARCHAR(128),
+    revoker_id UUID,
+    revocation_reason VARCHAR(48),
     CHECK (original_sha256 <> agreement_binding AND cardinality(legal_signers) BETWEEN 1 AND 16),
     CHECK (array_ndims(legal_signers) = 1 AND array_lower(legal_signers, 1) = 1 AND array_position(legal_signers, NULL) IS NULL),
     CHECK (NOT maker_id = ANY(legal_signers) AND NOT business_id = ANY(legal_signers)),
@@ -46,7 +49,13 @@ CREATE TABLE factoring_assignment_reviews (
             AND decided_at < expires_at AND reason_code IS NOT NULL AND
                 ((status='EXECUTED' AND reason_code='ASSIGNMENT_CONFIRMED')
                 OR (status='REJECTED' AND reason_code='ASSIGNMENT_REFUSED')))),
-    CHECK (revoked_at IS NULL OR (status='EXECUTED' AND isfinite(revoked_at) AND revoked_at >= decided_at))
+    CHECK (revoked_at IS NULL OR (status='EXECUTED' AND isfinite(revoked_at) AND revoked_at >= decided_at)),
+    -- A withdrawal names who and why, or it does not happen. The reason is a code, never free text.
+    CHECK ((revoked_at IS NULL AND revoked_by IS NULL AND revoker_id IS NULL AND revocation_reason IS NULL)
+        OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND revoker_id IS NOT NULL
+            AND revocation_reason IS NOT NULL AND revoked_by = btrim(revoked_by) AND revoked_by <> ''
+            AND revoker_id <> '00000000-0000-0000-0000-000000000000'
+            AND revocation_reason ~ '^[A-Z][A-Z0-9_]{2,47}$'))
 );
 
 CREATE FUNCTION factoring_guard_assignment_review() RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -58,7 +67,9 @@ BEGIN
         END IF;
     ELSIF TG_OP = 'UPDATE' THEN
         IF OLD.status = 'EXECUTED' AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
-            AND (to_jsonb(OLD) - 'revoked_at') = (to_jsonb(NEW) - 'revoked_at') THEN
+            AND NEW.revoked_at <= clock_timestamp()
+            AND (to_jsonb(OLD) - ARRAY['revoked_at', 'revoked_by', 'revoker_id', 'revocation_reason'])
+              = (to_jsonb(NEW) - ARRAY['revoked_at', 'revoked_by', 'revoker_id', 'revocation_reason']) THEN
             RETURN NEW;
         END IF;
         IF OLD.status <> 'PROPOSED' OR NEW.status = 'PROPOSED' OR NEW.revoked_at IS NOT NULL
@@ -95,4 +106,43 @@ CREATE TRIGGER factoring_assignment_frozen BEFORE UPDATE OF
     ON factoring_assignment_reviews FOR EACH ROW EXECUTE FUNCTION factoring_freeze_assignment_review();
 CREATE TRIGGER factoring_assignment_transition BEFORE INSERT OR UPDATE OR DELETE ON factoring_assignment_reviews
     FOR EACH ROW EXECUTE FUNCTION factoring_guard_assignment_review();
+-- The audit event is written by the database in the statement's own transaction: neither a writer
+-- nor a direct SQL change can keep a transition and lose its event. Person ids stay in the review row.
+CREATE FUNCTION factoring_record_assignment_review() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    kind TEXT;
+    who TEXT;
+    why TEXT;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        kind := 'ASSIGNMENT_REVIEW_PROPOSED';
+        who := NEW.maker_account;
+    ELSIF NEW.revoked_at IS NOT NULL THEN
+        kind := 'ASSIGNMENT_REVIEW_REVOKED';
+        who := NEW.revoked_by;
+        why := NEW.revocation_reason;
+    ELSE
+        kind := 'ASSIGNMENT_REVIEW_' || NEW.status;
+        who := NEW.checker_account;
+        why := NEW.reason_code;
+    END IF;
+    INSERT INTO factoring_events (id, aggregate_id, event_type, actor, details, occurred_at)
+    VALUES (gen_random_uuid()::text, NEW.id::text, kind, who,
+        jsonb_build_object('ceremony', NEW.ceremony_id, 'reason', why)::text, clock_timestamp());
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER factoring_assignment_audit AFTER INSERT OR UPDATE ON factoring_assignment_reviews
+    FOR EACH ROW EXECUTE FUNCTION factoring_record_assignment_review();
+
+-- Row triggers do not fire on TRUNCATE, including a cascaded one.
+CREATE FUNCTION factoring_refuse_truncate() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Retain the factoring audit trail' USING ERRCODE = '23514';
+END;
+$$;
+CREATE TRIGGER factoring_assignment_no_truncate BEFORE TRUNCATE ON factoring_assignment_reviews
+    FOR EACH STATEMENT EXECUTE FUNCTION factoring_refuse_truncate();
+CREATE TRIGGER factoring_events_no_truncate BEFORE TRUNCATE ON factoring_events
+    FOR EACH STATEMENT EXECUTE FUNCTION factoring_refuse_truncate();
 REVOKE ALL ON factoring_assignment_reviews FROM PUBLIC;

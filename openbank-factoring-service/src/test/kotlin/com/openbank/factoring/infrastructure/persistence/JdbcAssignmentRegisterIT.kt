@@ -41,6 +41,12 @@ import javax.sql.DataSource
 @QuarkusTestResource(FactoringPostgresResource::class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class JdbcAssignmentRegisterIT {
+    private companion object {
+        const val REVOKE = "UPDATE factoring_assignment_reviews SET revoked_at = clock_timestamp(), " +
+            "revoked_by = 'withdrawer', revoker_id = gen_random_uuid(), " +
+            "revocation_reason = 'SIGNER_WITHDRAWN' WHERE id = ?"
+    }
+
     @Inject
     lateinit var dataSource: DataSource
 
@@ -134,7 +140,7 @@ class JdbcAssignmentRegisterIT {
         assertEquals(id, issued.decisionId)
         assertTrue(evidence.sameAs(issued.evidence))
         assertNull(bank.forDelegation(scope.copy(document = UUID.randomUUID())))
-        execute("UPDATE factoring_assignment_reviews SET revoked_at = clock_timestamp() WHERE id = ?", id)
+        execute(REVOKE, id)
         assertNull(bank.forDelegation(scope))
     }
 
@@ -287,6 +293,179 @@ class JdbcAssignmentRegisterIT {
         val proposal = AssignmentDecision.propose(id, precise, maker, now)
         assertFalse(register.insertIfCurrent(proposal))
         assertNull(register.pending(id))
+    }
+
+    @Test
+    fun `each transition appends one audit event naming its actor`(): Unit = runBlocking {
+        bank.propose(id, scope.ceremony, maker)
+        bank.decide(id, AssignmentVote.ACCEPT, checker)
+        execute(REVOKE, id)
+        assertEquals(
+            listOf(
+                "ASSIGNMENT_REVIEW_PROPOSED operator -",
+                "ASSIGNMENT_REVIEW_EXECUTED risk ASSIGNMENT_CONFIRMED",
+                "ASSIGNMENT_REVIEW_REVOKED withdrawer SIGNER_WITHDRAWN",
+            ),
+            events(),
+        )
+    }
+
+    @Test
+    fun `a transition whose audit event cannot be written is not retained`() {
+        execute0(
+            "CREATE FUNCTION test_refuse_event() RETURNS trigger LANGUAGE plpgsql AS " +
+                "'BEGIN RAISE EXCEPTION ''no audit''; END;'",
+        )
+        try {
+            execute0(
+                "CREATE TRIGGER test_refuse_event BEFORE INSERT ON factoring_events " +
+                    "FOR EACH ROW EXECUTE FUNCTION test_refuse_event()",
+            )
+            assertThrows(SQLException::class.java) { runBlocking { bank.propose(id, scope.ceremony, maker) } }
+            assertNull(register.pending(id))
+        } finally {
+            execute0("DROP FUNCTION test_refuse_event() CASCADE")
+        }
+    }
+
+    @Test
+    fun `direct SQL cannot insert a review that skips the proposal rules`() {
+        val signer = "'${evidence.signers.first()}'::uuid"
+        listOf(
+            mapOf(
+                "status" to "'EXECUTED'",
+                "checker_account" to "'risk'",
+                "checker_id" to "gen_random_uuid()",
+                "decided_at" to "clock_timestamp()",
+                "reason_code" to "'ASSIGNMENT_CONFIRMED'",
+            ),
+            mapOf("proposed_at" to "clock_timestamp() + interval '1 minute'"),
+            mapOf("legal_signers" to "ARRAY[$signer, $signer]"),
+            mapOf("legal_signers" to "ARRAY[$signer, NULL]"),
+            mapOf("maker_id" to signer),
+            mapOf("maker_account" to "' '"),
+            mapOf("request_id" to "'00000000-0000-0000-0000-000000000000'"),
+            mapOf("agreement_binding" to "original_sha256"),
+        ).forEach { change -> refused { insertCopy(change) } }
+        assertNull(register.pending(id))
+        assertEquals(emptyList<String>(), events())
+        // Positive control: the unchanged row is accepted, so each refusal above came from its change.
+        insertCopy(emptyMap())
+        checkNotNull(register.pending(id))
+    }
+
+    @Test
+    fun `direct SQL cannot bypass the decision, freeze, delete or truncate guards`(): Unit = runBlocking {
+        bank.propose(id, scope.ceremony, maker)
+        val vote = "UPDATE factoring_assignment_reviews SET status='EXECUTED', checker_account=%s, " +
+            "checker_id=%s, decided_at=%s, reason_code=%s WHERE id=?"
+        val good = listOf("'risk'", "gen_random_uuid()", "clock_timestamp()", "'ASSIGNMENT_CONFIRMED'")
+        listOf(
+            0 to "maker_account",
+            1 to "maker_id",
+            1 to "legal_signers[1]",
+            2 to "clock_timestamp() + interval '1 minute'",
+            3 to "'ASSIGNMENT_REFUSED'",
+        ).forEach { (slot, bad) ->
+            val values = good.toMutableList().also { it[slot] = bad }
+            refused { execute(vote.format(*values.toTypedArray()), id) }
+        }
+        refused { execute(REVOKE, id) }
+        refused { execute("UPDATE factoring_assignment_reviews SET document_id=gen_random_uuid() WHERE id=?", id) }
+        refused { execute("DELETE FROM factoring_assignment_reviews WHERE id=?", id) }
+        listOf(
+            "factoring_assignment_reviews",
+            "factoring_events",
+            "factoring_party_links CASCADE",
+        ).forEach { refused { execute0("TRUNCATE $it") } }
+        assertEquals(ProposalState.PROPOSED, register.pending(id)?.review?.state)
+        assertEquals(1, events().size)
+        execute(vote.format(*good.toTypedArray()), id)
+        assertEquals(2, events().size)
+    }
+
+    @Test
+    fun `direct SQL cannot withdraw without an actor and reason, or rewrite a withdrawal`(): Unit = runBlocking {
+        bank.propose(id, scope.ceremony, maker)
+        bank.decide(id, AssignmentVote.ACCEPT, checker)
+        val withdraw = "UPDATE factoring_assignment_reviews SET revoked_at=%s, revoked_by=%s, " +
+            "revoker_id=%s, revocation_reason=%s WHERE id=?"
+        val good = listOf("clock_timestamp()", "'withdrawer'", "gen_random_uuid()", "'SIGNER_WITHDRAWN'")
+        listOf(
+            0 to "clock_timestamp() + interval '1 minute'",
+            1 to "NULL",
+            1 to "' '",
+            2 to "NULL",
+            2 to "'00000000-0000-0000-0000-000000000000'",
+            3 to "NULL",
+            3 to "'free text'",
+        ).forEach { (slot, bad) ->
+            val values = good.toMutableList().also { it[slot] = bad }
+            refused { execute(withdraw.format(*values.toTypedArray()), id) }
+        }
+        refused {
+            val sql = withdraw.format(*good.toTypedArray()).replace(" WHERE", ", checker_account='x' WHERE")
+            execute(sql, id)
+        }
+        checkNotNull(register.executed(scope.ceremony))
+        execute(withdraw.format(*good.toTypedArray()), id)
+        refused { execute(withdraw.format(*good.toTypedArray()), id) }
+        assertNull(register.executed(scope.ceremony))
+        assertEquals(3, events().size)
+    }
+
+    private fun refused(block: () -> Unit) {
+        val error = assertThrows(SQLException::class.java) { block() }
+        assertEquals("23514", error.sqlState, error.message)
+    }
+
+    /** Insert a valid proposal row written by hand, with the named columns replaced by SQL expressions. */
+    private fun insertCopy(change: Map<String, String>) {
+        val row = linkedMapOf(
+            "id" to "'$id'::uuid",
+            "business_id" to "'${scope.business}'::uuid",
+            "facility_id" to "'${scope.facility}'",
+            "request_id" to "'${scope.request}'::uuid",
+            "offer_id" to "'${scope.offer}'::uuid",
+            "ceremony_id" to "'${scope.ceremony}'::uuid",
+            "document_id" to "'${scope.document}'::uuid",
+            "authority_revision" to "'${scope.authorityRevision}'::uuid",
+            "party_evidence" to "'${scope.partyEvidence}'::uuid",
+            "evidence_version" to "${scope.evidenceVersion}",
+            "original_sha256" to "'${scope.originalSha256}'",
+            "agreement_binding" to "'${scope.agreementBinding}'",
+            "offer_until" to "clock_timestamp() + interval '10 minutes'",
+            "directory_revision" to "gen_random_uuid()",
+            "legal_signers" to "ARRAY['${evidence.signers.first()}'::uuid]",
+            "valid_until" to "clock_timestamp() + interval '5 minutes'",
+            "maker_account" to "'operator'",
+            "maker_id" to "gen_random_uuid()",
+            "proposed_at" to "clock_timestamp() - interval '1 second'",
+            "expires_at" to "clock_timestamp() + interval '4 minutes'",
+            "status" to "'PROPOSED'",
+        )
+        change.forEach { (column, value) -> row[column] = if (value == "original_sha256") row.getValue(value) else value }
+        execute0(
+            "INSERT INTO factoring_assignment_reviews (${row.keys.joinToString()}) " +
+                "VALUES (${row.values.joinToString()})",
+        )
+    }
+
+    private fun events(): List<String> = dataSource.connection.use { db ->
+        val sql = "SELECT event_type, actor, details::jsonb ->> 'reason' FROM factoring_events " +
+            "WHERE aggregate_id = ? ORDER BY occurred_at"
+        db.prepareStatement(sql).use { stmt ->
+            stmt.setString(1, id.toString())
+            stmt.executeQuery().use { rows ->
+                generateSequence {
+                    if (rows.next()) "${rows.getString(1)} ${rows.getString(2)} ${rows.getString(3) ?: "-"}" else null
+                }.toList()
+            }
+        }
+    }
+
+    private fun execute0(sql: String) {
+        dataSource.connection.use { db -> db.createStatement().use { it.execute(sql) } }
     }
 
     private fun advanceVersion() {

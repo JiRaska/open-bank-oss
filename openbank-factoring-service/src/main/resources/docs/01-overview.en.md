@@ -64,8 +64,9 @@ client submission need separate controls.
 
 This change has no request handler and no deployed assignment rule. Before enabling a writer,
 verify authenticated staff and case sources, live representation, directory freshness, database
-privileges, retention and audit access. Apply V10 first and reconcile the reserved migration
-sequence before deploying V12. To roll back, stop the writer and retain the review history and
+privileges, retention and audit access. The database records each proposal, decision and withdrawal
+in `factoring_events` in the same transaction. Staff person ids and signer party ids are not yet
+linked, so an employee who is also a signer is not detected. Apply V10 before V12. To roll back, stop the writer and retain the review history and
 withdrawals. Never infer a grant from a missing row.
 
 ## Customer reads
