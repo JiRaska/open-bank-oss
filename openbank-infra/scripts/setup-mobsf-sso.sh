@@ -10,8 +10,10 @@
 # Needs kubectl access to the cluster, jq and openssl. Run seed-mobsf.sh first.
 #
 # It creates: realm roles ROLE_SECURITY and mobsf-maintainer, adds mobsf-maintainer to
-# ROLE_ADMIN and ROLE_SECURITY, and the clients `mobsf-edge` and the MobSF SAML client.
-# It assigns no role to any user.
+# ROLE_SECURITY, and the clients `mobsf-edge` and the MobSF SAML client. It narrows `mobsf-edge`
+# to the four roles the edge decides on, and takes mobsf-maintainer away from ROLE_ADMIN, which
+# an earlier version granted (the public demo account holds ROLE_ADMIN). It assigns no role to
+# any user.
 set -euo pipefail
 
 REALM=openbank
@@ -51,10 +53,12 @@ for role in mobsf-maintainer ROLE_SECURITY; do
     echo "Created role $role"
   fi
 done
-for parent in ROLE_ADMIN ROLE_SECURITY; do
-  kc add-roles -r "$REALM" --rname "$parent" --rolename mobsf-maintainer </dev/null
-  echo "$parent includes mobsf-maintainer"
-done
+kc add-roles -r "$REALM" --rname ROLE_SECURITY --rolename mobsf-maintainer </dev/null
+echo "ROLE_SECURITY includes mobsf-maintainer"
+if kc get roles/ROLE_ADMIN/composites -r "$REALM" </dev/null | jq -e 'any(.[]; .name == "mobsf-maintainer")' >/dev/null; then
+  kc remove-roles -r "$REALM" --rname ROLE_ADMIN --rolename mobsf-maintainer </dev/null
+  echo "ROLE_ADMIN no longer includes mobsf-maintainer"
+fi
 
 client_uuid() {
   kc get clients -r "$REALM" -q clientId="$1" </dev/null | jq -r '.[0].id // empty'
@@ -67,6 +71,31 @@ for client in mobsf-edge https://mobsf.open-bank.tech/sso/acs/; do
     echo "Client $client exists, left as is"
   fi
 done
+
+# mobsf-edge, whether just created or left by an earlier run: the token it issues reaches the
+# scanner, so it must carry only what the edge decides on.
+edge="$(client_uuid mobsf-edge)"
+jq -c '.clients[] | select(.clientId == "mobsf-edge") | {clientId, fullScopeAllowed}' "$TEMPLATE" |
+  kc update "clients/$edge" -r "$REALM" -m -f -
+for scope in $(kc get "clients/$edge/default-client-scopes" -r "$REALM" </dev/null |
+  jq -r '.[] | select(.name | IN("basic", "profile", "email") | not) | .id'); do
+  kc delete "clients/$edge/default-client-scopes/$scope" -r "$REALM" </dev/null
+done
+for scope in $(kc get "clients/$edge/optional-client-scopes" -r "$REALM" </dev/null | jq -r '.[].id'); do
+  kc delete "clients/$edge/optional-client-scopes/$scope" -r "$REALM" </dev/null
+done
+for mapper in mobsf-roles mobsf-audience; do
+  if ! kc get "clients/$edge/protocol-mappers/models" -r "$REALM" </dev/null |
+    jq -e --arg n "$mapper" 'any(.[]; .name == $n)' >/dev/null; then
+    jq -c --arg n "$mapper" '.clients[] | select(.clientId == "mobsf-edge") | .protocolMappers[] | select(.name == $n)' "$TEMPLATE" |
+      kc create "clients/$edge/protocol-mappers/models" -r "$REALM" -f -
+  fi
+done
+for role in $(jq -r '.scopeMappings[] | select(.client == "mobsf-edge") | .roles[]' "$TEMPLATE"); do
+  kc get "roles/$role" -r "$REALM" </dev/null | jq -c '[{id, name}]' |
+    kc create "clients/$edge/scope-mappings/realm" -r "$REALM" -f -
+done
+echo "mobsf-edge limited to its own roles"
 
 if ! bao kv get -field=client_secret openbank/keycloak/mobsf-edge </dev/null >/dev/null 2>&1; then
   secret="$(kc get "clients/$(client_uuid mobsf-edge)/client-secret" -r "$REALM" </dev/null | jq -r '.value // empty')"
@@ -82,4 +111,4 @@ fi
 for es in mobsf-credentials mobsf-edge-oidc; do
   kubectl -n mobsf annotate externalsecret "$es" force-sync="$(date +%s)" --overwrite >/dev/null 2>&1 || true
 done
-echo "Done. Give people ROLE_SECURITY (or ROLE_ADMIN) in the openbank realm to let them in."
+echo "Done. In the openbank realm ROLE_SECURITY grants maintainer; ROLE_ADMIN and ROLE_AUDITOR read only."

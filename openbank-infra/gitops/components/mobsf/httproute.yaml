@@ -2,10 +2,13 @@
 # for runners outside the cluster, and requires the API key. `mobsf-ui` carries everything else for
 # people, behind Keycloak sign-in in the operator realm; MobSF then signs the same user in by SAML.
 #
-#   ROLE_ADMIN, ROLE_SECURITY   maintainer (scan, suppress, delete)
-#   ROLE_AUDITOR                read only
+#   ROLE_SECURITY               maintainer (scan, suppress, delete)
+#   ROLE_ADMIN, ROLE_AUDITOR    read only
 #   ROLE_DEMO                   refused: the public demo account also holds ROLE_ADMIN
 #   anyone else                 refused
+#
+# ROLE_ADMIN does not grant maintainer: the gate and the SAML sign-in are two logins, and someone
+# who passed the gate could sign in by SAML as the demo account, which holds ROLE_ADMIN.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -107,6 +110,11 @@ spec:
   rules:
     - matches:
         - {path: {type: PathPrefix, value: /}}
+      filters:
+        # The edge reads the token from this header; the scanner has no use for it.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Authorization]
       backendRefs:
         - name: mobsf
           port: 8000
@@ -137,6 +145,7 @@ spec:
     providers:
       - name: keycloak
         issuer: https://kc.open-bank.tech/realms/openbank
+        audiences: [mobsf-edge]
         remoteJWKS:
           uri: https://kc.open-bank.tech/realms/openbank/protocol/openid-connect/certs
   authorization:
@@ -148,7 +157,7 @@ spec:
           jwt:
             provider: keycloak
             claims:
-              - name: realm_access.roles
+              - name: mobsf_roles
                 valueType: StringArray
                 values: [ROLE_DEMO]
       - name: security-roles
@@ -157,7 +166,7 @@ spec:
           jwt:
             provider: keycloak
             claims:
-              - name: realm_access.roles
+              - name: mobsf_roles
                 valueType: StringArray
                 values: [ROLE_ADMIN, ROLE_SECURITY, ROLE_AUDITOR]
 ---
