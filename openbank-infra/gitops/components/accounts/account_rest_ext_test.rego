@@ -879,3 +879,49 @@ test_case_grant_cannot_erase_or_inspect_documents_even_if_reclassified if {
 			with data.rules.admin_elevation as opened
 	}
 }
+
+# --- ADR-0374 D5: payment limit reservations belong to the three rails only ---
+
+payment_limit_rails := {"domestic-payment", "sepa-payment", "sepa-instant"}
+
+payment_limit_test_actions := {"account.paymentLimit.reserve", "account.paymentLimit.finalize"}
+
+test_rails_may_reserve_and_settle_payment_limits_and_nothing_else if {
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+		every action in b5_all_account_actions {
+			not rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}
+
+test_nobody_else_may_touch_payment_limits if {
+	every principal in [operator, admin, edge, shared, sa_api("psd2"), sa_api("swift")] {
+		every action in payment_limit_test_actions {
+			not rest.allow with input as {"principal": principal, "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}
+
+# Only machines call these, so a second approver could never be asked. `finalize` is not a four-eyes verb.
+payment_limit_four_eyes_rules := object.union(b5_rules, {
+	"four_eyes": {"verbs": ["release", "settle"]},
+	"money_path_services": ["openbank-account-service"],
+})
+
+test_payment_limit_actions_never_need_a_second_approver if {
+	# The control: this data does flag a verb on the list.
+	rest.four_eyes_required with input as {"principal": sa_api("domestic-payment"), "action": "account.settle"}
+		with data.rules as payment_limit_four_eyes_rules
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			not rest.four_eyes_required with input as {"principal": sa_api(name), "action": action}
+				with data.rules as payment_limit_four_eyes_rules
+		}
+	}
+}

@@ -584,7 +584,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['prepare-hosted-arm-java.sh'] = (
         'build', 'Verify the hosted ARM Temurin cache',
-        '61c6e85e42226aced20e6e322382284c17b7969b9b1588d2b2b0a857bc22e515', {},
+        'a65b51070ae9f630d1a869eb474e87eff008e090ed92a20ccfbdfb0425446681', {},
     )
 
     def test_exact_bodies_and_explicit_environment(self):

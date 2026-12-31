@@ -33,6 +33,16 @@ path "auth/oidc/role/openbank-sso-writer" {
   capabilities = ["create", "read", "update"]
 }
 
+# Platform review is required to provision or change the transfer owner (runbook 0027).
+# Routine plans only refresh the two definitions.
+path "sys/policies/acl/openbank-sandbox-transfer-owner" {
+  capabilities = ["read"]
+}
+
+path "auth/oidc/role/openbank-sandbox-transfer-owner" {
+  capabilities = ["read"]
+}
+
 # --- Product-IR signing (ADR-0352) ------------------------------------------------------------
 # Bootstrap-class: this block widens the admin's own policy, so the FIRST apply that carries it
 # needs a privileged token (runbook 0027, "Product IR signing"). Named objects only.
@@ -89,6 +99,10 @@ path "auth/kubernetes/role/interest-ir-verify" {
 }
 
 path "auth/kubernetes/role/account-ir-verify" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "auth/kubernetes/role/lending-ir-verify" {
   capabilities = ["create", "read", "update"]
 }
 

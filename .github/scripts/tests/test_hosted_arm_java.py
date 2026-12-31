@@ -93,6 +93,39 @@ class HostedArmJavaTest(unittest.TestCase):
             self.prepare(False)
             self.assertFalse((version / "aarch64").exists())
 
+    def image_update(self, major, patch):
+        directory = self.jdk(major).rename(self.cache / f"{major}.0.{patch}-2")
+        release = directory / "x64/release"
+        full = f"{major}.0.{patch}.1"
+        release.write_text(
+            release.read_text().replace(f"{major}.0.3", full)
+            + f'SEMANTIC_VERSION="{full}+2"\n'
+        )
+        return directory
+
+    def test_hosted_arm_cpu_update_keys(self):
+        directories = [self.image_update(21, 13), self.image_update(25, 5)]
+        self.prepare()
+        self.prepare()
+        for directory in directories:
+            self.assertTrue((directory / "aarch64").samefile(directory / "x64"))
+            self.assertTrue((directory / "aarch64.complete").is_file())
+
+    def test_short_key_must_match_full_image_release_and_build(self):
+        directory = self.image_update(21, 13)
+        self.image_update(25, 5)
+        release = directory / "x64/release"
+        original = release.read_text()
+        for bad in ("21.0.13.2+2", "21.0.13.1+3", "21.0.13.1+2-ea", ""):
+            with self.subTest(version=bad):
+                release.write_text(original.replace("21.0.13.1+2", bad))
+                self.prepare(False)
+                self.assertFalse((directory / "aarch64").exists())
+                self.assertFalse((directory / "aarch64.complete").exists())
+        release.write_text(original.replace("21.0.13.1", "21.0.14.1"))
+        self.prepare(False)
+        self.assertFalse((directory / "aarch64.complete").exists())
+
     def test_missing_25_does_not_fall_back_to_21(self):
         self.jdk(21)
         self.prepare(False)

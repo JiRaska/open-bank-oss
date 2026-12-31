@@ -1,5 +1,25 @@
 # Changelog
 
+## [6.17.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.16.0...admin-ui-v6.17.0) (2026-12-31)
+
+
+### Features
+
+* **lending:** compare repayment splits with the signed product IR ([#20425](https://github.com/JiRaska/open-bank-oss/issues/20425)) ([ae8a9c4](https://github.com/JiRaska/open-bank-oss/commit/ae8a9c4eaf71faa30059d9d7fb93eb2a58770246))
+
+## [6.16.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.3...admin-ui-v6.16.0) (2026-12-30)
+
+
+### Features
+
+* **admin-ui:** show scheduled jobs and overlapping runs by domain and customer impact ([#20848](https://github.com/JiRaska/open-bank-oss/issues/20848)) ([5b878a8](https://github.com/JiRaska/open-bank-oss/commit/5b878a8380297b086ad56817bb7c320960143b96))
+* **factoring-service:** review debtor limits independently and show verified company exposure ([#20757](https://github.com/JiRaska/open-bank-oss/issues/20757)) ([0975d7b](https://github.com/JiRaska/open-bank-oss/commit/0975d7b893efe84f6e0fefe125af2114dd7b763f))
+
+
+### Security
+
+* **legal-process:** extend admin elevation to account, balance and restricted legal matters ([#20329](https://github.com/JiRaska/open-bank-oss/issues/20329)) ([155ba48](https://github.com/JiRaska/open-bank-oss/commit/155ba48f11b9e4f7222eb4c650f4be04773a1022))
+
 ## [6.15.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.2...admin-ui-v6.15.3) (2026-12-30)
 
 

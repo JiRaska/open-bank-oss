@@ -119,7 +119,7 @@ which product-catalog enforces separately.
 metrics surface for a service that evaluates the IR in **shadow mode**. That means
 asynchronously, off the posting path. An input reaches the shadow in one of two ways:
 
-- **Outbox row (billing).** The service writes a shadow-input row in the same transaction as
+- **Outbox row (billing, lending).** The service writes a shadow-input row in the same transaction as
   the authoritative decision, together with the frozen facts the IR needs.
 - **After-commit row pickup (interest).** The service writes nothing new. A scheduler later
   enqueues the committed decision rows themselves (accruals, capitalisations) that have no queue
@@ -130,16 +130,19 @@ what the legacy code decided.
 
 | Metric | Meaning |
 |---|---|
-| `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
+| `openbank_product_shadow_inputs_total` | inputs queued. billing and interest count after the authoritative transaction commits; lending counts the insert inside it, so a repayment that then rolls back leaves one count |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
 | `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` | Unix timestamp of the most recent disagreement reported by this process for the given consumer, product and rule. The first disagreement creates the series and subsequent agreements leave it alone. |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it), pin unknown (the contract is older than the IR pin, so its IR is not known and not guessed), pin incomplete (the revision had an IR without a complete signed identity, a defect of the revision), out of scope (the legacy operation has no rule in the IR, whatever IR the contract is pinned to), or processing failed (the comparator itself failed until the attempts ran out). `ProductShadowComparedNothing` ignores no IR and pin unknown, which met no IR, and out of scope, which has its own alert. A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
+| `openbank_product_shadow_retried_total{reason}` | attempts that will be made again. lending records it and counts not-comparable once per input, at the final outcome; billing, interest and account count not-comparable at every attempt. `ProductShadowComparedNothing` reads both |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
 (`ProductShadowComparedNothing`), alongside `ProductShadowStalled` and
-`ProductShadowDiverged`. billing-service is the first consumer.
+`ProductShadowDiverged`. `ProductShadowOnlyOutOfScope` (severity info, 7 days) reports a consumer whose
+only decisions are ones the IR has no rule for: nothing is broken, but no evidence accrues.
+billing-service is the first consumer.
 
 `ProductShadowDiverged` alerts on a counter increase or a recorded disagreement in
 the last hour. The timestamp detects the first disagreement even when the first

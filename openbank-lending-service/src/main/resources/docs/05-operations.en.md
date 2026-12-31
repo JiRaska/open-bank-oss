@@ -288,6 +288,99 @@ If a void stops half way, run the same request again, or propose a new void when
 the plan changed. When another loan can no longer be voided, the new plan covers only the marked loans.
 Until then they also show as unprovisioned.
 
+## Unfinished settlements and withdrawals
+
+A settlement or withdrawal commits its amounts and references to `loan_exit` before the first ledger
+posting. If a posting or the final write fails, the row stays open (`completed_at IS NULL`), and the loan
+refuses repayments, write-off, reschedule, a backfill void and every other termination step. No interest
+accrual starts on it; provisioning goes on, because the loan is still on the book. The loan keeps its
+previous status until the exit is finished. Every retry books the committed amounts under the committed
+references; an expired quote or a closed cooling-off window does not stop it.
+
+The `lending-repayment-recovery` job retries open exits in the same pass and at the same pace as repayments,
+also up to 20 per pass. The caller can repeat the original request at any time.
+
+| Metric (tag `service="lending"`) | Meaning |
+|---|---|
+| `openbank_lending_exit_open` | Settlements and withdrawals that are not finished |
+| `openbank_lending_exit_open_oldest_age_seconds` | Age of the oldest one, 0 when there is none |
+| `openbank_lending_exit_earlier_journal_total` | The ledger already held a journal under a reference of an exit. `amount` is `same`, `different` or `unknown` |
+
+`LendingExitOpenTooLong` fires when the oldest one is older than 30 minutes for five minutes. Find the rows
+with
+`SELECT loan_id, kind, requested_at, principal_reference, charge_reference FROM loan_exit WHERE completed_at IS NULL`,
+read the refusal in the lending log, and check what the ledger holds under both references. The usual cause
+of a permanent refusal is the ledger's own configuration, for example an inactive GL account. Fix it there;
+the next retry finishes the exit. There is no endpoint that cancels an open exit, because part of it may
+already be booked. Do not edit the row.
+
+A withdrawal or a settlement first finishes the interest accruals that had begun on the loan. While the ledger
+refuses one, the caller gets `WITHDRAWAL_INCOMPLETE` or `SETTLEMENT_INCOMPLETE`, the request stays recorded, and
+the ledger holds nothing under `withdraw-<loan>` or the settlement references yet. The lending log then names the
+exit with the refusal of the accrual. Look for it with
+`SELECT installment_id, reference, requested_date FROM lending_accrual_progress WHERE loan_id = '<loan>' AND completed_at IS NULL`
+and fix what the ledger refuses; a closed accounting day needs nothing, the accrual moves to the open day by
+itself. For `Persisted accrual request schema changed` see the accrual rules above. The next retry finishes the
+accrual and then the withdrawal or settlement.
+
+The version before `loan_exit` kept no record of a failed attempt. Before you retry a settlement or
+withdrawal that failed on that version, compare what the ledger holds under `settle-<quote>-principal`,
+`settle-<quote>-compensation`, `withdraw-<loan>` and `withdraw-interest-<loan>` with what is owed now.
+
+If one is retried without that check, the ledger answers with the old journal, and the exit is still completed.
+`openbank_lending_exit_earlier_journal_total{amount="different"}` then rises, `LendingExitAmountDiffers` fires and
+the lending log names the reference and the loan: correct the difference in the ledger. The alert ends after
+six hours by itself. `same` and `unknown` are counted only on the first attempt. They are usually harmless,
+because a lost answer or a second pod causes `same` too, so there is no alert on them.
+
+## Product-IR shadow comparator (ADR-0352 phase 3)
+
+Lending decides every repayment split itself. Each decision is also written to
+`lending_product_shadow_input`, in the transaction that commits the repayment. `ProductShadowScheduler`
+decides it again later with the signature-verified product IR of the catalog revision the loan is pinned to
+and counts agreement or divergence. It posts nothing, and there is no mode in which the IR decides.
+
+A repayment never waits for the catalog, OpenBao or the comparator. The only new way for it to fail is the
+insert itself, before any money moves. An input that cannot be built is dropped and counted as
+`input_unknown`. A repayment refused with `REPAYMENT_EXCEEDS_DUE` is captured after its transaction has
+rolled back, in a transaction of its own; if that insert fails, the caller still gets the same refusal.
+
+| Property under `openbank.lending.product-shadow` | Default | Meaning |
+|---|---|---|
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Runs the comparator. Capture, the erasure of amounts and the deletion of old rows go on when it is off |
+| `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval of the job |
+| `batch-size`, `max-batches-per-run` | `200`, `10` | Inputs per batch and batches per run |
+| `fact-retention` | `P30D` | Age at which captured amounts are erased, whatever the outcome |
+| `evidence-retention` | `P180D` | How long a finished row is kept after its outcome. Under `P90D` the service refuses to boot: the rows are the evidence for a later switch |
+| `verification.mode` | `disabled` | `openbao` verifies through Transit with the verify-only role `lending-ir-verify` (runbook 0027). `hmac` is for dev and test and refuses to boot in production |
+
+Outcomes on the row, and `reason` of `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
+
+| Outcome | Meaning and action |
+|---|---|
+| `AGREED` | Same split per component, or both refused the amount. Amounts are erased at once |
+| `DIVERGED` | The IR decided differently. `diverged_components` names the components; `DECISION` means one side refused, `OTHER_POSTING` that the IR moved money lending does not. Fires `ProductShadowDiverged`. Amounts are kept until retention |
+| `PIN_UNKNOWN` | The loan was booked before the IR identity was pinned. Expected for old loans; never backfill it |
+| `NO_IR` | The revision was published without IR |
+| `PIN_INCOMPLETE` | The revision had an IR at origination but no complete signed identity (no signature, or a malformed field). The loan can never be compared. Find the revision in the service log and correct how it was published, so new loans are pinned. If the log names no revision, check the loan and queue rows: state `SIGNED` with this code means lending's own stored identity is damaged, not the catalog |
+| `OUT_OF_SCOPE` | An installment repayment. It pays one named installment in full, due or not, and ignores the allocation order, so the IR rule has nothing to say about it. When these are the only repayments for a week, `ProductShadowOnlyOutOfScope` (info) says that no evidence accrues |
+| `VERIFICATION_DISABLED` | `verification.mode` is `disabled`: nothing is compared |
+| `VERIFICATION_FAILED` | The signature is not valid, or the catalog's revision is not the one the loan is pinned to. Investigate before anything else |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | The catalog or OpenBao did not answer, or lending could not log in to OpenBao. Retried, then `…_EXHAUSTED` |
+| `TRANSIENT_FAILURE_EXHAUSTED`, `CLAIM_EXHAUSTED` | The comparator itself kept failing on the input (reason `processing_failed`); the service log names the exception class |
+| `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | The IR has no repayment rule, reads a fact lending does not supply, or could not be evaluated |
+| `INPUT_UNKNOWN`, `FACTS_EXPIRED` | The stored input is unusable, or was erased before it was compared |
+
+An input is attempted up to 16 times. The wait doubles from 10 minutes to at most 12 hours, so the last attempt
+is about 5 days after the first. A run that dies or loses its lease (15 minutes) also uses up an attempt.
+`compared` and `not_comparable` count an input once, when its row is finished; every earlier attempt counts in
+`openbank_product_shadow_retried_total{reason}`. `openbank_product_shadow_persist_failed_total`,
+`…_lost_lease_total` and `…_touch_failed_total` count outcomes that were not written, claims another run took
+over, and lease renewals that failed.
+
+None of the reasons counts as agreement. The job reports as workflow `lending-product-shadow`; the shared
+alerts `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` and `ProductShadowDiverged` cover it by label.
+
 ## Independent review of a pending request
 
 **Scope.** `lending.disburse`, `lending.collateralRegister`.

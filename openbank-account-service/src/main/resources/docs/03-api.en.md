@@ -249,6 +249,47 @@ account-service does not move a request when parties are merged. party-service t
 merge a party while `requestInProgress` is `true` or cannot be read. How to look for requests stranded
 earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
+## Payment limit reservations
+
+Requests must carry the canonical payment UUID in the `Idempotency-Key` header for every operation. A missing or mismatched key returns 400 before any write.
+
+Only the domestic, SEPA and SEPA instant payment services may call these operations. The service
+checks the token subject, authorized client and service-account username even in advisory mode.
+It returns 403 to other callers. Only the service that reserved the amount can confirm or release it.
+
+| Operation | When the payment service calls it |
+|---|---|
+| `POST /api/v1/accounts/{accountId}/payment-limit-reservations` | Before it submits the payment. |
+| `POST .../{paymentId}/confirm` | The payment was accepted. |
+| `POST .../{paymentId}/release` | The payment definitely did not happen. |
+
+A payment service that gets no answer must not submit the payment. If the outcome of a submitted
+payment is unknown, the reservation stays open.
+
+The account-service deployment supplies `OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS` in major currency
+units. The same amounts apply to personal and business accounts.
+
+| Account currency | Per payment | Per account per calendar day |
+|---|---:|---:|
+| CZK | 100,000.00 | 200,000.00 |
+| EUR | 4,000.00 | 8,000.00 |
+
+An amount equal to the ceiling fits. One haléř or cent over it is refused. Open reservations and
+confirmed payments count together across all three rails. The day starts at midnight in Prague.
+A release restores capacity for the original reservation day. No currency conversion applies.
+
+The `openbank.account.payment-limits.defaults` setting takes comma-separated
+`CURRENCY:perPayment:perDay` entries. The service validates these against
+`payment-limits/ceilings-v1.txt` at startup, before accepting reservations. A deployment may set
+lower limits. An unapproved currency or either amount above the approved ceiling prevents startup.
+Changing the bank's ceilings requires independent review and a new policy revision (ADR-0374 D5).
+
+A currency omitted from the deployment still returns 503. The policy supplies no fallback amounts.
+An unset configuration leaves reservations unavailable. Each rail has its own activation switch.
+
+These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
+product catalogue, per product.
+
 ## Independent operator review
 
 For freeze, unfreeze, close, use `/api/v1/accounts/{id}/lifecycle-proposals/{operation}`.

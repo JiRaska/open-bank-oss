@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.39.0...audit-service-v0.39.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **party:** write the subject exports from named fields ([#20590](https://github.com/JiRaska/open-bank-oss/issues/20590)) ([56883e2](https://github.com/JiRaska/open-bank-oss/commit/56883e215b4521f6bc7d3a85218a36f8b2f7d3d7))
+
 ## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.38.0...audit-service-v0.39.0) (2026-12-27)
 
 
