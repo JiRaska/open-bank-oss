@@ -280,6 +280,7 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `an approval does not satisfy a request whose arguments differ`() {
@@ -304,6 +305,7 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `after a claim without an effect the retry is refused and a new approval executes once`() {
@@ -320,7 +322,7 @@ class DurableApprovalStoreIT {
         assertThat(paymentStatus(payment)).isEqualTo("RECEIVED")
         assertThat(statusChanges(payment)).isZero()
 
-        decide(replacement, CHECKER, approve = true)
+        approveTransition(replacement)
         assertThat(transition(payment, "CANCELLED", replacement).statusCode).isEqualTo(200)
         assertPausedAgain(transition(payment, "CANCELLED", replacement), replacement)
         assertPausedAgain(transition(payment, "CANCELLED", lost), lost)
@@ -335,6 +337,7 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `the spent approval is recorded with the change and never published`() {
@@ -359,6 +362,7 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `reconciliation lists the claim without a status change and not the healthy one`() {
@@ -385,13 +389,14 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `a replacement approved and executed within minutes does not hide the lost claim`() {
         val payment = createPayment()
         val lost = approvedTransition(payment, "CANCELLED").also { claim(it) }
         val replacement = assertPausedAgain(transition(payment, "CANCELLED", lost), lost)
-        decide(replacement, CHECKER, approve = true)
+        approveTransition(replacement)
         assertThat(transition(payment, "CANCELLED", replacement).statusCode).isEqualTo(200)
 
         // The remedy as it really happens: the second attempt lands a minute after the lost one.
@@ -410,6 +415,7 @@ class DurableApprovalStoreIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `a status change by the payment workflow names no approval and does not hide the lost claim`() {
@@ -498,7 +504,12 @@ class DurableApprovalStoreIT {
     private fun approvedTransition(payment: UUID, target: String): String {
         val paused = transition(payment, target)
         assertThat(paused.statusCode).isEqualTo(PAUSED)
-        return paused.jsonPath().getString("approvalId").also { decide(it, CHECKER, approve = true) }
+        return paused.jsonPath().getString("approvalId").also(::approveTransition)
+    }
+
+    private fun approveTransition(id: String) {
+        val approved = runOnSafeVertxContext { store.decideByPerson(id, CHECKER, "person-checker", true) }
+        assertThat(approved?.status).isEqualTo(ApprovalStatus.APPROVED)
     }
 
     private fun assertPausedAgain(response: Response, refused: String): String {
