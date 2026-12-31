@@ -4,21 +4,6 @@
   },
   "interactions": [
     {
-      "description": "GET the SEPA debtor account with its standing with no M2M identity is refused",
-      "providerStates": [
-        {
-          "name": "no valid M2M identity is presented"
-        }
-      ],
-      "request": {
-        "method": "GET",
-        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555"
-      },
-      "response": {
-        "status": 401
-      }
-    },
-    {
       "description": "GET the debtor account with its standing before a SEPA payment is submitted",
       "providerStates": [
         {
@@ -93,6 +78,21 @@
           "Content-Type": "application/json"
         },
         "status": 404
+      }
+    },
+    {
+      "description": "GET the SEPA debtor account with its standing with no M2M identity is refused",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555"
+      },
+      "response": {
+        "status": 401
       }
     }
   ],
