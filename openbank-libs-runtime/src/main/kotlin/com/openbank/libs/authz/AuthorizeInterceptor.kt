@@ -274,9 +274,9 @@ class AuthorizeInterceptor {
         }
         record(annotation.action, "allow", query.principal.type, decision.reason ?: "unspecified")
         m2mDecisionLine(annotation.action, query.principal.id, "allow", decision.reason)?.let(log::info)
-        if (NativeFourEyes.requiresReview(query, decision, identity.get(), ctx.method, nativeFourEyes)) {
-            requireFourEyes(ctx, annotation, query)
-        }
+        val review = NativeFourEyes.requiresReview(query, decision, identity.get(), ctx.method, nativeFourEyes)
+        val approvalId = resolveApprovalIdHeader(annotation.action, review)
+        if (review) requireFourEyes(ctx, annotation, query, approvalId)
     }
 
     /**
@@ -340,14 +340,19 @@ class AuthorizeInterceptor {
      *
      * The pending approval is bound to this exact call ([ApprovalRequestBindings]): the retry that
      * carries `X-Approval-Id` must hit the same endpoint with the same arguments, or the approval
-     * does not apply and a fresh one is issued. Consumption is atomic in the store, so a
+     * does not apply. Native retries return 409 without creating another proposal. Consumption is atomic, so a
      * concurrent second retry with the same id gets 409 rather than a second execution. A call
      * whose arguments cannot be fingerprinted is refused with 503, and one whose summary the store
      * cannot hold in full with [com.openbank.libs.approval.ApprovalSummaryTooLongException] (422); a
      * maker at the store's pending-approval limit gets [com.openbank.libs.approval.ApprovalLimitExceededException]
      * (an IllegalStateException, so 422 with its message).
      */
-    private suspend fun requireFourEyes(ctx: InvocationContext, annotation: Authorize, query: AuthzQuery) {
+    private suspend fun requireFourEyes(
+        ctx: InvocationContext,
+        annotation: Authorize,
+        query: AuthzQuery,
+        approvalId: String?,
+    ) {
         if (!NativeFourEyes.enforced(annotation.action, fourEyesEnforce, nativeFourEyes)) {
             meters?.authzFourEyes(annotation.action, "required_not_enforced")
             // debug, not warn (issue #1391): this is normal/expected state fleet-wide today, not a
@@ -374,29 +379,24 @@ class AuthorizeInterceptor {
             throw PolicyDecisionException("four-eyes approval store not configured")
         }
         val store = approvalStore.get()
-        val maker = query.principal.id
         val resourceId = query.resource?.id
+        if (approvalId != null && nativeFourEyes && annotation.action in NativeFourEyes.actions) {
+            val fingerprint = ApprovalRequestBindings.canonical(ctx, annotation.action).fingerprint()
+            store.consumeNativeRetry(approvalId, query, fingerprint, identity.get(), clock)
+            fourEyesConsumption.record(approvalId)
+            meters?.authzFourEyes(annotation.action, "approval_satisfied")
+            return
+        }
         val limit = store.maxSummaryLength
         val binding = ApprovalRequestBindings.of(ctx, annotation.action, resourceId, summaryRendererOrNull, limit)
 
-        val approvalId = resolveApprovalIdHeader()
         if (approvalId != null) {
-            val approval = store.find(approvalId)
-            if (
-                approval.satisfies(annotation.action, resourceId, maker, binding.fingerprint) &&
-                NativeFourEyes.matchesVerifiedMaker(approval, identity.get()) &&
-                store.markExecuted(approvalId)?.also { fourEyesConsumption.record(approvalId) } != null
-            ) {
+            if (store.consumeLegacyRetry(approvalId, query, binding.fingerprint, identity.get())) {
+                fourEyesConsumption.record(approvalId)
                 meters?.authzFourEyes(annotation.action, "approval_satisfied")
                 return
             }
-            log.warnf(
-                "four-eyes: approval id=%s not valid for action=%s maker=%s (missing, mismatched, not " +
-                    "approved, shortened summary, or already consumed) — re-issuing a pending approval",
-                approvalId,
-                annotation.action,
-                maker,
-            )
+            log.warnf("four-eyes: invalid legacy retry for action=%s — re-issuing pending", annotation.action)
         }
 
         val pending = store.createFor(annotation.action, query, identity.get(), binding)
@@ -405,7 +405,7 @@ class AuthorizeInterceptor {
             "four-eyes: action=%s resource=%s maker=%s requires a second approver — approvalId=%s",
             annotation.action,
             resourceId,
-            maker,
+            query.principal.id,
             pending.id,
         )
         throw WebApplicationException(
@@ -416,9 +416,13 @@ class AuthorizeInterceptor {
         )
     }
 
-    private fun resolveApprovalIdHeader(): String? {
-        if (!httpHeaders.isResolvable) return null
-        return httpHeaders.get().getRequestHeader(APPROVAL_ID_HEADER)?.firstOrNull()
+    private fun resolveApprovalIdHeader(action: String, review: Boolean): String? {
+        val native = nativeFourEyes && action in NativeFourEyes.actions
+        if ((!native && !review) || !httpHeaders.isResolvable) return null
+        val values = httpHeaders.get().getRequestHeader(APPROVAL_ID_HEADER) ?: return null
+        // Neither automation nor typed proposals can consume an operator's approval.
+        if (native && !review) approvalConflict()
+        return if (native) nativeApprovalId(values) else values.firstOrNull()
     }
 
     private fun buildQuery(ctx: InvocationContext, annotation: Authorize): AuthzQuery {
@@ -711,7 +715,7 @@ private fun makerActorKind(query: AuthzQuery, authenticatedIdentity: SecurityIde
     }
 }
 
-private fun PendingApproval?.satisfies(
+internal fun PendingApproval?.satisfies(
     action: String,
     resourceId: String?,
     maker: String,

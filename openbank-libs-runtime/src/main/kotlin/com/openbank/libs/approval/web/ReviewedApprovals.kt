@@ -78,11 +78,15 @@ internal fun PendingApproval.requireIndependentStaff(checker: String, checkerPer
 }
 
 internal fun PendingApproval.requireReviewEvidence() {
-    val evidence = summary ?: throw ClientErrorException(Response.Status.CONFLICT)
+    if (!hasReviewEvidence()) throw ClientErrorException(Response.Status.CONFLICT)
+}
+
+internal fun PendingApproval.hasReviewEvidence(): Boolean {
+    val evidence = summary ?: return false
     val bound = !requestFingerprint.isNullOrBlank() && !hasCutSummary() && !evidence.contains("***")
     val matches = evidence.startsWith("action=$action endpoint=") &&
         evidence.contains(" resource=${resourceId ?: "-"} args=")
-    if (!bound || !matches) throw ClientErrorException(Response.Status.CONFLICT)
+    return bound && matches
 }
 
 internal fun verifiedChecker(identity: SecurityIdentity): String {

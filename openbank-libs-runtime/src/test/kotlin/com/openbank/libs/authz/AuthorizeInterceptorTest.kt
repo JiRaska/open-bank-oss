@@ -1229,6 +1229,8 @@ class AuthorizeInterceptorTest {
             it.isAnnotationPresent(Authorize::class.java)
         }
         commands.forEach { held(makeCtx(it)) }
+        withApprovalHeader(UUID.randomUUID().toString())
+        commands.forEach { conflict(makeCtx(it)) }
         assertThat(store.created.map { it.action }).containsExactlyInAnyOrderElementsOf(NativeFourEyes.actions)
         assertThat(store.created).hasSize(17)
     }
@@ -1292,6 +1294,8 @@ class AuthorizeInterceptorTest {
             override suspend fun allow(query: AuthzQuery) = AuthzDecision(true, "service-transaction-ledger-write")
         })
         assertThat(interceptor.authorize(ctx)).isEqualTo("ok")
+        withApprovalHeader(UUID.randomUUID().toString())
+        conflict(makeCtx(methods.getValue("ledger.reverse")))
         val unrelated = makeCtx(methods.getValue("account.freeze"))
         assertThatThrownBy { interceptor.authorize(unrelated) }.isInstanceOf(PolicyDeniedException::class.java)
         every { token.getClaim<Any?>("azp") } returns "another-client"
@@ -1301,11 +1305,13 @@ class AuthorizeInterceptorTest {
 
     private fun interactiveOperator(account: String, person: String): JsonWebToken = mockk(relaxed = true) {
         every { name } returns account
-        every { subject } returns "subject-$account"
+        every { subject } returns UUID.nameUUIDFromBytes(account.toByteArray()).toString()
         every { getClaim<Any?>(any<String>()) } returns null
         every { getClaim<Any?>("azp") } returns "openbank-admin-ui"
         every { getClaim<Any?>("preferred_username") } returns account
         every { getClaim<Any?>("person_id") } returns person
+        every { getClaim<Any?>("acr") } returns "passkey-stepup"
+        every { getClaim<Any?>("auth_time") } returns interceptor.clock.instant().epochSecond
         every { getClaim<Any?>("amr") } returns listOf("pwd", "otp")
     }
 
@@ -1313,6 +1319,76 @@ class AuthorizeInterceptorTest {
         every { sc.userPrincipal } returns token
         every { identity.principal } returns token
         every { identity.roles } returns setOf("ROLE_OPERATOR")
+    }
+
+    @Test
+    fun `native retry refuses stale weak or future authentication before claiming the approval`() {
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store)
+        val token = interactiveOperator("maker", "person-1")
+        asOperator(token)
+        val target = UUID.randomUUID()
+        fun command() = makeCtx(freezeMethod, target, FreezeAccountRequest("case"))
+        val id = held(command())
+        runBlocking { store.decideByPerson(id, "checker", "person-2", true) }
+        withApprovalHeader(id)
+        val now = interceptor.clock.instant().epochSecond
+        for (time in listOf(null, now - 301, now + 1)) {
+            every { token.getClaim<Any?>("auth_time") } returns time
+            assertThatThrownBy { interceptor.authorize(command()) }.isInstanceOf(ForbiddenException::class.java)
+        }
+        every { token.getClaim<Any?>("auth_time") } returns now
+        every { token.getClaim<Any?>("acr") } returns null
+        assertThatThrownBy { interceptor.authorize(command()) }.isInstanceOf(ForbiddenException::class.java)
+        assertThat(runBlocking { store.find(id) }?.status).isEqualTo(ApprovalStatus.APPROVED)
+        assertThat(store.created).hasSize(1)
+    }
+
+    @Test
+    fun `unknown rejected pending and racing claims cannot create a fresh proposal`() {
+        val store = InMemoryApprovalStore(approvalId = { UUID.randomUUID().toString() })
+        wirePdpAndStore(store)
+        asOperator(interactiveOperator("maker", "person-1"))
+        val target = UUID.randomUUID()
+        fun command() = makeCtx(freezeMethod, target, FreezeAccountRequest("case"))
+        val rejected = held(command())
+        val pending = held(command())
+        val approved = held(command())
+        runBlocking {
+            store.decideByPerson(rejected, "checker", "person-2", false)
+            store.decideByPerson(approved, "checker", "person-2", true)
+        }
+        for (id in listOf("", " ", pending, rejected, "$approved,$approved", UUID.randomUUID().toString())) {
+            withApprovalHeader(id)
+            conflict(command())
+        }
+        withApprovalHeader(approved)
+        val valid = runBlocking { requireNotNull(store.find(approved)) }
+        for (row in listOf(null, valid.copy(decidedBy = "MaKeR"), valid.copy(summary = null))) {
+            wirePdpAndStore(object : ApprovalStore by store {
+                override suspend fun find(id: String): PendingApproval? = row
+            })
+            conflict(command())
+        }
+        wirePdpAndStore(object : ApprovalStore by store {
+            override suspend fun markExecuted(id: String): PendingApproval? = null
+        })
+        conflict(command())
+        wirePdpAndStore(object : ApprovalStore by store {
+            override suspend fun markExecuted(id: String): PendingApproval? {
+                store.markExecuted(id)
+                return store.markExecuted(id)
+            }
+        })
+        conflict(command())
+        assertThat(store.created).hasSize(3)
+    }
+
+    private fun conflict(ctx: InvocationContext) {
+        val error = catchThrowableOfType(WebApplicationException::class.java) { interceptor.authorize(ctx) }
+        assertThat(error.response.status).isEqualTo(409)
+        assertThat(error.response.entity).isEqualTo(mapOf("status" to "APPROVAL_CONFLICT"))
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
     }
 
     private fun held(ctx: InvocationContext): String {
@@ -1372,17 +1448,26 @@ class AuthorizeInterceptorTest {
         io.mockk.verify(exactly = 0) { first.proceed() }
 
         withApprovalHeader(id)
-        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        conflict(makeCtx(method, target, FreezeAccountRequest(reason)))
         asOperator(interactiveOperator("maker", "different-person"))
-        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        conflict(makeCtx(method, target, FreezeAccountRequest(reason)))
         asOperator(maker)
-        assertThat(held(makeCtx(method, target, FreezeAccountRequest("changed")))).isNotEqualTo(id)
+        rejectChangedRetry(method, target, reason, id)
         assertThat(runBlocking { store.find(id) }?.status).isEqualTo(ApprovalStatus.APPROVED)
         val exact = makeCtx(method, target, FreezeAccountRequest(reason))
         assertThat(interceptor.authorize(exact)).isEqualTo("ok")
         io.mockk.verify(exactly = 1) { exact.proceed() }
-        assertThat(held(makeCtx(method, target, FreezeAccountRequest(reason)))).isNotEqualTo(id)
+        conflict(makeCtx(method, target, FreezeAccountRequest(reason)))
         assertThat(runBlocking { store.find(id) }?.status).isEqualTo(ApprovalStatus.EXECUTED)
+        assertThat(store.created).hasSize(1)
+    }
+
+    private fun rejectChangedRetry(method: Method, target: UUID, reason: String, id: String) {
+        conflict(makeCtx(method, target, FreezeAccountRequest("changed")))
+        conflict(makeCtx(method, target, FreezeAccountRequest(reason.repeat(1000))))
+        withApprovalHeader(id, id)
+        conflict(makeCtx(method, target, FreezeAccountRequest(reason)))
+        withApprovalHeader(id)
     }
 
     /**
@@ -1399,10 +1484,10 @@ class AuthorizeInterceptorTest {
 
     private fun PendingApproval.binding() = ApprovalRequestBinding(requestFingerprint!!, summary)
 
-    private fun withApprovalHeader(approvalId: String) {
+    private fun withApprovalHeader(vararg approvalIds: String) {
         interceptor.httpHeaders = mockk {
             every { isResolvable } returns true
-            every { get() } returns mockk { every { getRequestHeader("X-Approval-Id") } returns listOf(approvalId) }
+            every { get() } returns mockk { every { getRequestHeader("X-Approval-Id") } returns approvalIds.toList() }
         }
     }
 
@@ -1490,7 +1575,7 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
-    fun `four-eyes enforced, an approval granted for a DIFFERENT resource is rejected and re-pends`() {
+    fun `four-eyes enforced, a different native resource conflicts without creating another proposal`() {
         every { identity.roles } returns setOf("ROLE_OPERATOR")
         val store = InMemoryApprovalStore()
         wirePdpAndStore(store)
@@ -1511,12 +1596,8 @@ class AuthorizeInterceptorTest {
         runBlocking { store.decide(pending.id, "checker-99", approve = true) }
         withApprovalHeader(pending.id)
 
-        assertThatThrownBy {
-            interceptor.authorize(makeCtx(annotatedMethodWithDottedResource, requestB))
-        }.isInstanceOf(WebApplicationException::class.java)
-        assertThat(store.created)
-            .describedAs("the mismatched resource must re-issue a fresh pending approval, not proceed")
-            .hasSize(3)
+        conflict(makeCtx(annotatedMethodWithDottedResource, requestB))
+        assertThat(store.created).hasSize(2)
     }
 
     @Test

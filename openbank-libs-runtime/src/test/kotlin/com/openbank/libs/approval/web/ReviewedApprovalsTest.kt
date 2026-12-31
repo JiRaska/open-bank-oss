@@ -95,11 +95,18 @@ class ReviewedApprovalsTest {
     fun `legacy disposition cannot fall back to account-only review on native commands`(): Unit = runBlocking {
         val row = draft()
         val support = ApprovalEndpointSupport(store)
-        val invalid = listOf(staff("second-account", "p1"), staff("checker", null), staff("checker", "p2", false))
+        val invalid = listOf(
+            staff("second-account", "P1"),
+            staff("MaKeR", "p2"),
+            staff("checker", null),
+            staff("checker", "p2", false),
+        )
         for (reviewer in invalid) {
-            assertThatThrownBy {
-                runBlocking { support.decide(row.id, DecideApprovalRequest(true)) { reviewer } }
-            }.isInstanceOf(ForbiddenException::class.java)
+            for (approve in listOf(true, false)) {
+                assertThatThrownBy {
+                    runBlocking { support.decide(row.id, DecideApprovalRequest(approve)) { reviewer } }
+                }.isInstanceOf(ForbiddenException::class.java)
+            }
         }
         assertThat(store.find(row.id)?.status).isEqualTo(ApprovalStatus.PENDING)
         val incomplete = draft(summary = "***")
