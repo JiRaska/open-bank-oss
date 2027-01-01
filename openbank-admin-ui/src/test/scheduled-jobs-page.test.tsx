@@ -258,3 +258,16 @@ it('opens observed Temporal runs and follows the parent without resubmitting the
   expect(lookup.mock.calls[1][0]).toContain('related=' + parent)
   expect(onRecords).toHaveBeenCalledTimes(1)
 })
+
+it('renders the platform calendar and requires confirmation for an administrator comparison', async () => {
+  const fetcher = vi.fn(async () => Response.json({
+    view: 'platform', sources: [], summaries: [], calendar: [], canReconcile: true,
+    observedAt: new Date(observedAt).toISOString(),
+  }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<ScheduledJobsPage />)
+  fireEvent.click(await screen.findByText('Spustit kontrolu znovu'))
+  expect(screen.getByText('Potvrdit spuštění')).toBeTruthy()
+  expect(screen.getByText(/Celá banka/)).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})

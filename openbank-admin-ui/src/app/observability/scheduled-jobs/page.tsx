@@ -15,6 +15,7 @@ import type { JobOutcome, ScheduledJobsSnapshot } from '@/lib/observability/sche
 import { classifyBffFailure } from '@/lib/services/bff'
 
 import { attention, category, durationMs, jobFlags, retainSnapshots } from '@/lib/observability/jobTimeline'
+import { Comparison } from './JobInspector'
 import { BankCalendar } from './BankCalendar'
 import { duration, JobTimeline } from './JobTimeline'
 
@@ -139,11 +140,16 @@ function JobsView() {
       {error ? <DataUnavailable kind={error} feature={title} lang={language} /> : snapshot && (
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }} aria-live="polite">
           <small>{t('Aktualizováno', 'Updated')} {time(snapshot.observedAt)}</small>
+          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
+          {snapshot.view === 'platform' && snapshot.canReconcile && <section className="card" style={{ padding: 20 }}>
+            <h2>{t('Porovnání analytických dat', 'Analytics reconciliation')}</h2>
+            <Comparison />
+          </section>}
           {snapshot.summaries ? (
             <section className="card" style={{ padding: 20 }}>
               <h2>{t('Stav podle domény', 'Status by domain')}</h2>
-              <p>{t('Vaše role má přístup k souhrnu. Časovou osu běhů mají k dispozici operátoři a administrátoři.',
-                'Your role has summary access. Run timelines are available to operators and administrators.')}</p>
+              {!snapshot.calendar && <p>{t('Vaše role má přístup k souhrnu. Časovou osu běhů mají k dispozici operátoři a administrátoři.',
+                'Your role has summary access. Run timelines are available to operators and administrators.')}</p>}
               {snapshot.summaries.map(item => (
                 <p key={item.domain}><strong>{domains[item.domain]}</strong> · {item.state === 'review'
                   ? t('Vyžaduje kontrolu', 'Needs review')
@@ -164,7 +170,6 @@ function JobsView() {
               </p>}
             </section>
           ) : <>
-          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
           <h2>{t('Detailní monitoring vybraných úloh', 'Detailed monitoring for selected jobs')}</h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <label>{t('Doména', 'Domain')}{' '}

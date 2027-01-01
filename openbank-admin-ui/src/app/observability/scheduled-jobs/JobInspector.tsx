@@ -24,7 +24,7 @@ export function jobMessage(row: ScheduledJob, now: number, t: (cs: string, en: s
   return row.lastSuccessAt ? t('Signál úspěchu', 'Success signal') : t('Chybí data', 'No evidence')
 }
 
-function Comparison() {
+export function Comparison() {
   const { t } = useLanguage()
   const [state, setState] = useState<'idle' | 'confirm' | 'waiting' | 'done' | 'drift' | 'unknown' | 'denied'>('idle')
   async function submit() {

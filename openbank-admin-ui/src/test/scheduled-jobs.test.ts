@@ -330,7 +330,7 @@ const rerun = (site = 'same-origin') => POST(new Request('https://example.test/a
   method: 'POST', headers: { 'Sec-Fetch-Site': site, 'X-Job-Action': 'reconcile', 'Content-Type': 'application/json' },
 }))
 
-it('requires admin and a fresh operations decision before any manual comparison', async () => {
+it('requires admin and a fresh platform decision before any manual comparison', async () => {
   vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
   expect((await rerun()).status).toBe(403)
   vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
@@ -343,7 +343,7 @@ it('requires admin and a fresh operations decision before any manual comparison'
 
 it('only forwards a fixed manual comparison and projects the outcome', async () => {
   vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
-  fetchSource.mockResolvedValueOnce(Response.json({ result: 'operations' }))
+  fetchSource.mockResolvedValueOnce(Response.json({ result: 'platform' }))
     .mockResolvedValueOnce(Response.json({ trigger: 'manual', status: 'DRIFT', internal: 'omitted' }))
   const response = await rerun()
   expect(await response.json()).toEqual({ status: 'DRIFT' })
@@ -351,10 +351,17 @@ it('only forwards a fixed manual comparison and projects the outcome', async () 
     expect.objectContaining({ method: 'POST', redirect: 'error' }))
 })
 
-it('requires the operations projection before any run journal lookup', async () => {
+it('denies the audit projection before any run journal lookup', async () => {
   vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
   fetchSource.mockResolvedValueOnce(Response.json({ result: 'audit' }))
   const response = await request('?journal=Sweep&kind=Temporal&owner=demo')
   expect(response.status).toBe(403)
+  expect(fetchSource).toHaveBeenCalledTimes(1)
+})
+
+it.each(['audit', 'oversight', 'deny', 'operations'])('rejects admin manual comparison outside platform (%s)', async result => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN', 'ROLE_AUDITOR'], accessToken: 'test' } } as never)
+  fetchSource.mockResolvedValueOnce(Response.json({ result }))
+  expect((await rerun()).status).toBe(403)
   expect(fetchSource).toHaveBeenCalledTimes(1)
 })

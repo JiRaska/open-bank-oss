@@ -46,11 +46,13 @@ export async function GET(request: Request) {
   if (view === undefined) return reply({ error: 'policy_unavailable' }, 503)
   if (!view) return reply({ error: 'forbidden' }, 403)
 
+  const platformAdmin = view === 'platform' && roles.includes('ROLE_ADMIN')
+  const calendarAccess = view === 'operations' || platformAdmin
   const evidence = new URL(request.url).searchParams.has('evidence')
   if (evidence && view !== 'audit') return reply({ error: 'forbidden' }, 403)
   const params = new URL(request.url).searchParams
   if (params.has('journal')) {
-    if (view !== 'operations') return reply({ error: 'forbidden' }, 403)
+    if (!calendarAccess) return reply({ error: 'forbidden' }, 403)
     try {
       const inventory: BankPlan[] = JSON.parse(await readFile('bank-schedule.json', 'utf8'))
       const plan = inventory.find(row => (row.kind === 'Temporal' || row.kind === 'Quarkus') &&
@@ -61,8 +63,8 @@ export async function GET(request: Request) {
   }
   const snapshot = await readJobSnapshot()
   const response = projectJobs(snapshot, view)
-  if (view === 'operations' && request.headers.get('x-job-calendar') === 'include') {
-    response.canReconcile = roles.includes('ROLE_ADMIN')
+  if (calendarAccess && request.headers.get('x-job-calendar') === 'include') {
+    response.canReconcile = platformAdmin
     const data = await readFile('bank-schedule.json', 'utf8').catch(() => undefined)
     if (data) response.calendar = await readBankHistory(JSON.parse(data))
   }
@@ -96,7 +98,7 @@ export async function POST(request: Request) {
   }
   const view = await jobAccess(roles).catch(() => undefined)
   if (view === undefined) return reply({ error: 'policy_unavailable' }, 503)
-  if (view !== 'operations') return reply({ error: 'forbidden' }, 403)
+  if (view !== 'platform') return reply({ error: 'forbidden' }, 403)
   try {
     const target = await resolveInClusterService('analytics-sink')
     if (target.state !== 'found' || target.service.scaledToZero) return reply({ error: 'unavailable' }, 503)
