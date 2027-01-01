@@ -9434,7 +9434,7 @@ gates:
     mode: enforced
     rationale: "Patched images live only in our registry; an expired one surfaces at the next node change as ImagePullBackOff. The detector runs in the cluster, so only this gate notices it being unwired or its evaluation being broken."
     review_after: "2027-06-30"
-    selftest_inputs: [".github/scripts/check-running-image-expiry.py", "openbank-infra/gitops/components/image-expiry-watch/image-expiry-watch.yaml", "openbank-infra/gitops/apps/image-expiry-watch.yaml"]
+    selftest_inputs: [".github/scripts/check-running-image-expiry.py", ".github/scripts/ecr-live-tags.py", "openbank-infra/gitops/components/image-expiry-watch/image-expiry-watch.yaml", "openbank-infra/gitops/apps/image-expiry-watch.yaml"]
     selftest: python3 .github/scripts/check-running-image-expiry.py --self-test
     selftest_expect: pass
     min_subjects: 5   # pulled digests, pod specs, workload templates, CronJobs, database clusters

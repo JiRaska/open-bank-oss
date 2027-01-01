@@ -14,7 +14,9 @@ image-expiry-watch CronJob. For every reference into this account's registry:
      lower-priority rule can never expire it). An age rule gives a date. A count rule gives none,
      so the image's place among the images of that rule is compared with the count: fewer than
      COUNT_MARGIN newer builds left before it expires is a finding. ecr-live-tags.py is what
-     protects such an image, from a manifest on main or from ecr-protected-images.txt;
+     protects such an image, from a manifest on main or from ecr-protected-images.txt. That ends
+     too, so an image in use is also a finding when its live- tag goes within ENDING_DAYS because main
+     stopped naming it, and a list entry is one from ENTRY_WARN_DAYS before its last day;
   3. if the date is within --days, or the image is already gone, ask the upstream registry for the
      same digest when the repository is a pull-through cache. Upstream has it: ECR fetches it again,
      no finding. Upstream does not, or cannot be asked: finding.
@@ -30,7 +32,9 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -69,6 +73,8 @@ KNOWN_MISSING = {
 # Builds left before a count rule expires an image in use. Three days at the busiest repositories'
 # usual pace (about three builds a day), so a daily run reports it with time to act.
 COUNT_MARGIN = 10
+ENDING_DAYS = 7       # an image main no longer names loses its live- tag within this many days
+ENTRY_WARN_DAYS = 14  # before the last day of an entry in ecr-protected-images.txt
 
 
 class CheckFailed(Exception):
@@ -183,6 +189,51 @@ def evaluate(images, details, policies, upstream_has, now, days, known=None):
     return findings, refetchable
 
 
+def names_image(refs, repo: str, detail: dict) -> bool:
+    """refs: (repository, tag, digest) as the manifests write them; a digest wins over its tag."""
+    return any(r == repo and (d == detail["digest"] if d else t in detail["tags"]) for r, t, d in refs)
+
+
+def ending_protection(images, details, policies, inventory, head, recent, listed) -> list[str]:
+    """Images in use whose live- tag is about to go, or is all that keeps them although main dropped them.
+
+    Only an image some other rule would then expire is a finding. One whose only tag is live- keeps it
+    (ecr-live-tags.py never removes an image's last tag).
+    """
+    found: dict[tuple[str, str], tuple[str, set[str]]] = {}
+    for key, users in images.items():
+        repo, detail = key[0], details[key]
+        if detail is None or not any(t.startswith("live-") for t in detail["tags"]):
+            continue
+        if (repo, detail["digest"]) in listed or names_image(head, repo, detail):
+            continue
+        rest = [t for t in detail["tags"] if not t.startswith("live-")]
+        sel = governing_rule(policies[repo], rest) if rest else None
+        if not sel:
+            continue
+        past = ""
+        if sel["countType"] == "imageCountMoreThan":
+            place = 1 + sum(i["pushed"] > detail["pushed"] and rule_matches(sel, i["tags"]) for i in inventory[repo])
+            if place > sel["countNumber"]:
+                past = f"; it is number {place} and only the newest {sel['countNumber']} are kept without the tag"
+        ending = not names_image(recent, repo, detail)
+        if ending or past:
+            when = f"loses its live- tag within {ENDING_DAYS} days" if ending else "keeps its live- tag for now"
+            old = found.get((repo, detail["digest"]), ("", set()))[1]
+            found[(repo, detail["digest"])] = (f"{when}, main no longer names it{past}", old | users)
+    out = []
+    for (repo, digest), (why, users) in sorted(found.items()):
+        names = sorted(users)
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        out.append(f"{repo}@{digest} {why}; used by {', '.join(names[:3])}{more}")
+    return out
+
+
+def ending_entries(listed, today: dt.date) -> list[str]:
+    return [f"{repo}@{digest} until {until}" for (repo, digest), until in sorted(listed.items())
+            if until - today <= dt.timedelta(days=ENTRY_WARN_DAYS)]
+
+
 # ─── AWS and upstream ────────────────────────────────────────────────────────
 def aws(*args: str, absent: tuple[str, ...] = ()):
     p = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True)
@@ -216,6 +267,32 @@ def read_detail(key: tuple[str, str]) -> dict | None:
     d = out["imageDetails"][0]
     return {"tags": d.get("imageTags", []), "digest": d["imageDigest"],
             "pushed": parse_time(d["imagePushedAt"])}
+
+
+def load_tagger():
+    """ecr-live-tags.py, which owns the live- tags: its reading of main and of the list is the one that counts."""
+    spec = importlib.util.spec_from_file_location("ecr_live_tags", REPO / ".github/scripts/ecr-live-tags.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_protection(now: dt.datetime):
+    """(references on main now, references within the days that keep a tag ENDING_DAYS longer, list)."""
+    tagger = load_tagger()
+    os.chdir(REPO)  # the tagger runs git and opens its list relative to the repository
+    days = tagger.WINDOW_DAYS - ENDING_DAYS
+    try:
+        commits = tagger.sh("git", "log", "--first-parent", "--format=%cI", "HEAD").split()
+        if not commits or now - min(map(dt.datetime.fromisoformat, commits)) < dt.timedelta(days=days):
+            raise CheckFailed(f"the checkout has less than {days} days of history")
+        head, recent = tagger.head_refs(), tagger.refs_in_window(days)
+    except subprocess.CalledProcessError as e:
+        raise CheckFailed(f"git: {e.stderr.strip()[-300:]}") from e
+    if not head:
+        raise CheckFailed("main names no image: its manifests were not read")
+    listed = tagger.parse_protected(pathlib.Path(tagger.PROTECTED_FILE).read_text(encoding="utf-8"))
+    return head, recent, listed
 
 
 def read_inventory(repo: str) -> list[dict]:
@@ -273,26 +350,33 @@ def run(path: str, days: int) -> int:
         details = dict(zip(images, pool.map(read_detail, images), strict=True))
         counted = sorted({k[0] for k, d in details.items() if d and count_governed(policies[k[0]], d["tags"])})
         inventory = dict(zip(counted, pool.map(read_inventory, counted), strict=True))
-    findings, refetchable = evaluate(images, details, policies, upstream_probe(rules),
-                                     dt.datetime.now(dt.timezone.utc), days, KNOWN_MISSING)
+    now = dt.datetime.now(dt.timezone.utc)
+    head, recent, listed = read_protection(now)
+    findings, refetchable = evaluate(images, details, policies, upstream_probe(rules), now, days, KNOWN_MISSING)
+    findings["ending"] = ending_protection(images, details, policies, inventory, head, recent, listed)
+    findings["entries"] = ending_entries(listed, now.date())
     findings["near"] = near_count_limit(images, details, policies, inventory)
     print(f"{len(images)} images in use from {len(repos)} repositories; window {days} days.")
     print(f"{len(refetchable)} due or gone, but upstream still serves them.")
     for kind, title in (("excepted", "already missing, known, with a dated exception"),
                         ("missing", "ALREADY MISSING, the next pull fails"),
                         ("expiring", f"IN USE and cannot be pulled again after expiry within {days} days"),
-                        ("near", f"IN USE, without a live- tag and fewer than {COUNT_MARGIN} builds from expiry")):
+                        ("near", f"IN USE, without a live- tag and fewer than {COUNT_MARGIN} builds from expiry"),
+                        ("ending", "IN USE, protected only until the live- tag goes"),
+                        ("entries", f"listed in ecr-protected-images.txt, {ENTRY_WARN_DAYS} days or less left")):
         if findings[kind]:
             print(f"{len(findings[kind])} image(s) {title}:")
             for f in findings[kind]:
                 print(f"  - {f}")
-    if not (findings["missing"] or findings["expiring"] or findings["near"]):
+    if not any(found for kind, found in findings.items() if kind != "excepted"):
         print("OK: no other image in use is missing or about to become impossible to pull.")
         return 0
     if findings["missing"] or findings["expiring"]:
         print("Fix: rebuild the image with a new build date in its tag and roll the workload.")
-    if findings["near"]:
+    if findings["near"] or findings["ending"]:
         print("Fix: add the digest to .github/scripts/ecr-protected-images.txt, or roll the workload to a newer build.")
+    if findings["entries"]:
+        print("Fix: remove or extend the entry; the header of ecr-protected-images.txt says how.")
     return 1
 
 
@@ -304,6 +388,9 @@ def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> li
     # Comments are not wiring: a commented-out call must not satisfy this.
     text = "\n".join(l for l in cronjob.read_text().splitlines() if not l.lstrip().startswith("#"))
     needed = {"kind: CronJob": "declares no CronJob", SCRIPT_REL: "does not call the committed script",
+              ".github/scripts/ecr-live-tags.py": "does not fetch the tagger the script reads main with",
+              ".github/scripts/ecr-protected-images.txt": "does not fetch the list of protected images",
+              '--shallow-since="10 days ago"': "does not fetch the history the script reads",
               "get pods -A": "does not capture pods", "get cronjobs -A": "does not capture CronJobs",
               "clusters.postgresql.cnpg.io -A": "does not capture database clusters",
               "in containerStatuses initContainerStatuses ephemeralContainerStatuses;":
@@ -347,7 +434,7 @@ def exit_codes(reg: str, digest: str) -> dict[str, bool]:
             "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": limit}}]})}
 
     def code(upstream, denied=None, error="AccessDeniedException", capture=f"ns/p\t{reg}/ghcr/x@{digest}\n",
-             policy=None):
+             policy=None, protection=(set(), set(), {})):
         def fake_run(cmd, **_):
             if cmd[2] == denied:
                 return types.SimpleNamespace(returncode=254, stdout="", stderr=f"An error occurred ({error})")
@@ -361,6 +448,7 @@ def exit_codes(reg: str, digest: str) -> dict[str, bool]:
         with tempfile.NamedTemporaryFile("w", suffix=".tsv") as f, \
                 mock.patch.object(subprocess, "run", fake_run), \
                 mock.patch.object(urllib.request, "urlopen", fake_open), \
+                mock.patch.dict(globals(), {"read_protection": lambda _now: protection}), \
                 mock.patch.object(sys, "argv", ["x", "--images", f.name]), \
                 contextlib.redirect_stdout(io.StringIO()):
             f.write(capture)
@@ -371,6 +459,7 @@ def exit_codes(reg: str, digest: str) -> dict[str, bool]:
         "exit 1: expired and upstream answers 500": code(500) == 1,
         "exit 1: a count rule is about to expire it, although upstream serves it":
             code(200, policy=count_rule(COUNT_MARGIN)) == 1,
+        "exit 1: a list entry is about to end": code(200, protection=(set(), set(), {("x", digest): dt.date.min})) == 1,
         "exit 0: a count rule with room left": code(200, policy=count_rule(COUNT_MARGIN + 1)) == 0,
         "exit 1: gone from ECR and from upstream": code(404, "describe-images", "ImageNotFoundException") == 1,
         "exit 0: expired but upstream serves it": code(200) == 0,
@@ -431,6 +520,30 @@ def self_test() -> int:
         return near_count_limit({key: {"ns/p"}, by_tag: {"ns/q"}},
                                 {k: {"tags": list(tags), "digest": a, "pushed": pushed} for k in (key, by_tag)},
                                 {"openbank-x": {"rules": [builds, live]}}, {"openbank-x": stock})
+
+    def ending(head=(), recent=(), listed=(), newer=0, tags=("sandbox-old", "live-a")):
+        key = ("openbank-x", a)
+        detail = {"tags": list(tags), "digest": a, "pushed": pushed}
+        stock = [{"tags": ["sandbox-n"], "pushed": now}] * newer
+        return ending_protection({key: {"ns/p"}}, {key: detail}, {"openbank-x": {"rules": [builds, live]}},
+                                 {"openbank-x": stock}, set(head), set(recent), dict.fromkeys(listed))
+    pin, by_name = ("openbank-x", "sandbox-old", a), ("openbank-x", "sandbox-old", None)
+
+    def history(age_days: int, refs=(pin,)) -> str:
+        """read_protection() on a checkout whose oldest commit has this age."""
+        import types
+        import unittest.mock as mock
+        asked = []
+        fake = types.SimpleNamespace(
+            WINDOW_DAYS=14, sh=lambda *_: (now - dt.timedelta(days=age_days)).isoformat(),
+            head_refs=lambda: set(refs), refs_in_window=lambda d: asked.append(d) or set(),
+            parse_protected=lambda _t: {}, PROTECTED_FILE=str(pathlib.Path(__file__).resolve()))
+        with mock.patch.dict(globals(), {"load_tagger": lambda: fake}):
+            try:
+                read_protection(now)
+            except CheckFailed:
+                return "failed"
+        return f"read {asked}"
     both = rule(1, 1, tagStatus="tagged", tagPatternList=["a*", "*z"])["selection"]
     missing = pathlib.Path("/nonexistent/x.yaml")
 
@@ -471,6 +584,23 @@ def self_test() -> int:
         "count rule: 10 builds left -> no finding": near(39) == [],
         "count rule: a live- tag protects at any place": near(300, ("sandbox-old", "live-a")) == [],
         "count rule: builds the rule does not select take no place": near(300, newer_tags=("v1",)) == [],
+        "ending: main dropped it before the last 7 days -> finding": "within 7 days" in "".join(ending()),
+        "ending: main names it now, by digest or by tag -> no finding":
+            ending(head=[pin]) == ending(head=[by_name]) == ending(head=[pin], newer=300) == [],
+        "ending: another digest under the same tag does not protect it":
+            len(ending(head=[("openbank-x", "sandbox-old", b)])) == 1,
+        "ending: another repository does not protect it": len(ending(head=[("openbank-y", None, a)])) == 1,
+        "ending: main named it within the last 7 days -> no finding": ending(recent=[pin], newer=49) == [],
+        "ending: the same image past the count -> finding": "number 51 and" in "".join(ending(recent=[pin], newer=50)),
+        "ending: a listed image -> no finding": ending(listed=[("openbank-x", a)], newer=300) == [],
+        "ending: nothing would expire it without the tag -> no finding":
+            ending(tags=("v1", "live-a")) == ending(tags=("live-a",)) == [],
+        "entries: reported from 14 days before the last day, not earlier":
+            [len(ending_entries({("x", a): now.date() + dt.timedelta(days=d)}, now.date())) for d in (15, 14, -1)]
+            == [0, 1, 1],
+        "history: 7 days are enough and are what is asked for": history(7) == "read [7]",
+        "history: a shorter checkout fails, it does not read as 'dropped'": history(6) == "failed",
+        "history: no reference on main fails": history(7, refs=()) == "failed",
         "no policy has no date": expiry_date(None, [], pushed) is None,
         "untagged rule ignores tagged images":
             expiry_date({"rules": [rule(1, 1, tagStatus="untagged")]}, ["t"], pushed) is None,
@@ -484,6 +614,8 @@ def self_test() -> int:
         "wiring: a swallowed exit code is reported": broken("|| exit 1", "|| true # exit 1"),
         "wiring: a capture whose failure is ignored is reported":
             broken(">> /tmp/images.tsv", ">> /tmp/images.tsv || true"),
+        "wiring: a checkout without history, tagger or list is reported":
+            all(broken(x, "x") for x in ('--shallow-since="10 days ago"', "ecr-live-tags.py", "ecr-protected-images.txt")),
         "wiring: a shell that ignores errors is reported": broken('"-ec"', '"-c"'),
         "wiring: a suspended CronJob is reported": broken("  schedule:", "  suspend: true\n  schedule:"),
         "wiring: a dropped capture is reported":
