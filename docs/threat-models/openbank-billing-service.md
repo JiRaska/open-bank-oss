@@ -258,6 +258,8 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 
 ## 6. Change log
 
+- **2027-01-01** — **Call budgets (ADR-0321, #11604).** If the ledger accepts a fee but its response times out, the adapter retries with the original idempotency key. A dispatcher retry must preserve that key as well. A new key would turn recovery into a second posting. The profile declaration records the existing policy. Endpoints, credentials and permissions are unchanged.
+
 - **2026-12-23** — **Billing SENT retention is no longer exempt (#12187).** The durable `(accountId, year)` issuance key is deployed, so the shared `OutboxSentRetentionJob` may purge old billing SENT rows. A rerun after the purge still appends one annual-summary event. The issuance table stays for the life of the database. No endpoint, caller or privilege changes.
 
 - **2026-10-23** — **Product-IR shadow comparator** (ADR-0352 phase 3, billing first; shadow only, no switch). Each non-skipped assessment queues its frozen inputs and legacy decision in `billing_product_shadow_input` in the same transaction (V11); an asynchronous scheduler re-decides them with the signed IR of the account's pinned revision (local immutable copy in `billing_product_revision_ir`, read from product-catalog once per revision, off the posting path) and records agreement per rule (`openbank_product_shadow_*`, alerts in `prometheus-rules-product-shadow.yaml`). New data: frozen account facts, erased on completion (see Information disclosure). New outbound call: product-catalog `GET /api/v2/revisions/{id}` from the comparator only, same client and identity as the existing revision read. New config: `openbank.billing.product-shadow.*`, verification `disabled` by default.

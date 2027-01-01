@@ -76,6 +76,8 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
+- **2027-01-01** — **Call budgets (ADR-0321, #11604).** The payment rail gateway submits once. If the reply is lost, the workflow looks up the payment by initiation ID before any resubmission. Consent changes and SCA consumption also have no automatic client retry. The profile declaration records the existing policy. Endpoints, credentials and permissions are unchanged.
+
 - **2026-12-24** — **Payment initiation reaches the real payment services (#15016).** psd2 calls them, party-service and sca-service as `service-account-openbank-psd2`; it holds no staff role.
   - **S**poofing: the payer is the owner of the debtor account in account-service and their name comes from party-service. The TPP states neither.
   - **E**oP: only an account that account-service says may be debited, of an active individual, pays, checked before the PSU is asked, again before the approval is spent, and before any retry. When account-service cannot establish that, the answer is `503` and nothing is sent. A retry first asks the payment service whether the earlier attempt created the payment; if it did, that payment is reported whatever became of the account. The owner approves, never a delegate; a business, which may need several signatures, is refused. psd2 reads a payment's status only for the TPP that initiated it, and passes on nothing but the status.

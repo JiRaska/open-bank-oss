@@ -1,0 +1,1 @@
+- **2027-01-01** — **Call budgets (ADR-0321, #11604).** A timed-out disclosure export can still finish upstream. The single retry uses the original disclosure ID so the document service can recognise a repeat. The three-second limit applies to each attempt separately. The profile declaration records the existing policy. Endpoints, credentials and permissions are unchanged.
