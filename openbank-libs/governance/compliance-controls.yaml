@@ -362,7 +362,7 @@ controls:
     evidence: "maps every upstream consent status to its Berlin Group equivalent Partial: status mapping only; no full NextGenPSD2 spec conformance test seen."
     status: partial
     evidence_refs:
-      - { kind: test, ref: "openbank-psd2-service/src/test/kotlin/com/openbank/psd2/application/usecase/Psd2ServicesTest.kt" }
+      - { kind: test, ref: "openbank-psd2-service/src/test/kotlin/com/openbank/psd2/application/usecase/ConsentManagementServiceTest.kt" }
   - id: req-psd2-redirect-uri
     title: "Redirect URI in the consent record"
     category: "Payments and PSD2"
