@@ -118,6 +118,11 @@ Content-Type: application/json
 - The clearance covers only the reviewed match identities: `(listType, matchedId)`, or
   `(listType, matchedName)` when the entry has no external id. A new uncovered hit, changed subject
   or expired clearance keeps the fresh blocking result.
+- Every new result carries `truncated` (`null` on a check that does not record it).
+- A result with `truncated: true` does not carry the complete match list. It is never `CLEAR` when
+  the candidate search was bounded, no earlier clearance applies to it, and it cannot be reviewed to
+  `WHITELISTED` or `CLEAR`. A name over 500 characters, or more than 50 aliases, is refused (400).
+  A name of more than 64 parts is not filtered by name structure and the result is `truncated`.
 - Legacy checks without `subjectId` cannot newly receive `WHITELISTED`. Screen the subject again
   with its explicit id and review that new check instead.
 

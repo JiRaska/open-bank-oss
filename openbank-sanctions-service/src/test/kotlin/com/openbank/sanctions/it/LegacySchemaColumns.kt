@@ -20,7 +20,8 @@ internal fun addColumnsAddedAfterLegacyPin(dataSource: DataSource) {
                     "ADD COLUMN IF NOT EXISTS profile VARCHAR(16), " +
                     "ADD COLUMN IF NOT EXISTS country VARCHAR(2), " +
                     "ADD COLUMN IF NOT EXISTS bank_identifier VARCHAR(11), " +
-                    "ADD COLUMN IF NOT EXISTS pep_status VARCHAR(16)",
+                    "ADD COLUMN IF NOT EXISTS pep_status VARCHAR(16), " +
+                    "ADD COLUMN IF NOT EXISTS truncated BOOLEAN",
             )
         }
     }
