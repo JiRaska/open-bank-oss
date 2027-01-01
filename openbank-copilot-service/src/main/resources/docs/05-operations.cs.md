@@ -70,3 +70,9 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 ## Příchozí OIDC bez client-id
 
 Příchozí blok `quarkus.oidc` neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Služba ověřuje podepsané JWT lokálně, identita klienta není potřeba (odchozí `oidc-client` je oddělený a beze změny). Kontrola: CI gate `oidc-inbound-introspection-secret`.
+
+## Kontrakt čtení zůstatků
+
+Nástroje pro zůstatky čtou `GET /customer/v1/balances/{accountId}`, který vrací `{"balances": [...]}`. Tvar hlídá
+`pacts/openbank-copilot-service-openbank-customer-edge.json`. Tělo bez `balances` je chyba; zákazníkovi se nikdy
+neohlásí jako účet bez zůstatků.
