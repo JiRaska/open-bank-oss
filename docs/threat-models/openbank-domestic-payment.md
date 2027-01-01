@@ -1553,7 +1553,10 @@ previous image.
 - **Elevation of privilege:** a payment created while the chain is on carries `admission_required`. The
   status endpoint, the re-drive and the steps outside the chain follow the row, not the switch of the pod
   they run on. Only the chain sets `admitted_at`, and such a payment is sent only with it.
+  The one step outside the chain that still ends such a payment is the abandoned-submission sweep: it rejects a
+  `VALIDATED` payment that was never sent and whose run failed.
 - **Tampering / race:** a write that ends a hold proves under the row lock that the case request, the review
   and the decision are still the ones it evaluated.
+- **Rollout:** the switch goes on only when no pod of an earlier image runs.
 - **Rollback:** the switch off, then the previous image once no payment with `admission_required` is
   `RECEIVED` or `HELD`.
