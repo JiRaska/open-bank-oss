@@ -1,0 +1,51 @@
+{
+  "consumer": {
+    "name": "openbank-psd2-service"
+  },
+  "interactions": [
+    {
+      "description": "GET the name of the payer of a third-party payment",
+      "providerStates": [
+        {
+          "name": "an active individual can pay through psd2-service"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/parties/c5016003-0000-4000-8000-000000000001/payer-name"
+      },
+      "response": {
+        "body": {
+          "legalName": "Synthetic Payer"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.legalName": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-party-service"
+  }
+}
