@@ -54,13 +54,12 @@ object ShadowFixtures {
             "\"textValue\":\"PREMIUM\",\"type\":\"comparison\"}}",
     ).also { require(it != SAVINGS_CZK) { "reference accrue rule literal moved" } }
 
-    /** An IR v2 revision whose MATURE rule uses up the accrued interest before the capitalise rule on the same tag. */
-    fun withMatureBeforeCapitalise(): String = SAVINGS_CZK
+    /** An IR v2 revision with a MATURE rule on [trigger], ahead of the interest rule that runs on it. */
+    fun withMatureBeforeCapitalise(trigger: String = "CAPITALISATION"): String = SAVINGS_CZK
         .replace("\"irVersion\":1", "\"irVersion\":2")
         .replace(
-            "{\"action\":{\"type\":\"CAPITALISE_INTEREST\"}",
-            "{\"action\":{\"type\":\"MATURE\"},\"ruleId\":\"scheduled.mature\",\"trigger\":\"CAPITALISATION\"}," +
-                "{\"action\":{\"type\":\"CAPITALISE_INTEREST\"}",
+            "\"scheduled\":[",
+            "\"scheduled\":[{\"action\":{\"type\":\"MATURE\"},\"ruleId\":\"scheduled.mature\",\"trigger\":\"$trigger\"},",
         )
         .replace(
             "\"productCode\":\"SAVINGS-CZK\"}",

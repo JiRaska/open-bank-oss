@@ -7,8 +7,10 @@ package com.openbank.interest.application.usecase
 import com.openbank.interest.domain.shadow.ShadowLegacyAccrual
 import com.openbank.interest.domain.shadow.ShadowLegacyCapitalization
 import com.openbank.interest.domain.shadow.ShadowLegacyDecision
+import com.openbank.libs.domain.money.RoundingPolicy
 import com.openbank.libs.product.ir.AccountingClass
 import com.openbank.libs.product.ir.Action
+import com.openbank.libs.product.ir.CapitalisationRounding
 import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.HookRule
 import com.openbank.libs.product.ir.Instruction
@@ -53,15 +55,13 @@ sealed interface InterestShadowResult {
  *   compared: IR v1 cannot express it. A revision without that rule posts nothing at period end, so a
  *   claimed set that accrued exactly ZERO is compared with an IR amount of zero, under
  *   [NO_CAPITALISE_RULE] (#21046); a set that accrued anything stays unmapped, because the IR does not
- *   say what becomes of it. A capitalise rule with a `when` condition is unmapped as well: the legacy path
- *   always capitalises, and a condition that is false would post nothing for interest already accrued.
+ *   say what becomes of it.
  *
  * Things the legacy path never does are [InterestShadowResult.Unmapped], never silently compared: a
  * loyalty bonus, and a TIERED rate with more than one band (legacy applies one rate to the whole
- * balance; the IR's tiers are marginal). So is an accrue rule with a `when` condition (#21147): the legacy path
- * always accrues, and only the currency, balance and dates are supplied here, so a condition on anything else
- * would read as false. An accrual whose rate was an operator override rather than
- * the pinned revision is not the revision's decision and is unmapped too.
+ * balance; the IR's tiers are marginal). So are the rule shapes listed at [unsupported] (#21147). An accrual
+ * whose rate was an operator override rather than the pinned revision is not the revision's decision and is
+ * unmapped too.
  *
  * Money conservation (ADR-0352 §8) is asserted here as well as in the interpreter: an unbalanced
  * `Post` is an interpreter defect and is thrown, never compared.
@@ -87,9 +87,8 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
             val rule = scheduledRule(revision, Action.AccrueInterest)
             if (rule == null) {
                 listOf(InterestShadowResult.Unmapped("accrue-rule"))
-            } else if (rule.whenPredicate != null) {
-                listOf(InterestShadowResult.Unmapped("conditional-accrue"))
             } else {
+                unsupported(revision, rule)?.let { return listOf(InterestShadowResult.Unmapped(it)) }
                 val state = ProductState(
                     currency = legacy.currency,
                     balance = legacy.balance,
@@ -109,7 +108,7 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
             } else {
                 InterestShadowResult.Unmapped("capitalise-rule")
             }
-        if (rule.whenPredicate != null) return InterestShadowResult.Unmapped("conditional-capitalise")
+        unsupported(revision, rule)?.let { return InterestShadowResult.Unmapped(it) }
         val state = ProductState(
             currency = legacy.currency,
             balance = BigDecimal.ZERO,
@@ -124,6 +123,30 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
     /** IR constructs the legacy path has no counterpart for; reported so they cannot pass as agreement. */
     private fun extras(revision: ProductRevisionIr): List<InterestShadowResult> =
         listOfNotNull(revision.interest?.bonus?.let { InterestShadowResult.Unmapped("bonus") })
+
+    /**
+     * Why the accrue or capitalise [rule] is a shape the legacy path has no counterpart for, or null (#21147). Each
+     * could make the IR answer with too little without anything failing:
+     * - a `when` condition, which may read what interest does not supply and is then false;
+     * - any other rule on the same trigger that is not a mere notification or schedule: a pay-out, a fee or a second
+     *   interest rule changes the amount this one sees;
+     * - a rounding other than the legacy ones, e.g. a posting rounded down to whole units;
+     * - `capitalisationRounding: DOWN` (IR v2), whose remainder is carried: interest claims the whole set of
+     *   accruals, so it has nothing to carry it in.
+     */
+    private fun unsupported(revision: ProductRevisionIr, rule: HookRule): String? {
+        val terms = revision.interest
+        val companions = revision.hooks[Hook.SCHEDULED].orEmpty().filter { it !== rule && it.trigger == rule.trigger }
+        return when {
+            rule.whenPredicate != null && rule.action == Action.AccrueInterest -> "conditional-accrue"
+            rule.whenPredicate != null -> "conditional-capitalise"
+            companions.any { it.action !is Action.Notify && it.action !is Action.Schedule } -> "shared-trigger"
+            terms?.accrualRounding != RoundingPolicy.INTEREST_ACCRUAL -> "accrual-rounding"
+            terms.postingRounding != RoundingPolicy.LEDGER_POSTING -> "posting-rounding"
+            terms.capitalisationRounding != CapitalisationRounding.HALF_UP -> "capitalisation-rounding"
+            else -> null
+        }
+    }
 
     private fun scheduledRule(revision: ProductRevisionIr, action: Action): HookRule? =
         revision.hooks[Hook.SCHEDULED].orEmpty().firstOrNull { it.action == action && it.trigger != null }

@@ -35,8 +35,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *   every pinned revision through [VerifiedRevisionResolver], keyed by revision id and checked against the
  *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
  *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
- *   a missing or conditional accrue rule, a missing capitalise rule on a revision that can accrue anything, a capitalise
- *   rule with a `when` condition, a currency mismatch, an evaluation error) is recorded as not
+ *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a rule shape or
+ *   rounding the legacy path has no counterpart for, a currency mismatch, an evaluation error) is recorded as not
  *   eligible for `ir` and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`
  *   with the specific construct in the reason. Each revision is isolated: one that throws is counted
  *   (`PRELOAD_ERROR`) and the others still load.
@@ -94,6 +94,8 @@ class InterestIrDecisionService(
                 count(PRELOAD_REFUSED, "reason", PRELOAD_ERROR)
             }
         }
+        // A revision no account is pinned to any more is nobody's problem: its verdict must not hold the gauge up.
+        if (refs.size < limit) ineligible.keys.retainAll(refs.map { it.revisionId }.toSet())
         if (refs.all { settled(it) }) lastPreload.set(Instant.now().epochSecond)
         return verified.size
     }

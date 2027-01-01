@@ -271,7 +271,7 @@ class InterestIrDecisionServiceTest {
         runBlocking {
             val drained = service(pinned()) { signed(it, ShadowFixtures.withMatureBeforeCapitalise()) }
             assertThat(drained.preload(request.accrualDate)).isZero()
-            assertThat(drained.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:zero-capitalisation")
+            assertThat(drained.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:shared-trigger")
 
             val decider = InterestIrDecider(comparator)
             fun decide(ir: String, total: String) = decider.capitalisation(
@@ -288,11 +288,21 @@ class InterestIrDecisionServiceTest {
             assertThat(decide(ShadowFixtures.SAVINGS_CZK, "0.005000")).isEqualByComparingTo("0.01")
             assertThatThrownBy { decide(ShadowFixtures.SAVINGS_CZK, "-1.000000") }
                 .hasMessageContaining("zero-capitalisation")
-            // DOWN (IR v2): 0.009999 is no money under the revision's own rounding.
-            val down = ShadowFixtures.SAVINGS_CZK.replace("\"irVersion\":1", "\"irVersion\":2")
-                .replace("\"dayCount\"", "\"capitalisationRounding\":\"DOWN\",\"dayCount\"")
-            assertThat(decide(down, "0.009999")).isEqualByComparingTo("0")
         }
+
+    @Test
+    fun `re-pinning to a sound revision clears the not eligible gauge`(): Unit = runBlocking {
+        val sound = UUID.randomUUID()
+        val pins = pinned()
+        val svc = service(pins) {
+            if (it == sound.toString()) signed(it) else signed(it, ShadowFixtures.withConditionalAccrue())
+        }
+        svc.preload(request.accrualDate)
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
+        pins.ref = PinnedRevisionRef(sound, ShadowFixtures.CONTENT_HASH, configId, "savings", "CZK")
+        assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isZero()
+    }
 
     @Test
     fun `a preload in which a revision failed with an error is not reported as completed`(): Unit = runBlocking {

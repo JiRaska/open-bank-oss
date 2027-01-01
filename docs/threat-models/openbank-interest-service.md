@@ -550,11 +550,15 @@ input, role, network call or stored data.
 
 ## 2027-01-01 — IR shapes that would under-pay without a refusal (ADR-0352, #21147)
 
-**Tampering / silent under-payment.** Two signed shapes would have let `decision-mode: ir` pay too
-little: an accrue rule whose condition reads something interest does not supply (it evaluates to false
-and accrues nothing), and an IR v2 `MATURE` rule that uses up the accrued amount before the capitalise
-rule on the same trigger. A conditional accrue rule is now unmapped. A capitalisation that the IR
-answers with zero, although the accrued total rounds to at least one minor unit under the revision's own
-rounding, is refused before the claim. Both make the revision not eligible in the preflight. Two new
-gauges carry only a time and a count: when a preload last settled every pinned revision (0 until then)
-and how many are not eligible. No new input, role, network call or stored data.
+**Tampering / silent under-payment.** Some signed shapes would have let `decision-mode: ir` pay too
+little with no error: an accrue rule whose condition reads something interest does not supply, a
+pay-out, fee or second interest rule on the same trigger that changes the amount first, a posting
+rounded down to whole units, and the IR v2 `DOWN` rounding, whose remainder interest cannot carry. The
+comparator now accepts only the shape the legacy path has: an unconditional accrue or capitalise rule,
+alone on its trigger apart from notifications and schedules, at the legacy roundings. Anything else is
+unmapped in the shadow, refused under `ir`, and makes the revision not eligible in the preflight. As a
+second guard, a capitalisation that the IR answers with zero although the accrued total rounds to money
+is refused before the claim. **Detection.** Two new gauges carry only a time and a count: when a preload
+last settled every pinned revision, and how many are not eligible. `InterestProductIrRefused` now also
+fires on the second one, because a refusal counter that first appears at 1 shows no increase. No new
+input, role, network call or stored data.

@@ -100,6 +100,34 @@ class InterestShadowComparatorTest {
     }
 
     @Test
+    fun `a rule that shares its trigger or rounds differently is unmapped, for the accrual and the capitalisation`() {
+        val cap = ShadowFixtures.capitalization("41.095900", "41.10")
+        val accrual = ShadowFixtures.accrual("250000.00", "20.547950")
+        val shared = ShadowFixtures.parse(ShadowFixtures.withMatureBeforeCapitalise())
+        assertThat(comparator.compare(shared, cap)).containsExactly(InterestShadowResult.Unmapped("shared-trigger"))
+        // The same product accrues on a trigger of its own, so its accrual is still compared.
+        assertThat(comparator.compare(shared, accrual).single())
+            .isInstanceOf(InterestShadowResult.Compared::class.java)
+        val drained = ShadowFixtures.parse(ShadowFixtures.withMatureBeforeCapitalise("ACCRUAL"))
+        assertThat(comparator.compare(drained, accrual))
+            .containsExactly(InterestShadowResult.Unmapped("shared-trigger"))
+
+        val v2 = ShadowFixtures.SAVINGS_CZK.replace("\"irVersion\":1", "\"irVersion\":2")
+        val roundings = mapOf(
+            "posting-rounding" to v2.replace("LEDGER_POSTING", "TAX_WITHHOLDING"),
+            "accrual-rounding" to v2.replace("\"INTEREST_ACCRUAL\"", "\"TAX_WITHHOLDING\""),
+            "capitalisation-rounding" to
+                v2.replace("\"dayCount\"", "\"capitalisationRounding\":\"DOWN\",\"dayCount\""),
+        )
+        for ((what, ir) in roundings) {
+            for (legacy in listOf(cap, accrual)) {
+                assertThat(comparator.compare(ShadowFixtures.parse(ir), legacy))
+                    .containsExactly(InterestShadowResult.Unmapped(what))
+            }
+        }
+    }
+
+    @Test
     fun `an operator override rate is not the revision's decision and is never compared`() {
         assertThat(
             comparator.compare(
