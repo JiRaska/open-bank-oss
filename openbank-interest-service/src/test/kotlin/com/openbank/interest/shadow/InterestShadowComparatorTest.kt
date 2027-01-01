@@ -90,6 +90,16 @@ class InterestShadowComparatorTest {
     }
 
     @Test
+    fun `a conditional accrue rule is unmapped, because its condition may read what interest does not supply`() {
+        assertThat(
+            comparator.compare(
+                ShadowFixtures.parse(ShadowFixtures.withConditionalAccrue()),
+                ShadowFixtures.accrual("250000.00", "20.547950"),
+            ),
+        ).containsExactly(InterestShadowResult.Unmapped("conditional-accrue"))
+    }
+
+    @Test
     fun `an operator override rate is not the revision's decision and is never compared`() {
         assertThat(
             comparator.compare(

@@ -12,14 +12,17 @@ import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.ir.RateType
 import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import org.jboss.logging.Logger
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -32,7 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *   every pinned revision through [VerifiedRevisionResolver], keyed by revision id and checked against the
  *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
  *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
- *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a capitalise
+ *   a missing or conditional accrue rule, a missing capitalise rule on a revision that can accrue anything, a capitalise
  *   rule with a `when` condition, a currency mismatch, an evaluation error) is recorded as not
  *   eligible for `ir` and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`
  *   with the specific construct in the reason. Each revision is isolated: one that throws is counted
@@ -65,12 +68,22 @@ class InterestIrDecisionService(
     private val verified = ConcurrentHashMap<UUID, Entry>()
     private val ineligible = ConcurrentHashMap<UUID, Ineligible>()
     private val productsByCode = ConcurrentHashMap<String, MutableSet<String>>()
+    private val lastPreload = AtomicLong(0)
     private val log = Logger.getLogger(InterestIrDecisionService::class.java)
+
+    init {
+        // Registered at construction, so "has not run yet" reads 0 and not an absent series (#21147).
+        meters?.let { reg ->
+            Gauge.builder(PRELOAD_COMPLETED_AT, lastPreload) { it.get().toDouble() }.register(reg)
+            Gauge.builder(PRELOAD_INELIGIBLE, ineligible) { it.size.toDouble() }.register(reg)
+        }
+    }
 
     /** Resolves and preflights every pinned revision not yet settled; returns how many are eligible afterwards. */
     @Suppress("TooGenericExceptionCaught") // per-revision isolation: any failure of one is counted, never fatal
     suspend fun preload(probeDate: LocalDate = LocalDate.now(ZoneOffset.UTC), limit: Int = DEFAULT_PRELOAD_LIMIT): Int {
-        for (ref in pins.pinnedRevisions(limit)) {
+        val refs = pins.pinnedRevisions(limit)
+        for (ref in refs) {
             try {
                 preloadOne(ref, probeDate)
             } catch (e: CancellationException) {
@@ -81,15 +94,20 @@ class InterestIrDecisionService(
                 count(PRELOAD_REFUSED, "reason", PRELOAD_ERROR)
             }
         }
+        if (refs.all { settled(it) }) lastPreload.set(Instant.now().epochSecond)
         return verified.size
     }
 
     /** The reason [revisionId] is not eligible for `ir`, or null; for operators and tests. */
     fun ineligibleReason(revisionId: UUID): String? = ineligible[revisionId]?.reason
 
+    private val settled = { ref: PinnedRevisionRef ->
+        verified[ref.revisionId]?.contentHash == ref.contentHash ||
+            ineligible[ref.revisionId]?.contentHash == ref.contentHash
+    }
+
     private suspend fun preloadOne(ref: PinnedRevisionRef, probeDate: LocalDate) {
-        if (verified[ref.revisionId]?.contentHash == ref.contentHash) return
-        if (ineligible[ref.revisionId]?.contentHash == ref.contentHash) return
+        if (settled(ref)) return
         when (val r = resolver.resolve(ref.revisionId.toString(), ref.contentHash)) {
             is VerifiedRevisionResolver.Resolution.Loaded -> {
                 val refusal = preflight(ref, r.revision, probeDate)
@@ -201,6 +219,12 @@ class InterestIrDecisionService(
         const val DECIDED = "openbank_interest_product_ir_decisions_total"
         const val REFUSED = "openbank_interest_product_ir_refusals_total"
         const val PRELOAD_REFUSED = "openbank_interest_product_ir_preload_refusals_total"
+
+        /** Epoch seconds of the last preload that left every pinned revision either verified or not eligible; 0 before. */
+        const val PRELOAD_COMPLETED_AT = "openbank_interest_product_ir_preload_completed_timestamp_seconds"
+
+        /** Revisions currently held as not eligible for `ir`. Meaningful once a preload has completed. */
+        const val PRELOAD_INELIGIBLE = "openbank_interest_product_ir_preload_ineligible_revisions"
         const val DEFAULT_PRELOAD_LIMIT = 10_000
         private val PROBE_ACCOUNT: UUID = UUID(0, 0)
         private val PROBE_BALANCE = BigDecimal("1000.00")

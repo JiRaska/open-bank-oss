@@ -58,7 +58,9 @@ sealed interface InterestShadowResult {
  *
  * Things the legacy path never does are [InterestShadowResult.Unmapped], never silently compared: a
  * loyalty bonus, and a TIERED rate with more than one band (legacy applies one rate to the whole
- * balance; the IR's tiers are marginal). An accrual whose rate was an operator override rather than
+ * balance; the IR's tiers are marginal). So is an accrue rule with a `when` condition (#21147): the legacy path
+ * always accrues, and only the currency, balance and dates are supplied here, so a condition on anything else
+ * would read as false. An accrual whose rate was an operator override rather than
  * the pinned revision is not the revision's decision and is unmapped too.
  *
  * Money conservation (ADR-0352 §8) is asserted here as well as in the interpreter: an unbalanced
@@ -85,6 +87,8 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
             val rule = scheduledRule(revision, Action.AccrueInterest)
             if (rule == null) {
                 listOf(InterestShadowResult.Unmapped("accrue-rule"))
+            } else if (rule.whenPredicate != null) {
+                listOf(InterestShadowResult.Unmapped("conditional-accrue"))
             } else {
                 val state = ProductState(
                     currency = legacy.currency,

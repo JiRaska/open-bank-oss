@@ -8,9 +8,12 @@ import com.openbank.interest.application.port.out.ProductIrDecisionRefusedExcept
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.shadow.ShadowLegacyAccrual
 import com.openbank.interest.domain.shadow.ShadowLegacyCapitalization
+import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.product.ir.CapitalisationRounding
 import com.openbank.libs.product.ir.ProductEvaluationException
 import com.openbank.libs.product.ir.ProductRevisionIr
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.UUID
 
@@ -23,7 +26,9 @@ import java.util.UUID
  * Pure: no I/O, no clock. Whatever the comparator cannot map (a loyalty bonus, a multi-band tier, a
  * missing accrue rule, a missing capitalise
  * rule when anything accrued, a conditional capitalise rule, a currency mismatch) or the interpreter refuses throws
- * [ProductIrDecisionRefusedException]; nothing here returns a legacy amount.
+ * [ProductIrDecisionRefusedException]; nothing here returns a legacy amount. So does a capitalisation the IR
+ * answers with zero although the accrued total rounds to money (#21147): claiming those accruals would
+ * settle them for nothing.
  */
 class InterestIrDecider(private val comparator: InterestShadowComparator) {
 
@@ -53,22 +58,39 @@ class InterestIrDecider(private val comparator: InterestShadowComparator) {
         currency: String,
         periodTo: LocalDate,
         totalAccrued: BigDecimal,
-    ): BigDecimal = decide {
-        comparator.compare(
-            revision,
-            ShadowLegacyCapitalization(
-                sourceId = NO_SOURCE,
-                accountId = accountId,
-                productId = productId,
-                currency = currency,
-                productRevisionId = revisionId,
-                pinnedContentHash = null,
-                periodTo = periodTo,
-                totalAccrued = totalAccrued,
-                grossAmount = BigDecimal.ZERO,
-                taxAmount = BigDecimal.ZERO,
-            ),
-        )
+    ): BigDecimal {
+        val gross = decide {
+            comparator.compare(
+                revision,
+                ShadowLegacyCapitalization(
+                    sourceId = NO_SOURCE,
+                    accountId = accountId,
+                    productId = productId,
+                    currency = currency,
+                    productRevisionId = revisionId,
+                    pinnedContentHash = null,
+                    periodTo = periodTo,
+                    totalAccrued = totalAccrued,
+                    grossAmount = BigDecimal.ZERO,
+                    taxAmount = BigDecimal.ZERO,
+                ),
+            )
+        }
+        if (gross.signum() == 0 && roundsToMoney(revision, currency, totalAccrued)) {
+            throw ProductIrDecisionRefusedException("$RULE_UNMAPPED:$ZERO_CAPITALISATION", deterministic = true)
+        }
+        return gross
+    }
+
+    /** Whether [total] is at least one minor unit under the revision's own capitalisation rounding, of either sign. */
+    private fun roundsToMoney(revision: ProductRevisionIr, currency: String, total: BigDecimal): Boolean {
+        val terms = revision.interest ?: return total.signum() != 0
+        val ccy = CurrencyCode.of(currency.uppercase())
+        val rounded = when (terms.capitalisationRounding) {
+            CapitalisationRounding.DOWN -> total.setScale(ccy.defaultFractionDigits, RoundingMode.DOWN)
+            CapitalisationRounding.HALF_UP -> terms.postingRounding.round(total, ccy)
+        }
+        return rounded.signum() != 0
     }
 
     private fun decide(compare: () -> List<InterestShadowResult>): BigDecimal {
@@ -90,6 +112,7 @@ class InterestIrDecider(private val comparator: InterestShadowComparator) {
 
     companion object {
         const val RULE_UNMAPPED = "PRODUCT_IR_RULE_UNMAPPED"
+        const val ZERO_CAPITALISATION = "zero-capitalisation"
         const val EVALUATION_FAILED = "PRODUCT_IR_IR_EVALUATION_FAILED"
 
         /** The decision is made before any row exists; the comparator never reads the source id. */

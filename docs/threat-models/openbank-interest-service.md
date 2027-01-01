@@ -547,3 +547,14 @@ rule label `_no-capitalise-rule`, which no product can use as a rule id, so they
 evidence about a real rule. A capitalise rule with a `when` condition is now unmapped and not eligible
 for `ir`: a false condition would have posted nothing while the accruals were claimed as capitalised. No new
 input, role, network call or stored data.
+
+## 2027-01-01 — IR shapes that would under-pay without a refusal (ADR-0352, #21147)
+
+**Tampering / silent under-payment.** Two signed shapes would have let `decision-mode: ir` pay too
+little: an accrue rule whose condition reads something interest does not supply (it evaluates to false
+and accrues nothing), and an IR v2 `MATURE` rule that uses up the accrued amount before the capitalise
+rule on the same trigger. A conditional accrue rule is now unmapped. A capitalisation that the IR
+answers with zero, although the accrued total rounds to at least one minor unit under the revision's own
+rounding, is refused before the claim. Both make the revision not eligible in the preflight. Two new
+gauges carry only a time and a count: when a preload last settled every pinned revision (0 until then)
+and how many are not eligible. No new input, role, network call or stored data.

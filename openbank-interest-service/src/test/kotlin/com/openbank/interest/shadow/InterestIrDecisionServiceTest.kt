@@ -26,6 +26,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -248,6 +249,57 @@ class InterestIrDecisionServiceTest {
                     assertThat(it.deterministic).isTrue()
                 }
         }
+
+    private fun gauge(name: String) = meters.get(name).gauge().value()
+
+    @Test
+    fun `a conditional accrue rule makes the revision not eligible instead of accruing nothing`(): Unit = runBlocking {
+        val svc = service(pinned()) { signed(it, ShadowFixtures.withConditionalAccrue()) }
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
+        val before = Instant.now().epochSecond
+        assertThat(svc.preload(request.accrualDate)).isZero()
+        assertThat(svc.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:conditional-accrue")
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT))
+            .isBetween(before.toDouble(), Instant.now().epochSecond.toDouble())
+        assertThatThrownBy { accrual(svc) }.hasMessageContaining("conditional-accrue")
+    }
+
+    @Test
+    fun `an IR that answers zero for an accrued total is refused, and only below one minor unit is zero its answer`():
+        Unit =
+        runBlocking {
+            val drained = service(pinned()) { signed(it, ShadowFixtures.withMatureBeforeCapitalise()) }
+            assertThat(drained.preload(request.accrualDate)).isZero()
+            assertThat(drained.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:zero-capitalisation")
+
+            val decider = InterestIrDecider(comparator)
+            fun decide(ir: String, total: String) = decider.capitalisation(
+                ShadowFixtures.parse(ir),
+                revisionId.toString(),
+                account,
+                "savings",
+                "CZK",
+                LocalDate.of(2028, 2, 29),
+                BigDecimal(total),
+            )
+            // HALF_UP: 0.004999 is no money, 0.005 is one haler. A negative total is never settled as zero either.
+            assertThat(decide(ShadowFixtures.SAVINGS_CZK, "0.004999")).isEqualByComparingTo("0")
+            assertThat(decide(ShadowFixtures.SAVINGS_CZK, "0.005000")).isEqualByComparingTo("0.01")
+            assertThatThrownBy { decide(ShadowFixtures.SAVINGS_CZK, "-1.000000") }
+                .hasMessageContaining("zero-capitalisation")
+            // DOWN (IR v2): 0.009999 is no money under the revision's own rounding.
+            val down = ShadowFixtures.SAVINGS_CZK.replace("\"irVersion\":1", "\"irVersion\":2")
+                .replace("\"dayCount\"", "\"capitalisationRounding\":\"DOWN\",\"dayCount\"")
+            assertThat(decide(down, "0.009999")).isEqualByComparingTo("0")
+        }
+
+    @Test
+    fun `a preload in which a revision failed with an error is not reported as completed`(): Unit = runBlocking {
+        val svc = service(pinned()) { error("catalog exploded") }
+        svc.preload(request.accrualDate)
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
+    }
 
     @Test
     fun `a set holding any operator-override accrual is not the revision's to capitalise and stays legacy`(): Unit =

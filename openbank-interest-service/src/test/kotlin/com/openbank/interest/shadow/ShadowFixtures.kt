@@ -47,6 +47,28 @@ object ShadowFixtures {
             acc.replace(literal, "")
         }
 
+    /** The reference IR whose accrue rule applies only to one customer segment, which interest never supplies. */
+    fun withConditionalAccrue(): String = SAVINGS_CZK.replace(
+        "\"trigger\":\"ACCRUAL\"}",
+        "\"trigger\":\"ACCRUAL\",\"when\":{\"attribute\":\"SEGMENT\",\"operator\":\"EQ\"," +
+            "\"textValue\":\"PREMIUM\",\"type\":\"comparison\"}}",
+    ).also { require(it != SAVINGS_CZK) { "reference accrue rule literal moved" } }
+
+    /** An IR v2 revision whose MATURE rule uses up the accrued interest before the capitalise rule on the same tag. */
+    fun withMatureBeforeCapitalise(): String = SAVINGS_CZK
+        .replace("\"irVersion\":1", "\"irVersion\":2")
+        .replace(
+            "{\"action\":{\"type\":\"CAPITALISE_INTEREST\"}",
+            "{\"action\":{\"type\":\"MATURE\"},\"ruleId\":\"scheduled.mature\",\"trigger\":\"CAPITALISATION\"}," +
+                "{\"action\":{\"type\":\"CAPITALISE_INTEREST\"}",
+        )
+        .replace(
+            "\"productCode\":\"SAVINGS-CZK\"}",
+            "\"productCode\":\"SAVINGS-CZK\",\"termDeposit\":{\"maturityAction\":\"CAPITALISE\"," +
+                "\"ruleId\":\"term.main\",\"termMonths\":12}}",
+        )
+        .also { require("MATURE" in it && "termDeposit" in it && "\"irVersion\":2" in it) { "reference moved" } }
+
     /** The reference IR whose capitalise rule applies only from [threshold] CZK of balance. */
     fun withConditionalCapitalise(threshold: String): String = SAVINGS_CZK.replace(
         "\"trigger\":\"CAPITALISATION\"}",
