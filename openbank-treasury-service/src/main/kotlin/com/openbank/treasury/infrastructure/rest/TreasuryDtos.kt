@@ -242,11 +242,13 @@ data class DealResponse(
     val lastChangedAt: Instant,
     val lastChangedBy: String,
     val counterpartyName: String? = null,
+    val reviewRevision: String? = null,
 ) {
     companion object {
         @Suppress("LongMethod") // a flat field-by-field mapping of the response contract
         fun from(d: Deal, journals: List<LedgerJournalRef> = emptyList()) = DealResponse(
             dealId = d.id,
+            reviewRevision = d.rowVersion?.toString(),
             product = d.product,
             counterpartyId = d.counterpartyId,
             currency = d.currency,

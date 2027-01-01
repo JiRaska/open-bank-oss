@@ -15,3 +15,20 @@ Před zaúčtováním umístění nebo odchozí platby služba porovná aktuáln
 ## Externí a sandboxové hranice
 
 Import a párování nostro výpisů porovnává očekávané vypořádání se skutečnými položkami a ukazuje rozdíly k prověření. Sandboxové protistrany a kotace jsou simulace; úspěšné simulované potvrzení není důkazem spojení s živým trhem. Přehledy minimálních rezerv a časové rozlišení používají datovaná zdrojová fakta; chybějící fakta nesmějí splynout s výchozí sazbou.
+
+### Nezávislé schválení a zamítnutí
+
+O obou výsledcích rozhoduje pracovník s oprávněním schvalovat obchody.
+Nesmí obchod vytvořit, upravit jeho podmínky ani jej předložit ke schválení.
+Kontroluje protistranu, data, sazbu, peněžní toky, expozici a případnou
+výjimku z limitu. Schválením obchod zaúčtuje, při zamítnutí jej vrátí
+s odůvodněním do návrhu. Potvrzení a vypořádání mají vlastní postup.
+
+Od API 1.29.0 vrací detail obchodu revizi řádku jako desetinný řetězec
+`Deal.reviewRevision`. Schválení i zamítnutí přijímají tutéž hodnotu
+v parametru `reviewRevision`. Verze podmínek sama nezachytí zamítnutí
+a nové předložení stejných podmínek. Služba ověřuje revizi před rozhodnutím
+a znovu pod zámkem při zápisu. Při změně vrátí 409 `DEAL_CHANGED`
+bez nového zaúčtování. Před dalším rozhodnutím znovu načtěte obchod.
+Při ověřování ztracené odpovědi zachovejte původní klíč idempotence.
+Operátorský nástroj vyžaduje revizi i nezávislé potvrzení každého rozhodnutí.

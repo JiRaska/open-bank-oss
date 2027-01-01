@@ -1161,3 +1161,13 @@ additive event contains no proposal, party, amount, IBAN or reference inside its
 Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
 the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
 an approved proposal's history.
+
+### Independent staff review (#20857)
+
+Staff lifecycle review is independent of an agent's client-action scope.
+The capability read must report both mutation and reviewed-decision support.
+The service locks the lifecycle, binds the pending request and revision and
+requires a checker distinct from the original proposer. The client cannot
+provide staff identities. Stale or already decided rows cannot be replayed.
+Keep the lifecycle mutation switch off until native rollout. Exercise both
+capability states and stale review with DelegationLifecycleApprovalServiceTest.

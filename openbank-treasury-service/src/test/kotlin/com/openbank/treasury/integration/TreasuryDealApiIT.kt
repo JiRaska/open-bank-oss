@@ -115,6 +115,8 @@ class TreasuryDealApiIT {
     @Order(2)
     @TestSecurity(user = "dana.dealer", roles = ["ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER"])
     fun `2 - four-eyes - the creator cannot approve their own deal, even holding the approver role`() {
+        action(selfId, "reject", """{"reason":"review independently"}""").then().statusCode(422)
+            .body("error", equalTo("FOUR_EYES_VIOLATION"))
         action(selfId, "approve").then().statusCode(422).body("error", equalTo("FOUR_EYES_VIOLATION"))
         assertThat(state(selfId)).isEqualTo("PENDING_APPROVAL")
     }
@@ -280,7 +282,20 @@ class TreasuryDealApiIT {
     fun `12 - an ordinary approver cannot override, but books the overridden breach`() {
         action(dealId, "override-limit", """{"reason":"x"}""").then().statusCode(403)
         // The override is read back from the database here, so this also proves V4 and the mapping.
-        action(breachId, "approve").then().statusCode(200)
+        val revision = given().`when`().get("/api/v1/treasury/deals/$breachId")
+            .then().statusCode(200).extract().path<String>("reviewRevision")
+        fun decide(verb: String, reviewed: String) = given()
+            .contentType("application/json")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .queryParam("reviewRevision", reviewed)
+            .apply { if (verb == "reject") body("""{"reason":"stale snapshot"}""") }
+            .`when`().post("/api/v1/treasury/deals/$breachId/$verb")
+        listOf("approve", "reject").forEach { verb ->
+            decide(verb, "-1").then().statusCode(400)
+            decide(verb, (revision.toLong() + 1).toString()).then().statusCode(409)
+                .body("error", equalTo("DEAL_CHANGED"))
+        }
+        decide("approve", revision).then().statusCode(200)
             .body("state", equalTo("BOOKED"))
             .body("limitOverride.by", equalTo("sara.senior"))
         // booking moves the deal off PENDING_APPROVAL: the override is no longer "active", but the

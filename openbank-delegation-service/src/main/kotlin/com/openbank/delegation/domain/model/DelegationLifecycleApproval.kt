@@ -52,6 +52,8 @@ data class DelegationLifecycleApproval(
     val proposedAt: Instant,
     /** Grant revision observed by the maker; legacy NULL evidence is intentionally non-executable. */
     val expectedLifecycleRevision: Long? = null,
+    val makerPerson: String? = null,
+    val checkerPerson: String? = null,
     val state: ProposalState = ProposalState.PROPOSED,
     val decidedBy: String? = null,
     val decidedAt: Instant? = null,

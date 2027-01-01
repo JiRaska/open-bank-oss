@@ -10,9 +10,13 @@ import com.openbank.delegation.application.port.`in`.DelegationLifecycleApproval
 import com.openbank.delegation.application.port.`in`.ProposeDelegationLifecycleCommand
 import com.openbank.delegation.infrastructure.rest.dto.DecideDelegationLifecycleRequest
 import com.openbank.delegation.infrastructure.rest.dto.DelegationLifecycleApprovalResponse
+import com.openbank.delegation.infrastructure.rest.dto.DelegationLifecycleCapabilities
 import com.openbank.delegation.infrastructure.rest.dto.ProposeDelegationLifecycleRequest
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.governance.ProposalState
+import com.openbank.libs.governance.StaffIdentity
+import com.openbank.libs.security.StaffIdentities
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -30,15 +34,14 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.util.UUID
 
 /**
- * Operator read model plus a dark-launched mutation edge.
- *
- * The admin portal intentionally exposes GET only. POST handlers additionally require the
- * default-false feature gate, a human principal and OPA; without all three they cannot mutate.
+ * Operator evidence and reviewed lifecycle decisions. Staff accounts and natural persons
+ * come exclusively from the verified token on both writes.
  */
 @Tag(name = "Delegation lifecycle approvals")
 @Path("/api/v1/delegations/approvals")
@@ -48,15 +51,20 @@ import java.util.UUID
 class DelegationLifecycleApprovalResource(
     private val commands: DelegationLifecycleApprovalUseCase,
     private val queries: DelegationLifecycleApprovalQuery,
+    @param:ConfigProperty(name = "openbank.delegation.lifecycle-approvals.mutations-enabled")
+    private val mutationsEnabled: Boolean,
 ) {
     @Inject
     lateinit var identity: SecurityIdentity
 
-    @ConfigProperty(
-        name = "openbank.delegation.lifecycle-approvals.mutations-enabled",
-        defaultValue = "false",
-    )
-    lateinit var mutationsEnabled: java.lang.Boolean
+    @GET
+    @Path("/capabilities")
+    @Authorize(action = "delegation.approval.read")
+    @Operation(summary = "Read the lifecycle feature gate for a human operator")
+    fun capabilities(): DelegationLifecycleCapabilities {
+        requireHumanOperator()
+        return DelegationLifecycleCapabilities(mutationsEnabled = mutationsEnabled, reviewedDecision = true)
+    }
 
     @GET
     @Authorize(action = "delegation.approval.read")
@@ -80,13 +88,12 @@ class DelegationLifecycleApprovalResource(
 
     @POST
     @Authorize(action = "delegation.approval.propose", resource = "#request.delegationId")
-    @Operation(summary = "Propose a bank-side lifecycle action (default-off)")
+    @Operation(summary = "Propose a bank-side lifecycle action")
     suspend fun propose(
         request: ProposeDelegationLifecycleRequest?,
         @HeaderParam("X-Request-ID") requestId: String?,
     ): Response {
-        requireMutationsEnabled()
-        val actor = requireHumanOperator()
+        val actor = requireMutationActor()
         requireNotNull(request) { "request body is required" }
         val key = requestId?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("X-Request-ID header is required")
@@ -95,7 +102,8 @@ class DelegationLifecycleApprovalResource(
                 delegationId = request.delegationId,
                 operation = request.operation,
                 reason = request.reason,
-                proposedBy = actor,
+                proposedBy = actor.account,
+                makerPerson = checkNotNull(actor.person),
                 requestKey = key,
             ),
         )
@@ -107,32 +115,39 @@ class DelegationLifecycleApprovalResource(
     @POST
     @Path("/{approvalId}/decision")
     @Authorize(action = "delegation.approval.decide", resource = "#approvalId")
-    @Operation(summary = "Decide and atomically execute a lifecycle proposal (default-off)")
+    @Operation(summary = "Decide and atomically execute a lifecycle proposal")
     suspend fun decide(
         @PathParam("approvalId") approvalId: UUID,
         request: DecideDelegationLifecycleRequest?,
     ): DelegationLifecycleApprovalResponse {
-        requireMutationsEnabled()
-        val actor = requireHumanOperator()
+        val actor = requireMutationActor()
         requireNotNull(request) { "request body is required" }
         return DelegationLifecycleApprovalResponse.from(
             commands.decide(
                 DecideDelegationLifecycleCommand(
                     approvalId = approvalId,
-                    approve = request.approve,
-                    decidedBy = actor,
+                    approve = requireNotNull(request.approve) { "decision is required" },
+                    decidedBy = actor.account,
+                    checkerPerson = checkNotNull(actor.person),
+                    reviewed = request.reviewed,
                     reason = request.reason,
                 ),
             ),
         )
     }
 
-    private fun requireMutationsEnabled() {
-        if (mutationsEnabled != true) {
-            // 404 makes the dark endpoint undiscoverable and cannot be mistaken for a retryable
-            // operational failure. The read side remains available independently.
+    private fun requireMutationActor(): StaffIdentity {
+        if (!mutationsEnabled) {
             throw NotFoundException("delegation lifecycle approval mutations are not enabled")
         }
+        val actor = StaffIdentities.from(identity.principal as? JsonWebToken)
+        val knownAccount = actor.account.lowercase() !in setOf("anonymous", "unknown")
+        val verified = knownAccount && actor.strongAuth && actor.person != null
+        if (!ServiceAccountIdentity.isHumanStaff(identity) || !verified) {
+            throw ForbiddenException("verified staff person and strong authentication required")
+        }
+        requireHumanOperator()
+        return actor
     }
 
     private fun requireHumanOperator(): String {
