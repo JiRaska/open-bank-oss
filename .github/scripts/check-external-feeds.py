@@ -288,6 +288,8 @@ FEEDS = [
 # Each needs a reason. This list is the thing a human has to justify, not the coverage.
 NOT_PROBED = [
     ("https://resilience-evidence.invalid", "reserved inert default for a disabled internal client; no external feed exists"),
+    ("https://sepa-payment.invalid", "reserved inert default of an internal client until the deployment sets its address; no external feed exists"),
+    ("https://sepa-instant.invalid", "reserved inert default of an internal client until the deployment sets its address; no external feed exists"),
     ("https://dora.dev/guides/dora-metrics/", "human-facing methodology reference in Grafana dashboards; no application fetches it"),
     ("https://api.github.com", "authenticated API, not a data feed; failure is loud at call time"),
     ("https://api.osv.dev", "OSV base URL; vuln-intel-watcher reads it only through the fetch broker per CVE id (ADR-0408 D4), and an unreadable record is reported UNVERIFIED in-run"),
