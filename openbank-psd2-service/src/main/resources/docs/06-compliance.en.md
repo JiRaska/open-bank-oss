@@ -9,7 +9,7 @@
 | **PSD2** (Dir. (EU) 2015/2366) + RTS on SCA/CSC | This **is** the PSD2 surface — AIS, PIS, consent lifecycle for TPPs | `/open-banking/v2` AIS/PIS/consents; eIDAS QWAC TPP auth; AISP/PISP role check via tpp-registry; consent-gated reads/initiations |
 | **ČOBS** (Czech Open Banking Standard) | Local Open Banking flavour | `DOMESTIC_CZ` + `SIPO` products; variable/specific/constant symbols; standing-orders / direct-debits consent extensions; TPP webhook events |
 | **eIDAS** (Reg. (EU) 910/2014) | TPP identification via QWAC certificates | `EidasMtlsFilter` takes the identity from the client certificate the TLS listener verified |
-| **GDPR** | IBANs and PSU data transit the channel | PII masked in logs (`****<last4>` for IBANs); no PII stored at rest; rights served by owning services |
+| **GDPR** | IBANs and PSU data transit the channel; third-party payment orders are stored | PII masked in logs (`****<last4>` for IBANs); names and IBANs at rest only in `payment_initiation`, kept 5 years, see [GDPR mapping](#gdpr-mapping); rights to account and consent data served by owning services |
 | **AMLD** | Payment initiation feeds AML/sanctions screening downstream | screening runs in the executor/clearing path, not here; events emitted for audit |
 | **DORA** (Reg. (EU) 2022/2554) | Operational resilience of a critical access channel | circuit breakers / retries / fallbacks, health probes, metrics, audit events, SLO, runbooks |
 | **NIS2** | Network & info security | mTLS in-cluster, strict security response headers, restricted CORS, audit log |
@@ -51,7 +51,13 @@ For the PSD2 access channel OpenBank is the **controller** of the underlying dat
 | Rectification (Art. 16) | owning services |
 | Erasure (Art. 17) | owning services; AMLD overrides where applicable |
 | Restriction (Art. 18) | consent revocation (`DELETE /open-banking/v2/consents/{id}`) stops TPP access |
-| Portability (Art. 20) | N/A here (no stored data) |
+| Portability (Art. 20) | owning services; payment orders: see below |
+
+### Stored payment orders
+
+`payment_initiation` keeps the payer's name, party id and account, the payee's name and IBAN, the amount and the message of each third-party payment for 5 years, as evidence of what the PSU approved. Two things are missing: orders are not deleted automatically after that time, and this service has no interface for data-subject requests about them.
+
+**Automated deletion after the retention period is a precondition for switching payment initiation on** (`OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, off by default). While the switch is off, no new order is stored.
 
 ### Data flows
 

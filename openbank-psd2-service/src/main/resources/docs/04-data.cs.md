@@ -70,4 +70,4 @@ Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční ou
 
 ## Poznámka ke GDPR
 
-Žádosti subjektů údajů k účtům a souhlasům obsluhují **vlastnící** služby (`account-service`, `consent-service`, `party-service`). Příkaz k platbě třetí strany uložený zde se řídí pětiletou retencí; automatické mazání zatím není. Viz [06 — Compliance](./06-compliance.md).
+Žádosti subjektů údajů k účtům a souhlasům obsluhují **vlastnící** služby (`account-service`, `consent-service`, `party-service`). Příkaz k platbě třetí strany uložený zde se řídí pětiletou retencí; automatické mazání zatím není a do jeho zavedení zůstává iniciace plateb vypnutá. Viz [06 — Compliance](./06-compliance.md).

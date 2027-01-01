@@ -70,4 +70,4 @@ Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbo
 
 ## GDPR note
 
-Data-subject requests about accounts and consents are served by the **owning** services (`account-service`, `consent-service`, `party-service`). A third-party payment order kept here follows the 5-year retention; there is no automated purge yet. See [06 — Compliance](./06-compliance.md).
+Data-subject requests about accounts and consents are served by the **owning** services (`account-service`, `consent-service`, `party-service`). A third-party payment order kept here follows the 5-year retention; there is no automated purge yet, and payment initiation stays off until there is one. See [06 — Compliance](./06-compliance.md).
