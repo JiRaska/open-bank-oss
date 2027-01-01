@@ -1497,6 +1497,11 @@ public final class com/openbank/libs/observability/ResilientCallMetrics {
 public final class com/openbank/libs/observability/ResilientCallMetrics$Companion {
 }
 
+public final class com/openbank/libs/observability/SchedulerJournal {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun observe (Ljava/lang/Object;)V
+}
+
 public final class com/openbank/libs/observability/WorkflowLivenessRecorder {
 	public final fun recordRun (ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;)Z
 	public final fun recordRun (Lcom/openbank/libs/observability/WorkflowOutcome;)Z
