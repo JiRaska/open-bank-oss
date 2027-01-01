@@ -207,17 +207,18 @@ class BusinessSigningResource(
         request: String?,
     ): Response {
         val body = requestJson.readApproval(request)
-        if (body.submissionCorrelation != null || body.submissionKeyDigest != null) requireVerifiedEdge()
+        val fromSession = body.creditorFromPaymentSession == true
+        if (body.submissionCorrelation != null || body.submissionKeyDigest != null || fromSession) requireVerifiedEdge()
         val kind = heldKind(body.kind)
         val initiator = requireNotNull(body.initiatorSignature) { "initiatorSignature is required" }
         val payload = requireNotNull(body.payload) { "payload is required" }
-        require(payload["railRequest"] is Map<*, *>) { "payload.railRequest must be an object" }
         val sdd = kind == ApprovalKind.SDD_MANDATE
         val amount = if (sdd && payload["amount"] == null) {
             null
         } else {
             paymentAmount(payload, modeBound = body.submissionKeyDigest != null)
         }
+        HeldRailRequest.requireMatches(kind, payload, amount)
         val extras = if (sdd) {
             mapOf(
                 "creditorIdentifier" to
@@ -255,6 +256,7 @@ class BusinessSigningResource(
                 summaryExtras = extras,
                 submissionCorrelation = body.submissionCorrelation,
                 submissionKey = body.submissionKeyDigest?.let { DomesticSubmissionKey(it, debitAccountId(payload)) },
+                creditorFromPaymentSession = fromSession,
             ),
         )
         return Response.status(Response.Status.CREATED).entity(ApprovalRequestResponse.from(request, codec)).build()
@@ -281,17 +283,9 @@ class BusinessSigningResource(
         val body = requestJson.readClaim(request)
         val payload = requireNotNull(body.payload) { "payload is required" }
         require(payload["rail"] == "DOMESTIC") { "payload.rail must be DOMESTIC" }
-        val railRequest = requireNotNull(payload["railRequest"] as? Map<*, *>) {
-            "payload.railRequest must be an object"
-        }
         val debtor = debitAccountId(payload)
         val amount = paymentAmount(payload, modeBound = true)
-        require(railRequest["debtorAccountId"] == debtor.toString()) { "rail request debit account must match payload" }
-        require(railRequest["amount"]?.toString()?.toBigDecimalOrNull()?.compareTo(amount.amount) == 0) {
-            "rail request amount must match payload"
-        }
-        val railCurrency = (railRequest["currency"] as? String)?.trim()?.uppercase()
-        require(railCurrency == amount.currency) { "rail request currency must match payload" }
+        HeldRailRequest.requireMatches(ApprovalKind.PAYMENT, payload, amount)
         val scope = ApprovalSubmissionScope(
             entityId,
             requireNotNull(body.initiatorPartyId) { "initiatorPartyId is required" },

@@ -189,6 +189,7 @@ data class CreatePaymentApprovalRequest(
     val expiresInSeconds: Long? = null,
     val submissionCorrelation: String? = null,
     val submissionKeyDigest: String? = null,
+    val creditorFromPaymentSession: Boolean? = null,
 )
 
 data class DomesticSubmissionClaimBody(
