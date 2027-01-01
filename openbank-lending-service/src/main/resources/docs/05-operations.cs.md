@@ -364,3 +364,43 @@ běh, a neúspěšná prodloužení záboru.
 
 Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
 alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.
+
+## Nezávislá kontrola čekající žádosti
+
+**Rozsah kontroly.** `lending.disburse`, `lending.collateralRegister`.
+
+Rozlište čerpání úvěru od zápisu zajištění. Porovnejte úvěr a přesnou operaci s předloženými podmínkami.
+
+Na adrese `/api/v1/lending/approvals/{id}/review` použijte UUID žádosti z této služby.
+Schvalovatel potřebuje jednu z rolí `ROLE_LENDING_OFFICER`, `ROLE_ADMIN`, interaktivní přihlášení
+zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
+lišit účet i fyzická osoba. Služba pro GET ověřuje `lending.approval.read`
+a pro PATCH `lending.approval.decide`. Samotná role k vyřízení nestačí.
+
+1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
+   a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
+   skrytých údajích kontrolu zastavte.
+2. V administraci připraví hlas nástroj `admin.approvals.lendingDisposition`. Relace musí
+   zahrnovat roli operátora nebo správce, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` i příslušnou roli služby. Schvalovatel v konzoli po dodatečném ověření
+   zkontroluje podklady, znovu zadá UUID žádosti a jednou potvrdí svou volbu
+   (ADR-0224 D7).
+3. PATCH předá výslovný hlas `approve` a přesné hodnoty `requestFingerprint`,
+   `action` a `createdAt` z GET. Služba znovu ověří obě identity a uloží
+   jedno konečné rozhodnutí. Po `APPROVED` může pouze původní zadavatel
+   zopakovat totožný příkaz s `X-Approval-Id` při zachování pravidel pro
+   podpis, případné silné ověření klienta a idempotenci. Stav `REJECTED` tento návrh uzavírá.
+
+Při 401/403 ověřte přihlášení, oprávnění a nezávislost schvalovatele.
+Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nejdřív
+ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
+ani otisk požadavku neukládejte do logů.
+
+**Provozní ověření.** Při `AUTHZ_FOUR_EYES_NATIVE=true` (výchozí nastavení knihovny)
+vyžadují uvedené příkazy obsluhy kladné rozhodnutí autorizační politiky, silné přihlášení
+a dvě různé fyzické osoby. Odpověď `202` obsahuje `status: PENDING_APPROVAL` a `approvalId`.
+Po nezávislém schválení zopakuje původní zadavatel nezměněný požadavek s hlavičkou
+`X-Approval-Id: <approvalId>`. Používá-li příkaz klíč idempotence, zachovejte stejný klíč.
+Před dalším pokusem ověřte konečný stav. Přepínač `AUTHZ_FOUR_EYES_ENFORCE` řídí ostatní
+akce. Po nasazení ověřte úložiště, frontu, zamítnutí vlastního hlasu, nezávislý hlas
+a ochranu před dvojím provedením.
