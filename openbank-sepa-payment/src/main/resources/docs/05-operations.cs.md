@@ -185,6 +185,8 @@ Aktivity platby běží na vláknech Temporalu a s databází pracují na Vert.x
 
 Aktivita před voláním schématu uloží `scheme_dispatched_at`. Pokus, který tuto značku najde, platbu znovu neodešle. Identifikátor odeslané zprávy je celé UUID platby v hexadecimálním zápisu, nezávislé na klientském end-to-end ID. Konečná odpověď musí být platný pacs.002 s právě jednou transakcí, odpovídajícím `OrgnlGrpInf/OrgnlMsgId`, názvem původní zprávy pacs.008 a `OrgnlEndToEndId`. Brána schématu musí tyto původní reference podporovat před povolením odesílání SEPA. Po přijetí platby schématem se hodiny bookingu a datum valuty řídí stejným uloženým okamžikem odeslání při prvním zápisu i při obnově.
 
+Brána pomocí `Pacs002Reader.validateAndRead` ověří v jednom průchodu SAX celou odpověď i typ původní zprávy. Pokud odpověď nevyhoví XSD, platba čeká na ověření výsledku i při shodě identifikátorů a stavu `ACSC`. Platbu znovu neodesílejte.
+
 | Co se stalo | Výsledek |
 |---|---|
 | Spojení se nenavázalo, chybí token služby nebo je otevřený circuit breaker | Nic neodešlo. Značka se smaže, platba zůstane ve stavu `VALIDATED` a lze ji odeslat později. |

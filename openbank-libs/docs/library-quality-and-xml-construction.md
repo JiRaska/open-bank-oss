@@ -87,6 +87,19 @@ The existing `Iso20022Bench.buildPacs008` workload measures the allocation effec
 using the same JVM, heap, collector, workload and multiple forks. Allocation budgets are not raised
 to hide regressions; throughput and timing observations need comparable hardware and load.
 
+## Validating and reading ISO 20022 input
+
+Use `reader.validateAndRead(xml)` when the entire message must match the bundled XSD before
+the application can use the result. The pacs.002, pacs.004, pacs.008, pacs.009 and semt.002
+readers feed SAX events through a schema-specific `ValidatorHandler` into the same field index
+as `read`. A malformed tail invalidates the entire message. The index and text buffer grow with
+the document. There is no DOM or second parse.
+
+Reuse reader instances across messages. Concurrent calls own separate pipelines. The combined
+operation fails fast with the reader's parse exception. Use `Iso20022Validator.validate` for
+a list of schema violations and `read` when the caller only needs extraction and reader checks.
+In particular, `Semt002Reader.read` continues to accept compatible statement revisions.
+
 ## Canonical JSON allocation and compatibility
 
 `CanonicalJson` sorts a copied array of object entry references instead of allocating a
