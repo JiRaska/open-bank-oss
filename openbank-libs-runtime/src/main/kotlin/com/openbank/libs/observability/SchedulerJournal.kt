@@ -4,6 +4,7 @@
 
 package com.openbank.libs.observability
 
+import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.scheduler.FailedExecution
 import io.quarkus.scheduler.ScheduledExecution
 import io.quarkus.scheduler.SkippedExecution
@@ -39,7 +40,7 @@ class SchedulerJournal(
 }
 
 internal object SchedulerRecord {
-    private val instance = UUID.randomUUID()
+    private val instance = Ids.randomId()
     private val method = Regex("""(?:^|\.)(\w+)[#.]([\w]+)(?:\(|$)""")
     private val safe = Regex("[a-z0-9-]+")
 
