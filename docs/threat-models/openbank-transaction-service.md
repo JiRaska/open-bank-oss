@@ -991,6 +991,6 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 
 ## 2026-12-31 — An idempotent replay is matched to its request
 
-- **Tampering:** a stored transaction is returned only when type, accounts, amount, currency, initiating party and settlement leg repeat the first request, and a reversal key only for the reversal of the same original. Anything else is `409` or `422` and moves no money.
+- **Tampering:** a stored transaction is returned only when type, accounts, amount, currency, initiating party and settlement leg repeat the first request (the fixed side is compared on a cross-currency move), and a reversal key only for the reversal of the same original. Anything else is `409` or `422` and moves no money.
 - **Residual:** keys share one namespace across callers. A key already taken makes the later request fail rather than succeed.
 - **Rollback:** redeploy the previous image. No migration.

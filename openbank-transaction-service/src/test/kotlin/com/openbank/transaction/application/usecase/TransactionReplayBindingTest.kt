@@ -111,6 +111,17 @@ class TransactionReplayBindingTest {
     }
 
     @Test
+    fun `with a fixed settlement amount a repriced retry is still the same request`(): Unit = runBlocking {
+        val command = initiateCommand().copy(settlementCurrencyCode = "EUR", settlementAmount = BigDecimal("50.00"))
+        val existing = replayOf(command).copy(baseAmount = Money.of(BigDecimal("50.00"), "EUR"))
+        coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns existing
+
+        val replayed = service.initiateTransaction(command.copy(amount = BigDecimal("1249.10")))
+
+        assertThat(replayed).isEqualTo(existing)
+    }
+
+    @Test
     fun `a reversal key holding anything but that reversal is a conflict`(): Unit = runBlocking {
         val originalId = UUID.randomUUID()
         val command = ReverseTransactionCommand(originalId, "rev-idem-held", "duplicate")

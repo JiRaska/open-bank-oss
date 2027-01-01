@@ -117,7 +117,7 @@ paths:
             FAILED or REVERSED; a successful HTTP response does not imply COMPLETED.
             Replays within the original transaction's synthetic origin classification do not
             start another payment workflow. A replay must repeat the type, accounts, amount,
-            currency, initiating party, settlement currency and any fixed settlement amount of the first request.
+            currency, initiating party and settlement currency of the first request. When a cross-currency request fixes the settlement amount, that amount must repeat and `amount` is not compared.
           content:
             application/json:
               schema:

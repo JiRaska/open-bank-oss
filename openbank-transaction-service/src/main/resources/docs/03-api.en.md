@@ -138,7 +138,7 @@ Incoming external credits are not taken in by this service today. A future intak
 ## Idempotency
 
 - The caller supplies `idempotencyKey` in the initiate request. A replay returns the **existing** transaction (`findByIdempotencyKey`) — no duplicate booking.
-- A replay must repeat the type, accounts, amount, currency, initiating party, settlement currency and any fixed settlement amount. A key already bound to a different request answers `409` (`IDEMPOTENCY_KEY_REUSED`).
+- A replay must repeat the type, accounts, amount, currency, initiating party and settlement currency. When a cross-currency request fixes the settlement amount, that amount is compared instead of the payment amount. A key already bound to a different request answers `409` (`IDEMPOTENCY_KEY_REUSED`).
 - Enforced at the DB by `uq_transactions_idempotency (idempotency_key, booking_date)` and `uq_payment_sagas_idempotency (idempotency_key)`.
 - The downstream ledger post is itself idempotent (key `workflow-{id}-ledger` for an ordinary payment, `payment:{id}` for a branch payment).
 
