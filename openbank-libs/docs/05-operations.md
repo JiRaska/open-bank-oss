@@ -48,3 +48,9 @@ Interní HTTP adaptéry a transport OpenBao omezují příjem celého těla odpo
 Suspendující adaptéry OPA a LLM propagují do blokujícího přenosu také zrušení korutiny volajícího. Zrušení pokračuje k volajícímu a nepřevádí se na výpadek politiky ani náhradní hodnotu. Používá se existující coroutine IO dispatcher, bez samostatného executorového či časovačového poolu. Běžné transportní chyby zachovávají dosavadní chybovou politiku jednotlivých adaptérů.
 
 Raw-socket transport `SafeHttpClient` uplatňuje limit celého volání také při odesílání těla požadavku. Jeden sdílený daemon uzavírá expirované sockety; dokončená i chybová volání své čekající úlohy ihned odstraňují. Při vynuceném ukončení je vypnuto čekání `SO_LINGER`, aby neblokovalo časové limity ostatních volání. Běžné dokončení nastavení socketu nemění.
+
+## Záznamy běhů plánovaných úloh
+
+Po aktualizaci služeb zaznamenává SchedulerJournal starty, úspěchy, chyby a přeskočení úloh Quarkusu. VisibilityJournal načítá z Temporalu běhy pro nakonfigurovanou frontu včetně vazby na rodičovský běh. Při prvním čtení zahrne posledních 24 hodin a běžící workflow. Další čtení má minutovou prodlevu a dvouminutový překryv.
+
+Po nasazení ověřte v Admin UI čas a stav známého běhu proti plánovači. Pokud záznam chybí, prověřte verzi služby, dostupnost Temporal Visibility a příjem záznamů OBRUN1 v Loki. Samotná mezera v datech není důvodem k opakování úlohy.
