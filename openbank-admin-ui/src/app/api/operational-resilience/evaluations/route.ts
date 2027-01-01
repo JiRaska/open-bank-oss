@@ -56,8 +56,12 @@ function upstreamError(status: number) {
 }
 
 export async function GET(request: Request) {
-  const token = (await auth())?.user?.accessToken
+  const session = await auth()
+  const token = session?.user?.accessToken
   if (!token) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if (!hasPermission(session.user.roles ?? [], 'operational-resilience:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
   const scope = parseScope(request)
   const cursor = z.string().uuid().nullable().safeParse(new URL(request.url).searchParams.get('after'))
   if (!scope.success || !cursor.success) return NextResponse.json({ error: 'invalid_request' }, { status: 400 })

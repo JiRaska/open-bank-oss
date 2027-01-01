@@ -381,9 +381,11 @@ openbao:
     - keycloak/synthetic-retail
     - keycloak/tax-reporting-service
     - keycloak/transaction-service
+    - keycloak/mobsf-edge
     - keycloak/treasury
     - langfuse
     - litellm
+    - mobsf
     - notification-service
     - pact-broker
     - pid-service

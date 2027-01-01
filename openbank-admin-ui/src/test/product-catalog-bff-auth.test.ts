@@ -37,6 +37,20 @@ describe('product-catalog BFF bearer relay', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer operator-token')
   })
 
+  it('refuses a demo lifecycle mutation without calling product-catalog', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/product-catalog/[id]/activate/route')
+
+    const response = await POST(new NextRequest('http://localhost/api/product-catalog/a/activate', { method: 'POST' }), {
+      params: Promise.resolve({ id: 'a' }),
+    })
+
+    expect(response.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('refuses a request with no session without calling product-catalog', async () => {
     vi.mocked(auth).mockResolvedValue(null as never)
     const fetchMock = vi.fn()

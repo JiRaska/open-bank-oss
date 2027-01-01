@@ -11,7 +11,9 @@ import com.openbank.party.application.port.out.TaxIdBackfillOutcome
 import com.openbank.party.application.port.out.TaxIdBackfillProgress
 import com.openbank.party.application.port.out.TaxIdBackfillRepository
 import com.openbank.party.application.port.out.TaxIdBackfillRow
+import com.openbank.party.application.port.out.TaxIdFailureReason
 import com.openbank.party.application.port.out.TaxIdMetricsPort
+import com.openbank.party.application.port.out.TaxIdOperation
 import com.openbank.party.application.port.out.TaxIdVault
 import com.openbank.party.domain.model.StoredTaxId
 import com.openbank.party.domain.model.TaxIdStorageMode
@@ -31,9 +33,13 @@ class TaxIdProtectionTest {
 
     private class Metrics : TaxIdMetricsPort {
         var failedSeals = 0
+        val failedRequests = mutableListOf<Pair<TaxIdOperation, TaxIdFailureReason>>()
         val outcomes = mutableListOf<TaxIdBackfillOutcome>()
         override fun sealFailed() {
             failedSeals++
+        }
+        override fun requestFailed(operation: TaxIdOperation, reason: TaxIdFailureReason) {
+            failedRequests += operation to reason
         }
         override fun backfillRow(outcome: TaxIdBackfillOutcome) {
             outcomes += outcome
@@ -80,6 +86,7 @@ class TaxIdProtectionTest {
         val stored = runBlocking { protection.forWrite(party, value) }
         assertThatThrownBy { runBlocking { protection.reveal(UUID.randomUUID(), stored) } }
             .isInstanceOf(Unavailable::class.java)
+        assertThat(metrics.failedRequests).containsExactly(TaxIdOperation.OPEN to TaxIdFailureReason.REJECTED)
     }
 
     @Test
@@ -89,8 +96,19 @@ class TaxIdProtectionTest {
         assertThat(stored).isEqualTo(StoredTaxId(plaintext = value))
         assertThat(metrics.failedSeals).isEqualTo(1)
         val encrypted = TaxIdProtection(down, TaxIdStorageMode.ENCRYPTED, metrics)
+        // The dual write above is counted as a failed seal only: its caller got an answer.
+        assertThat(metrics.failedRequests).isEmpty()
         assertThatThrownBy { runBlocking { encrypted.forWrite(party, value) } }
             .isInstanceOf(Unavailable::class.java)
+        assertThat(metrics.failedRequests).containsExactly(TaxIdOperation.SEAL to TaxIdFailureReason.UNAVAILABLE)
+    }
+
+    @Test
+    fun `a value that opens is not counted as a failure`(): Unit = runBlocking {
+        val protection = TaxIdProtection(vault, TaxIdStorageMode.ENCRYPTED, metrics)
+        assertThat(protection.reveal(party, protection.forWrite(party, value))).isEqualTo(value)
+        assertThat(metrics.failedRequests).isEmpty()
+        assertThat(metrics.failedSeals).isZero()
     }
 
     @Test

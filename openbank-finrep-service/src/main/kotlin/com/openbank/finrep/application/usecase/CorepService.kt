@@ -15,6 +15,7 @@ import com.openbank.finrep.application.port.out.RiskLiquidityPort
 import com.openbank.finrep.application.port.out.TemplateFailureReason
 import com.openbank.finrep.application.port.out.TemplateRender
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
+import com.openbank.finrep.domain.error.FinrepErrorCode
 import com.openbank.finrep.domain.mapper.C0100Mapper
 import com.openbank.finrep.domain.mapper.C0200Mapper
 import com.openbank.finrep.domain.mapper.C7200Mapper
@@ -22,6 +23,7 @@ import com.openbank.finrep.domain.mapper.C7300Mapper
 import com.openbank.finrep.domain.mapper.C7400Mapper
 import com.openbank.finrep.domain.mapper.C7600Mapper
 import com.openbank.finrep.domain.model.CorepTemplate
+import com.openbank.libs.domain.error.UpstreamFailure
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Duration
 import java.time.LocalDate
@@ -54,11 +56,11 @@ class CorepService(
                 trialBalanceLines = it.lines.size
                 C0100Mapper.map(it.lines, query.asOf)
             }
-            C0200Mapper.TEMPLATE_ID -> C0200Mapper.map(capital(query.asOf), query.asOf)
-            C7200Mapper.TEMPLATE_ID -> C7200Mapper.map(liquidity(query.asOf), query.asOf)
-            C7300Mapper.TEMPLATE_ID -> C7300Mapper.map(liquidity(query.asOf), query.asOf)
-            C7400Mapper.TEMPLATE_ID -> C7400Mapper.map(liquidity(query.asOf), query.asOf)
-            C7600Mapper.TEMPLATE_ID -> C7600Mapper.map(liquidity(query.asOf), query.asOf)
+            C0200Mapper.TEMPLATE_ID -> capital(query.asOf).let { tied { C0200Mapper.map(it, query.asOf) } }
+            C7200Mapper.TEMPLATE_ID -> liquidity(query.asOf).let { tied { C7200Mapper.map(it, query.asOf) } }
+            C7300Mapper.TEMPLATE_ID -> liquidity(query.asOf).let { tied { C7300Mapper.map(it, query.asOf) } }
+            C7400Mapper.TEMPLATE_ID -> liquidity(query.asOf).let { tied { C7400Mapper.map(it, query.asOf) } }
+            C7600Mapper.TEMPLATE_ID -> liquidity(query.asOf).let { tied { C7600Mapper.map(it, query.asOf) } }
             else -> {
                 metrics.templateFailed(RegulatoryFramework.COREP, TemplateFailureReason.UNKNOWN_TEMPLATE)
                 throw IllegalArgumentException("Unknown or unimplemented COREP template: ${query.templateId}")
@@ -79,6 +81,23 @@ class CorepService(
             ),
         )
         return template
+    }
+
+    /**
+     * The mappers refuse risk-engine figures that contradict each other or that they do not know. The
+     * caller asked for nothing wrong, so it is the risk engine's answer that cannot be used. [map]
+     * must not suspend: a coroutine cancellation is an [IllegalStateException] too.
+     */
+    private fun tied(map: () -> CorepTemplate): CorepTemplate = try {
+        map()
+    } catch (e: IllegalStateException) {
+        metrics.templateFailed(RegulatoryFramework.COREP, TemplateFailureReason.RISK_ENGINE_UNAVAILABLE)
+        throw UpstreamFailure(
+            clientMessage = FinrepErrorCode.RISK_ENGINE_ANSWER_UNUSABLE.title,
+            errorCode = FinrepErrorCode.RISK_ENGINE_ANSWER_UNUSABLE,
+            internalDetail = e.message,
+            cause = e,
+        )
     }
 
     /** Count-and-rethrow, as for the ledger below: no Pillar 1 report can be produced without it. */

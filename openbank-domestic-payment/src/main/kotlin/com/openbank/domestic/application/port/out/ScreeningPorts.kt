@@ -16,12 +16,15 @@ class ScreeningUnavailableException(cause: Throwable) :
 /**
  * Outbound port to the sanctions service's synchronous screen
  * (`POST /api/v1/sanctions/screen`). The adapter maps the remote `SanctionsCheck` onto the local
- * [ScreeningResult] and throws [ScreeningUnavailableException] if the service is unreachable so the
+ * [ScreenedName] and throws [ScreeningUnavailableException] if the service is unreachable so the
  * use-case can hold the payment rather than release it un-screened.
  */
 interface SanctionsScreeningPort {
-    suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult
+    suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName
 }
+
+/** The [result] of one screened name. With [truncated] true its match list is incomplete. */
+data class ScreenedName(val result: ScreeningResult, val truncated: Boolean? = null)
 
 /** Risk grading of an opened AML case, mirrors aml-service `AmlRiskLevel`. */
 /** Everything the use-case knows at the payment boundary to open an AML case. */

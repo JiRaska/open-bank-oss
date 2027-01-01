@@ -31,10 +31,9 @@ sequenceDiagram
     TS->>KB: openbank.transactions.transaction.completed
     TS-->>PS: 201 Created (transactionId, status=COMPLETED)
 
-    note over TS,DB: On any failure → COMPENSATING path
+    note over TS,DB: On a failed posting the ledger is asked first.<br/>Journal stands → COMPLETED, no answer → ask again, stay PENDING.<br/>No standing journal → COMPENSATING path
     rect rgb(255, 235, 235)
-        TS->>LS: DELETE /journals/{journalId} (reverse GL)
         TS->>BS: DELETE /holds/{holdId} (release hold)
-        TS->>DB: transaction → FAILED / REVERSED<br/>saga → COMPENSATED
+        TS->>DB: transaction → FAILED<br/>saga → COMPENSATED
         TS->>KB: openbank.transactions.transaction.failed
     end

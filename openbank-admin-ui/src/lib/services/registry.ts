@@ -60,6 +60,19 @@ export function k8sNameOf(svc: ServiceEntry): string {
   return svc.k8sName ?? svc.container.replace(/^openbank-/, '')
 }
 
+/** Demo personas may relay only these VIEWER boards; everything else is health-only. */
+const DEMO_RELAY_OPEN = new Set([
+  'account-service', 'party-service', 'card-issuance-service', 'card-processing-service',
+  'transaction-service', 'factoring-service', 'onboarding-service', 'interest-service',
+  'ledger-service', 'clearing-service', 'swift-service', 'sdd-service',
+  'standing-order-service', 'domestic-payment', 'sepa-payment', 'sepa-instant',
+  'product-catalog', 'balance-service', 'vop-service',
+])
+
+export function demoRelayOpen(service: string): boolean {
+  return DEMO_RELAY_OPEN.has(service)
+}
+
 /**
  * Presentation metadata that cannot be derived from the code: a display label and the
  * two naming exceptions. Keyed by MODULE DIRECTORY name. This is NOT the list of services — the SET

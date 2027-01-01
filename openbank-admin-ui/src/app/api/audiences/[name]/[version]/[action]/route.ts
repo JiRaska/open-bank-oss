@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +17,8 @@ function isSupportedAction(action: string): action is SupportedAction {
 }
 
 async function forward(request: NextRequest, context: Context) {
+  const access = await requireApiPermission(request.method === 'POST' ? 'campaign:create' : 'campaign:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
   const { name, version, action } = await context.params

@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { NextResponse } from 'next/server'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 const GATUS_URL = process.env.GATUS_URL ?? 'http://openbank-gatus:8080'
 
@@ -60,6 +61,10 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET() {
+  const access = await requireApiPermission('compliance:view')
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
   try {
     const ctrl = new AbortController()
     const t = setTimeout(() => ctrl.abort(), 5000)
