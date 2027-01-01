@@ -518,8 +518,9 @@ paths:
                 $ref: '#/components/schemas/ApiError'
         '503':
           description: >-
-            Only for the factoring client: the accounts it may post to are not configured. Nothing is
-            stored. Safe to retry with the same key after the Retry-After interval.
+            Only for the factoring client: the accounts it may post to are not configured, or a
+            deposit-control leg has no customer sub-account (the journal shape of an outdated writer).
+            Nothing is stored. Safe to retry with the same key after the Retry-After interval.
           headers:
             Retry-After:
               schema:
@@ -625,8 +626,9 @@ paths:
           description: Unbalanced journal or GL account validation failure
         '503':
           description: >-
-            Only for the factoring client: the accounts it may post to are not configured. Nothing is
-            stored. Safe to retry with the same key after the Retry-After interval.
+            Only for the factoring client: the accounts it may post to are not configured, or a
+            deposit-control leg has no customer sub-account (the journal shape of an outdated writer).
+            Nothing is stored. Safe to retry with the same key after the Retry-After interval.
           headers:
             Retry-After:
               schema:
@@ -703,7 +705,10 @@ paths:
         '422':
           description: Journal failed accounting validation
         '503':
-          description: Factoring account bindings unavailable, retry using the same key
+          description: >-
+            Factoring account bindings unavailable, or a deposit-control leg has no customer
+            sub-account (the journal shape of an outdated writer). Nothing was reserved or posted;
+            retry using the same key.
           headers:
             Retry-After:
               schema: {type: integer}
