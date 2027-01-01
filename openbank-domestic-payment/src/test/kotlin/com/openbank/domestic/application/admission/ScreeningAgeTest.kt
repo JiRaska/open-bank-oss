@@ -18,6 +18,7 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.fincrime.admission.AdmissionDecision
+import com.openbank.libs.fincrime.admission.AdmissionResult
 import com.openbank.libs.fincrime.admission.AdmissionStep
 import com.openbank.libs.fincrime.admission.StepOutcome
 import com.openbank.libs.fincrime.admission.UnavailableCause
@@ -78,7 +79,7 @@ class ScreeningAgeTest {
     }
 
     /** One attempt of the same evaluation, [after] its start. */
-    private fun attempt(after: Duration) = runBlocking {
+    private fun attempt(after: Duration): AdmissionResult = runBlocking {
         now = start.plus(after)
         chain.admit(payment, "evaluation-1") {}
     }
