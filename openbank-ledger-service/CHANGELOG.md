@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.2](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.54.1...ledger-service-v1.54.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ledger-service:** require approved forward evidence for adjusted sandbox close ([#20780](https://github.com/JiRaska/open-bank-oss/issues/20780)) ([c84c69a](https://github.com/JiRaska/open-bank-oss/commit/c84c69aa8bfe79178aee3c05095d5ceae89a9522))
+
 ## [1.54.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.54.0...ledger-service-v1.54.1) (2026-12-26)
 
 

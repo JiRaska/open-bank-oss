@@ -128,7 +128,7 @@ sequenceDiagram
   R-->>C: 201 Created (finální stav v těle)
 ```
 
-`ScreeningPolicy.decide()` je čistá funkce: **BLOCK** dominuje **REVIEW** dominuje **CLEAR**. BLOCK = jakýkoliv `HIT`/`ESCALATED` nebo `POTENTIAL_HIT` striktně nad `POTENTIAL_HIT_BLOCK_THRESHOLD` (0.85); REVIEW = jakýkoliv jiný `POTENTIAL_HIT`; CLEAR = `CLEAR`/`WHITELISTED` nebo prázdné. Otevření AML případu je best-effort — výpadek úložiště případů nesmí změnit screeningový verdikt.
+`ScreeningPolicy.decide()` je čistá funkce: **BLOCK** dominuje **REVIEW** dominuje **CLEAR**. BLOCK = jakýkoliv `HIT`/`ESCALATED` nebo `POTENTIAL_HIT` striktně nad `POTENTIAL_HIT_BLOCK_THRESHOLD` (0.85); REVIEW = jakýkoliv jiný `POTENTIAL_HIT`; CLEAR = `CLEAR`/`WHITELISTED` nebo prázdné. Výsledek s neúplným seznamem shod (`truncated: true`) zadrží platbu v každém prověřovaném typu převodu, pokud nejde o BLOCK. Otevření AML případu je best-effort — výpadek úložiště případů nesmí změnit screeningový verdikt.
 
 ## Outbox tok
 

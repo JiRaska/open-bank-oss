@@ -12,11 +12,43 @@ reversible until the last one. Do not start a step before the check of the previ
 | 5 | Set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
 | 6 | Release the contract change, which removes the plaintext | Its migration refuses to run while any plaintext lacks `tax_id_verified_at` |
 
+### Creating the index secret (step 2)
+
+It is a random value in its own OpenBao entry, `openbank/party-tax-id`, field `INDEX_PEPPER`. Create it once, **before
+the ExternalSecret is merged**, with an identity that may write there. The value is held in a shell variable only, so
+nobody sees it. A failed generator writes nothing, and `-cas=0` refuses to replace an entry that already exists:
+
+```sh
+P="$(openssl rand -hex 32)"
+[ "${#P}" -eq 64 ] && printf %s "$P" | bao kv put -mount=openbank -cas=0 party-tax-id INDEX_PEPPER=-
+unset P
+```
+
+If the command says that the check-and-set parameter did not match, an entry is already there. Do not overwrite it:
+check its length first. An entry with a wrong length may be replaced only while no row has a blind index.
+
+Then the ExternalSecret `party/party-tax-id-index` becomes `Ready` within an hour. Check that and the length only (64),
+never the value. Without the value the ExternalSecret stays in error and the party application is
+reported as degraded, which can hold up its next sync. No pod reads the value before step 3, so party-service
+starts and runs in `plaintext` as before.
+
 In step 3 the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
 canary and the old pods keep serving. In `plaintext` the pod starts without them.
 
 A missing gauge means that no backfill run has finished; it does not mean 0 rows. Before step 5, confirm the 0 in the
 database: `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL AND tax_id_verified_at IS NULL`.
+
+## Alerts
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| `PartyTaxIdMismatch` (critical) | A stored ciphertext did not open for its own party, or the backfill found a ciphertext or index that does not match | Stop the rollout. See `mismatch` under *Backfill outcomes* |
+| `PartyTaxIdEncryptionFailed` (warning) | The key service gave no usable answer to a write, an export or the backfill | Check OpenBao and the login of party-service. In `dual` the backfill seals the row later |
+
+Both clear 30 minutes after the last failure, so before the next step read the counters too, not only the alerts:
+`openbank_party_tax_id_seal_failed_total`, `openbank_party_tax_id_request_failed_total` and
+`openbank_party_tax_id_backfill_rows_total`. A counter that has no series has not counted anything since the pod started.
+`openbank_party_tax_id_request_failed_total` needs an image that contains it; deploy that image before step 3.
 
 ## Rolling back
 

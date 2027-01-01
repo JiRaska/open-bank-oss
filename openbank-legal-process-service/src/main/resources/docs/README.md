@@ -103,6 +103,12 @@ flowchart LR
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
   machine identity (`service-account-*`) or a stale version is refused, in the application and
   again by database constraints.
+- **Who counts as the same person.** Triage, replies and restriction revisions store the username
+  and the token `sub`, which stays the same when an account is renamed and is never shown. Either
+  match means the same person. A step stored without a `sub` (before migration V19) cannot be
+  approved or confirmed: withdraw and redraft the reply, triage the receipt again, or propose the
+  next restriction revision. An older triage that is no longer the newest one still excludes its
+  person, by username if nothing else was stored.
 - **Exactly once.** The approval writes an outbox row. The sender claims it with a lease, stores
   the exact request bytes as evidence, records `STARTED`, calls ISDS, records the dmID. Before
   any retry it searches the bank's sent messages for the reply's `dmSenderIdent`, so a send whose

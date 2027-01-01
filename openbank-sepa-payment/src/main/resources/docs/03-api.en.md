@@ -123,7 +123,11 @@ RECEIVED ──► VALIDATED ──► PROCESSING ──► COMPLETED
 (COMPLETED / REJECTED / RETURNED / CANCELLED are terminal)
 ```
 
-`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · TECHNICAL_ERROR`.
+`HELD` is a payment parked before it is sent (ADR-0374). It can follow only `RECEIVED` and becomes `VALIDATED` or `REJECTED`. The status endpoint can neither set nor end a hold: both requests answer 409. The customer edge and psd2-service read `RECEIVED` in place of `HELD`. No payment is held yet: the controls that hold one come with a later release.
+
+`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · BENEFICIARY_ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · DEBTOR_ACCOUNT_BLOCKED · TECHNICAL_ERROR · DECLINED`.
+
+`BENEFICIARY_ACCOUNT_CLOSED` means that the scheme answered AC04. Only that answer sets it; a status transition that names it gets 400. `ACCOUNT_CLOSED` does not say whose account is closed, and staff can record it. `DEBTOR_ACCOUNT_BLOCKED` means that account-service did not allow a debit of the debtor account before submission. The customer edge reads only `INSUFFICIENT_FUNDS`, `INVALID_IBAN`, `INVALID_BIC`, `BENEFICIARY_ACCOUNT_CLOSED`, `AMOUNT_LIMIT_EXCEEDED` and `TECHNICAL_ERROR`; any other reason reads `DECLINED`, and `rejectDetail` is always null; `DECLINED` is never recorded on a payment. Other callers read the recorded reason.
 
 ## Error model
 
@@ -161,6 +165,18 @@ Events are append-only; corrections are made via a compensating status transitio
 verified customer-edge workload; anyone else gets 403. It is stored with the payment (immutable,
 V15 trigger), covered by the request fingerprint, and published on the created and status-changed
 events. Identifiers only.
+
+## Third-party payments (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) creates payments for a PSU who approved them at a third
+party, and reads those payments back. No other `ROLE_API` caller gains these rights.
+
+- Its `Idempotency-Key` is always `psd2-payment:<uuid>`. Every other caller is refused that prefix with 403.
+- `GET /api/v1/sepa-payments/{paymentId}` answers 404 for a payment created under any other key. It is not told why a payment was rejected.
+- `GET /api/v1/sepa-payments/third-party/{initiationId}` answers `FOUND` with the payment id, or `UNKNOWN`. `UNKNOWN` is not
+  final: a submission still running can commit afterwards, so the caller repeats with the same key or waits.
+
+psd2-service checks account ownership and standing and the PSU's approval before it calls, and refuses accounts not owned by an individual. Customer payment limits have to be applied to these payments before the client is enabled.
 
 ## Staff proposals
 

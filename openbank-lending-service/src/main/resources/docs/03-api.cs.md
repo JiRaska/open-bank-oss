@@ -24,10 +24,11 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/applications/{id}/advance` | `POST` | (role třídy) | Posun o jeden krok; nelze opustit `FOUR_EYES` ani pokračovat po rozhodnutí bez zaznamenaného schvalovatele. 200 / 409 / 422 |
 | `/applications/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Rozhodnutí ve `FOUR_EYES` (checker). Musí se lišit od navrhovatele. 200 / 409 |
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Čerpání ve `READY_TO_DISBURSE` se zaznamenaným rozhodnutím. Čerpající se musí lišit od navrhovatele i schvalovatele. 201 / 409 |
-| `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query) |
+| `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query). Každý řádek nese `outstandingPrincipal`, dosud dluženou jistinu; null znamená, že ji lending neumí uvést (odepsaný úvěr nebo chybějící splátkový kalendář), nikdy nulu |
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany po splatnosti v účetním dni banky. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
 | `/parties/{partyId}/open-credit` | `GET` | servisní účet party-service | Zda má strana úvěr, žádost nebo přezkum zamítnuté žádosti, který není ukončený. Tělo je `{"open": boolean}`. Uzavřený a zrušený úvěr je ukončený, odepsaný ne. Party-service odmítne GDPR výmaz, když je odpověď `true` nebo chybí. |
 | `/reporting/exposure-quality` | `GET` | servisní účet finrep-service, `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Zaznamenaný stupeň, dny po splatnosti, úleva a úvěrová ztráta knihy k `asOf` (povinný), sečtené. Bez identifikátorů úvěrů a stran. Úvěry bez hodnocení k danému dni se jen počítají. 200 / 400 / 403 |
+| `/reporting/allowance-movements` | `GET` | servisní účet finrep-service, `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Zaznamenané pohyby opravné položky po stupních od `from` do `to` (oba povinné, včetně) a přesuny mezi stupni, sečtené. Bez identifikátorů úvěrů a stran. Co záznamy nerozliší, se jen počítá. 200 / 400 / 403 |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Uhradit vše, co ze splátky zbývá, i před splatností. 200 / 409 |

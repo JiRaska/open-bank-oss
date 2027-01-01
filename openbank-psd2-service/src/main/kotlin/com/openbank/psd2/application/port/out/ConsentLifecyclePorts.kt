@@ -5,6 +5,7 @@
 package com.openbank.psd2.application.port.out
 
 import com.openbank.psd2.application.port.`in`.ScaStatusOb
+import com.openbank.psd2.domain.model.Initiation
 import java.time.LocalDate
 import java.util.UUID
 
@@ -40,6 +41,11 @@ interface PsuApprovalClient {
 
     /** Asks for the decision and, when it is an approval, spends the challenge on this consent. */
     suspend fun spendConsentApproval(challengeId: UUID, partyId: String, consentId: String): PsuDecision
+
+    /** Raises the challenge for exactly this payment, or returns the one that is still open. */
+    suspend fun requestPaymentApproval(initiation: Initiation): UUID
+
+    suspend fun spendPaymentApproval(challengeId: UUID, initiation: Initiation): PsuDecision
 }
 
 /** One request to a PSU by a third party. [consentId] is null while the consent is being created. */

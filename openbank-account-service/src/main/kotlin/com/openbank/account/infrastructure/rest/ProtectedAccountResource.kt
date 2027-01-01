@@ -14,7 +14,9 @@ import com.openbank.account.application.usecase.ProtectedAccountWithdrawalServic
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.StaffActor
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.RemoteAdminElevation
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
@@ -342,12 +344,12 @@ class ProtectedAccountResource(
         path: String,
         body: Any? = null,
         status: Int = Response.Status.OK.statusCode,
-        action: suspend (String) -> ProtectedAccountRequest,
+        action: suspend (StaffActor) -> ProtectedAccountRequest,
     ): Response {
-        val actor = identity.humanActor()
+        val actor = identity.staffActor()
         val key = requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
         require(key.isNotBlank()) { "Idempotency-Key header is required" }
-        val scope = IdempotencyScope("account-protected", actor)
+        val scope = IdempotencyScope("account-protected", actor.username)
         val hash = RequestFingerprints.of(objectMapper, "POST", path, body)
         when (
             val reserved = idempotencyStore.reserve(
@@ -413,6 +415,14 @@ private fun SecurityIdentity.humanActor(): String {
         throw ForbiddenException("protected-account actions require an interactive staff identity")
     }
     return principal.name
+}
+
+/** [humanActor] with the token `sub` that a two-person rule compares; a token without one changes nothing. */
+private fun SecurityIdentity.staffActor(): StaffActor {
+    val username = humanActor()
+    val subject = RemoteAdminElevation.subject(this)
+        ?: throw ForbiddenException("protected-account actions require a token that names its subject")
+    return StaffActor(username, subject)
 }
 
 data class CreateProtectedAccountRequest(
@@ -507,6 +517,8 @@ data class ProtectedAccountRequestResponse(
     val status: String,
     val declaredNoOtherProtectedAccount: Boolean,
     val enforcedAccountId: UUID?,
+    /** Username of the staff member who filed the request; null when it was filed before V45. */
+    val requestedBy: String?,
     val requestedOn: LocalDate,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
@@ -550,6 +562,7 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     status = status.name,
     declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
     enforcedAccountId = enforcedAccountId,
+    requestedBy = requestedBy,
     requestedOn = requestedOn,
     dueBy = dueBy,
     operationalDueBy = operationalDueBy,

@@ -24,6 +24,18 @@ lineage:
     - serviceName: sca-service
       relationType: api
       description: triggers
+    - serviceName: party-service
+      relationType: api
+      description: reads
+    - serviceName: domestic-payment
+      relationType: api
+      description: triggers
+    - serviceName: sepa-payment
+      relationType: api
+      description: triggers
+    - serviceName: sepa-instant
+      relationType: api
+      description: triggers
     - serviceName: tpp-registry-service
       relationType: api
       description: validates

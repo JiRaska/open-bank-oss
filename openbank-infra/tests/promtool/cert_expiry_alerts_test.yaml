@@ -64,3 +64,56 @@ tests:
     expr: ALERTS{alertname="SealCertificateExpiring",alertstate="firing"}
   name: seal certificate at 30d fires once per namespace across replicas, ephemeral and
     200d seals stay silent
+# Short-lived certificates (24h, renewBefore 4h): renewal due 20h after issue. The expiry and
+# renewal series step forward together when cert-manager reissues. promtool starts at epoch 0.
+- input_series:
+  # Renews on time, every 20h: expiry 24h then 44h, renewal 20h then 40h.
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="short",name="healthy"}
+    values: 86400x1200 158400x600
+  - series: certmanager_certificate_renewal_timestamp_seconds{namespace="short",name="healthy"}
+    values: 72000x1200 144000x600
+  # Renewal due at 20h and never happens.
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="short",name="stuck"}
+    values: 86400x1800
+  - series: certmanager_certificate_renewal_timestamp_seconds{namespace="short",name="stuck"}
+    values: 72000x1800
+  interval: 1m
+  promql_expr_test:
+  # 19h: both inside 10 and 3 days, neither renewal due. Silent.
+  - eval_time: 19h
+    exp_samples: []
+    expr: ALERTS{alertname=~"Internal.*",alertstate="firing"}
+  # 20h30m: stuck is 30m overdue, under both holds. Still silent.
+  - eval_time: 20h30m
+    exp_samples: []
+    expr: ALERTS{alertname=~"Internal.*",alertstate="firing"}
+  # 22h: only the stuck one, both severities, while it still has 2h to live.
+  - eval_time: 22h
+    exp_samples:
+    - labels: ALERTS{alertname="InternalCertExpiringCritical",alertstate="firing",name="stuck",namespace="short",severity="critical"}
+      value: 1
+    - labels: ALERTS{alertname="InternalCertRenewalFailing",alertstate="firing",name="stuck",namespace="short",severity="warning"}
+      value: 1
+    expr: ALERTS{alertname=~"Internal.*",alertstate="firing"}
+  name: short-lived certificate renewing on time stays silent, a stuck one fires before it expires
+# Long-lived (90d, renewBefore 15d): 2 days left, so renewal is 13 days overdue.
+- input_series:
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="long",name="stuck"}
+    values: 172800x120
+  - series: certmanager_certificate_renewal_timestamp_seconds{namespace="long",name="stuck"}
+    values: -1123200x120
+  # 80 days left, renewal in 65 days.
+  - series: certmanager_certificate_expiration_timestamp_seconds{namespace="long",name="healthy"}
+    values: 6912000x120
+  - series: certmanager_certificate_renewal_timestamp_seconds{namespace="long",name="healthy"}
+    values: 5616000x120
+  interval: 1m
+  promql_expr_test:
+  - eval_time: 90m
+    exp_samples:
+    - labels: ALERTS{alertname="InternalCertExpiringCritical",alertstate="firing",name="stuck",namespace="long",severity="critical"}
+      value: 1
+    - labels: ALERTS{alertname="InternalCertRenewalFailing",alertstate="firing",name="stuck",namespace="long",severity="warning"}
+      value: 1
+    expr: ALERTS{alertname=~"Internal.*",alertstate="firing"}
+  name: long-lived certificate under 3 days with an overdue renewal fires both

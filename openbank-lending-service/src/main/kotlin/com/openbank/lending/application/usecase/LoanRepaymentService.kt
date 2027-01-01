@@ -448,7 +448,7 @@ class LoanRepaymentService(
             .map { repayment.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
     }
 
-    private fun close(loan: Loan): Uni<Loan> = provisioning.releaseAllowance(loan, events, LocalDate.now(clock))
+    private fun close(loan: Loan): Uni<Loan> = provisioning.releaseAllowance(loan, events, clock)
         .flatMap { loans.update(loan.copy(status = LoanStatus.CLOSED)) }
 
     /** One fact per installment, when it becomes paid: its v1 reference is the installment's, used once. */

@@ -1,0 +1,200 @@
+# mobsf.open-bank.tech has two routes. `mobsf` carries the three REST calls of the release gate,
+# for runners outside the cluster, and requires the API key. `mobsf-ui` carries everything else for
+# people, behind Keycloak sign-in in the operator realm; MobSF then signs the same user in by SAML.
+#
+#   ROLE_SECURITY               maintainer (scan, suppress, delete)
+#   ROLE_ADMIN, ROLE_AUDITOR    read only
+#   ROLE_DEMO                   refused: the public demo account also holds ROLE_ADMIN
+#   anyone else                 refused
+#
+# ROLE_ADMIN does not grant maintainer: the gate and the SAML sign-in are two logins, and someone
+# who passed the gate could sign in by SAML as the demo account, which holds ROLE_ADMIN.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mobsf-edge-tls
+  namespace: mobsf
+spec:
+  secretName: mobsf-edge-tls
+  dnsNames:
+    - mobsf.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway-tls
+  namespace: mobsf
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: envoy-gateway-system
+  to:
+    - group: ""
+      kind: Secret
+      name: mobsf-edge-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mobsf
+  namespace: mobsf
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-mobsf
+  hostnames:
+    - mobsf.open-bank.tech
+  rules:
+    - matches:
+        - {method: POST, path: {type: Exact, value: /api/v1/upload}}
+        - {method: POST, path: {type: Exact, value: /api/v1/scan}}
+        - {method: POST, path: {type: Exact, value: /api/v1/report_json}}
+      backendRefs:
+        - name: mobsf
+          port: 8000
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: mobsf
+  namespace: mobsf
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mobsf
+  # A static scan is synchronous and takes minutes; Envoy's default route timeout is 15s.
+  timeout:
+    http:
+      requestTimeout: 900s
+  # upload, scan and report_json must reach the same pod (mobsf.yaml).
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Header
+      header:
+        name: Authorization
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 5
+            unit: Second
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mobsf-ui
+  namespace: mobsf
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-mobsf
+  hostnames:
+    - mobsf.open-bank.tech
+  rules:
+    - matches:
+        - {path: {type: PathPrefix, value: /}}
+      filters:
+        # The edge reads the token from this header; the scanner has no use for it.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [Authorization]
+      backendRefs:
+        - name: mobsf
+          port: 8000
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: mobsf-ui
+  namespace: mobsf
+  # No sync wave ahead of the route: the policy is not accepted until its HTTPRoute exists, so an
+  # earlier wave waits for health forever and nothing in this component is applied.
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mobsf-ui
+  oidc:
+    provider:
+      issuer: https://kc.open-bank.tech/realms/openbank
+    clientID: mobsf-edge
+    clientSecret:
+      name: mobsf-edge-oidc
+    redirectURL: https://mobsf.open-bank.tech/oauth2/callback
+    # Not /logout, which is MobSF's own.
+    logoutPath: /oauth2/logout
+    forwardAccessToken: true
+  jwt:
+    providers:
+      - name: keycloak
+        issuer: https://kc.open-bank.tech/realms/openbank
+        audiences: [mobsf-edge]
+        remoteJWKS:
+          uri: https://kc.open-bank.tech/realms/openbank/protocol/openid-connect/certs
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: refuse-demo-account
+        action: Deny
+        principal:
+          jwt:
+            provider: keycloak
+            claims:
+              - name: mobsf_roles
+                valueType: StringArray
+                values: [ROLE_DEMO]
+      - name: security-roles
+        action: Allow
+        principal:
+          jwt:
+            provider: keycloak
+            claims:
+              - name: mobsf_roles
+                valueType: StringArray
+                values: [ROLE_ADMIN, ROLE_SECURITY, ROLE_AUDITOR]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: mobsf-ui
+  namespace: mobsf
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mobsf-ui
+  timeout:
+    http:
+      requestTimeout: 900s
+  # A browser stays with one pod, so it finds the files of the scan it started.
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: SourceIP
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 100
+            unit: Second

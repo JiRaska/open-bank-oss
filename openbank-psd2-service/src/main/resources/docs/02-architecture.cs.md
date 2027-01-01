@@ -12,15 +12,17 @@ graph LR
   audit[audit-service / TPP webhooky]
 
   psd2[(psd2-service)]:::svc
-  kafka[(Kafka<br/>openbank.psd2.events)]
+  kafka[(Kafka<br/>openbank.psd2.payment.events)]
   redis[(Valkey<br/>idempotence)]
-  db[(PostgreSQL<br/>pouze psd2_outbox)]
+  db[(PostgreSQL<br/>souhlasy, platby, payment_event_outbox)]
 
   tpp -- "Open Banking v2<br/>QWAC mTLS" --> psd2
   psd2 -- "kontrola role (AISP/PISP)" --> reg
   psd2 -- "ověř / vytvoř / zruš souhlas" --> cons
   psd2 -- "čti účty/zůstatky/tx" --> acc
-  psd2 -- "iniciuj platbu / stav" --> tx
+  psd2 -- "jméno plátce" --> party[party-service]
+  psd2 -- "požádej klienta / spotřebuj schválení" --> sca[sca-service]
+  psd2 -- "schválená platba / stav" --> rails[domestic-payment<br/>sepa-payment<br/>sepa-instant]
   psd2 --> redis
   psd2 -- "outbox → publish" --> db
   db -. "drainuje dispatcher" .-> kafka
@@ -41,8 +43,8 @@ graph TB
     dom[Doména<br/>Open Banking modely<br/>PaymentProduct / ConsentStatusOb / …]
     cli[Výstupní klienti<br/>account / consent / transaction<br/>bez náhradních hodnot]
     guard[TppAuthorizationGuard<br/>RestClient → tpp-registry]
-    outbox["Outbox<br/>Psd2OutboxDispatcher<br/>@Scheduled každých 5s"]
-    msg[Messaging<br/>KafkaPsd2OutboxEventPublisher]
+    outbox["Outbox<br/>PaymentEventOutboxDispatcher<br/>@Scheduled každých 5s"]
+    msg[Messaging<br/>KafkaPaymentEventPublisher]
     idem[Idempotence<br/>RedisIdempotencyStore]
   end
 
@@ -56,7 +58,7 @@ graph TB
   guard -.-> reg[(tpp-registry)]
   msg -.-> kafka[(Kafka)]
   idem -.-> redis[(Valkey)]
-  outbox -.-> db[(psd2_outbox)]
+  outbox -.-> db[(payment_event_outbox)]
 ```
 
 ## Hexagonální vrstvy
@@ -84,8 +86,8 @@ com.openbank.psd2/
     │   │                         SandboxResource, ExceptionMappers
     │   └── filter/               EidasMtlsFilter (autentizace TPP)
     ├── client/                   TppRegistryClient, ConsentServiceRestClient, AccountServiceClients, TransactionHistoryClients
-    ├── outbox/                   Psd2OutboxDispatcher (@Scheduled)
-    ├── messaging/                KafkaPsd2OutboxEventPublisher
+    ├── outbox/                   PaymentEventOutboxDispatcher (@Scheduled)
+    ├── messaging/                KafkaPaymentEventPublisher
     ├── persistence/              Psd2OutboxEntity, Psd2OutboxRepositoryImpl
     └── idempotency/              IdempotencyConfig (@Produces RedisIdempotencyStore)
 ```
@@ -127,9 +129,9 @@ Sandbox cesty (`open-banking/sandbox/...`) jsou z filtru vyňaty a vracejí dete
 ```mermaid
 sequenceDiagram
   participant App as Application
-  participant DB as psd2_outbox
-  participant D as Psd2OutboxDispatcher
-  participant K as Kafka (openbank.psd2.events)
+  participant DB as payment_event_outbox
+  participant D as PaymentEventOutboxDispatcher
+  participant K as Kafka (openbank.psd2.payment.events)
 
   App->>DB: INSERT (event_id, aggregate_id, event_type, payload, status=PENDING)
   loop @Scheduled každých 5s (delayed 5s, SKIP concurrent)
@@ -156,7 +158,7 @@ Každé volání výstupní závislosti je obaleno MicroProfile Fault Tolerance:
 | `ConsentServiceGateway` → consent-service | CB + timeout 2–5 s, retry jen u čtení | bez fallbacku: `503`; `401` jen když odmítne sama consent-service |
 | `ScaServiceGateway` → sca-service | CB + timeout 3 s, bez retry | požádá klienta a spotřebuje schválení; bez fallbacku: `503` |
 | `TransactionServiceGateway` → transaction-service | CB + retry + timeout 5 s | jen vyhledání historie; bez fallbacku |
-| `Psd2OutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | chrání cestu publikace do Kafky |
+| `PaymentEventOutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | chrání cestu publikace do Kafky |
 
 Tyto parametry jsou zrcadleny v `application.yaml` pod `openbank.resilience.*`.
 

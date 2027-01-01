@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const referralServiceUrl = process.env.REFERRAL_SERVICE_URL ??
   (process.env.KUBERNETES_SERVICE_HOST
@@ -19,6 +20,8 @@ export const referralServiceUrl = process.env.REFERRAL_SERVICE_URL ??
 const CREATE_FIELDS = ['name', 'version', 'rewardAmount', 'currency', 'qualifyingEvent', 'attributionWindowEndsAt'] as const
 
 export async function createReferralDraft(req: Request) {
+  const access = await requireApiPermission('referral:program:create')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { ROLES } from '@/lib/auth/roles'
 import type { FlakyTestFinding } from '../route'
 
 export const dynamic = 'force-dynamic'
@@ -20,8 +21,12 @@ function flakyTestHunterBase(): string {
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
-  const accessToken = (await auth())?.user?.accessToken
+  const session = await auth()
+  const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if ((session.user.roles ?? []).includes(ROLES.DEMO)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
 
   try {
     const res = await fetch(`${flakyTestHunterBase()}/api/v1/flaky-test-hunter/findings/${encodeURIComponent(id)}`, {

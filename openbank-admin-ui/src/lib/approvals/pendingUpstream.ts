@@ -11,6 +11,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { serverSvcUrl as serverUrl } from '@/lib/services/bff'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { classifyApprovalRisk, type ApprovalRiskClass } from '@/lib/approvals/risk'
@@ -639,6 +640,9 @@ export async function pendingApprovals() {
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+  }
+  if (!hasPermission(session.user.roles ?? [], 'approvals:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const headers = { authorization: `Bearer ${session.user.accessToken}` }
   const unavailable: SourceResult = { items: [], state: 'unavailable' }

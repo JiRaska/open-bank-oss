@@ -125,12 +125,15 @@ class BerlinXs2aMappersTest {
     }
 
     @Test
-    fun `paymentInitiated emits ISO status, paymentId and href-wrapped _links incl scaRedirect`() {
+    fun `paymentInitiated emits ISO status, paymentId and href-wrapped _links incl scaStatus`() {
         val resp = PaymentInitiationResponse(
             paymentId = "pay-9",
             transactionStatus = PaymentStatus.RCVD,
             scaStatus = "received",
-            links = ObLinks(self = "/v1/payments/sepa-credit-transfers/pay-9"),
+            links = ObLinks(
+                self = "/v1/payments/sepa-credit-transfers/pay-9",
+                scaStatus = "/v1/payments/sepa-credit-transfers/pay-9/authorisations/auth-1",
+            ),
         )
         val body = BerlinXs2aMappers.paymentInitiated(PaymentProduct.SEPA_CREDIT_TRANSFERS, resp)
 
@@ -141,8 +144,8 @@ class BerlinXs2aMappersTest {
         val links = body["_links"] as Map<String, Map<String, String>>
         assertThat(links["self"]?.get("href")).isEqualTo("/v1/payments/sepa-credit-transfers/pay-9")
         assertThat(links["status"]?.get("href")).isEqualTo("/v1/payments/sepa-credit-transfers/pay-9/status")
-        assertThat(links["scaRedirect"]?.get("href"))
-            .isEqualTo("/v1/payments/sepa-credit-transfers/pay-9/authorisations")
+        assertThat(links["scaStatus"]?.get("href"))
+            .isEqualTo("/v1/payments/sepa-credit-transfers/pay-9/authorisations/auth-1")
     }
 
     @Test

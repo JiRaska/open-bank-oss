@@ -93,13 +93,13 @@ class PisResource(
     }
 
     /**
-     * The four initiation handlers differ only in payment product, so both Berlin Group headers are
-     * validated once, here — the single place every one of them passes through.
+     * The four initiation handlers differ only in payment product, so the headers are handled once, here.
+     * `Consent-ID` is optional: the PSU approves each payment by itself (#15016).
      *
      * #3624: both used to be declared non-nullable, which bought nothing at runtime. These are
      * `suspend` handlers, so Kotlin emits no `Intrinsics.checkNotNullParameter` and JAX-RS's null
-     * for an ABSENT header flowed straight in. `Consent-ID` then reached `InitiatePaymentCommand`
-     * as null, and `idempotencyKey.isBlank()` threw NPE — so the guard below answered 500 in
+     * for an ABSENT header flowed straight in, and `idempotencyKey.isBlank()`
+     * threw NPE — so the guard below answered 500 in
      * exactly the case it was written for, while a BLANK header correctly gave 400.
      */
     private suspend fun initiatePayment(
@@ -110,7 +110,6 @@ class PisResource(
         ctx: ContainerRequestContext,
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
-        if (consentId.isNullOrBlank()) throw Psd2RequestFormatException("Consent-ID header is required")
         if (idempotencyKey.isNullOrBlank()) throw Psd2RequestFormatException("Idempotency-Key header is required")
         val normalizedPayment = if (product == PaymentProduct.DOMESTIC_CZ) {
             DomesticCzCurrency.normalize(payment as DomesticCzPayment)
@@ -118,12 +117,13 @@ class PisResource(
             payment
         }
 
+        val consent = consentId?.ifBlank { null }
         val cacheKey = paymentCreateKey(tppId, product, idempotencyKey)
         val requestHash = RequestFingerprints.of(
             objectMapper,
             "POST",
             "/open-banking/v2/payments/${BerlinXs2aMappers.productSegment(product)}",
-            mapOf("consentId" to consentId, "payment" to normalizedPayment),
+            mapOf("consentId" to consent, "payment" to normalizedPayment),
         )
         return Psd2Idempotency.execute(
             idempotencyStore,
@@ -133,7 +133,7 @@ class PisResource(
             conflict = Psd2Idempotency::conflictResponse,
         ) {
             val result = pis.initiatePayment(
-                InitiatePaymentCommand(tppId, consentId, product, normalizedPayment, idempotencyKey),
+                InitiatePaymentCommand(tppId, consent, product, normalizedPayment, idempotencyKey),
             )
             Psd2Idempotency.Completed(
                 Response.status(201).entity(result).build(),

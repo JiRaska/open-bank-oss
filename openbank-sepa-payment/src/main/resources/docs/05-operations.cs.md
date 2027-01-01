@@ -85,6 +85,11 @@ Samotný čítač trvalé stáří neměří. Níže popsané booking a samostat
 
 Vratka dosáhne terminálního stavu `RETURNED` až po prokázané dokončené reverzní transakci s identifikátorem. HTTP 503 znamená, že je stále nutná reconciliation, nikoli důkaz, že kredit neproběhl. Řádek původní platby uchovává první přijetí vratky, identitu původní transakce, serverem odvozeného aktéra, correlation a důvod; opakování tyto údaje nepřepisuje. Interní dvojice `return_first_received_at` / `return_resolved_at` měří čekání na refund nezávisle na vytvoření platby. Nepřidává veřejný stav platby.
 
+Při vrácení HTTP 202 z transaction-service zastaví adaptér SEPA automatické opakování
+reverzní transakce. Požadavek čeká na nezávislé schválení, i kdyby tělo uvádělo `COMPLETED`.
+Vratka zůstává nevyřešená. Před odsouhlasením zkontrolujte schvalovací frontu. Stav nezjišťujte
+novým příkazem ani nepředávejte schválení zaměstnance prostřednictvím servisního účtu.
+
 Při reconciliation zachovejte `sepa-reversal-<original-payment-id>` a původní transaction ID. Před opakováním původní vratky ověřte uložený výsledek reverzní transakce. Nejistý výsledek neřešte novou platbou či reversal klíčem. Chybějící původní ID znamená `UNRESOLVED_ORIGINAL_TRANSACTION`; před další finanční akcí ověřte původní ledger identitu schváleným postupem. Absence ID nedokazuje absenci debetu. Změna nepřidává automatické nové zaúčtování, operátorský endpoint, alarm ani recovery scheduler; staré řádky `RETURNED` migrace zpětně necertifikuje jako refundované.
 
 Současné transaction REST API nemá vyhledávání pouze pro čtení podle idempotentního klíče. Tato změna chybějící operátorskou integraci nedoplňuje ani nepovoluje POST jako vyhledávání. Bez existující schválené reconciliation cesty pro čtení zůstává recovery podle klíče blokovaná.
@@ -205,6 +210,26 @@ V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje je
 Možnosti jsou `held` (možná odeslaná, bez dokončené odpovědi), `unknown` (ověřila ji verze bez značky) a `unsent` (nikdy neodešla). Obnovují se každých 30 sekund. `unsent` služba vystavuje jen při zapnutém odesílání, takže záměrné vypnutí alarm nevyvolá.
 
 Alarmy: `SepaPaymentDispatchHeld` (held déle než 15 minut, kritický), `SepaPaymentDispatchHeldMore` (další čekající platba, kritický), `SepaPaymentDispatchUnknown` (varování) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu, varování). Postup operátora i třífázové nasazení a rollback s vypnutým odesíláním jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
+### Kontrola účtu plátce před odesláním (ADR-0374, #15724)
+
+Těsně před uložením značky, při každém pokusu, aktivita přečte účet plátce z account-service (`GET /api/v1/accounts/{id}`).
+
+| Odpověď | Výsledek |
+|---|---|
+| `ACTIVE` a `standing.mayDebit=true` | Platba dostane značku a odešle se. |
+| Jiný stav než `ACTIVE`, `mayDebit=false` nebo 404 s kódem `ACCOUNT_NOT_FOUND` | `REJECTED` s důvodem `DEBTOR_ACCOUNT_BLOCKED`. |
+| Žádná použitelná odpověď: chyba, timeout, jiné 404, chybějící `standing` nebo aktivní účet s `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN` | Pokus selže a zopakuje se asi po 1 a 7 minutách. Žádné vlákno workeru nečeká. Když nemá odpověď ani poslední pokus, `REJECTED` s důvodem `TECHNICAL_ERROR`. |
+
+Poslední je třetí pokus, nebo dřívější pokus, po kterém se do 10 minut aktivity další nevejde. Zamítnutá platba nebyla odeslána ani zaúčtována. Když žádný worker pokus do 10 minut nedokončí, workflow selže a platba zůstane `VALIDATED` a neodeslaná: po 1 hodině ji ohlásí `SepaPaymentNotSubmitted`. Služba před zaúčtováním žádné prostředky nerezervuje, takže není co uvolnit.
+
+Platba, která už mohla odejít, se nekontroluje: ukončí ji jen odpověď schématu a přijatá platba se zaúčtuje bez ohledu na pozdější stav účtu.
+
+Po zamítnutí při odesílání, pokud důvod není `SANCTIONS_HIT` nebo `AML_HOLD`, dostane vlastník účtu plátce zprávu (`TRANSACTION_FAILED` v topicu `openbank.notification.requests`). Posílá ji samostatný běh Temporalu `sepa-failed-notice-<id platby>` ve frontě `openbank-sepa-payment-notices`. Opakuje pokusy až 7 dní, protože i vlastník se čte z account-service. Workflow platby na něj nečeká. Text nejmenuje žádnou kontrolu.
+
+`openbank_payment_debtor_standing_checks_total{rail="SEPA",outcome}` počítá kontroly (`may_debit`, `may_not_debit`, `unavailable`) a `openbank_payment_debtor_standing_given_up_total{rail="SEPA"}` platby zamítnuté bez odpovědi. `openbank_payment_rejected_notice_failures_total{rail="SEPA",step}` počítá neúspěšné pokusy o zprávu zákazníkovi (`not_scheduled`, `owner_unavailable`, `not_published`). Alarmy: `SepaDebtorStandingUnavailable`, `SepaDebtorStandingGivenUp`, `SepaRejectionNoticeFailing` a `SepaRejectionNoticeNotScheduled`. Pořadí nasazení je v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
+Kontrola nezachytí změnu účtu mezi dotazem a značkou ani změnu, která do account-service ještě nedorazila. Před rollbackem viz runbook 0032.
 
 ## Nezávislá kontrola čekající žádosti
 

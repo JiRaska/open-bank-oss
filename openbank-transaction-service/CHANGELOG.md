@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.7.0...transaction-service-v2.7.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **transaction:** ask the ledger before a payment is recorded as failed ([#20920](https://github.com/JiRaska/open-bank-oss/issues/20920)) ([5ecc89a](https://github.com/JiRaska/open-bank-oss/commit/5ecc89a546fe5723599dcd2b9ae775789919ead5))
+
 ## [2.7.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.6.1...transaction-service-v2.7.0) (2026-12-28)
 
 
