@@ -10,7 +10,7 @@ import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.authz.ResourceTenantResolver
 import jakarta.enterprise.context.ApplicationScoped
 
-internal const val NATIVE_REVERSAL = "transaction.reverse"
+private const val NATIVE_REVERSAL = "transaction.reverse"
 
 /** Both decision routes address the approval, not a transaction ID or a tenant supplied by the checker. */
 @ApplicationScoped

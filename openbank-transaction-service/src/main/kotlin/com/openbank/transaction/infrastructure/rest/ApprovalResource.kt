@@ -45,7 +45,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 class ApprovalResource(approvalStore: ApprovalStore) {
 
     private val support = ApprovalEndpointSupport(approvalStore)
-    private val reviewedApprovals = ReviewedApprovals(approvalStore, NATIVE_REVERSAL)
+    private val reviewedApprovals = ReviewedApprovals(approvalStore, "transaction.reverse")
 
     @Inject
     lateinit var identity: SecurityIdentity
