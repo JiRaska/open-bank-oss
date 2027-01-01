@@ -85,6 +85,11 @@ Samotný čítač trvalé stáří neměří. Níže popsané booking a samostat
 
 Vratka dosáhne terminálního stavu `RETURNED` až po prokázané dokončené reverzní transakci s identifikátorem. HTTP 503 znamená, že je stále nutná reconciliation, nikoli důkaz, že kredit neproběhl. Řádek původní platby uchovává první přijetí vratky, identitu původní transakce, serverem odvozeného aktéra, correlation a důvod; opakování tyto údaje nepřepisuje. Interní dvojice `return_first_received_at` / `return_resolved_at` měří čekání na refund nezávisle na vytvoření platby. Nepřidává veřejný stav platby.
 
+Při vrácení HTTP 202 z transaction-service zastaví adaptér SEPA automatické opakování
+reverzní transakce. Požadavek čeká na nezávislé schválení, i kdyby tělo uvádělo `COMPLETED`.
+Vratka zůstává nevyřešená. Před odsouhlasením zkontrolujte schvalovací frontu. Stav nezjišťujte
+novým příkazem ani nepředávejte schválení zaměstnance prostřednictvím servisního účtu.
+
 Při reconciliation zachovejte `sepa-reversal-<original-payment-id>` a původní transaction ID. Před opakováním původní vratky ověřte uložený výsledek reverzní transakce. Nejistý výsledek neřešte novou platbou či reversal klíčem. Chybějící původní ID znamená `UNRESOLVED_ORIGINAL_TRANSACTION`; před další finanční akcí ověřte původní ledger identitu schváleným postupem. Absence ID nedokazuje absenci debetu. Změna nepřidává automatické nové zaúčtování, operátorský endpoint, alarm ani recovery scheduler; staré řádky `RETURNED` migrace zpětně necertifikuje jako refundované.
 
 Současné transaction REST API nemá vyhledávání pouze pro čtení podle idempotentního klíče. Tato změna chybějící operátorskou integraci nedoplňuje ani nepovoluje POST jako vyhledávání. Bez existující schválené reconciliation cesty pro čtení zůstává recovery podle klíče blokovaná.
