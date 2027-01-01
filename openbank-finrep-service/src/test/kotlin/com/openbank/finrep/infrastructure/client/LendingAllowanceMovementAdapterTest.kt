@@ -81,6 +81,8 @@ class LendingAllowanceMovementAdapterTest {
         val broken = fields.map { complete.replace("\"$it\"", "\"renamed\"") } + listOf(
             complete.replace("STAGE_2", "STAGE_4"),
             complete.replace("\"toStage\":\"STAGE_3\"", "\"toStage\":\"STAGE_1\""),
+            complete.replace("\"fromStage\":\"STAGE_1\"", "\"fromStage\":\"STAGE_4\""),
+            complete.replace("\"toStage\":\"STAGE_3\"", "\"toStage\":\"STAGE_4\""),
             complete.replace("\"closing\":6.0", "\"closing\":6.01"),
             complete.replace("\"from\":\"2026-01-01\"", "\"from\":\"2025-01-01\""),
             complete.replace("\"to\":\"2026-11-30\"", "\"to\":\"2026-10-31\""),
