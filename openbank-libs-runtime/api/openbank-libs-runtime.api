@@ -2011,6 +2011,8 @@ public abstract interface class com/openbank/libs/productrevision/SignedRevision
 }
 
 public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorder {
+	public static final field CAUSE_LOST_LEASE Ljava/lang/String;
+	public static final field CAUSE_PERSIST_FAILED Ljava/lang/String;
 	public static final field COMPARED Ljava/lang/String;
 	public static final field Companion Lcom/openbank/libs/productrevision/shadow/ProductShadowRecorder$Companion;
 	public static final field DIVERGED Ljava/lang/String;
@@ -2019,9 +2021,12 @@ public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorde
 	public static final field RETRIED Ljava/lang/String;
 	public fun <init> (Lio/micrometer/core/instrument/MeterRegistry;Ljava/lang/String;)V
 	public final fun compared (Ljava/lang/String;Ljava/lang/String;Z)V
+	public final fun evidenceLost (Ljava/lang/String;)V
 	public final fun inputQueued ()V
 	public final fun notComparable (Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
 	public final fun registerEagerly ([Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
+	public final fun registerLosses (Ljava/lang/Iterable;)V
+	public final fun registerRetried (Ljava/lang/Iterable;)V
 	public final fun retried (Ljava/lang/String;)V
 }
 

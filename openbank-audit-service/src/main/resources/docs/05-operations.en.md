@@ -102,6 +102,9 @@ topic has no committed offset, so the first subscription reads it from its reten
 
 ## TPP register changes in the audit stream
 
+`openbank.psd2.payment.events` carries every step of a third-party payment (`PSD2_PAYMENT_*`): TPP, consent,
+approval and resulting payment, attributed to psd2-service.
+
 The consumer also subscribes to `openbank.tpp.registry.event` (`TPP_REGISTERED` / `TPP_BLACKLISTED`, attributed
 to tpp-registry-service). The audit KafkaUser holds Read on the topic. A new subscription has no committed offset,
 so the first one reads the topic from its retention start (#13177).

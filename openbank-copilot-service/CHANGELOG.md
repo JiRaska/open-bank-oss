@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.6](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.5...copilot-service-v0.18.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **copilot:** read balances from the object the customer edge returns ([#20938](https://github.com/JiRaska/open-bank-oss/issues/20938)) ([319d481](https://github.com/JiRaska/open-bank-oss/commit/319d48115201d968433ee93e43b27b19f60025f8))
+
 ## [0.18.5](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.4...copilot-service-v0.18.5) (2026-12-19)
 
 

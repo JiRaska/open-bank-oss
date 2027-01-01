@@ -222,9 +222,11 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
 ## 6. Change log
 
 - **2026-12-24** — **psd2-service initiates payments for third parties (#15016).** `service-account-openbank-psd2` may create payments and read its own.
+  - Ingress admits namespace `psd2`, where psd2-service runs. The policy above still decides what it may do. psd2-service's payment initiation is off by default.
   - `GET /api/v1/domestic-payments/third-party/{initiationId}` tells psd2-service alone whether an initiation already became a payment, and its id. It reveals no payment made under any other key.
-  - **E**oP: unlike pension it is not tied to one debtor account, so the authority to debit is established by psd2-service and its client credential is protected accordingly. This rail contributes sanctions screening, the fraud gate, and the check that the stated account matches the debtor IBAN.
-  - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account; the account's standing permits a debit; co-signing and delegation ceilings are honoured, or such accounts refused; the debtor name comes from the party record; the consent and a single-use SCA are bound to amount, currency and payee; consent, challenge and TPP id are in its audit trail; the payment's TPP is checked before every read; `updatedAt` and `aggregateRevision` are not passed on.
+  - **E**oP: unlike pension it is not tied to one debtor account, so the authority to debit is established by psd2-service and its client credential is protected accordingly. This rail contributes sanctions screening, the fraud gate, the check that the stated account matches the debtor IBAN, and the debtor standing check right before submission, which sends nothing without a yes and ends the payment as `REJECTED`. **It applies no customer payment limit.**
+  - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account; the account's standing permits a debit, as an early refusal before the PSU approves; only the owner, an individual, pays, so accounts that need several signatures and delegates are refused; the debtor name comes from the party record; a single-use SCA is bound to amount, currency and payee (a consent is optional); the consent if any, challenge and TPP id are in its audit trail; the payment's TPP is checked before every read; `updatedAt` and `aggregateRevision` are not passed on; an `UNKNOWN` initiation is repeated with the same key or awaited, never reported as refused, because a running submission can still commit.
+  - **Open:** Customer payment limits are not applied to third-party payments yet, neither here nor in psd2-service. Applying them is a precondition for enabling psd2-service's client.
   - **S**poofing: keys `psd2-payment:<uuid>` are reserved to it, so no caller can plant a payment in its namespace. The policy now matches scoped initiators by verified client instead of by principal name.
   - **E**oP: an operator role on the verified third-party client does not grant staff access. The service
     checks the client before listing payments, producing a confirmation, changing status or accessing
@@ -1509,3 +1511,19 @@ Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `Acco
 
 Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEvidenceTest`, and
 `PaymentHoldAmlJourneyIT` on the stored event. Rollback: the previous image; the two nullable columns can stay.
+
+## 2026-12-27 — Payment limits are reserved before submission (#15724, ADR-0374)
+
+- **Elevation of privilege:** a session that can pay could so far pay out the whole balance. With the switch on, a
+  payment over the debtor account's per-payment or daily limit is rejected before it is sent.
+- **Spoofing:** the reservation calls use this service's own machine identity, not the shared one. account-service
+  admits only the payment rails.
+- **Tampering:** the payment id is the key, so a retry cannot take the limit twice. Whether a transfer is between one
+  customer's own accounts, and so not limited, is derived by the service and never read from the request.
+- **Denial of service:** no answer means the payment is not sent. It is tried again and then rejected.
+- **Double effect:** the amount is released only after a stored rejection of a payment that was never sent or that the
+  scheme refused. An unclear outcome keeps it reserved.
+- **Residual risk:** a failed release leaves the amount used for that day. It is logged and counted.
+
+Tests: `PaymentLimitBeforeSubmissionTest`, `DomesticPaymentServiceTest`, `AccountStandingPactConsumerTest` with the
+provider replay in account-service. Rollback: turn the switch off; no data changes.

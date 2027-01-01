@@ -274,13 +274,15 @@ class SepaPaymentResource(
 /**
  * The payment as this caller may see it. The customer edge serves the customer: a withheld reason reads as
  * DECLINED, and the detail is always left out because it can carry the scheme's own code. A third party learns
- * that a payment was rejected, not which control or finding rejected it. Every other caller reads the recorded
- * reason and detail.
+ * that a payment was rejected, not which control or finding rejected it. Both read a HELD payment as RECEIVED.
+ * Every other caller reads the recorded status, reason and detail.
  */
 internal fun SepaPayment.forCaller(identity: SecurityIdentity): SepaPaymentResponse {
     val recorded = toResponse()
-    if (ThirdPartyInitiator.isCaller(identity)) return recorded.copy(rejectReason = null, rejectDetail = null)
+    if (ThirdPartyInitiator.isCaller(identity)) {
+        return recorded.copy(status = status.customerFacing, rejectReason = null, rejectDetail = null)
+    }
     if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) return recorded
     val shown = rejectReason?.let { if (it.withheldFromCustomer) SepaRejectReason.DECLINED else it }
-    return recorded.copy(rejectReason = shown, rejectDetail = null)
+    return recorded.copy(status = status.customerFacing, rejectReason = shown, rejectDetail = null)
 }

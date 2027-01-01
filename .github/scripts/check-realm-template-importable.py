@@ -177,6 +177,9 @@ SA_SCOPED_M2M_CLIENTS = {"openbank-balance", "openbank-legal-process", "openbank
 # other realm role in its token is exposure with no reader. Change the set only with the backend.
 BACKEND_SCOPED_LOGIN_CLIENTS = {
     "developer-memory-console": ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"],
+    # The MobSF edge sign-in: the gate admits three roles and refuses the demo badge. The token is
+    # forwarded to a third-party scanner, so it carries nothing another service would accept.
+    "mobsf-edge": ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_DEMO", "ROLE_SECURITY"],
 }
 
 

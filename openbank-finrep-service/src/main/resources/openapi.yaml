@@ -37,7 +37,10 @@ info:
   # revision can be packaged again (VALIDATION_FAILED -> PACKAGED). New response enum value + fields.
   # 1.20.0 (#9888): templateId accepts F18.00 (performing and non-performing exposures) and F19.00
   # (forborne exposures). Additive request enum values; the response shape is unchanged.
-  version: 1.20.0
+  # 1.21.0 (#9888): a fault in ledger, lending or the risk engine is declared as 502 or 503, and a period
+  # without attested ledger evidence as 409. Such faults used to surface as 400, 422 or the other
+  # service's own status.
+  version: 1.21.0
 tags:
   - name: FINREP
   - name: COREP
@@ -79,6 +82,12 @@ paths:
           description: Missing or invalid access token
         '403':
           description: Token lacks ROLE_ADMIN or ROLE_OPERATOR
+        '409':
+          $ref: '#/components/responses/PeriodNotAttested'
+        '502':
+          $ref: '#/components/responses/UpstreamAnswerUnusable'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
 
   /api/v1/finrep/periods:
     get:
@@ -99,6 +108,10 @@ paths:
           description: Missing or invalid access token
         '403':
           description: Token lacks ROLE_ADMIN or ROLE_OPERATOR
+        '502':
+          $ref: '#/components/responses/UpstreamAnswerUnusable'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
 
   /api/v1/finrep/templates/{templateId}:
     get:
@@ -150,6 +163,12 @@ paths:
           description: Missing or invalid access token
         '403':
           description: Token lacks one of the SERVICE / ADMIN / OPERATOR roles
+        '409':
+          $ref: '#/components/responses/PeriodNotAttested'
+        '502':
+          $ref: '#/components/responses/UpstreamAnswerUnusable'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
 
   /api/v1/corep/templates/{templateId}:
     get:
@@ -240,6 +259,12 @@ paths:
           description: Missing or invalid access token
         '403':
           description: Token lacks one of the SERVICE / ADMIN / OPERATOR roles
+        '409':
+          $ref: '#/components/responses/PeriodNotAttested'
+        '502':
+          $ref: '#/components/responses/UpstreamAnswerUnusable'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
 
   /api/v1/finrep/submissions:
     post:
@@ -474,7 +499,9 @@ paths:
             Preflight BLOCKED (code PREFLIGHT_BLOCKED); the message names the submission id and the
             failed rule ids. The submission is now VALIDATION_FAILED; read it for the details. Or the
             submission changed while packaging, for example by a parallel package call (code
-            CONFLICT); nothing was written, read the submission again before retrying.
+            CONFLICT); nothing was written, read the submission again before retrying. Or the month
+            has no valid attested ledger evidence (code LEDGER_PERIOD_NOT_ATTESTED); nothing was
+            written, close the month in ledger or resolve the failed evidence check first.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
@@ -487,6 +514,10 @@ paths:
           description: Missing or invalid access token
         '403':
           description: Token lacks ROLE_ADMIN or ROLE_OPERATOR
+        '502':
+          $ref: '#/components/responses/UpstreamAnswerUnusable'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
 
   /api/v1/finrep/submissions/{id}/submit:
     post:
@@ -650,6 +681,29 @@ paths:
           description: Token lacks ROLE_ADMIN or ROLE_OPERATOR
 
 components:
+  responses:
+    PeriodNotAttested:
+      description: >-
+        `LEDGER_PERIOD_NOT_ATTESTED`: the month is not closed with attested ledger evidence, or its frozen
+        evidence failed one of ledger's own checks. Only for `FROZEN` reads.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    UpstreamAnswerUnusable:
+      description: >-
+        A service finrep reads figures from refused or failed the read, or its answer lacks or
+        contradicts a fact the report needs. No figures are returned. The code names the service:
+        `LEDGER_ANSWER_UNUSABLE`, `LENDING_ANSWER_UNUSABLE` or `RISK_ENGINE_ANSWER_UNUSABLE`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    UpstreamUnavailable:
+      description: >-
+        A service finrep reads figures from gave no answer; retry later. The code names the service:
+        `LEDGER_READ_UNAVAILABLE`, `LENDING_READ_UNAVAILABLE` or `RISK_ENGINE_READ_UNAVAILABLE`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
     OpenSubmissionRequest:
       type: object
