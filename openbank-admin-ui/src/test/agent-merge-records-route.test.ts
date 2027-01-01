@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { auth } from '@/auth'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } })) }))
 
 const RECORD = {
   id: '3f6f8d9a-2b7c-4e1a-9c5d-8a1f2b3c4d5e',

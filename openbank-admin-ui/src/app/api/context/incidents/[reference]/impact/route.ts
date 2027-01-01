@@ -13,7 +13,8 @@ const PURPOSE = /^[A-Z][A-Z0-9_]{0,79}$/
 export async function GET(req: NextRequest, ctx: { params: Promise<{ reference: string }> }) {
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  if (!hasPermission(session.user.roles ?? [], 'system:view')) {
+  if ((session.user.roles ?? []).includes('ROLE_DEMO')
+    || !hasPermission(session.user.roles ?? [], 'system:view')) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const { reference } = await ctx.params

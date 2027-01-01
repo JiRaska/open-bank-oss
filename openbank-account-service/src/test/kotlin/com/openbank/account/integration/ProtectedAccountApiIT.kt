@@ -146,13 +146,21 @@ class ProtectedAccountApiIT {
             }
 
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(403) // recorder may not propose
-        db.sql("UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-x' WHERE id = ?", uuid)
+        db.sql(
+            "UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-x', " +
+                "court_notice_recorded_by_sub = 'intake-x' WHERE id = ?",
+            uuid,
+        )
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
         protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(403) // maker may not approve
         json().body(mapOf("reason" to "x")).post("$PATH/$id/proposal/reject").then().statusCode(403)
         assertThat(db.status(uuid)).isEqualTo("PENDING_APPROVAL")
 
-        db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", uuid)
+        db.sql(
+            "UPDATE protected_account_requests SET proposed_by = 'legal-other', " +
+                "proposed_by_sub = 'legal-other' WHERE id = ?",
+            uuid,
+        )
         json().body(mapOf("reason" to "identity documents incomplete")).post("$PATH/$id/proposal/reject")
             .then().statusCode(200).extract().jsonPath().also {
                 assertThat(it.getString("status")).isEqualTo("READY")
@@ -160,7 +168,11 @@ class ProtectedAccountApiIT {
             }
 
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
-        db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", uuid)
+        db.sql(
+            "UPDATE protected_account_requests SET proposed_by = 'legal-other', " +
+                "proposed_by_sub = 'legal-other' WHERE id = ?",
+            uuid,
+        )
         val done = protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200).extract().jsonPath()
         assertThat(done.getString("status")).isEqualTo("ESTABLISHED")
         assertThat(done.getString("approvedBy")).isEqualTo("legal-multi")
@@ -219,11 +231,16 @@ class ProtectedAccountApiIT {
         json().body(notice).post("$PATH/$id/court-notice").then().statusCode(200)
             .body("courtNoticeVerification", org.hamcrest.Matchers.equalTo("VERIFIED"))
         db.sql(
-            "UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other' WHERE id = ?",
+            "UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other', " +
+                "court_notice_recorded_by_sub = 'intake-other' WHERE id = ?",
             UUID.fromString(id),
         )
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
-        db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", UUID.fromString(id))
+        db.sql(
+            "UPDATE protected_account_requests SET proposed_by = 'legal-other', " +
+                "proposed_by_sub = 'legal-other' WHERE id = ?",
+            UUID.fromString(id),
+        )
         protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
             .body("status", org.hamcrest.Matchers.equalTo("ESTABLISHED"))
     }
@@ -241,7 +258,8 @@ class ProtectedAccountApiIT {
         val party = UUID.randomUUID()
         val id = db.seedPending(party, today)
         db.sql(
-            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver' WHERE id = ?",
+            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "approved_by_sub = 'legal-approver' WHERE id = ?",
             id,
         )
         courtNotices.result = NoticeVerification.UNVERIFIED
@@ -267,6 +285,7 @@ class ProtectedAccountApiIT {
         val opened = db.seedAccount(party)
         db.sql(
             "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "approved_by_sub = 'legal-approver', " +
                 "opened_account_id = ? WHERE id = ?",
             opened,
             id,
@@ -294,6 +313,7 @@ class ProtectedAccountApiIT {
         val id = db.seedPending(party, today)
         db.sql(
             "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "approved_by_sub = 'legal-approver', " +
                 "court_notice_approval_evidence_version = NULL WHERE id = ?",
             id,
         )
@@ -319,6 +339,7 @@ class ProtectedAccountApiIT {
         val opened = db.seedAccount(party)
         db.sql(
             "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "approved_by_sub = 'legal-approver', " +
                 "opened_account_id = ? WHERE id = ?",
             opened,
             id,
@@ -739,13 +760,13 @@ class ProtectedAccountDb(private val dataSource: DataSource) {
                 court_notice_payer_account, court_notice_enforced_account, court_notice_recorded_by,
                 court_notice_source_message_id, court_notice_verification, court_notice_approval_evidence_version,
                 proposed_by, withdrawal_requested_by, withdrawal_reason, withdrawal_document_ref, withdrawal_requested_at,
-                created_at)
+                court_notice_recorded_by_sub, proposed_by_sub, withdrawal_requested_by_sub, created_at)
             VALUES (?, ?, 'Jan Dlužník', true, ?, ?, ?, 'PENDING_APPROVAL', 'ref', ?, '123/0100', '456/0300',
-                'intake-x', ?, ?, ?, 'legal-maker', ?, ?, ?, ?, now())
+                'intake-x', ?, ?, ?, 'legal-maker', ?, ?, ?, ?, 'intake-x', 'legal-maker', ?, now())
             """.trimIndent(),
             id, party, today, today.plusDays(9), today.plusDays(9), today, "dm-${UUID.randomUUID()}", verification,
             TEST_EVIDENCE_VERSION, withdrawalBy, withdrawalBy?.let { "debtor withdrew" }, withdrawalBy?.let { "doc-9" },
-            withdrawalBy?.let { Timestamp(System.currentTimeMillis()) },
+            withdrawalBy?.let { Timestamp(System.currentTimeMillis()) }, withdrawalBy,
         )
     }
 

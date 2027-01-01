@@ -89,12 +89,25 @@ describe('GET /api/gate — nginx auth_request contract', () => {
     async tool => {
       // Deliberate: the demo exists so a visitor sees a working platform. It is held
       // to least privilege INSIDE each tool instead — Grafana pins ROLE_DEMO to
-      // Viewer (no Explore, so no raw Loki/Tempo), Pyrra is read-only by construction.
+      // Viewer (no Explore). Pyrra stays reachable; its PrometheusService bodies
+      // are inspected for ROLE_DEMO.
       // If this ever flips to 403, the demo silently starts looking broken.
       vi.mocked(auth).mockResolvedValue(session(['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_DEMO']))
       expect((await (await route()).GET(req(`?tool=${tool}`))).status).toBe(204)
     },
   )
+
+  it('403s the demo account on Grafana security dashboards when nginx forwards the original URI', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const denied = new NextRequest('http://localhost/api/gate?tool=grafana', {
+      headers: { 'x-original-uri': '/tools/grafana/d/openbank-security-kpis' },
+    })
+    expect((await (await route()).GET(denied)).status).toBe(403)
+    const allowed = new NextRequest('http://localhost/api/gate?tool=grafana', {
+      headers: { 'x-original-uri': '/tools/grafana/d/openbank-slo' },
+    })
+    expect((await (await route()).GET(allowed)).status).toBe(204)
+  })
 
   it('403s an unknown tool even for an admin', async () => {
     // The allow-list is what makes an Ingress path added without a gate entry
@@ -131,8 +144,8 @@ describe('GET /api/gate — nginx auth_request contract', () => {
 async function envoyRoute() {
   return import('@/app/api/gate/[tool]/[[...uri]]/route')
 }
-const envoyReq = (path: string, method = 'GET') =>
-  new NextRequest(`http://admin.open-bank.tech${path}`, { method })
+const envoyReq = (path: string, method = 'GET', body?: string) =>
+  new NextRequest(`http://admin.open-bank.tech${path}`, body ? { method, body } : { method })
 const ctx = (tool: string) => ({ params: Promise.resolve({ tool }) })
 
 describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
@@ -179,6 +192,616 @@ describe('/api/gate/<tool>/<uri> — Envoy ext_authz contract', () => {
     const res = await (await envoyRoute()).GET(envoyReq(path), ctx('grafana'))
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/auth/login')
+  })
+
+  it('403s the demo account on Grafana security KPI and SOC dashboards, and still admits other boards', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/'), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-slo'), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis'), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d-solo/openbank-soc'), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/dashboards/uid/openbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/%6Fpenbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis%00'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis%20'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis;x'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis%3Bx'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/%256Fpenbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/%25252525256Fpenbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/dashboards/uid/%6Fpenbank-security-kpis'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/%61lerting/list'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/%64ashboards'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/3/api/search?tags=service.name%3Dopenbank-app'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/3/api/traces/abc'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/3/querier/api/traces/abc'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/dashboard/snapshots'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/public-dashboards/tok123'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/api/public/dashboards/tok123'),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/public/dashboards/tok123/panels/1/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(
+      envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis-evil'),
+      ctx('grafana'),
+    )).status).toBe(200)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.GET(envoyReq('/api/gate/grafana/tools/grafana/d/openbank-security-kpis'), ctx('grafana'))).status).toBe(200)
+  })
+
+  it('403s the demo account when Grafana query APIs ask for security KPI or SOC series', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    const sloQuery = JSON.stringify({
+      queries: [{ expr: 'sum(rate(http_server_requests_seconds_count[5m]))', datasource: { uid: 'prometheus' } }],
+    })
+    const kpiQuery = JSON.stringify({
+      queries: [{ expr: 'openbank_security_kpi_dependabot_queue_total', datasource: { uid: 'prometheus' } }],
+    })
+    const ageQuery = JSON.stringify({
+      queries: [{ expr: 'time() - max(openbank_security_kpi_generated_timestamp_seconds)', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', sloQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ageQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/%64s/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/%61pi/ds/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const escapedKpiQuery = '{"queries":[{"expr":"openbank_security_kpi_\\u006eetpol_coverage_pct"}]}'
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', escapedKpiQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const teamQuery = JSON.stringify({
+      queries: [{ expr: '{team="security"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', teamQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const nameRegexQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~".+_netpol_coverage_pct"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', nameRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoRegexQuery = JSON.stringify({
+      queries: [{ expr: '{namespace=~"falco"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoQuery = JSON.stringify({
+      queries: [{ expr: 'sum(rate(kyverno_admission_requests_total[5m]))', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=openbank_security_kpi_netpol_coverage_pct',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards/openbank-soc',
+    ), ctx('grafana'))).status).toBe(403)
+    const securityPrefixQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"openbank_security_.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', securityPrefixQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const auditPrefixQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"openbank_audit_.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', auditPrefixQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const cnpgNameQuery = JSON.stringify({
+      queries: [{ expr: '{__name__=~"cnpg_.+"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', cnpgNameQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const tempoQuery = JSON.stringify({
+      queries: [{
+        queryType: 'traceql',
+        query: '{ resource.service.name="openbank-app" }',
+        datasource: { type: 'tempo', uid: 'tempo' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', tempoQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/tempo/api/search?q=%7B%7D',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/dashboards/id/12',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/d/openbank-rum',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/dashboard.grafana.app/v0alpha1/namespaces/default/search?query=*',
+    ), ctx('grafana'))).status).toBe(200)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kpiQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', tempoQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+  })
+
+  it('403s the demo account on remaining Grafana selector bypasses and Pyrra PromQL', async () => {
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_VIEWER', 'ROLE_DEMO']))
+    const envoy = await envoyRoute()
+    const teamRegexQuery = JSON.stringify({
+      queries: [{ expr: '{team=~"sec.*"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', teamRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const jobOnlyQuery = JSON.stringify({
+      queries: [{ expr: '{job="observability/openbank-services"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', jobOnlyQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bjob%3D%22observability%2Fopenbank-services%22%7D',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bnamespace%3D%22pension%22%7D',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=sum%20by%20(pod)%20(jvm_memory_used_bytes%7Bnamespace%3D%22pension%22%7D)',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bnamespace%3D%22falco%22%7D',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/2/loki/api/v1/query_range?query=%7Bnamespace%3D%22pension%22%7D',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/label/__name__/values',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/labels',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/1/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/status/tsdb',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/1/api/v1/status/tsdb',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/targets',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/targets/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/metadataX/%252e%252e/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadataX/%252e%252e/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/metadataX/%25252525252E%25252525252E/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/labels',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/label/__name__/values',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/status/tsdb',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/targets/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/label/cluster/values',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/apis/prometheus.datasource.grafana.app/v0alpha1/namespaces/default/datasources/prometheus/resources/api/v1/metadata',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/loki/resources/loki/api/v1/query_range?query=%7Bnamespace%3D%22pension%22%7D',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/uid/tempo/resources/api/search',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/uid/prometheus/resources/api/v1/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/label/cluster/values',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query_exemplars?query=up',
+    ), ctx('grafana'))).status).toBe(200)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query_exemplars?query=openbank_security_kpi_netpol_coverage_pct',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bnamespace%3D%22audit%22%7D&note=%2Floki%2Fapi%2F',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=' +
+        encodeURIComponent('count(ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}) or vector(0)'),
+    ), ctx('grafana'))).status).toBe(200)
+    const lokiPadQuery = JSON.stringify({
+      queries: [{
+        expr: '{namespace="observability",job="observability/openbank-services"}',
+        legendFormat: '/loki/api/',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', lokiPadQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=%7Bnamespace%3D%22audit%22%7D&note=%7C',
+    ), ctx('grafana'))).status).toBe(403)
+    const legendPathPad = JSON.stringify({
+      queries: [{
+        expr: '{namespace="audit"}',
+        legendFormat: '/tools/grafana/api/datasources/proxy/uid/loki/',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', legendPathPad),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="pension"}', datasource: { uid: 'loki' } }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="audit"}', datasource: { uid: 'loki' } }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="observability"} | json', datasource: { uid: 'loki' } }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{ expr: '{namespace="pension"}', datasource: 'loki' }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        datasource: { uid: 'loki', type: 'loki' },
+        queries: [{ expr: '{namespace="pension"}' }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        datasource: { uid: 'prometheus' },
+        queries: [{ expr: '{namespace="audit"}' }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=' +
+        encodeURIComponent(encodeURIComponent('{namespace="audit"}')),
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=' +
+        encodeURIComponent(encodeURIComponent('{namespace="pension"}')),
+    ), ctx('grafana'))).status).toBe(200)
+    const daemonsetRegexQuery = JSON.stringify({
+      queries: [{ expr: 'kube_daemonset_status_number_ready{daemonset=~"fal.+"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', daemonsetRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoRegexQuery = JSON.stringify({
+      queries: [{ expr: '{namespace=~"fal.+"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoRegexQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoJobQuery = JSON.stringify({
+      queries: [{ expr: '{job="falco"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoJobQuery),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const lokiBoardQuery = JSON.stringify({
+      queries: [{
+        expr: '{namespace="pension"} |~ "(?i)error|exception"',
+        legendFormat: '{{pod}}',
+        datasource: { uid: 'loki' },
+      }],
+    })
+    const pensionHeapQuery = JSON.stringify({
+      queries: [{
+        expr: 'sum by (pod) (jvm_memory_used_bytes{namespace="pension",area="heap"})',
+        legendFormat: '{{pod}}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', pensionHeapQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', lokiBoardQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    const pyrraPath = '/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/Query'
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'openbank_security_kpi_netpol_coverage_pct' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'sum(rate(http_server_requests_seconds_count[5m]))' })),
+      ctx('pyrra'),
+    )).status).toBe(200)
+    expect((await envoy.POST(envoyReq(pyrraPath, 'POST', ''), ctx('pyrra'))).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.PrometheusService/QueryRange', 'POST', JSON.stringify({ query: '{job="observability/openbank-services"}' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.prometheusservice/Query', 'POST', JSON.stringify({ query: 'openbank_audit_chain_intact' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/pyrra/tools/pyrra/prometheus.v1.Prometheus%53ervice/Query', 'POST', JSON.stringify({ query: 'openbank_audit_chain_intact' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    const falcoPipeline = JSON.stringify({
+      queries: [{ expr: '{pod!~"nomatch"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoPipeline),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoLogs = JSON.stringify({
+      queries: [{ expr: '{namespace="kyverno"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoLogs),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const backtickNs = JSON.stringify({
+      queries: [{ expr: '{namespace=~`.*`} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', backtickNs),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const alertsFiring = JSON.stringify({
+      queries: [{ expr: 'ALERTS{alertstate="firing"}', datasource: { uid: 'prometheus' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', alertsFiring),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'ALERTS{alertstate="firing"}' })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    const nocAlerts = JSON.stringify({
+      queries: [{
+        expr: 'ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', nocAlerts),
+      ctx('grafana'),
+    )).status).toBe(200)
+    const alertsUnion = JSON.stringify({
+      queries: [{
+        expr: 'ALERTS{alertstate="firing"} or ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', alertsUnion),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({
+        query: 'ALERTS{alertstate="firing"} or ALERTS{alertstate="firing",alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"}',
+      })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{
+          expr: 'ALERTS{alertstate=~\'firing|alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"\'}',
+          datasource: { uid: 'prometheus' },
+        }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', JSON.stringify({
+        queries: [{
+          expr: 'ALERTS{alertname=~\'.*|alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"\'}',
+          datasource: { uid: 'prometheus' },
+        }],
+      })),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({
+        query: 'ALERTS{alertstate=~\'firing|alertname!~"Security.*|AuditChain.*|Falco.*|Kyverno.*"\'}',
+      })),
+      ctx('pyrra'),
+    )).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/alerting/list',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/api/datasources/proxy/uid/prometheus/api/v1/alerts',
+    ), ctx('grafana'))).status).toBe(403)
+    expect((await envoy.GET(envoyReq(
+      '/api/gate/grafana/tools/grafana/d/openbank-noc',
+    ), ctx('grafana'))).status).toBe(200)
+    const rumServiceQuery = JSON.stringify({
+      queries: [{
+        expr: 'sum by (span_name) (rate(traces_spanmetrics_calls_total{service=~"$app.*"}[5m]))',
+        legendFormat: '{{span_name}}',
+        datasource: { uid: 'prometheus' },
+      }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', rumServiceQuery),
+      ctx('grafana'),
+    )).status).toBe(200)
+    const filenameCatchAll = JSON.stringify({
+      queries: [{ expr: '{filename=~".+"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', filenameCatchAll),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const kyvernoAppLogs = JSON.stringify({
+      queries: [{ expr: '{app="kyverno"} | json', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', kyvernoAppLogs),
+      ctx('grafana'),
+    )).status).toBe(403)
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', ''),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const falcoCatchAll = JSON.stringify({
+      queries: [{ expr: '{namespace!="kube-system"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', falcoCatchAll),
+      ctx('grafana'),
+    )).status).toBe(403)
+    const allowedNsRegex = JSON.stringify({
+      queries: [{ expr: '{namespace=~"sanctions|aml|kyc", level=~"(?i)(warn|warning|error)"}', datasource: { uid: 'loki' } }],
+    })
+    expect((await envoy.POST(
+      envoyReq('/api/gate/grafana/tools/grafana/api/ds/query', 'POST', allowedNsRegex),
+      ctx('grafana'),
+    )).status).toBe(200)
+    expect((await envoy.GET(envoyReq('/api/gate/pyrra/tools/pyrra/'), ctx('pyrra'))).status).toBe(200)
+    vi.mocked(auth).mockResolvedValue(session(['ROLE_OPERATOR']))
+    expect((await envoy.POST(
+      envoyReq(pyrraPath, 'POST', JSON.stringify({ query: 'openbank_security_kpi_netpol_coverage_pct' })),
+      ctx('pyrra'),
+    )).status).toBe(200)
   })
 
   it('403s the demo account on alertmanager and an unknown tool — never a login loop', async () => {
@@ -318,6 +941,22 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
     expect(new URL(option('prometheus-url')).hostname.endsWith('.svc')).toBe(true)
   })
 
+  it('every dashboard that publishes security KPI values is on the demo Grafana deny list', () => {
+    const dashDir = '../openbank-infra/gitops/components/observability'
+    const denied = [...routeSrc.matchAll(/"openbank-[a-z0-9-]+"/g)].map(m => m[0].slice(1, -1))
+    const files = readdirSync(dashDir).filter(name => name.startsWith('dashboard-') && name.endsWith('.yaml'))
+    const valueSeries = /openbank_security_kpi_(?!generated_timestamp_seconds)/
+    for (const file of files) {
+      const src = readFileSync(join(dashDir, file), 'utf8')
+      if (!valueSeries.test(src)) continue
+      const uid = src.match(/"uid":\s*"([^"]+)"/)?.[1]
+      expect(uid, `${file} missing dashboard uid`).toBeDefined()
+      expect(denied, `${file} uid ${uid} must be denied to ROLE_DEMO`).toContain(uid)
+    }
+    expect(denied).toContain('openbank-security-kpis')
+    expect(denied).toContain('openbank-soc')
+  })
+
   it('Grafana pins ROLE_DEMO to Viewer, and tests it BEFORE the admin role', () => {
     // jmespath `||` short-circuits, so order IS the mechanism: placed after the
     // ROLE_ADMIN test this never fires and the public account lands as a Grafana
@@ -357,6 +996,11 @@ describe('ADR-0234 wiring — the halves of the boundary agree', () => {
       expect(policy, `no SecurityPolicy targets ${route.metadata.name}`).toBeDefined()
       expect(policy.spec.extAuth.http.path).toBe(`/api/gate/${tool}`)
       expect(gateTools).toContain(tool)
+      if (tool === 'grafana' || tool === 'pyrra') {
+        expect(policy.spec.extAuth.bodyToExtAuth?.maxRequestBytes).toBe(1048576)
+      } else {
+        expect(policy.spec.extAuth.bodyToExtAuth).toBeUndefined()
+      }
     })
 
     it.each(policies.map(p => [p.metadata.name, p]))(

@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'test-token' } }) }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'test-token', roles: ['ROLE_OPERATOR'] } }) }))
 
 describe('campaign bulk action proxy', () => {
   beforeEach(() => vi.resetModules())

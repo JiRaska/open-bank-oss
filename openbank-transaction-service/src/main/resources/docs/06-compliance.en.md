@@ -57,11 +57,11 @@ Partitioning by `booking_date` makes year-granularity archival a partition detac
 | Art. 5 / 6 | ICT risk management framework | hexagonal service, dependency on centralized `openbank-libs` |
 | Art. 9 | Protection & prevention | `/api/v1/info` build identity (gitCommit, buildTime), security headers, OIDC |
 | Art. 10 | Detection | Micrometer/Prometheus metrics, OpenTelemetry traces, alerting on error rate / latency |
-| Art. 11 | Response & recovery | payment-saga **compensation** (reverse journal, refund pocket, release hold); outbox retry; runbooks in [05 — Operations](./05-operations.md) |
+| Art. 11 | Response & recovery | payment-saga **compensation** (release the hold once the ledger confirms there is no standing journal); outbox retry; runbooks in [05 — Operations](./05-operations.md) |
 | Art. 16 | Incident management | lifecycle events emitted to audit-service for evidence |
 | Art. 28 | Third-party risk | no third-party SaaS — ledger/balance/fx are self-hosted internal services |
 
-Resilience controls on the money path: SmallRye Fault Tolerance on the ledger client (`LedgerCallGuard`) and the outbox dispatcher (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); a 1500 s hold TTL so a reservation can never leak and cover outlives the placeHold and journal retry windows; idempotent ledger posting and compensation refunds.
+Resilience controls on the money path: SmallRye Fault Tolerance on the ledger client (`LedgerCallGuard`) and the outbox dispatcher (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); a 1500 s hold TTL so a reservation can never leak and cover outlives the placeHold and journal retry windows; idempotent ledger posting.
 
 ## AML — screening boundary
 
@@ -76,7 +76,7 @@ Every transaction lifecycle change produces a domain event (`TransactionInitiate
 - ✅ AuthN: Keycloak OIDC, RS256 JWT; service-to-service via `oidc-client`
 - ✅ AuthZ: Quarkus `@RolesAllowed` — reads gated to SERVICE/VIEWER/OPERATOR/ADMIN, initiation OPERATOR-only; **no `@PermitAll`** (K7 / ADR-0018), locked by `TransactionSecurityContractTest`
 - ✅ Input validation → 400; broken invariants → 422 (shared `CommonExceptionMappers`)
-- ✅ Idempotency: caller key + unique DB constraints + idempotent ledger post + tagged compensation refund
+- ✅ Idempotency: caller key + unique DB constraints + idempotent ledger post
 - ✅ Rate limiting: 150 max concurrent requests
 - ✅ Security headers: CSP, HSTS, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, Permissions-Policy
 - ✅ TLS: mTLS in-cluster, TLS termination at gateway
