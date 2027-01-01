@@ -154,6 +154,12 @@ data class SanctionsCheck(
      * match is not whitelisted or escalated the way a sanctions hit is.
      */
     val pepStatus: SanctionsCheckStatus? = null,
+    /**
+     * [matches] is not the whole answer: the candidate search or the reported list was bounded.
+     * A truncated check cannot be reviewed to CLEAR or WHITELISTED. Null on a check that does not
+     * record it; a screen sets true or false.
+     */
+    val truncated: Boolean? = null,
 ) {
     init {
         require(pepStatus == null || pepStatus in PEP_STATUSES) {

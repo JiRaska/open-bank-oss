@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.contract
 
+import au.com.dius.pact.core.model.Pact
 import au.com.dius.pact.provider.junit5.HttpTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
@@ -62,10 +63,13 @@ class DelegationHeldPaymentPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentity: TestIdentityAssociation
 
+    private lateinit var replayed: Pact
+
     private val held by lazy { HeldPaymentProviderFixture(mandates, sca) }
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
+        context?.let { replayed = it.pact }
         context?.target = HttpTestTarget("localhost", testPort.toInt())
     }
 
@@ -95,7 +99,7 @@ class DelegationHeldPaymentPactFolderProviderVerificationTest {
     fun twoSignatures() = held.twoSignatures()
 
     @State(HeldPaymentProviderFixture.CLAIMED_AND_SIGNED)
-    fun claimedAndSigned() = held.claimedAndSigned()
+    fun claimedAndSigned() = held.claimedAndSigned(replayed)
 
     private companion object {
         const val HTTP_UNAUTHORIZED = 401

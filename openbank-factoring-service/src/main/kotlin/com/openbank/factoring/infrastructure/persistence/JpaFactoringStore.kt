@@ -237,6 +237,7 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
         collectedAmount = money(collectedAmount), creditedAmount = money(creditedAmount),
         recourseAmount = money(recourseAmount), fundingJournalId = fundingJournalId,
         fundingRecordOnlyId = fundingRecordOnlyId, version = version,
+        reserveOnPayable = reserveOnPayable,
     )
     private fun Receivable.toEntity(createdAt: java.time.Instant?) = ReceivableEntity(
         id = id, facilityId = facilityId, sellerId = sellerId, debtorIco = debtorIco,
@@ -247,5 +248,6 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
         dueDate = dueDate, status = status.name, verifiedBy = verifiedBy, approvedBy = approvedBy,
         fundingJournalId = fundingJournalId, fundingRecordOnlyId = fundingRecordOnlyId,
         createdAt = createdAt ?: java.time.Instant.now(), version = version,
+        reserveOnPayable = reserveOnPayable,
     )
 }
