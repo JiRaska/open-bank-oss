@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
 /**
- * Consumer contract for asking the PSU to approve a consent and for spending the approval (#15016).
+ * Consumer contract for asking the PSU to approve a consent or a payment and for spending the approval (#15016).
  *
  * `SCA_CHALLENGE_PENDING` is pinned by value: it is the only 400 psd2 reads as "not decided yet". Any other
  * code ends the consent, so a renamed one would reject consents the PSU is still looking at.
@@ -39,6 +39,16 @@ class ConsentApprovalPactConsumerTest {
     private val initiateBody: String =
         mapper.writeValueAsString(ScaInitiateRequest(PARTY_ID, "CONSENT_GRANT", ScaLinking(APPROVAL, APPROVAL)))
     private val consumeBody: String = mapper.writeValueAsString(ScaConsumeRequest(PARTY_ID, APPROVAL, APPROVAL))
+    private val paymentInitiateBody: String = mapper.writeValueAsString(
+        ScaInitiateRequest(
+            PARTY_ID,
+            "APPROVAL",
+            ScaLinking(PAYMENT_APPROVAL, null, "250.00", "CZK", CREDITOR, "Synthetic Payee", SHA),
+        ),
+    )
+    private val paymentConsumeBody: String = mapper.writeValueAsString(
+        ScaConsumeRequest(PARTY_ID, PAYMENT_APPROVAL, null, "250.00", "CZK", CREDITOR, SHA),
+    )
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun initiatePact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -113,6 +123,54 @@ class ConsentApprovalPactConsumerTest {
         .status(404)
         .toPact()
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun paymentInitiatePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("psd2-service may ask the PSU to approve a payment")
+        .uponReceiving("POST a challenge for a third-party payment")
+        .path(EXPECTED_PATH)
+        .method("POST")
+        .headers(JSON)
+        .body(paymentInitiateBody)
+        .willRespondWith()
+        .status(201)
+        .headers(JSON)
+        .body(newJsonBody { it.stringMatcher("id", UUID_SHAPE, PAYMENT_CHALLENGE_ID) }.build())
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun paymentApprovedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a payment approval the PSU has given to psd2-service exists")
+        .uponReceiving("POST consume a payment approval the PSU has given")
+        .path("$EXPECTED_PATH/$PAYMENT_CHALLENGE_ID/consume")
+        .method("POST")
+        .headers(JSON)
+        .body(paymentConsumeBody)
+        .willRespondWith()
+        .status(200)
+        .headers(JSON)
+        .body(
+            newJsonBody { o ->
+                o.stringType("consumedAt", "2026-12-24T08:00:00Z")
+                o.stringValue("status", "COMPLETED")
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "paymentInitiatePact")
+    fun `the PSU is asked to approve the payment`(server: MockServer) {
+        val id = given().baseUri(server.getUrl()).contentType(JSON_TYPE).body(paymentInitiateBody)
+            .post(BASE).then().statusCode(201).extract().path<String>("id")
+        assertThat(id).isEqualTo(PAYMENT_CHALLENGE_ID)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "paymentApprovedPact")
+    fun `a given payment approval is spent`(server: MockServer) {
+        given().baseUri(server.getUrl()).contentType(JSON_TYPE).body(paymentConsumeBody)
+            .post(consumePath(PAYMENT_CHALLENGE_ID)).then().statusCode(200)
+    }
+
     @Test
     @PactTestFor(pactMethod = "unknownApprovalPact")
     fun `an unknown challenge cannot authorise a consent`(server: MockServer) {
@@ -162,8 +220,12 @@ class ConsentApprovalPactConsumerTest {
         const val PENDING_ID = "b5016001-0000-4000-8000-000000000002"
         const val REFUSED_ID = "b5016001-0000-4000-8000-000000000003"
         const val UNKNOWN_ID = "b5016001-0000-4000-8000-000000000004"
+        const val PAYMENT_CHALLENGE_ID = "b5016001-0000-4000-8000-000000000005"
         const val PARTY_ID = "b5016002-0000-4000-8000-000000000001"
         const val APPROVAL = "psd2-consent:a5016001-0000-4000-8000-000000000001"
+        const val PAYMENT_APPROVAL = "psd2-payment:c5016001-0000-4000-8000-000000000001"
+        const val CREDITOR = "CZ6508000000192000145981"
+        val SHA = "ab".repeat(32)
 
         const val EXPECTED_PATH = "/api/v1/sca/challenges"
 

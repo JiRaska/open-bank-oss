@@ -2,6 +2,7 @@
 #
 # account-service topics:
 #   Produces: openbank.accounts.account.created (two channels: account-events-out + account-outbox-out)
+#             openbank.accounts.account.status-changed (account-outbox-out, topic set in code)
 #             openbank.notification.requests (notification-requests-out)
 #             openbank.dlq.account.party-events-in       (SmallRye DLQ for party-events-in)
 #             openbank.dlq.account.delegation-events-in  (SmallRye DLQ for delegation-events-in)
@@ -28,6 +29,14 @@ spec:
       - resource:
           type: topic
           name: openbank.accounts.account.created
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      # Chosen in code, not in application.yaml: KafkaAccountOutboxEventPublisher overrides the
+      # account-outbox-out topic for AccountStatusChanged (#9073).
+      - resource:
+          type: topic
+          name: openbank.accounts.account.status-changed
           patternType: literal
         operations: [Write, Describe]
         host: "*"

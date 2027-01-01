@@ -175,6 +175,6 @@ class LegalProcessTraceContractIT {
         const val DB_NAME = "openbank_legal_process_trace"
         const val DB = DB_NAME
         val EVIDENCE_BYTES = byteArrayOf(1, 2, 3)
-        val MAKER_ACTOR = LegalCaseActor(MAKER, false)
+        val MAKER_ACTOR = LegalCaseActor(MAKER, false, personSub = "subject-maker")
     }
 }

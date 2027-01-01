@@ -229,6 +229,10 @@ openbank:
     bic: ${OPENBANK_BIC:OPBKCZ22}
     bank-code: ${OPENBANK_BANK_CODE:2000}
   domestic:
+    # Payment limits kept by account-service (ADR-0374 D5). Turn on only after account-service serves
+    # the reservations and has its default limits; until then every payment would be refused.
+    payment-limits:
+      enabled: ${OPENBANK_DOMESTIC_PAYMENT_LIMITS_ENABLED:false}
     # Activation is deliberately split from the consumer above. Backfill/projection can be proven
     # first; only after the future workload endpoint is enabled may this finalizer be turned on.
     delegated-spend-finalizer:

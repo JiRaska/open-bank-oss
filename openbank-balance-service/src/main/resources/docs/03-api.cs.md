@@ -27,15 +27,23 @@ GET /api/v1/balances/{accountId}
 ```http
 200 OK
 {
-  "accountId": "acc-7f3e2a1b",
-  "currency": "EUR",
-  "booked":   "1234.56",
-  "available":"1184.56",
-  "reserved":  "50.00",
-  "pending":    "0.00",
-  "arrangedOverdraftLimit": "1000.00",
-  "updatedAt": "2026-05-30T14:23:01Z",
-  "version": 47
+  "balances": [
+    {
+      "id": "5f0c2f0e-6a0e-4b52-9c1c-0d7f3e2a1b00",
+      "accountId": "7f3e2a1b-1111-4222-8333-444455556666",
+      "currency": "EUR",
+      "bookedAmount": 1234.56,
+      "availableAmount": 1184.56,
+      "reservedAmount": 50.00,
+      "pendingAmount": 0.00,
+      "updatedAt": "2026-05-30T14:23:01Z",
+      "version": 47,
+      "arrangedOverdraftLimit": 1000.00,
+      "notYetEffectiveCredit": 0.00,
+      "effectiveAvailableAmount": 1184.56,
+      "isOverdrawn": false
+    }
+  ]
 }
 ```
 
@@ -51,6 +59,15 @@ Vrací datované účetní zápisy jedné kapsy (znaménkový `delta`, `entryDat
 - `to` musí být před aktuálním účetním dnem. Jinak odpověď 400, protože stránkování přes offset nad dnem, do kterého ještě přibývají zápisy, může řádek přeskočit nebo zopakovat.
 
 Kapsa, která ještě nemá řádek zůstatku, odpoví na čtení zůstatku `404` s `code: BALANCE_ROW_ABSENT`; ten kód je stabilní kontrakt. Jiná 404 tento kód nenese.
+
+### Inicializace kapsy
+
+```http
+POST /api/v1/balances/{accountId}/initialize
+{ "currency": "EUR" }
+```
+
+Otevírá jen prázdnou kapsu. `initialAmount` a `arrangedOverdraftLimit` musí být nula nebo chybět, a to pro každého volajícího; jinak je odpověď 400. Zaúčtované prostředky přicházejí přes pohyby a sjednaný limit přečerpání má vlastní operaci.
 
 ### Vytvoř hold
 
@@ -113,6 +130,7 @@ pohybu pro credit/debit (V8), dřív než jakýkoli zápis a outbox event. Plat�
 | není ISO 4217 kód s minor unit (`XYZ`, `EURO`, `XAU`, prázdný) | 400 `CURRENCY_UNSUPPORTED` |
 | chybějící částka/měna, víc než 19 celých číslic | 400 `VALIDATION_ERROR` |
 | `amount` holdu/creditu/debitu nula nebo méně; záporný overdraft limit | 400 `VALIDATION_ERROR` |
+| nenulový `initialAmount` nebo `arrangedOverdraftLimit` na `/initialize` | 400 `VALIDATION_ERROR` |
 | první aplikace creditu, když standing účtu publikuje `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
 | první aplikace creditu, když standing účtu nejde přečíst | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
 

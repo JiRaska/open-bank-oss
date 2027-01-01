@@ -106,7 +106,8 @@ internal fun SepaPaymentEntity.applySchemeDispatch(next: SepaPayment, answer: Sc
     val from = SepaPaymentStatus.valueOf(status)
     schemeDispatch().validateTransition(from, next.status, answer)
     // Nothing submits a payment before it is VALIDATED, so this release knows it was not sent yet.
-    if (from == SepaPaymentStatus.RECEIVED && next.status == SepaPaymentStatus.VALIDATED) {
+    val beforeScheme = from == SepaPaymentStatus.RECEIVED || from == SepaPaymentStatus.HELD
+    if (beforeScheme && next.status == SepaPaymentStatus.VALIDATED) {
         schemeDispatchTracked = true
     }
     if (answer != null && schemeDispatchedAt != null) schemeVerdict = answer.name

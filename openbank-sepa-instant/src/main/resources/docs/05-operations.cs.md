@@ -117,6 +117,19 @@ neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlá
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
 
+## Platební limity před odesláním
+
+`SCT_INST_PAYMENT_LIMITS_ENABLED` je ve výchozím stavu vypnutý. Nejdřív povolte předávání do schématu. Před zapnutím
+ověřte dostupnost account-service, vlastní identitu této služby a schválené limity v EUR. Bez odpovědi
+se platba neodešle a založí se případ `LIMIT_UNAVAILABLE`. Časový limit okamžité platby běží od vytvoření platby
+včetně screeningu: odpověď limitu, která přijde později, platbu ukončí jako `TIMEOUT` a částku uvolní. Výslovné
+zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po důkazu,
+že požadavek neodešel. Při nejistém výsledku zůstává částka rezervovaná. Po přijetí platby se rezervace
+potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokázaném odmítnutí.
+
+Při návratu zastavte nové platby, porovnejte rezervace se záznamy schématu a pak přepínač vypněte.
+Neúspěšná potvrzení a uvolnění řešte přes původní službu se stejným ID platby.
+
 ## Nezávislá kontrola čekající žádosti
 
 **Rozsah kontroly.** `sctInstPayment.recall`.

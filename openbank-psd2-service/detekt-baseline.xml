@@ -6,7 +6,6 @@
     <ID>LongParameterList:AisResource.kt$AisResource$( @PathParam("accountId") accountId: String, @HeaderParam("Consent-ID") consentId: String, @QueryParam("dateFrom") dateFrom: String?, @QueryParam("dateTo") dateTo: String?, @QueryParam("bookingStatus") bookingStatus: String?, @QueryParam("limit") limit: Int?, @QueryParam("afterCursor") afterCursor: String?, @Context ctx: ContainerRequestContext )</ID>
     <ID>LongParameterList:Psd2Ports.kt$AccountServiceClient$( accountId: String, dateFrom: LocalDate?, dateTo: LocalDate?, bookingStatus: BookingStatus, limit: Int, afterCursor: String? )</ID>
     <ID>LongParameterList:Psd2Ports.kt$ConsentServiceClient$( partyId: String, granteeId: String, granteeName: String, scopes: Set&lt;String&gt;, accountIbans: List&lt;String&gt;?, validUntil: LocalDate, redirectUri: String?, tppTransactionId: String?, ipAddress: String? )</ID>
-    <ID>LongParameterList:Psd2Ports.kt$TransactionServiceClient$( debtorIban: String, creditorIban: String, creditorName: String, amount: BigDecimal, currency: String, endToEndId: String?, remittanceInfo: String?, idempotencyKey: String )</ID>
     <ID>LongParameterList:ResilientClients.kt$ResilientAccountServiceClient$( accountId: String, dateFrom: LocalDate?, dateTo: LocalDate?, bookingStatus: BookingStatus, limit: Int, afterCursor: String?, )</ID>
     <ID>MagicNumber:AisResource.kt$AisResource$401</ID>
     <ID>MagicNumber:EidasMtlsFilter.kt$EidasMtlsFilter$401</ID>
@@ -31,11 +30,7 @@
     <ID>MagicNumber:ResilientClients.kt$ResilientConsentServiceClient$10</ID>
     <ID>MagicNumber:ResilientClients.kt$ResilientConsentServiceClient$2000</ID>
     <ID>MagicNumber:ResilientClients.kt$ResilientConsentServiceClient$3000</ID>
-    <ID>MagicNumber:ResilientClients.kt$ResilientTransactionServiceClient$10</ID>
-    <ID>MagicNumber:ResilientClients.kt$ResilientTransactionServiceClient$10000</ID>
-    <ID>MagicNumber:ResilientClients.kt$ResilientTransactionServiceClient$3000</ID>
     <ID>MagicNumber:SandboxResource.kt$SandboxResource$201</ID>
-    <ID>MagicNumber:StubClients.kt$StubTransactionServiceClient$4</ID>
     <ID>MagicNumber:TppRegistryClient.kt$TppAuthorizationGuard$2000</ID>
     <ID>MatchingDeclarationName:ObConsentResource.kt$ConsentResource</ID>
     <ID>MatchingDeclarationName:Psd2OutboxPort.kt$Psd2OutboxRepository : OutboxRepository</ID>

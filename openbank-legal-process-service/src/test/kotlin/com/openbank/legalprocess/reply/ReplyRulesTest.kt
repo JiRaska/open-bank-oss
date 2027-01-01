@@ -4,6 +4,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.StaffPerson
 import com.openbank.legalprocess.isds.IsdsAuthMode
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
 import com.openbank.legalprocess.worm.EvidenceBackend
@@ -69,9 +70,21 @@ class ReplyRulesTest {
 
     @Test
     fun `maker cannot approve and no machine principal approves`() {
-        ReplyRules.approver("officer", "approver", machine = false)
-        assertEquals(ReplyRefusal.MAKER_IS_CHECKER, refusal { ReplyRules.approver("same", "same", false) })
-        assertEquals(ReplyRefusal.MACHINE_PRINCIPAL, refusal { ReplyRules.approver("officer", "svc", true) })
+        val officer = StaffPerson("officer", "sub-officer")
+        val approver = StaffPerson("approver", "sub-approver")
+        ReplyRules.approver(officer, approver, machine = false)
+        fun refused(expected: ReplyRefusal, maker: StaffPerson, checker: StaffPerson, machine: Boolean = false) =
+            assertEquals(expected, refusal { ReplyRules.approver(maker, checker, machine) }, "$maker / $checker")
+        refused(ReplyRefusal.MAKER_IS_CHECKER, officer, officer)
+        // Either identifier is enough: a changed username, and a username that passed to someone else.
+        refused(ReplyRefusal.MAKER_IS_CHECKER, officer, StaffPerson("officer-renamed", "sub-officer"))
+        refused(ReplyRefusal.MAKER_IS_CHECKER, officer, StaffPerson("officer", "sub-somebody-else"))
+        // A step without a sub never completes a two-person decision, whatever the usernames are.
+        refused(ReplyRefusal.MAKER_IS_CHECKER, StaffPerson("officer", null), approver)
+        listOf(null, "", " ").forEach {
+            refused(ReplyRefusal.MACHINE_PRINCIPAL, officer, StaffPerson("approver", it))
+        }
+        refused(ReplyRefusal.MACHINE_PRINCIPAL, officer, approver, machine = true)
         assertTrue(ReplyRules.isMachineSubject("service-account-openbank-services"))
         assertFalse(ReplyRules.isMachineSubject("approver-subject"))
     }

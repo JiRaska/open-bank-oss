@@ -1,0 +1,171 @@
+{
+  "consumer": {
+    "name": "openbank-psd2-service"
+  },
+  "interactions": [
+    {
+      "description": "GET a SEPA payment by its third-party initiation",
+      "providerStates": [
+        {
+          "name": "a SEPA payment initiated by psd2-service exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sepa-payments/third-party/c5016001-0000-4000-8000-000000000003"
+      },
+      "response": {
+        "body": {
+          "outcome": "FOUND",
+          "paymentId": "c5016001-0000-4000-8000-000000000002"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.paymentId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET the status of a SEPA payment initiated at a third party",
+      "providerStates": [
+        {
+          "name": "a SEPA payment initiated by psd2-service exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sepa-payments/c5016001-0000-4000-8000-000000000002"
+      },
+      "response": {
+        "body": {
+          "status": "RECEIVED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET the status of a SEPA payment that psd2-service did not initiate",
+      "providerStates": [
+        {
+          "name": "a SEPA payment initiated by psd2-service exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sepa-payments/c5016001-0000-4000-8000-000000000009"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "description": "GET a SEPA payment by a third-party initiation that created none",
+      "providerStates": [
+        {
+          "name": "psd2-service may initiate a SEPA payment"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sepa-payments/third-party/c5016001-0000-4000-8000-000000000009"
+      },
+      "response": {
+        "body": {
+          "outcome": "UNKNOWN"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST a SEPA payment the PSU approved at a third party",
+      "providerStates": [
+        {
+          "name": "psd2-service may initiate a SEPA payment"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 250.00,
+          "creditorIban": "DE89370400440532013000",
+          "creditorName": "Synthetic Payee",
+          "currency": "EUR",
+          "debtorAccountId": "c5016002-0000-4000-8000-000000000001",
+          "debtorIban": "CZ6508000000192000145399",
+          "debtorName": "Synthetic Payer",
+          "endToEndId": "c5016001000040008000000000000001",
+          "type": "SCT"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "psd2-payment:c5016001-0000-4000-8000-000000000001"
+        },
+        "method": "POST",
+        "path": "/api/v1/sepa-payments"
+      },
+      "response": {
+        "body": {
+          "id": "c5016001-0000-4000-8000-000000000002"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-sepa-payment"
+  }
+}

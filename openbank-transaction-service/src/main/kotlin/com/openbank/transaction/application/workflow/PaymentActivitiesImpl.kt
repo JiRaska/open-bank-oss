@@ -9,14 +9,12 @@ import com.openbank.transaction.application.port.out.BalanceCoverPort
 import com.openbank.transaction.application.port.out.InsufficientPaymentCover
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
-import com.openbank.transaction.application.usecase.PaymentJournalFactory
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.infrastructure.client.BookedJournalRequest
 import com.openbank.transaction.infrastructure.client.BranchPaymentRequest
 import com.openbank.transaction.infrastructure.client.JournalBookingInput
 import com.openbank.transaction.infrastructure.client.LedgerCallGuard
-import com.openbank.transaction.infrastructure.client.PostJournalRequest
 import com.openbank.transaction.infrastructure.client.ReverseJournalRequest
 import com.openbank.transaction.infrastructure.persistence.repository.PaymentBookingProjection
 import io.quarkus.vertx.VertxContextSupport
@@ -60,7 +58,8 @@ open class PaymentActivitiesImpl(
         // Safety net: if releasing a hold ever fails, balance-service expires it after this TTL so a
         // reservation can never leak indefinitely. placeHold and postJournal each retry for 10
         // minutes, and a replay returns the original expires_at, so cover must outlive both windows.
-        // 25 minutes leaves a margin past that 20-minute booking span.
+        // 25 minutes leaves a margin past that 20-minute booking span. It does not cover a payment that
+        // stays open longer because the ledger cannot be asked. The workflow starts no posting after the span.
         const val HOLD_TTL_SECONDS = 1500L
 
         const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"
@@ -106,7 +105,7 @@ open class PaymentActivitiesImpl(
             ) {
                 postBranchPayment(transaction)
             } else {
-                val journal = buildJournalRequest(transaction)
+                val journal = transaction.toJournalRequest(systemActor)
                 val booking = bookingProjection.resolve(transaction)
                 if (booking == null) {
                     ledgerCallGuard.post(transaction, journal)
@@ -121,6 +120,10 @@ open class PaymentActivitiesImpl(
                 }
             }
         }
+    }
+
+    override fun ledgerJournalState(transactionId: UUID): LedgerJournalState = runOnVertxContext {
+        ledgerCallGuard.journalsOf(transactionId).awaitSuspending().stateOf(transactionId)
     }
 
     private suspend fun postBranchPayment(transaction: Transaction): UUID {
@@ -239,16 +242,6 @@ open class PaymentActivitiesImpl(
     private suspend fun loadTransaction(transactionId: UUID): Transaction =
         transactionRepository.findById(transactionId)
             ?: error("Transaction $transactionId not found for payment workflow")
-
-    private fun buildJournalRequest(transaction: Transaction) = PostJournalRequest(
-        idempotencyKey = "workflow-${transaction.id}-ledger",
-        transactionId = transaction.id,
-        entryDate = transaction.bookingDate.toString(),
-        valueDate = transaction.valueDate.toString(),
-        description = transaction.description,
-        lines = PaymentJournalFactory.buildLines(transaction),
-        createdBy = systemActor,
-    )
 
     /**
      * Run a reactive (Hibernate Reactive / Mutiny) suspend [block] on a Vert.x duplicated context.

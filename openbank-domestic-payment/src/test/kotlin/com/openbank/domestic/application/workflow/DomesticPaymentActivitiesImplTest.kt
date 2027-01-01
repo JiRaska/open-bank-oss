@@ -18,6 +18,7 @@ import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
@@ -104,6 +105,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
             noticeRetry = mockk(relaxed = true),
+            paymentLimits = noPaymentLimits(),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -139,6 +141,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
             noticeRetry = noticeRetry,
+            paymentLimits = noPaymentLimits(),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -149,7 +152,7 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
 
         val decision = activities.screenPayment(payment.id)
@@ -166,7 +169,7 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
 
         activities.screenPayment(payment.id)
@@ -181,9 +184,9 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(payment.debtorName, DEBTOR, any()) } returns
-            ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.HIT, 0.99, "OFAC:123")
+            ScreenedName(ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.HIT, 0.99, "OFAC:123"))
         coEvery { screeningPort.screen(payment.creditorName, CREDITOR, any()) } returns
-            ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null))
         coJustRun { amlCasePort.openCase(any()) }
 
         activities.screenPayment(payment.id)
@@ -208,9 +211,9 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(payment.debtorName, DEBTOR, any()) } returns
-            ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.HIT, 0.99, "OFAC:123")
+            ScreenedName(ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.HIT, 0.99, "OFAC:123"))
         coEvery { screeningPort.screen(payment.creditorName, CREDITOR, any()) } returns
-            ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null))
 
         val captured = slot<OpenAmlCaseCommand>()
         coJustRun { amlCasePort.openCase(capture(captured)) }
@@ -228,9 +231,9 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(payment.debtorName, DEBTOR, any()) } returns
-            ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.POTENTIAL_HIT, 0.5, null)
+            ScreenedName(ScreeningResult(payment.debtorName, DEBTOR, ScreeningMatchStatus.POTENTIAL_HIT, 0.5, null))
         coEvery { screeningPort.screen(payment.creditorName, CREDITOR, any()) } returns
-            ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(payment.creditorName, CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null))
 
         val captured = slot<OpenAmlCaseCommand>()
         coJustRun { amlCasePort.openCase(capture(captured)) }
@@ -263,7 +266,7 @@ class DomesticPaymentActivitiesImplTest {
         val payment = payment()
         coEvery { paymentRepository.findById(payment.id) } returns payment
         coEvery { screeningPort.screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.HIT, 0.99, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.HIT, 0.99, null))
         }
         coEvery { amlCasePort.openCase(any()) } throws RuntimeException("aml service down")
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.14.0...domestic-payment-v1.14.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **domestic-payment:** hold a payment when the screening match list is incomplete ([#20941](https://github.com/JiRaska/open-bank-oss/issues/20941)) ([899e5fb](https://github.com/JiRaska/open-bank-oss/commit/899e5fbe1792154e740b4d9b1947a2f45d71eef0))
+
 ## [1.14.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.13.0...domestic-payment-v1.14.0) (2026-12-28)
 
 

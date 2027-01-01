@@ -4,6 +4,24 @@
   },
   "interactions": [
     {
+      "description": "GET the balance of another customer's account",
+      "providerStates": [
+        {
+          "name": "another customer owns the account"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/customer/v1/balances/33333333-3333-3333-3333-333333333333"
+      },
+      "response": {
+        "status": 403
+      }
+    },
+    {
       "description": "GET the current FX rates",
       "providerStates": [
         {
@@ -382,19 +400,21 @@
         "path": "/customer/v1/balances/33333333-3333-3333-3333-333333333333"
       },
       "response": {
-        "body": [
-          {
-            "availableAmount": 950.00,
-            "bookedAmount": 1000.00,
-            "currency": "CZK"
-          }
-        ],
+        "body": {
+          "balances": [
+            {
+              "availableAmount": 950.00,
+              "bookedAmount": 1000.00,
+              "currency": "CZK"
+            }
+          ]
+        },
         "headers": {
           "Content-Type": "application/json"
         },
         "matchingRules": {
           "body": {
-            "$": {
+            "$.balances": {
               "combine": "AND",
               "matchers": [
                 {
@@ -403,7 +423,7 @@
                 }
               ]
             },
-            "$[*].availableAmount": {
+            "$.balances[*].availableAmount": {
               "combine": "AND",
               "matchers": [
                 {
@@ -411,7 +431,7 @@
                 }
               ]
             },
-            "$[*].bookedAmount": {
+            "$.balances[*].bookedAmount": {
               "combine": "AND",
               "matchers": [
                 {
@@ -419,7 +439,7 @@
                 }
               ]
             },
-            "$[*].currency": {
+            "$.balances[*].currency": {
               "combine": "AND",
               "matchers": [
                 {

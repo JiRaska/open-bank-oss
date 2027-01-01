@@ -132,6 +132,39 @@ class LoanBookAssemblerTest {
     }
 
     @Test
+    fun `what the customer owes now is the same figure as the loan book's`() {
+        val l = loan()
+        val rows = schedule(l, paid = 7)
+        val partly = rows.map { if (it.number == 8) it.copy(settledPrincipal = Money.of("100.00", "CZK")) else it }
+
+        val now = LoanBookAssembler.outstandingPrincipalNow(l, rows)
+
+        assertThat(now?.amount).isEqualByComparingTo(assemble(listOf(l), rows).loans.single().outstandingPrincipal)
+        assertThat(LoanBookAssembler.outstandingPrincipalNow(l, partly)).isEqualTo(now!! - Money.of("100.00", "CZK"))
+    }
+
+    @Test
+    fun `every status has a decided answer when the schedule still has unpaid rows`() {
+        val finished = setOf(LoanStatus.CLOSED, LoanStatus.SETTLED, LoanStatus.WITHDRAWN, LoanStatus.UNWOUND)
+
+        LoanStatus.entries.forEach { status ->
+            val l = loan(status = status)
+            val owed = LoanBookAssembler.outstandingPrincipalNow(l, schedule(l, paid = 0))
+            val expected = when (status) {
+                in finished -> Money.zero("CZK")
+                LoanStatus.WRITTEN_OFF -> null
+                else -> l.principal
+            }
+            assertThat(owed).describedAs(status.name).isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun `a loan on the book without a schedule has an unknown outstanding, not zero`() {
+        assertThat(LoanBookAssembler.outstandingPrincipalNow(loan(), emptyList())).isNull()
+    }
+
+    @Test
     fun `book order is stable and entries expose their currency and schedule frequency`() {
         val earlier = loan().copy(id = LoanId(UUID.fromString("00000000-0000-0000-0000-000000000001")))
         val later = loan().copy(id = LoanId(UUID.fromString("00000000-0000-0000-0000-000000000002")))

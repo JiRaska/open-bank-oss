@@ -40,7 +40,7 @@ It is **stateless** apart from a transactional outbox; it owns no account, balan
       │       ┌───────────────────────────►┌──────────────────┐
       │       │                             │transaction-service│→ SEPA/instant/domestic
       │       │                             └──────────────────┘   + clearing + ledger
-      ▼ outbox → Kafka (openbank.psd2.events)
+      ▼ outbox → Kafka (openbank.psd2.payment.events)
    ┌─────────────────┐
    │ audit / TPP     │  (event consumers, webhook delivery)
    │ webhooks        │
@@ -60,7 +60,7 @@ It is **stateless** apart from a transactional outbox; it owns no account, balan
 | Poll payment status | `GET /open-banking/v2/payments/{product}/{id}/status` | `transaction-service` |
 | Developer sandbox (fixtures) | `…/open-banking/sandbox/v2/…` | static fixtures, no downstream calls |
 
-The outbox topic `openbank.psd2.events` carries asynchronous notifications (e.g. consent revoked, payment status changed, transaction report) for audit and TPP-webhook delivery. The TPP webhook event types are `TRANSACTION_REPORT`, `CONSENT_REVOKED`, `PAYMENT_STATUS_CHANGED`, `ACCOUNT_STATUS_CHANGED`.
+The outbox topic `openbank.psd2.payment.events` carries asynchronous notifications (e.g. consent revoked, payment status changed, transaction report) for audit and TPP-webhook delivery. The TPP webhook event types are `TRANSACTION_REPORT`, `CONSENT_REVOKED`, `PAYMENT_STATUS_CHANGED`, `ACCOUNT_STATUS_CHANGED`.
 
 ## Callers
 
@@ -73,7 +73,7 @@ The outbox topic `openbank.psd2.events` carries asynchronous notifications (e.g.
 - **account-service** (REST, via `AccountServiceClient` port) — read accounts and balances.
 - **transaction-service** (REST, via `TransactionHistoryClient` port) — read transactions. Payment initiation is not connected yet (#15016).
 - **tpp-registry-service** (REST client `tpp-registry`, default `http://localhost:8108`) — TPP authorization / role check.
-- **Kafka** (`openbank-kafka`, topic `openbank.psd2.events`) — outbox drain.
+- **Kafka** (`openbank-kafka`, topic `openbank.psd2.payment.events`) — outbox drain.
 - **Redis (Valkey)** — idempotency cache.
 - **Keycloak** — OIDC is configured (service-to-service), but does not authorize the Open Banking paths.
 - **openbank-libs** — `IdempotencyStore` (Redis impl), outbox plumbing, `DocsResource`, build/service-info, security headers.

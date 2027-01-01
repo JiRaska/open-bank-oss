@@ -138,6 +138,7 @@ class PaymentHeldConsumer(
         val RAIL_OF_TOPIC = mapOf(
             "openbank.domestic.payment.events" to "DOMESTIC",
             "openbank.payments.swift.event" to "SWIFT",
+            "openbank.sepa.payment.events" to "SEPA",
         )
         const val METRIC = "openbank.aml.payment_held.events"
 

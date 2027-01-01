@@ -389,6 +389,8 @@ class DisputeRefundRecoveryIT {
     private companion object {
         const val ROUNDS = 5
         const val BATCH = 3
-        val WAIT: Duration = Duration.ofSeconds(30)
+
+        // A final refusal is asked for twice, 30 s apart, before the refund ends without a journal.
+        val WAIT: Duration = Duration.ofSeconds(75)
     }
 }

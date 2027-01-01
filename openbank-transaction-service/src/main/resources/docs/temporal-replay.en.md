@@ -26,13 +26,19 @@ retaining draining worker versions and rollback routing require separate real-se
 tests; this corpus alone does not establish those properties.
 
 
+The corpus in `sdk-1.40.0-ledger-question/` was captured after the workflow began to ask the
+ledger for a journal before it compensates (change id `ask-ledger-before-compensation`). It
+covers a journal that was posted although its answer was lost, and two postings that never
+reached the ledger. The older corpora contain no such marker and must keep replaying the
+former path unchanged.
+
 ## Measured reverse-compatibility boundary
 
 Every captured SDK 1.40 payment history contains language SDK flags 1 and 3. The
 previous SDK 1.25.1 rejects flag 3 before replaying the payment command sequence.
 The separate `temporalLegacyReplay` Gradle task loads the old SDK, asserts the actual
 loaded version, successfully replays the old corpus and requires the precise
-`Unknown SDK flag:3` error for all seven modern fixtures. Missing files or unrelated
+`Unknown SDK flag:3` error for all modern fixtures. Missing files or unrelated
 exceptions fail this test. The task is part of `check`.
 
 This is an explicit **SDK downgrade prohibition**, not a successful rollback test.
