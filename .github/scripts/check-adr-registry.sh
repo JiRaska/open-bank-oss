@@ -220,6 +220,19 @@ if [ "${1:-}" = "--self-test" ]; then
   printf '%s\n' '<!-- summary-requires:  -->' >> "$d/0001-first.md"
   expect "empty requirements are rejected" "$d" 1 "invalid summary-requires"
 
+  # Fail on a malformed marker even when there is no well-formed marker to
+  # trigger the scan, and the summary already contains the literal text.
+  for malformed in '  <!-- summary-requires: 503 -->' '<!--  summary-requires: 503 -->' \
+                   '<!--summary-requires: 503 -->' '<!-- summary-requires:  503 -->' \
+                   '<!-- summary-requires: 503  -->' '<!-- summary-requires: 503 --> trailing'; do
+    fm 0001 0001 'summary=Retry only on 503. Leave [A] queued.' > "$d/0001-first.md"
+    printf '%s\n' "$malformed" >> "$d/0001-first.md"
+    expect "malformed qualifier is still seen: $malformed" "$d" 1 "invalid summary-requires"
+  done
+  fm 0001 0001 'summary=Retry only on 503. Leave [a] queued.' > "$d/0001-first.md"
+  printf '%s\n' '<!-- summary-requires: [A] -->' >> "$d/0001-first.md"
+  expect "the required qualifier is case-sensitive" "$d" 1 "summary must retain"
+
   # The scaffold's placeholder must never survive into a committed ADR — that is the whole
   # point of new.sh rejecting it.
   d=$(mkdir_fixture placeholder); fm 0001 0001 tags="[TODO-pick-from-tags.txt]" > "$d/0001-first.md"
@@ -609,10 +622,13 @@ for f in "${adrs[@]}"; do
 
   # Summary text is also shown in search previews. Match each reviewed
   # qualifier literally, so punctuation in an identifier is never a pattern.
-  if [[ $(<"$f") == *'<!-- summary-requires'* ]]; then
-    required_line='^<!-- summary-requires: ([^[:space:]].*) -->$'
+  if [[ $(<"$f") == *'summary-requires'* ]]; then
+    # Discover markers more broadly than we accept them. An accidental indent
+    # or missing space must not silently disable the opt-in check.
+    marker_start='<!--[[:space:]]*summary-requires'
+    required_line='^<!-- summary-requires: ([^[:space:]](.*[^[:space:]])?) -->$'
     while IFS= read -r line || [[ -n "$line" ]]; do
-      [[ "$line" == '<!-- summary-requires'* ]] || continue
+      [[ "$line" =~ $marker_start ]] || continue
       if [[ ! "$line" =~ $required_line ]]; then
         err "$base: invalid summary-requires marker (see docs/adr/SCHEMA.md)."
         continue
