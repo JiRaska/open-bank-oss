@@ -7,11 +7,20 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ci, finops, capacity, testing]
-summary: "Main-push service builds run on the 6-slot in-cluster ARC pool only because the Pact Broker has no public ingress. Split the job so compile+test run on free hosted runners and only broker-touching work stays in-cluster."
+summary: "Main pushes compile and test services on hosted runners by default. A separate contract job handles Pact Broker access in-cluster so compilation does not occupy scarce broker-capable workers."
 followup: "#4414 — Phase 2, the actual _service-ci.yml job split and Gradle provider-test isolation, is specified below but not implemented: it needs a session with a working Gradle/JVM environment to verify a Gradle Test Suite change across 26 services, which this session does not have."
 ---
 
 # ADR-0250 — Decouple the main-push service build from the Pact Broker runner pool
+
+**Current applicability.** The six-slot pool describes the original bottleneck.
+The build and contract jobs now run separately in
+[the push lane](../../.github/workflows/_service-ci-push-lane.yml). The build defaults to
+a hosted runner and the contract job uses an in-cluster runner for broker access.
+[ADR-0363](0363-remote-gradle-build-cache-for-hosted-ci-written-only-from-main.md)
+describes the cache implications of that split. The dated delivery note below records
+the implementation state at acceptance.
+<!-- summary-requires: hosted runners by default -->
 
 **Delivery note (2026-08-09, same day as acceptance):** Accepted with a two-phase plan (see
 "Implementation phases" below), added on re-reading this ADR with fresh queue data (see that
