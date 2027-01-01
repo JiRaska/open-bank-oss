@@ -11,15 +11,15 @@ import com.openbank.libs.fincrime.ScreeningDecision
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreOutcome
 import com.openbank.sepa.application.port.out.FraudScoringPort
-import com.openbank.sepa.application.port.out.PaymentLimitAnswer
 import com.openbank.sepa.application.port.out.PaymentLimitPort
-import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
@@ -32,12 +32,10 @@ import com.openbank.sepa.application.port.out.SepaPaymentOutboxMessage
 import com.openbank.sepa.application.port.out.SepaPaymentRepository
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementPort
-import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
 import com.openbank.sepa.domain.model.SepaRejectReason
-import com.openbank.sepa.domain.model.SepaSchemeDispatch
 import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coJustRun
@@ -318,118 +316,6 @@ class SepaPaymentActivitiesImplTest {
     }
 
     @Test
-    fun `a re-drive after the status commit retries only the recorded limit decision`() {
-        val rejected = payment.copy(status = SepaPaymentStatus.REJECTED)
-        coEvery { paymentRepository.findById(paymentId) } returns rejected
-        dispatch.current = SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT, verdict = SchemeVerdict.REJECTED)
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-        verify(exactly = 1) { paymentLimits.settle(rejected, PaymentLimitSettlement.RELEASE) }
-        verify(exactly = 0) { paymentLimits.reserve(any()) }
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-        coVerify(exactly = 0) { settlementPort.settle(any(), any()) }
-        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
-    }
-
-    @Test
-    fun `a booking rejection cannot reverse the stored scheme acceptance on re-drive`() {
-        val rejected = payment.copy(status = SepaPaymentStatus.REJECTED)
-        coEvery { paymentRepository.findById(paymentId) } returns rejected
-        dispatch.current = SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT, verdict = SchemeVerdict.ACCEPTED)
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-        verify(exactly = 1) { paymentLimits.settle(rejected, PaymentLimitSettlement.CONFIRM) }
-        verify(exactly = 0) { paymentLimits.settle(any(), PaymentLimitSettlement.RELEASE) }
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-    }
-
-    @Test
-    fun `status without a recorded scheme verdict cannot settle a reservation`() {
-        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.REJECTED)
-        listOf(
-            SepaSchemeDispatch(tracked = false),
-            SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT),
-        ).forEach { record ->
-            dispatch.current = record
-            assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-        }
-        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-    }
-
-    @Test
-    fun `a re-drive releases the reservation of a payment that ended unsent`() {
-        val rejected = payment.copy(status = SepaPaymentStatus.REJECTED)
-        coEvery { paymentRepository.findById(paymentId) } returns rejected
-        dispatch.current = SepaSchemeDispatch(tracked = true)
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-
-        verify(exactly = 1) { paymentLimits.settle(rejected, PaymentLimitSettlement.RELEASE) }
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-    }
-
-    @Test
-    fun `a limit refusal rejects before the gateway`() {
-        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
-        coEvery { paymentRepository.findById(paymentId) } returns validated
-        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.REFUSED)
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
-    }
-
-    @Test
-    fun `a limit refusal releases the claim so that the rejection can be stored`() {
-        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
-        coEvery { paymentRepository.findById(paymentId) } returns validated
-        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.REFUSED)
-        judgeWritesLikeTheRepository()
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-
-        assertThat(dispatch.current.claimedAt).isNull()
-    }
-
-    @Test
-    fun `a local gateway refusal of a reserved payment stores the rejection and releases the reservation`() {
-        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
-        coEvery { paymentRepository.findById(paymentId) } returns validated
-        coEvery { schemeGatewayPort.submit(any()) } returns
-            SchemeSubmissionOutcome(accepted = false, reasonCode = "RC01", transmitted = false)
-        judgeWritesLikeTheRepository()
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
-
-        assertThat(dispatch.current.claimedAt).isNull()
-        verify(exactly = 1) { paymentLimits.settle(validated, PaymentLimitSettlement.RELEASE) }
-    }
-
-    /** The repository judges every lifecycle write against the dispatch record under the row lock. */
-    private fun judgeWritesLikeTheRepository() {
-        coEvery { paymentRepository.update(any(), any()) } answers {
-            val next = firstArg<SepaPayment>()
-            dispatch.current.validateTransition(SepaPaymentStatus.VALIDATED, next.status, answer = null)
-            next
-        }
-    }
-
-    @Test
-    fun `a missing limit answer leaves an unsent payment eligible for retry`() {
-        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
-        coEvery { paymentRepository.findById(paymentId) } returns validated
-        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.UNAVAILABLE)
-
-        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.VALIDATED)
-        assertThat(dispatch.current.claimedAt).isNull()
-
-        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
-    }
-
-    @Test
     fun `submitToScheme advances a VALIDATED payment through PROCESSING to COMPLETED on scheme accept (ACSC)`() {
         val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
         coEvery { paymentRepository.findById(paymentId) } returns validated
@@ -578,18 +464,6 @@ class SepaPaymentActivitiesImplTest {
         rejectedNotice = rejectedNotice,
         paymentLimits = paymentLimits,
     )
-
-    @Test
-    fun `a debtor standing refusal releases the reservation an earlier attempt may have kept`() {
-        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
-        coEvery { paymentRepository.findById(paymentId) } returns validated
-        val standing = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
-
-        checkedActivities(standing).submitToScheme(paymentId)
-
-        verify(exactly = 1) { paymentLimits.settle(any(), PaymentLimitSettlement.RELEASE) }
-        verify(exactly = 0) { paymentLimits.reserve(any()) }
-    }
 
     @Test
     fun `submitToScheme rejects before the claim when the debtor account may not be debited`() {
@@ -875,7 +749,7 @@ class SepaPaymentActivitiesImplTest {
  * mocked reactive ports resolve synchronously, so `runBlocking` is sufficient here.
  */
 @Suppress("LongParameterList")
-private class TestableActivities(
+internal class TestableActivities(
     paymentRepository: SepaPaymentRepository,
     screeningPort: SanctionsScreeningPort,
     amlCasePort: AmlCasePort,
@@ -923,6 +797,6 @@ private class TestableActivities(
     override fun progress(): ActivityProgress = progress
 }
 
-private val FIRST_ATTEMPT = ActivityProgress(attempt = 1, elapsed = Duration.ZERO, limit = Duration.ofMinutes(10))
+internal val FIRST_ATTEMPT = ActivityProgress(attempt = 1, elapsed = Duration.ZERO, limit = Duration.ofMinutes(10))
 
-private val DUE_AT: Instant = Instant.parse("2026-02-27T23:30:00Z")
+internal val DUE_AT: Instant = Instant.parse("2026-02-27T23:30:00Z")

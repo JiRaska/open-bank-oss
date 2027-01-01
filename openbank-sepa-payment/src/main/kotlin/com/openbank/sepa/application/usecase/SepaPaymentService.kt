@@ -7,6 +7,7 @@ package com.openbank.sepa.application.usecase
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.domain.error.Unavailable
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.iso20022.Pacs004Reader
 import com.openbank.libs.observability.DomainMetrics
@@ -16,7 +17,6 @@ import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.SepaPaymentUseCase
 import com.openbank.sepa.application.port.`in`.TransitionSepaPaymentStatusCommand
 import com.openbank.sepa.application.port.out.PaymentLimitPort
-import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
 import com.openbank.sepa.application.port.out.ReversalUnavailableException

@@ -478,6 +478,24 @@ public final class com/openbank/libs/fincrime/admission/PaymentAdmissionChain$Co
 	public final fun resolve (Ljava/util/Map;Lcom/openbank/libs/fincrime/admission/UnavailablePolicy;)Lcom/openbank/libs/fincrime/admission/AdmissionResult;
 }
 
+public final class com/openbank/libs/fincrime/admission/PaymentLimitAnswer : java/lang/Enum {
+	public static final field BYPASSED Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+	public static final field REFUSED Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+	public static final field RESERVED Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+	public static final field UNAVAILABLE Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+	public static fun values ()[Lcom/openbank/libs/fincrime/admission/PaymentLimitAnswer;
+}
+
+public final class com/openbank/libs/fincrime/admission/PaymentLimitSettlement : java/lang/Enum {
+	public static final field CONFIRM Lcom/openbank/libs/fincrime/admission/PaymentLimitSettlement;
+	public static final field RELEASE Lcom/openbank/libs/fincrime/admission/PaymentLimitSettlement;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/fincrime/admission/PaymentLimitSettlement;
+	public static fun values ()[Lcom/openbank/libs/fincrime/admission/PaymentLimitSettlement;
+}
+
 public abstract interface class com/openbank/libs/fincrime/admission/StepOutcome {
 }
 

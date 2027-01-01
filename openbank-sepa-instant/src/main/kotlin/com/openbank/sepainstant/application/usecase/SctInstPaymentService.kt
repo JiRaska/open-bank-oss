@@ -13,6 +13,7 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepainstant.application.port.`in`.GetSctInstPaymentUseCase
 import com.openbank.sepainstant.application.port.`in`.RecallSctInstPaymentUseCase
@@ -23,7 +24,6 @@ import com.openbank.sepainstant.application.port.out.FraudScoreCommand
 import com.openbank.sepainstant.application.port.out.FraudScoringPort
 import com.openbank.sepainstant.application.port.out.OpenAmlCaseCommand
 import com.openbank.sepainstant.application.port.out.PaymentLimitPort
-import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SanctionsScreeningPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome

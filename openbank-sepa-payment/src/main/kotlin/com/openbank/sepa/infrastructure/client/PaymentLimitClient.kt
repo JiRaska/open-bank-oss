@@ -4,10 +4,10 @@
 
 package com.openbank.sepa.infrastructure.client
 
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.web.SyntheticTaintClientFilter
-import com.openbank.sepa.application.port.out.PaymentLimitAnswer
 import com.openbank.sepa.application.port.out.PaymentLimitPort
-import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.domain.model.SepaPayment
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.quarkus.runtime.Startup

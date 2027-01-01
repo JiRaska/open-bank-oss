@@ -5,8 +5,8 @@
 package com.openbank.sepainstant.infrastructure.client
 
 import com.openbank.libs.domain.money.Money
-import com.openbank.sepainstant.application.port.out.PaymentLimitAnswer
-import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.sepainstant.domain.model.SctInstPayment
 import io.mockk.every
 import io.mockk.mockk

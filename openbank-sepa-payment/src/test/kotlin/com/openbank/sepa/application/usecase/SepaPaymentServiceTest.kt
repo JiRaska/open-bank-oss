@@ -6,6 +6,7 @@ package com.openbank.sepa.application.usecase
 
 import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.iso20022.Pacs004Builder
 import com.openbank.libs.iso20022.PaymentReturn
 import com.openbank.libs.iso20022.SettlementMethod
@@ -15,7 +16,6 @@ import com.openbank.sepa.application.port.`in`.HandlePaymentReturnCommand
 import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.TransitionSepaPaymentStatusCommand
 import com.openbank.sepa.application.port.out.PaymentLimitPort
-import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
