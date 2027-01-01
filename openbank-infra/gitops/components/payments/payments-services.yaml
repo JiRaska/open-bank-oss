@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-edeba10a@sha256:96c6d868c41f41a9a34a4391454c0fb0fbed7f12f3f6b741d5a6dbb9383154c8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-5ecc89a5@sha256:8712b14ff2204cf5418198a4119bd780c9cac30442db0d43fa670a00a5f5a6cb
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2634,7 +2634,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-3f31304b@sha256:11a0013803b3c11afb4088fe20db0a40ad307f1f47d247332cf2a4dd5cbc48d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-bf1d32fb@sha256:35f7410dac2cfbd1b663a8e56dca10455e1c6676ca072faf0f47953f53099a3a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
