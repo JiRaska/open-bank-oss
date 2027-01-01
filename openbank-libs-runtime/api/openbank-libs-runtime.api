@@ -694,6 +694,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun getHttpHeaders ()Ljakarta/enterprise/inject/Instance;
 	public final fun getIdentity ()Ljakarta/enterprise/inject/Instance;
 	public final fun getMetrics ()Ljakarta/enterprise/inject/Instance;
+	public final fun getNativeFourEyes ()Z
 	public final fun getPdp ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityContext ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityTelemetry ()Ljakarta/enterprise/inject/Instance;
@@ -706,6 +707,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setHttpHeaders (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setIdentity (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setMetrics (Ljakarta/enterprise/inject/Instance;)V
+	public final fun setNativeFourEyes (Z)V
 	public final fun setPdp (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityContext (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityTelemetry (Ljakarta/enterprise/inject/Instance;)V
@@ -787,6 +789,9 @@ public final class com/openbank/libs/authz/CustomerScope$Unscoped : com/openbank
 public final class com/openbank/libs/authz/FourEyesConsumption {
 	public fun <init> ()V
 	public final fun getConsumedApprovalId ()Ljava/lang/String;
+}
+
+public abstract interface annotation class com/openbank/libs/authz/IndependentLifecycleReview : java/lang/annotation/Annotation {
 }
 
 public final class com/openbank/libs/authz/OpaPolicyDecisionPointProducer {
