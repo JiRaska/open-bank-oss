@@ -123,6 +123,8 @@ RECEIVED ──► VALIDATED ──► PROCESSING ──► COMPLETED
 (COMPLETED / REJECTED / RETURNED / CANCELLED jsou terminální)
 ```
 
+`HELD` je platba zadržená před odesláním (ADR-0374). Může následovat jen po `RECEIVED` a skončí jako `VALIDATED`, nebo `REJECTED`. Endpoint pro změnu stavu zadržení nenastaví ani neukončí: oba požadavky vrátí 409. Zákaznické rozhraní (customer-edge) a psd2-service vidí místo `HELD` stav `RECEIVED`. Zatím se žádná platba nezadržuje: kontroly, které ji zadrží, přijdou s pozdější verzí.
+
 `SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · BENEFICIARY_ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · DEBTOR_ACCOUNT_BLOCKED · TECHNICAL_ERROR · DECLINED`.
 
 `BENEFICIARY_ACCOUNT_CLOSED` znamená, že schéma odpovědělo AC04. Nastaví ho jen tato odpověď; změna stavu s tímto důvodem dostane 400. `ACCOUNT_CLOSED` neříká, čí účet je zrušený, a mohou ho zapsat zaměstnanci. `DEBTOR_ACCOUNT_BLOCKED` znamená, že account-service před odesláním nepovolil odepsání z účtu plátce. Zákaznické rozhraní (customer-edge) vidí jen `INSUFFICIENT_FUNDS`, `INVALID_IBAN`, `INVALID_BIC`, `BENEFICIARY_ACCOUNT_CLOSED`, `AMOUNT_LIMIT_EXCEEDED` a `TECHNICAL_ERROR`; místo jiného důvodu vidí `DECLINED` a `rejectDetail` má vždy null; `DECLINED` se k platbě nikdy neukládá. Ostatní volající vidí uložený důvod.

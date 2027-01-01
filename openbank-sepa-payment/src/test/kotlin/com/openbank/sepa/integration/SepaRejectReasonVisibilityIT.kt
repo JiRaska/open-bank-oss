@@ -69,6 +69,7 @@ class SepaRejectReasonVisibilityIT {
                 assertThat(shown.getString("rejectDetail")).isNull()
             }
         }
+        for (shown in reads(held())) assertThat(shown.getString("status")).isEqualTo("RECEIVED")
     }
 
     @Test
@@ -80,6 +81,19 @@ class SepaRejectReasonVisibilityIT {
                 assertThat(shown.getString("rejectDetail")).isEqualTo(DETAIL)
             }
         }
+    }
+
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `staff read that a payment is held and cannot change its status`() {
+        val payment = held()
+        for (shown in reads(payment)) assertThat(shown.getString("status")).isEqualTo("HELD")
+        for (target in listOf("VALIDATED", "REJECTED", "CANCELLED")) {
+            given().contentType("application/json")
+                .body("""{"targetStatus":"$target","rejectReason":"TECHNICAL_ERROR"}""")
+                .patch("/api/v1/sepa-payments/${payment.id}/status").then().statusCode(409)
+        }
+        for (shown in reads(payment)) assertThat(shown.getString("status")).isEqualTo("HELD")
     }
 
     @Test
@@ -102,17 +116,23 @@ class SepaRejectReasonVisibilityIT {
         return listOf(byId, listed)
     }
 
-    private fun rejected(reason: SepaRejectReason): SepaPayment {
+    private fun held() = seeded(SepaPaymentStatus.HELD, reason = null)
+
+    private fun rejected(reason: SepaRejectReason) = seeded(SepaPaymentStatus.REJECTED, reason)
+
+    private fun seeded(status: SepaPaymentStatus, reason: SepaRejectReason?): SepaPayment {
         val id = UUID.randomUUID()
         val now = Instant.now()
         val payment = SepaPayment(
             id = id, idempotencyKey = "visibility-$id", type = SepaPaymentType.SCT,
-            status = SepaPaymentStatus.REJECTED, debtorAccountId = UUID.randomUUID(),
+            status = status, debtorAccountId = UUID.randomUUID(),
             debtorIban = "DE89370400440532013000", debtorName = "Synthetic payer",
             creditorIban = "FR1420041010050500013M02606", creditorName = "Synthetic payee",
             creditorBic = "BNPAFRPPXXX", amount = Money.of("42.50", "EUR"),
-            remittanceInfo = null, endToEndId = "visibility", rejectReason = reason, rejectDetail = DETAIL,
+            remittanceInfo = null, endToEndId = "visibility", rejectReason = reason,
+            rejectDetail = reason?.let { DETAIL },
             submittedAt = now, completedAt = null, createdAt = now, updatedAt = now,
+            heldAt = now.takeIf { status == SepaPaymentStatus.HELD },
         )
         return runOnSafeVertxContext {
             payments.save(

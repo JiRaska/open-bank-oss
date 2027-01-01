@@ -7,6 +7,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -200,5 +201,48 @@ class SepaPaymentTest {
         assertThatThrownBy {
             validated.transitionTo(SepaPaymentStatus.REJECTED, SepaRejectReason.DECLINED, clock = Clock.systemUTC())
         }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a hold follows only a received payment and ends only as validated or rejected`() {
+        for (from in SepaPaymentStatus.entries) {
+            assertThat(payment(from).canTransitionTo(SepaPaymentStatus.HELD))
+                .describedAs("$from -> HELD").isEqualTo(from == SepaPaymentStatus.RECEIVED)
+        }
+        assertThat(SepaPaymentStatus.entries.filter { payment(SepaPaymentStatus.HELD).canTransitionTo(it) })
+            .containsExactlyInAnyOrder(SepaPaymentStatus.VALIDATED, SepaPaymentStatus.REJECTED)
+    }
+
+    @Test
+    fun `a hold records its start, keeps it afterwards and is not a submission`() {
+        val at = Instant.parse("2026-01-02T00:00:00Z")
+        val held = payment().transitionTo(SepaPaymentStatus.HELD, clock = Clock.fixed(at, ZoneOffset.UTC))
+        assertThat(held.heldAt).isEqualTo(at)
+        assertThat(held.submittedAt).isNull()
+        assertThat(held.completedAt).isNull()
+        assertThat(held.holdExpiresAt(Duration.ofHours(48))).isEqualTo(Instant.parse("2026-01-04T00:00:00Z"))
+
+        val later = Clock.fixed(at.plusSeconds(60), ZoneOffset.UTC)
+        val released = held.transitionTo(SepaPaymentStatus.VALIDATED, clock = later)
+        assertThat(released.heldAt).isEqualTo(at)
+        assertThat(released.holdExpiresAt(Duration.ofHours(48))).isNull()
+    }
+
+    @Test
+    fun `a customer reads a held payment as received and every other status as it is`() {
+        assertThat(SepaPaymentStatus.HELD.customerFacing).isEqualTo(SepaPaymentStatus.RECEIVED)
+        for (status in SepaPaymentStatus.entries - SepaPaymentStatus.HELD) {
+            assertThat(status.customerFacing).isEqualTo(status)
+        }
+    }
+
+    @Test
+    fun `a held payment was not sent, so a case may still refuse it`() {
+        val untracked = SepaSchemeDispatch(tracked = false)
+        untracked.validateTransition(SepaPaymentStatus.HELD, SepaPaymentStatus.REJECTED, answer = null)
+        untracked.validateTransition(SepaPaymentStatus.HELD, SepaPaymentStatus.VALIDATED, answer = null)
+        assertThatThrownBy {
+            untracked.validateTransition(SepaPaymentStatus.VALIDATED, SepaPaymentStatus.REJECTED, answer = null)
+        }.hasMessageContaining("needs reconciliation")
     }
 }
