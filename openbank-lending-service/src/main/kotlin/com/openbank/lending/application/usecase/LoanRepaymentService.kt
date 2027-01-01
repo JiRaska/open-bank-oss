@@ -26,6 +26,7 @@ import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.lending.domain.model.RepaymentExceedsDueException
 import com.openbank.lending.domain.model.RepaymentLine
+import com.openbank.lending.domain.model.RepaymentShadowInput
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
 import com.openbank.libs.domain.calendar.AccountingClock
@@ -71,6 +72,7 @@ class LoanRepaymentService(
     private val events: LoanEventEmitter,
     private val provisioning: ProvisioningRepository,
     private val clock: Clock,
+    private val shadow: RepaymentShadowCapture,
 ) : RepayLoanUseCase {
 
     private val log = Logger.getLogger(LoanRepaymentService::class.java)
@@ -85,6 +87,7 @@ class LoanRepaymentService(
         require(idempotencyKey.length <= MAX_KEY_LENGTH) {
             "Idempotency-Key must be at most $MAX_KEY_LENGTH characters"
         }
+        var refused: RepaymentShadowInput? = null
         return loans.withLocked(loanId) { found ->
             val loan = found ?: throw NoSuchElementException("Loan not found: ${loanId.value}")
             require(amount.currency == loan.principal.currency) {
@@ -99,11 +102,23 @@ class LoanRepaymentService(
                     requireRepayable(loan)
                     repayments.refuseWhileInProgress(loanId)
                         .flatMap { installments.findByLoan(loanId) }
-                        .flatMap { repayments.create(split(loan, it, amount, idempotencyKey, requestedBy)) }
+                        .flatMap { schedule ->
+                            val today = AccountingClock.bank(clock).today()
+                            val intent = try {
+                                split(loan, schedule, amount, idempotencyKey, requestedBy, today)
+                            } catch (e: LoanRepaymentRefusedException) {
+                                refused = shadow.refusal(loan, schedule, amount, idempotencyKey, today)
+                                throw e
+                            }
+                            repayments.create(intent).call { saved -> shadow.committed(loan, saved, schedule) }
+                        }
                         .map { RepaymentResult(it, replayed = false) }
                 }
             }
-        }.flatMap { intent -> finish(intent.repayment).map { intent.copy(repayment = it) } }
+        }
+            // Only once the locked transaction has rolled back: the refusal itself still writes nothing.
+            .onFailure(LoanRepaymentRefusedException::class.java).call { _ -> shadow.refused(refused) }
+            .flatMap { intent -> finish(intent.repayment).map { intent.copy(repayment = it) } }
     }
 
     override fun repayInstallment(loanId: LoanId, installmentId: UUID, requestedBy: String): Uni<LoanInstallment> =
@@ -127,6 +142,7 @@ class LoanRepaymentService(
                         repayments.refuseWhileInProgress(loanId)
                             .flatMap { repayments.countRefusedFor(installmentId) }
                             .flatMap { refused -> repayments.create(remainderOf(loan, target, refused, requestedBy)) }
+                            .call { saved -> shadow.committed(loan, saved, schedule) }
                     }
                 }
             }
@@ -161,9 +177,9 @@ class LoanRepaymentService(
         amount: Money,
         idempotencyKey: String,
         requestedBy: String,
+        today: LocalDate,
     ): LoanRepayment {
         val id = Ids.newId()
-        val today = AccountingClock.bank(clock).today()
         val order = loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER
         val allocated = try {
             RepaymentAllocation.allocate(amount, RepaymentAllocation.dueOn(today, schedule), order)
@@ -432,7 +448,7 @@ class LoanRepaymentService(
             .map { repayment.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
     }
 
-    private fun close(loan: Loan): Uni<Loan> = provisioning.releaseAllowance(loan, events, LocalDate.now(clock))
+    private fun close(loan: Loan): Uni<Loan> = provisioning.releaseAllowance(loan, events, clock)
         .flatMap { loans.update(loan.copy(status = LoanStatus.CLOSED)) }
 
     /** One fact per installment, when it becomes paid: its v1 reference is the installment's, used once. */

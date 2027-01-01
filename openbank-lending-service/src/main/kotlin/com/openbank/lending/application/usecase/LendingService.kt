@@ -31,8 +31,8 @@ import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
-import com.openbank.lending.application.port.out.LoanBeingVoidedException
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanFrozenException
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
@@ -53,11 +53,13 @@ import com.openbank.lending.domain.model.ForbearanceMeasure
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanApplicationRequest
+import com.openbank.lending.domain.model.LoanBookAssembler
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateType
 import com.openbank.lending.domain.model.LoanStateSummary
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.PartyLoan
 import com.openbank.lending.domain.model.ProvisioningRunOutcome
 import com.openbank.lending.domain.model.ProvisioningSnapshot
 import com.openbank.lending.domain.model.RescheduleRequest
@@ -1152,6 +1154,7 @@ class LendingService @Inject constructor(
             createdAt = now,
             // Pinned with the revision at application time; servicing never asks the catalog again.
             allocationOrder = application.catalogSnapshot?.allocationOrder,
+            productIr = application.catalogSnapshot?.productIr,
         )
     }
 
@@ -1476,7 +1479,12 @@ class LendingService @Inject constructor(
 
     override fun getSchedule(id: LoanId): Uni<List<LoanInstallment>> = installments.findByLoan(id)
 
-    override fun listLoans(partyId: UUID): Uni<List<Loan>> = loans.findByParty(partyId)
+    override fun listLoans(partyId: UUID): Uni<List<PartyLoan>> = loans.findByParty(partyId).flatMap { book ->
+        installments.findByLoans(book.map { it.id.value }).map { rows ->
+            val byLoan = rows.groupBy { it.loanId }
+            book.map { PartyLoan(it, LoanBookAssembler.outstandingPrincipalNow(it, byLoan[it.id].orEmpty())) }
+        }
+    }
 
     override fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean> = loans.findByParty(partyId).flatMap { book ->
         // Same accounting day as the provisioning cycle that emits loan.stage_changed.
@@ -1520,8 +1528,8 @@ class LendingService @Inject constructor(
                         Uni.createFrom().nullItem<LoanInstallment>()
                     } else {
                         accrueOne(installment, asOf).map<LoanInstallment?> { it }
-                            // A void started after the selection; the rest of the batch goes on.
-                            .onFailure(LoanBeingVoidedException::class.java).recoverWithNull()
+                            // A void or withdrawal started after the selection; the rest of the batch goes on.
+                            .onFailure(LoanFrozenException::class.java).recoverWithNull()
                     }
                 }
                 .collect().asList()
@@ -1567,10 +1575,12 @@ class LendingService @Inject constructor(
                             loan.partyId,
                             outstanding,
                             PostingKind.WRITE_OFF,
+                            // The day its allowance release carries: both leave the ledger together.
+                            accountingDate = AccountingClock.bank(clock).today(),
                         ),
                     )
                         .flatMap { derecognizeAccruedInterest(loan, schedule) }
-                        .flatMap { provisioning.releaseAllowance(loan, events, LocalDate.now(clock)) }
+                        .flatMap { provisioning.releaseAllowance(loan, events, clock) }
                         .flatMap { loans.update(loan.copy(status = LoanStatus.WRITTEN_OFF)) }
                         .flatMap { written ->
                             // #3914: Loan carries no writtenOffAt column, so the derecognition instant is read
@@ -1631,6 +1641,7 @@ class LendingService @Inject constructor(
                         loan.partyId,
                         installment.outstandingInterest(),
                         PostingKind.WRITE_OFF_INTEREST,
+                        accountingDate = AccountingClock.bank(clock).today(),
                     ),
                 )
             }

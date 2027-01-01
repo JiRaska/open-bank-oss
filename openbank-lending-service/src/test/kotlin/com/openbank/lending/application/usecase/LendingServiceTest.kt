@@ -37,6 +37,8 @@ import com.openbank.lending.domain.model.LoanRateIndex
 import com.openbank.lending.domain.model.LoanRateTerms
 import com.openbank.lending.domain.model.LoanRateType
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.lending.domain.model.RescheduleRequest
 import com.openbank.lending.domain.model.WriteOffRequest
 import com.openbank.lending.infrastructure.adapter.NoOpOriginationWorkflowPort
@@ -125,6 +127,8 @@ class LendingServiceTest {
         }
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
             override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
+            override fun findUnfinished(loanId: LoanId) =
+                Uni.createFrom().item(emptyList<com.openbank.lending.application.port.out.AccrualIntent>())
             override fun begin(
                 i: LoanInstallment,
                 day: LocalDate,
@@ -1308,6 +1312,7 @@ class LendingServiceTest {
             }
         }
 
+        clock.now = Instant.parse("2024-06-30T22:30:00Z") // already 1 July for the bank
         val written = service.writeOff(
             loanId,
             WriteOffRequest(writtenOffBy = "carol", reason = "insolvency"),
@@ -1317,6 +1322,7 @@ class LendingServiceTest {
         // The loss is booked for the remaining exposure, not the original principal.
         assertThat(postingSlot.captured.amount).isEqualTo(eur("11053.81"))
         assertThat(postingSlot.captured.kind).isEqualTo(PostingKind.WRITE_OFF)
+        assertThat(postingSlot.captured.accountingDate).isEqualTo(LocalDate.parse("2024-07-01"))
         verify(exactly = 1) { ledger.post(any()) }
         verify(exactly = 1) { events.emit(match { it.eventType == "loan.written_off" }) }
         verify(exactly = 1) { events.emit(match { it.eventType == LOAN_EXPOSURE_FACT_EVENT }) }
@@ -2863,6 +2869,33 @@ class LendingServiceTest {
         assertThat(json["spread"].asText()).isEqualTo("0.025")
         assertThat(json["resetFrequencyMonths"].asInt()).isEqualTo(3)
         assertThat(json["nextResetDate"].asText()).isEqualTo(firstDue.plusMonths(3).toString())
+    }
+
+    @Test
+    fun `disbursement carries the product IR pin of the application's revision onto the loan`() {
+        val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
+        listOf(ProductIrPin.signed(identity), ProductIrPin.NO_IR, ProductIrPin.INCOMPLETE, null).forEach { pin ->
+            val app = proposedApplication().copy(
+                status = OriginationState.READY_TO_DISBURSE,
+                decidedBy = "bob",
+                catalogSnapshot = CatalogLoanSnapshot(
+                    UUID.randomUUID(),
+                    identity.revisionId,
+                    "c".repeat(64),
+                    2,
+                    productIr = pin,
+                ),
+            )
+            every { applications.findById(app.id) } returns Uni.createFrom().item(app)
+            every { loans.save(any()) } answers { Uni.createFrom().item(firstArg<Loan>()) }
+            every { installments.saveAll(any()) } answers { Uni.createFrom().item(firstArg<List<LoanInstallment>>()) }
+            stubClaim()
+            every { ledger.post(any()) } returns Uni.createFrom().item(Unit)
+            every { events.emit(any<LendingOutboxMessage>()) } returns Uni.createFrom().item(Unit)
+            stubBorrowerCreditSucceeds()
+
+            assertThat(service.disburse(app.id, "dave").await().indefinitely().productIr).isEqualTo(pin)
+        }
     }
 
     @Test

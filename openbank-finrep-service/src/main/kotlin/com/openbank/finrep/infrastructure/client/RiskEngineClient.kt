@@ -14,6 +14,7 @@ import com.openbank.finrep.application.port.out.RiskLiquidityLookup
 import com.openbank.finrep.application.port.out.RiskLiquidityPort
 import com.openbank.finrep.application.port.out.RiskLiquidityResult
 import com.openbank.finrep.application.port.out.RiskOutflowLine
+import com.openbank.finrep.infrastructure.client.UpstreamSource.RISK_ENGINE
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
@@ -31,6 +32,7 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /**
  * Outbound, read-only client for openbank-risk-engine's snapshot list and Pillar 1 capital result
@@ -163,11 +165,11 @@ class RiskEngineCapitalAdapter(
     override suspend fun capitalAt(asOf: LocalDate): RiskCapitalLookup {
         if (!enabled) return RiskCapitalLookup.unavailable(DISABLED_REASON)
         val run = tiedOutRunAt(asOf) ?: return RiskCapitalLookup.unavailable(NO_SNAPSHOT_REASON)
-        val c = client.capital(run.id).awaitSuspending()
+        val c = RISK_ENGINE.read { client.capital(run.id).awaitSuspending() }
         return RiskCapitalLookup.found(
             RiskCapitalResult(
                 runId = c.runId,
-                asOf = LocalDate.parse(c.asOf),
+                asOf = dateOf(c.asOf),
                 parameterSetId = c.parameterSetId,
                 parameterSetVersion = c.parameterSetVersion,
                 currency = c.total?.currency,
@@ -184,13 +186,13 @@ class RiskEngineCapitalAdapter(
     override suspend fun liquidityAt(asOf: LocalDate): RiskLiquidityLookup {
         if (!enabled) return RiskLiquidityLookup.unavailable(DISABLED_REASON_LIQUIDITY)
         val run = tiedOutRunAt(asOf) ?: return RiskLiquidityLookup.unavailable(NO_SNAPSHOT_REASON_LIQUIDITY)
-        val l = client.liquidity(run.id).awaitSuspending()
+        val l = RISK_ENGINE.read { client.liquidity(run.id).awaitSuspending() }
         val lcr = l.total?.lcr
         val hqla = lcr?.hqla
         return RiskLiquidityLookup.found(
             RiskLiquidityResult(
                 runId = l.runId,
-                asOf = LocalDate.parse(l.asOf),
+                asOf = dateOf(l.asOf),
                 parameterSetId = l.parameterSetId,
                 parameterSetVersion = l.parameterSetVersion,
                 currency = l.total?.currency,
@@ -225,12 +227,18 @@ class RiskEngineCapitalAdapter(
         )
     }
 
+    private fun dateOf(value: String): LocalDate = try {
+        LocalDate.parse(value)
+    } catch (e: DateTimeParseException) {
+        throw RISK_ENGINE.unusable("unreadable asOf", e)
+    }
+
     /**
      * The one run-selection rule for every risk-engine template: the MOST RECENTLY RECORDED
      * TIED_OUT run at exactly [asOf], or null.
      */
     private suspend fun tiedOutRunAt(asOf: LocalDate): SnapshotRunSummaryResponse? =
-        client.listRuns(RUN_LIST_LIMIT).awaitSuspending().runs
+        RISK_ENGINE.read { client.listRuns(RUN_LIST_LIMIT).awaitSuspending() }.runs
             .filter { it.status == TIED_OUT && it.asOf == asOf.toString() }
             .maxByOrNull { it.recordedAt }
 

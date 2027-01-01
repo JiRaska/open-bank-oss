@@ -6,6 +6,8 @@ package com.openbank.lending.integration
 
 import com.openbank.lending.it.TestBorrowerAccountLookupPort
 import com.openbank.lending.it.TestBorrowerCreditPort
+import com.openbank.lending.it.TestRecordingLedgerPostingPort
+import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
@@ -46,7 +48,11 @@ class LoanRepaymentRecoveryIT {
 
     @Inject lateinit var credit: TestBorrowerCreditPort
 
+    @Inject lateinit var ledger: TestRecordingLedgerPostingPort
+
     @Inject lateinit var accounts: TestBorrowerAccountLookupPort
+
+    @Inject lateinit var packs: CompliancePackRegistry
 
     @Inject lateinit var meters: MeterRegistry
 
@@ -69,14 +75,75 @@ class LoanRepaymentRecoveryIT {
         assertThat(gauge("openbank.lending.repayment.pending.oldest.age.seconds")).isGreaterThan(0.0)
     }
 
+    @Test
+    fun `the cron finishes a due settlement, leaves a fresh one alone and reports the backlog`() {
+        val due = openSettlement()
+        val fresh = openSettlement()
+        awaitUntil { gauge("openbank.lending.exit.open") >= 2.0 }
+        assertThat(loanStatus(due)).isEqualTo("SETTLEMENT_QUOTED")
+
+        update("UPDATE loan_exit SET next_recovery_at = now() WHERE loan_id = ?", due)
+
+        awaitUntil { loanStatus(due) == "CLOSED" }
+        assertThat(loanStatus(fresh)).isEqualTo("SETTLEMENT_QUOTED")
+        assertThat(gauge("openbank.lending.exit.open.oldest.age.seconds")).isGreaterThan(0.0)
+    }
+
+    @Test
+    fun `the cron finishes a due withdrawal with the amounts it was accepted with`() {
+        ExitTestPack.activate(packs)
+        val loan = loanOfOneDueInstallment(UUID.randomUUID())
+        update(
+            "UPDATE loan_application SET jurisdiction = '${ExitTestPack.JURISDICTION}', " +
+                "product_type = 'CONSUMER_CREDIT' WHERE id = (SELECT application_id FROM loan WHERE id = ?)",
+            loan,
+        )
+        update("UPDATE loan SET disbursed_at = now() - interval '5 days' WHERE id = ?", loan)
+        ledger.failOnce += "withdraw-interest-$loan"
+        given().contentType("application/json").post("/api/v1/lending/loans/$loan/withdrawal").then().statusCode(503)
+        val interest = rows("SELECT charge_amount::text FROM loan_exit WHERE loan_id = ?", loan).single()
+
+        // After the window has closed, so that a new decision would be refused.
+        update("UPDATE loan SET disbursed_at = disbursed_at - interval '60 days' WHERE id = ?", loan)
+        update("UPDATE loan_exit SET next_recovery_at = now() WHERE loan_id = ?", loan)
+
+        awaitUntil { loanStatus(loan) == "UNWOUND" }
+        assertThat(ledger.journals.getValue("withdraw-interest-$loan").amount.amount).isEqualByComparingTo(interest)
+        assertThat(rows("SELECT (completed_at IS NOT NULL)::text FROM loan_exit WHERE loan_id = ?", loan))
+            .containsExactly("true")
+    }
+
+    /** A settlement whose first posting failed. */
+    private fun openSettlement(): UUID {
+        val loan = loanOfOneDueInstallment(UUID.randomUUID())
+        given().contentType("application/json").post("/api/v1/lending/loans/$loan/settlement-quote")
+            .then().statusCode(201)
+        val quote = rows("SELECT id::text FROM settlement_quote WHERE loan_id = ?", loan).single()
+        ledger.failOnce += "settle-$quote-principal"
+        given().contentType("application/json").post("/api/v1/lending/loans/$loan/settle").then().statusCode(503)
+        return loan
+    }
+
+    private fun loanStatus(loan: UUID) = rows("SELECT status FROM loan WHERE id = ?", loan).single()
+
     /** A repayment that was debited without an answer, on a loan of one due installment. */
     private fun pendingRepayment(): UUID {
-        val loan = UUID.randomUUID()
         val party = UUID.randomUUID()
         val account = UUID.randomUUID()
+        accounts.known[party] = account
+        val loan = loanOfOneDueInstallment(party)
+        credit.silent += account
+        given().contentType("application/json").header("Idempotency-Key", "k")
+            .body("""{"amount":{"amount":"40.00","currency":{"code":"EUR"}}}""")
+            .post("/api/v1/lending/loans/$loan/repayments").then().statusCode(503)
+        credit.silent -= account
+        return loan
+    }
+
+    private fun loanOfOneDueInstallment(party: UUID): UUID {
+        val loan = UUID.randomUUID()
         val application = UUID.randomUUID()
         val due = LocalDate.now().minusDays(1)
-        accounts.known[party] = account
         update(
             "INSERT INTO loan_application(id, party_id, requested_amount, currency, nominal_annual_rate, " +
                 "term_periods, first_due_date, status, proposed_by) " +
@@ -101,11 +168,6 @@ class LoanRepaymentRecoveryIT {
             loan,
             due,
         )
-        credit.silent += account
-        given().contentType("application/json").header("Idempotency-Key", "k")
-            .body("""{"amount":{"amount":"40.00","currency":{"code":"EUR"}}}""")
-            .post("/api/v1/lending/loans/$loan/repayments").then().statusCode(503)
-        credit.silent -= account
         return loan
     }
 

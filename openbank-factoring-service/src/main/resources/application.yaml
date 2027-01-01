@@ -133,6 +133,9 @@ openbank:
   api:
     version: "1"
   factoring:
+    # Bank-issued customer read grants, `actor:business:facility:kybCase`, comma separated. They identify
+    # customers, so a deployment supplies them from a Secret and never from Git. Blank refuses every read.
+    customer-read-grants: ${FACTORING_CUSTOMER_READ_GRANTS:}
     accounting:
       enabled: ${FACTORING_ACCOUNTING_ENABLED:false}
     # Enable only once transaction-service and ledger-service both allow factoring a DEBIT on the

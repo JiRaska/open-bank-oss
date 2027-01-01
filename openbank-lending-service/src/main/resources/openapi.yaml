@@ -57,7 +57,15 @@ info:
   # 1.50.0 -> 1.51.0: additive — POST /api/v1/lending/loans/{id}/repayments (repayment of an amount,
   #        split by the loan's pinned allocation order, ADR-0264 phase D), its schemas, and
   #        settledPrincipal / settledInterest on LoanInstallment.
-  version: 1.51.0
+  # 1.51.0 -> 1.52.0: additive — productIr on Loan, the signed product IR the loan was originated with
+  #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
+  # 1.52.0 -> 1.53.0 (#20399): additive — 503 on settle and withdrawal, 409 on every termination
+  #        operation while a settlement or withdrawal is unfinished.
+  # 1.53.0 -> 1.54.0: additive — outstandingPrincipal on each row of GET /loans?partyId=, the principal
+  #        the customer still owes. Null when lending cannot state it; never zero in its place.
+  # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
+  #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
+  version: 1.55.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -754,6 +762,41 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/lending/reporting/allowance-movements:
+    get:
+      tags: [Lending]
+      operationId: allowanceMovements
+      summary: Recorded movements of the loss allowance over a period, by stage (FINREP F 12.01, F 12.02)
+      description: >-
+        READ-ONLY aggregates of the provisioning records and of the releases recorded when loans left the
+        book. Opening is the end of the day before from, closing the end of to. The amounts are those
+        queued for the ledger, not a statement of what it booked. Dates can differ from the ledger in three
+        cases: ledger backfill postings carry the cut-over date there; a release made just after midnight
+        before 1.55.0 was posted one day before the assessment it releases and counts here from the day of
+        that assessment; a voided backfill finished under a second request counts from the date of the
+        first. Nothing is assessed on read, and no loan, party or contract identifier is returned. What the records cannot tell apart
+        is counted. Read by finrep-service under its own service account, and by the credit desk.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: ISO date, first day of the period.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: ISO date, last day of the period; not before from.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The recorded movements of the period
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowanceMovementReport' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/lending/risk/policy:
     get:
       tags: [Lending]
@@ -910,12 +953,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SettlementQuote' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Loan not in a quotable state }
   /api/v1/lending/loans/{id}/settle:
     post:
       tags: [Lending]
       operationId: settleLoan
       summary: Settle the loan against a still-valid quote (expired quotes refused)
+      description: >-
+        The amounts and the validity of the quote are decided once and committed before anything is
+        posted. After a 503, repeat the request: it books the committed amounts and finishes, even when
+        the quote has expired meanwhile. Until then the loan refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
@@ -925,12 +973,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: No valid quote or invalid state }
+        '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/withdrawal:
     post:
       tags: [Lending]
       operationId: withdrawLoan
       summary: Statutory withdrawal inside the pack's cooling-off window (ADR-0215 D4)
+      description: >-
+        The day interest and the cooling-off window are decided once and committed before anything is
+        posted. After a 503, repeat the request: it books the committed amounts and finishes, even after
+        the window has closed. Until then the loan refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
@@ -940,7 +994,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { description: Cooling-off window closed or no pack }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
+        '422': { description: 'Cooling-off window closed, no pack, or a repayment of the loan is not finished yet' }
+        '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/mark-delinquent:
     post:
       tags: [Lending]
@@ -955,6 +1011,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: No past-due installment }
   /api/v1/lending/loans/{id}/mark-defaulted:
     post:
@@ -970,6 +1027,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: DPD below threshold }
   /api/v1/lending/loans/{id}/forbearance:
     post:
@@ -985,6 +1043,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Not in DEFAULTED state }
   /api/v1/lending/loans/{id}/termination/propose:
     post:
@@ -1000,6 +1059,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Ground not permitted by the pinned pack }
   /api/v1/lending/loans/{id}/termination/decide:
     post:
@@ -1015,6 +1075,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Four-eyes violation }
   /api/v1/lending/loans/{id}/accelerate:
     post:
@@ -1030,6 +1091,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Notice period not yet elapsed }
   /api/v1/lending/applications/{id}/evidence:
     get:
@@ -1276,7 +1338,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/Loan' }
+                items: { $ref: '#/components/schemas/PartyLoan' }
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/lending/loans/{id}:
@@ -1394,7 +1456,8 @@ paths:
         '409':
           description: >-
             Refused. REPAYMENT_EXCEEDS_DUE, REPAYMENT_IN_PROGRESS (another repayment of the loan has no
-            known outcome yet), LOAN_NOT_REPAYABLE, NO_DEBIT_ACCOUNT, DEBIT_REFUSED (final for this key)
+            known outcome yet), SETTLEMENT_IN_PROGRESS or WITHDRAWAL_IN_PROGRESS (the loan is being ended
+            and that is not finished), LOAN_NOT_REPAYABLE, NO_DEBIT_ACCOUNT, DEBIT_REFUSED (final for this key)
             or IDEMPOTENCY_KEY_REUSED.
           content:
             application/json:
@@ -2087,6 +2150,20 @@ components:
         answers 409 IDEMPOTENCY_KEY_REUSED.
       schema: { type: string }
   responses:
+    LoanExitInProgress:
+      description: >-
+        SETTLEMENT_IN_PROGRESS or WITHDRAWAL_IN_PROGRESS. The loan's settlement or withdrawal is not
+        finished. Repeat that request first; nothing was changed by this one.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
+    LoanExitIncomplete:
+      description: >-
+        SETTLEMENT_INCOMPLETE or WITHDRAWAL_INCOMPLETE. The amounts are committed and may be partly
+        posted. Repeat the request, or leave it to the recovery job.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
     IdempotencyConflict:
       description: >-
         IDEMPOTENCY_KEY_REUSED — the Idempotency-Key (or X-Request-ID) was already used for a
@@ -2950,6 +3027,76 @@ components:
         guaranteesReceived:
           type: number
           description: Approved, unreleased guarantees, capped at the carrying amount left after collateral.
+    AllowanceMovementReport:
+      type: object
+      required: [from, to, unassessedLoans, endedLoansWithoutRelease, loansWithModelChange, loansModified,
+        loansOnDemonstrationModel, lines, transfers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        cycleStatus:
+          type: [string, 'null']
+          enum: [MISSED, RUNNING, COMPLETE, INCOMPLETE, null]
+          description: The provisioning cycle's own evidence for to; null when no run was recorded.
+        unassessedLoans:
+          type: integer
+          format: int64
+          description: Loans on the book at to without an assessment for that day; the latest earlier one stands.
+        endedLoansWithoutRelease:
+          type: integer
+          format: int64
+          description: Ended loans whose allowance has no recorded release; it stays in the closing balance.
+        loansWithModelChange:
+          type: integer
+          format: int64
+          description: Loans whose latest assessment used another model than their opening or first one; in creditRiskChange.
+        loansModified:
+          type: integer
+          format: int64
+          description: Loans granted a forbearance measure in the period; the effect is in creditRiskChange.
+        loansOnDemonstrationModel:
+          type: integer
+          format: int64
+          description: Loans whose latest assessment used demonstration risk parameters.
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/AllowanceMovementLine' }
+        transfers:
+          type: array
+          items: { $ref: '#/components/schemas/StageTransferLine' }
+    AllowanceMovementLine:
+      type: object
+      description: >-
+        One currency and stage. Opening and closing are balances. The other amounts are signed, positive
+        when they raise the allowance, and sum to closing minus opening.
+      required: [currency, stage, opening, origination, firstAssessment, creditRiskChange, derecognition,
+        writeOff, closing]
+      properties:
+        currency: { type: string }
+        stage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        opening: { type: number }
+        origination: { type: number, description: First assessment of loans disbursed in the period. }
+        firstAssessment:
+          type: number
+          description: First assessment of loans disbursed earlier that had no allowance record at opening.
+        creditRiskChange:
+          type: number
+          description: >-
+            Change after the opening or first assessment. A loan that changed stage leaves its old stage
+            and enters its new one here.
+        derecognition: { type: number, description: 'Released on repayment, settlement, unwinding or voiding.' }
+        writeOff: { type: number, description: Released on write-off. }
+        closing: { type: number }
+    StageTransferLine:
+      type: object
+      description: Loans assessed on the last day in another stage than at opening, or than when first assessed.
+      required: [currency, fromStage, toStage, loans, outstandingPrincipal]
+      properties:
+        currency: { type: string }
+        fromStage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        toStage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        loans: { type: integer, format: int64 }
+        outstandingPrincipal: { type: number, description: Principal only; accrued interest is not included. }
     LoanBook:
       type: object
       required: [asOf, loans]
@@ -3013,6 +3160,57 @@ components:
             Human contract number (#11107): UV-<origination year (UTC)>-<per-year sequence,
             zero-padded to at least six digits>. Unique, assigned at creation, immutable; the
             sequence is gap-tolerant (a rolled-back creation may leave a hole).
+        productIr:
+          description: >-
+            What was recorded at origination about the product IR of the loan's catalog revision
+            (ADR-0352). Null means unknown, as for every loan older than this field.
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrPin' }
+            - { type: 'null' }
+    PartyLoan:
+      type: object
+      description: A loan of the party with the principal still owed on it.
+      allOf:
+        - { $ref: '#/components/schemas/Loan' }
+        - type: object
+          required: [outstandingPrincipal]
+          properties:
+            outstandingPrincipal:
+              description: >-
+                Principal still owed now: the sum over unpaid installments, less what repayments have
+                already settled on them. The same figure as LoanBookEntry.outstandingPrincipal. Interest
+                is not included. Zero for a CLOSED, SETTLED, WITHDRAWN or UNWOUND loan. Null when lending
+                cannot state it, which is every WRITTEN_OFF loan (the claim still exists and recoveries
+                are not recorded here) and a loan without a schedule. Null must not be read as zero.
+              anyOf:
+                - { $ref: '#/components/schemas/MoneyResponse' }
+                - { type: 'null' }
+    ProductIrPin:
+      type: object
+      required: [state]
+      properties:
+        state: { $ref: '#/components/schemas/ProductIrState' }
+        identity:
+          description: The pinned identity; null unless the state is SIGNED
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrIdentity' }
+            - { type: 'null' }
+    ProductIrState:
+      type: string
+      description: >-
+        SIGNED: the revision carries a signed IR. NONE: it was published without IR. INCOMPLETE: it carried
+        an IR without a complete signed identity, so it can never be verified.
+      enum: [SIGNED, NONE, INCOMPLETE]
+    ProductIrIdentity:
+      type: object
+      description: The five fields the revision's publish signature covers
+      required: [productCode, revisionId, revisionNumber, irVersion, revisionHash]
+      properties:
+        productCode: { type: string, maxLength: 128 }
+        revisionId: { type: string, format: uuid }
+        revisionNumber: { type: integer, format: int64, minimum: 1 }
+        irVersion: { type: integer, minimum: 1 }
+        revisionHash: { type: string, pattern: '^[0-9a-f]{64}$' }
     LoanInstallment:
       type: object
       description: One persisted contractual installment; all five monetary fields use the lending Money response form.

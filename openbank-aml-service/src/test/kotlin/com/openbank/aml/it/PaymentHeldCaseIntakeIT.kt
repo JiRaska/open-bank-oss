@@ -120,11 +120,11 @@ class PaymentHeldCaseIntakeIT {
     private fun connection(): Map<String, Any> =
         mapOf("bootstrap.servers" to ConfigProvider.getConfig().getValue("kafka.bootstrap.servers", String::class.java))
 
-    private fun send(key: UUID, vararg payloads: String) {
+    private fun send(key: UUID, vararg payloads: String, topic: String = TOPIC) {
         KafkaProducer<String, String>(
             connection() + mapOf("key.serializer" to SERIALIZER, "value.serializer" to SERIALIZER, "acks" to "all"),
         ).use { producer ->
-            payloads.forEach { producer.send(ProducerRecord(TOPIC, key.toString(), it)).get(20, TimeUnit.SECONDS) }
+            payloads.forEach { producer.send(ProducerRecord(topic, key.toString(), it)).get(20, TimeUnit.SECONDS) }
         }
     }
 
@@ -276,8 +276,27 @@ class PaymentHeldCaseIntakeIT {
         assertThat(casesOf(EIGHT).map { it.outboxEvents }).containsExactly(1L, 1L)
     }
 
+    @Test
+    fun `a held SEPA payment gets a case that names its creator`() {
+        val sepa = mapOf("rail" to "SEPA", "caseKey" to "payment-hold:sepa:$TEN")
+        val creator = mapOf("initiatedBy" to "bob", "initiatorPersonId" to "staff-b")
+        val domestic = mapper.readValue(held(TEN, RESOLVED_ACCOUNT, PARTY), Map::class.java)
+        val event = mapper.writeValueAsString(domestic + sepa + creator)
+        send(TEN, event, topic = SEPA_TOPIC)
+        await("the SEPA hold has its case") { casesOf(TEN).size == 1 }
+
+        assertThat(casesOf(TEN).single().key).isEqualTo("payment-hold:sepa:$TEN")
+        val stored = onEventLoop {
+            pool.preparedQuery(
+                "SELECT payment_initiated_by, payment_initiator_person_id FROM aml_cases WHERE transaction_id = $1",
+            ).execute(Tuple.of(TEN)).awaitSuspending().single().let { it.getString(0) to it.getString(1) }
+        }
+        assertThat(stored).isEqualTo("bob" to "staff-b")
+    }
+
     private companion object {
         const val TOPIC = "openbank.domestic.payment.events"
+        const val SEPA_TOPIC = "openbank.sepa.payment.events"
         const val DLQ = "openbank.dlq.aml.payment-held-in"
         const val SERIALIZER = "org.apache.kafka.common.serialization.StringSerializer"
         const val DESERIALIZER = "org.apache.kafka.common.serialization.StringDeserializer"
@@ -295,6 +314,7 @@ class PaymentHeldCaseIntakeIT {
         val SEVEN: UUID = UUID.fromString("00000000-0000-4000-8000-0000000d0a07")
         val EIGHT: UUID = UUID.fromString("00000000-0000-4000-8000-0000000d0a08")
         val NINE: UUID = UUID.fromString("00000000-0000-4000-8000-0000000d0a09")
+        val TEN: UUID = UUID.fromString("00000000-0000-4000-8000-0000000d0a10")
         val PLANTED_CASE: UUID = UUID.fromString("00000000-0000-4000-8000-0000000ca5e6")
         const val PLANTED_ROW_ID = 9_000_000_001L
         const val HASH_LENGTH = 64

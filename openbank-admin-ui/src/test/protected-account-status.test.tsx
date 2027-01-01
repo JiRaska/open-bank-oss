@@ -33,6 +33,8 @@ describe('account:protected-status permission', () => {
     for (const r of ['ROLE_ADMIN', 'ROLE_VIEWER', 'ROLE_LEGAL_SUPERVISOR', 'ROLE_API']) {
       expect(hasPermission([r], 'account:protected-status'), r).toBe(false)
     }
+    expect(hasPermission(['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_COMPLIANCE', 'ROLE_AUDITOR', 'ROLE_DEMO'], 'account:protected-status')).toBe(false)
+    expect(hasPermission(['ROLE_OPERATOR', 'ROLE_DEMO'], 'account:protected-client-document')).toBe(false)
   })
 
   it('client-document hand-over is front-line plus intake/officer only', () => {
@@ -51,6 +53,11 @@ describe('ProtectedAccountBadge', () => {
     session.roles = ['ROLE_ADMIN', 'ROLE_VIEWER']
     const { container } = wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
     expect(container.innerHTML).toBe('')
+    expect(fetchMock).not.toHaveBeenCalled()
+    cleanup()
+    session.roles = ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_COMPLIANCE', 'ROLE_AUDITOR', 'ROLE_DEMO']
+    const demo = wrap(<ProtectedAccountBadge accountId={ACCOUNT} />)
+    expect(demo.container.innerHTML).toBe('')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

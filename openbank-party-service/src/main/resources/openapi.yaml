@@ -33,7 +33,8 @@ info:
   # DELETE /parties/{id} takes an optional survivorId.
   # 1.38.0 -> 1.39.0: POST /parties/{id}/gdpr-export/full for staff; the subject exports list their
   # sections and keys.
-  version: 1.39.0
+  # 1.39.0 -> 1.40.0 (#15016): additive, GET /api/v1/parties/{id}/payer-name for psd2-service.
+  version: 1.40.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -868,6 +869,28 @@ paths:
         '404':
           description: Unknown party, or the party has not declared a tax-residency profile
 
+  /api/v1/parties/{id}/payer-name:
+    get:
+      tags: [Parties]
+      summary: Legal name of an active individual, for a payment order
+      description: >-
+        Readable by service-account-openbank-psd2 only. Returns nothing about the party but the name. A
+        business may need several signatures, so it has no payer name here.
+      operationId: getPartyPayerName
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+      responses:
+        '200':
+          description: The name to state as the payer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayerName'
+        '403':
+          description: The caller is not psd2-service
+        '404':
+          description: Unknown party, or the party is not an active individual
+
   /api/v1/parties/{id}/payees:
     get:
       tags: [Parties]
@@ -1589,6 +1612,11 @@ components:
         fatcaStatus: { type: string, enum: [US_PERSON, NON_US] }
         crsStatus: { type: string, enum: [REPORTABLE, NON_REPORTABLE] }
 
+    PayerName:
+      type: object
+      required: [legalName]
+      properties:
+        legalName: { type: string }
     PartyTaxFacts:
       type: object
       required: [partyId, holderName, profileVersion, declaredAt, crsStatus, fatcaStatus, taxResidencies]

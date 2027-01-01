@@ -34,7 +34,8 @@ import org.junit.jupiter.api.Test
 class SepaPaymentBootSmokeIT {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
-        override fun start(): Map<String, String> = InMemoryConnector.switchOutgoingChannelsToInMemory("events-out")
+        override fun start(): Map<String, String> =
+            InMemoryConnector.switchOutgoingChannelsToInMemory("events-out", "notification-requests-out")
 
         override fun stop() = InMemoryConnector.clear()
     }

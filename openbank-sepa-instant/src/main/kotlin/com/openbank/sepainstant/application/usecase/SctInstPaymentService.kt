@@ -22,6 +22,8 @@ import com.openbank.sepainstant.application.port.out.AmlCasePort
 import com.openbank.sepainstant.application.port.out.FraudScoreCommand
 import com.openbank.sepainstant.application.port.out.FraudScoringPort
 import com.openbank.sepainstant.application.port.out.OpenAmlCaseCommand
+import com.openbank.sepainstant.application.port.out.PaymentLimitPort
+import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SanctionsScreeningPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome
@@ -62,6 +64,7 @@ class SctInstPaymentService(
     @ConfigProperty(name = "openbank.sct-inst.scheme-submission.enabled", defaultValue = "false")
     private val schemeSubmissionEnabled: Boolean,
     private val clock: Clock,
+    private val paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SubmitSctInstPaymentUseCase,
     GetSctInstPaymentUseCase,
     RecallSctInstPaymentUseCase {
@@ -80,6 +83,7 @@ class SctInstPaymentService(
         timeoutSeconds: Long,
         @ConfigProperty(name = "openbank.sct-inst.scheme-submission.enabled", defaultValue = "false")
         schemeSubmissionEnabled: Boolean,
+        paymentLimits: PaymentLimitPort,
     ) : this(
         repo,
         claims,
@@ -92,10 +96,18 @@ class SctInstPaymentService(
         timeoutSeconds,
         schemeSubmissionEnabled,
         Clock.systemUTC(),
+        paymentLimits,
     )
 
     private val log = Logger.getLogger(SctInstPaymentService::class.java)
-    private val schemeDispatch = SctInstSchemeDispatch(repo, claims, schemeGatewayPort, clock, timeoutSeconds)
+    private val schemeDispatch = SctInstSchemeDispatch(
+        repo,
+        claims,
+        schemeGatewayPort,
+        clock,
+        timeoutSeconds,
+        paymentLimits,
+    )
 
     private companion object {
         const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
@@ -103,6 +115,7 @@ class SctInstPaymentService(
         const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
         const val ALERT_SCHEME_UNAVAILABLE = "SCHEME_UNAVAILABLE"
         const val ALERT_SCHEME_PENDING = "SCHEME_PENDING"
+        const val ALERT_LIMIT_UNAVAILABLE = "LIMIT_UNAVAILABLE"
         const val ALERT_SETTLEMENT_UNAVAILABLE = "SETTLEMENT_UNAVAILABLE"
     }
 
@@ -124,6 +137,10 @@ class SctInstPaymentService(
      */
     private fun resumeReleased(existing: SctInstPayment): Uni<SctInstPayment> {
         if (!schemeSubmissionEnabled) return Uni.createFrom().item(existing)
+        // The worker can stop between the status commit and the account call. Replay
+        // only that idempotent call, never the scheme or booking, for a known verdict.
+        val settlement = existing.recordedLimitSettlement()
+        if (settlement != null) return paymentLimits.settle(existing, settlement).replaceWith(existing)
         val retry = schemeDispatch.retryIfReleased(existing) ?: return Uni.createFrom().item(existing)
         return retry.flatMap { result -> applyDispatch(result) }
     }
@@ -241,7 +258,20 @@ class SctInstPaymentService(
     }
 
     private fun applyDispatch(result: SchemeDispatchResult): Uni<SctInstPayment> = when (result) {
+        is SchemeDispatchResult.LimitRefused ->
+            rejectScheme(result.payment.unsent(), "PAYMENT_LIMIT", "rejected before dispatch: payment limit")
+        is SchemeDispatchResult.Expired ->
+            rejectScheme(result.payment.unsent(), "TIMEOUT", "rejected before dispatch: limit answer arrived too late")
+                .call { _ -> paymentLimits.settle(result.payment, PaymentLimitSettlement.RELEASE) }
         is SchemeDispatchResult.Existing -> Uni.createFrom().item(result.payment)
+        is SchemeDispatchResult.LimitUnavailable ->
+            openCaseQuietly(
+                result.payment,
+                AmlCaseSeverity.MEDIUM,
+                ALERT_LIMIT_UNAVAILABLE,
+                "payment limit check unavailable; payment not sent",
+                null,
+            ).replaceWith(result.payment)
         is SchemeDispatchResult.Held ->
             openCaseQuietly(
                 result.payment,
@@ -262,8 +292,11 @@ class SctInstPaymentService(
                 "scheme pacs.002 pending: ${outcome.reasonCode ?: "no reason"}",
                 null,
             ).replaceWith(payment)
-        outcome.accepted -> proceedClaimed(payment).flatMap { processing -> settleAfterScheme(processing) }
+        outcome.accepted -> proceedClaimed(payment)
+            .call { _ -> paymentLimits.settle(payment, PaymentLimitSettlement.CONFIRM) }
+            .flatMap { processing -> settleAfterScheme(processing) }
         else -> rejectScheme(payment, outcome.reasonCode)
+            .call { _ -> paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE) }
     }
 
     /**
@@ -292,13 +325,24 @@ class SctInstPaymentService(
             Uni.createFrom().item(processing)
         }
 
-    /** RJCT from the scheme: the claimed row is already stored, so reject it in place. */
-    private fun rejectScheme(base: SctInstPayment, reasonCode: String?): Uni<SctInstPayment> {
+    /**
+     * Nothing was sent, so the rejection gives the dispatch claim back in the same write. Clearing it
+     * first, on its own, would let a concurrent retry claim the payment and send it.
+     */
+    private fun SctInstPayment.unsent(): SctInstPayment = copy(schemeDispatchedAt = null)
+
+    /** Reject the stored PENDING row in place: a scheme RJCT, or a local refusal of an unsent payment. */
+    private fun rejectScheme(
+        base: SctInstPayment,
+        reasonCode: String?,
+        localDetail: String? = null,
+    ): Uni<SctInstPayment> {
         val code = reasonCode ?: "RJCT"
+        val rejection = localDetail ?: "scheme reject (pacs.002): $code"
         val rejected = base.copy(
             status = SctInstStatus.REJECTED,
             rejectReason = code,
-            rejectDetail = "scheme reject (pacs.002): $code",
+            rejectDetail = rejection,
         )
         return repo.updateWithEvent(
             rejected,

@@ -19,6 +19,8 @@ import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
+import com.openbank.domestic.application.usecase.PaymentLimitGuard
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -69,6 +71,9 @@ internal fun debtorStandingCheck(
     mockk(relaxed = true),
 )
 
+/** Limits switched off, for tests about something else. */
+internal fun noPaymentLimits() = PaymentLimitGuard(mockk(), mockk(), enabled = false)
+
 /** ADR-0374 D4: what `submitScheme` does about the debtor account right before it claims the dispatch. */
 class DebtorStandingBeforeSubmissionTest {
     private val owner: UUID = UUID.randomUUID()
@@ -112,7 +117,7 @@ class DebtorStandingBeforeSubmissionTest {
     private val lookup: AccountLookupPort = mockk { coEvery { findPartyByAccountId(any()) } returns owner }
     private val screening: SanctionsScreeningPort = mockk {
         coEvery { screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
     }
     private val fraud: FraudScoringPort = mockk {
@@ -154,6 +159,7 @@ class DebtorStandingBeforeSubmissionTest {
             DebtorStandingMetrics().also { it.bindTo(registry) },
         ),
         noticeRetry = retryPort,
+        paymentLimits = noPaymentLimits(),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }

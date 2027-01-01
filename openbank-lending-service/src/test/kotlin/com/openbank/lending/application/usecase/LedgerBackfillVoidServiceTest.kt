@@ -16,6 +16,9 @@ import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
+import com.openbank.lending.domain.model.LoanExit
+import com.openbank.lending.domain.model.LoanExitKind
+import com.openbank.lending.domain.model.LoanExitPart
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStatus
@@ -201,6 +204,19 @@ class LedgerBackfillVoidServiceTest {
     @Test
     fun `interest accrued after the plan stops the void before any leg and leaves no mark`() {
         afterPlan = { row = row.copy(interestAccrued = true, accruedAt = at) }
+
+        assertThat(execute().complete).isFalse()
+
+        assertThat(posted).isEmpty()
+        assertThat(repayments.isVoidStarted(loan.id).await().indefinitely()).isFalse()
+    }
+
+    @Test
+    fun `an open withdrawal stops the void before any leg and leaves no mark`() {
+        val nothing = LoanExitPart(eur("0.00"), "none")
+        repayments.startExit(
+            LoanExit(loan.id, LoanExitKind.WITHDRAWAL, null, nothing, nothing, at.toLocalDate(), "customer", at),
+        ).await().indefinitely()
 
         assertThat(execute().complete).isFalse()
 

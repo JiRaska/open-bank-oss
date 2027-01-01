@@ -383,6 +383,16 @@ A co-signer signs the amount with exactly two fractional digits in every currenc
 refused with `400 AMOUNT_SCALE_EXCEEDED` before a challenge is spent. A domestic company payment is refused the same
 way whatever the number of signatures, and its `Idempotency-Key` stays unused, so the corrected payment may reuse it.
 
+## Net worth sources
+
+`GET /customer/v1/net-worth` reads cash from account-service (the caller's first 50 accounts; more mark the
+branch `truncated`) and `bookedAmount` of every balance-service pocket. A figure that cannot be read makes its
+branch `UNAVAILABLE`, never zero.
+
+Loans count with `outstandingPrincipal` from lending-service, in the loan's own currency and without interest. A
+loan that owes nothing is not listed. If lending-service cannot state the amount, as for a written-off loan,
+`LOANS` is `UNAVAILABLE` and `totals.complete` is `false`.
+
 ## Business factoring receivables
 
 Access is closed until the bank verifies the seller relationship and grants
@@ -390,6 +400,12 @@ Access is closed until the bank verifies the seller relationship and grants
 session and send exactly one `X-Acting-For` header with the business UUID. The edge
 checks the current mandate on both reads. It derives both downstream identities from
 the verified session and mandate.
+
+The bank grants access through `FACTORING_READ_GRANTS`, a comma-separated list of
+`person:company` UUID pairs. It comes from a Secret because it identifies customers. An empty
+list keeps the routes closed with 403, and so does a missing `FACTORING_SERVICE_URL`.
+Factoring-service holds its own grant and checks the company again with KYB. Restart
+the pods after changing the list.
 
 - `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
   and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`
