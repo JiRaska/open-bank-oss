@@ -43,6 +43,17 @@ spec:
   authorization:
     type: simple
     acls:
+      # #15724: the decision on a compliance case ends a screening hold (ADR-0374 D3). The grants
+      # must be live before a version that reads the topic runs.
+      - resource: { type: topic, name: openbank.aml.events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: group, name: sepa-payment-screening-decisions, patternType: literal }
+        operations: [Read]
+        host: "*"
+      - resource: { type: topic, name: openbank.dlq.sepa-payment.screening-decisions-in, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
       # Its own domain-event topic. Missing until #3271: with the cluster
       # deny-by-default, the outbox dispatcher could not publish at all.
       - resource: { type: topic, name: openbank.sepa.payment.events, patternType: literal }

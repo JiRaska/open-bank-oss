@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   const session = await auth()
-  if (!session?.user?.roles?.includes('ROLE_ADMIN') || !session.user.accessToken) {
+  if (!session?.user?.roles?.includes('ROLE_ADMIN') || session.user.roles.includes('ROLE_DEMO') || !session.user.accessToken) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   try {

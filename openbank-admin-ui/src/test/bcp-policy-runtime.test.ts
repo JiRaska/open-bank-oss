@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/auth', () => ({
+  auth: vi.fn(),
+}))
+
+import { auth } from '@/auth'
 
 const adminUi = path.resolve(__dirname, '../..')
 const policyFile = path.resolve(adminUi, '../docs/bcp/bcp-policy.md')
@@ -27,6 +33,10 @@ function createPolicyFile(markdown?: string) {
   return { filename }
 }
 
+beforeEach(() => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_COMPLIANCE'], accessToken: 'tok' } } as never)
+})
+
 afterEach(() => {
   if (previousPolicyFile === undefined) delete process.env.OPENBANK_BCP_POLICY_FILE
   else process.env.OPENBANK_BCP_POLICY_FILE = previousPolicyFile
@@ -36,6 +46,12 @@ afterEach(() => {
 })
 
 describe('BCP policy runtime source', () => {
+  it('denies a demo session even when the local realm also grants compliance', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_COMPLIANCE', 'ROLE_DEMO'], accessToken: 'tok' } } as never)
+    const response = await getPolicyResponse()
+    expect(response.status).toBe(403)
+  })
+
   it('loads the configured canonical file path used by the standalone image', async () => {
     process.env.OPENBANK_BCP_POLICY_FILE = policyFile
 

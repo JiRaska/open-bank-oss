@@ -4,6 +4,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { ROLES } from '@/lib/auth/roles'
 
 const BASE = process.env.PRODUCT_CATALOG_URL ?? 'http://openbank-product-catalog:8104'
 
@@ -20,8 +21,12 @@ export async function productCatalogUpstream(
   path: string,
   init: { method?: string; body?: string } = {},
 ): Promise<NextResponse> {
-  const accessToken = (await auth())?.user?.accessToken
+  const session = await auth()
+  const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  if ((init.method ?? 'GET') !== 'GET' && (session.user?.roles ?? []).includes(ROLES.DEMO)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
 
   try {
     const headers = new Headers({ Accept: 'application/json', Authorization: `Bearer ${accessToken}` })

@@ -6,6 +6,7 @@ package com.openbank.balance.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.openbank.balance.application.port.out.LegalOperator
 import com.openbank.balance.application.port.out.ProceedingsOutcome
 import com.openbank.balance.application.port.out.ProceedingsSnapshot
 import com.openbank.balance.application.port.out.VoidOutcome
@@ -14,6 +15,7 @@ import com.openbank.balance.application.usecase.LegalDebitOutcome
 import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.RemoteAdminElevation
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
@@ -116,7 +118,7 @@ class LegalFundsResource(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
         require(idempotencyKey == transactionId.toString()) { "Idempotency-Key must equal transactionId" }
-        return voidResponse(release.request(transactionId, identity.principal.name))
+        return voidResponse(release.request(transactionId, operator()))
     }
 
     /** Checker: releases only when the ledger confirms the permit REVOKED or NONE. */
@@ -130,14 +132,19 @@ class LegalFundsResource(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
         require(idempotencyKey == transactionId.toString()) { "Idempotency-Key must equal transactionId" }
-        return voidResponse(release.approve(transactionId, identity.principal.name))
+        return voidResponse(release.approve(transactionId, operator()))
     }
+
+    /** The caller as a two-operator rule compares them; a token without a `sub` has no subject. */
+    private fun operator() = LegalOperator(identity.principal.name, RemoteAdminElevation.subject(identity))
 
     private fun voidResponse(outcome: VoidOutcome): Response = when (outcome) {
         VoidOutcome.REQUESTED, VoidOutcome.VOIDED -> Response.ok(mapOf("outcome" to outcome.name)).build()
+
         VoidOutcome.SAME_OPERATOR -> Response.status(
             Response.Status.FORBIDDEN,
         ).entity(mapOf("outcome" to outcome.name)).build()
+
         VoidOutcome.NOT_ELIGIBLE -> Response.status(
             Response.Status.CONFLICT,
         ).entity(mapOf("outcome" to outcome.name)).build()
@@ -205,6 +212,7 @@ class LegalFundsResource(
             is LegalDebitOutcome.Permitted -> Response.ok(
                 LegalDebitResponse(true, outcome.reservationRef, outcome.fromAllowance, outcome.expiresAt.toString()),
             ).build()
+
             is LegalDebitOutcome.Refused ->
                 Response.status(
                     Response.Status.CONFLICT,

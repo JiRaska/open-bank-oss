@@ -790,3 +790,16 @@ narrow access. The service does not trust an actor, role, signer or caller-suppl
   replica before exposing the routes. Drain active orders before rolling back the guard.
 
 Evidence is in `OperatorPaymentSupportTest` and this service's `OperatorPaymentResourceTest`.
+
+## 2026-12-31 — A payment stores its creator (#15724, ADR-0374)
+
+- **Spoofing:** the payment stores the login account that created it and the person behind it. Both come from the
+  verified token; no request field or header names them. An ambiguous person claim counts as none.
+- **Tampering:** both values are written once, with the payment. A database trigger refuses a later change.
+- **Elevation of privilege:** the values are for the decision on a held payment, in which its creator takes no part.
+  A payment without a stored creator stays without one: there is no backfill.
+- **Information disclosure:** no event, log line or API response carries the two values.
+- No new caller, endpoint or privilege.
+
+Tests: `PaymentInitiatorsTest`, `SepaPaymentMapperTest` and `SepaPaymentInitiatorIT` on the stored row. Rollback: the
+previous image; the two nullable columns and the trigger can stay.

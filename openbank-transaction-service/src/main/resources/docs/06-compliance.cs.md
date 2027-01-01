@@ -57,11 +57,11 @@ Partitionování podle `booking_date` činí z archivace v roční granularitě 
 | čl. 5 / 6 | Rámec řízení ICT rizik | hexagonální služba, závislost na centralizovaném `openbank-libs` |
 | čl. 9 | Ochrana & prevence | `/api/v1/info` build identita (gitCommit, buildTime), security hlavičky, OIDC |
 | čl. 10 | Detekce | Micrometer/Prometheus metriky, OpenTelemetry traces, alerting na chybovost / latenci |
-| čl. 11 | Reakce & obnova | **kompenzace** platební ságy (reverze journalu, vrácení na kapsu, uvolnění holdu); retry outboxu; runbooky v [05 — Provoz](./05-operations.md) |
+| čl. 11 | Reakce & obnova | **kompenzace** platební ságy (uvolnění holdu, jakmile ledger potvrdí, že platný journal neexistuje); retry outboxu; runbooky v [05 — Provoz](./05-operations.md) |
 | čl. 16 | Řízení incidentů | události životního cyklu emitované do audit-service pro důkaz |
 | čl. 28 | Riziko třetích stran | žádné SaaS třetích stran — ledger/balance/fx jsou self-hosted interní služby |
 
-Kontroly odolnosti na peněžní cestě: SmallRye Fault Tolerance na ledger klientovi (`LedgerCallGuard`) a dispatcheru outboxu (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); TTL holdu 1500 s, aby rezervace nikdy neunikla a krytí přežilo okna placeHold a retry journalu; idempotentní zaúčtování v ledgeru a kompenzační vrácení.
+Kontroly odolnosti na peněžní cestě: SmallRye Fault Tolerance na ledger klientovi (`LedgerCallGuard`) a dispatcheru outboxu (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); TTL holdu 1500 s, aby rezervace nikdy neunikla a krytí přežilo okna placeHold a retry journalu; idempotentní zaúčtování v ledgeru.
 
 ## AML — hranice screeningu
 
@@ -76,7 +76,7 @@ Každá změna životního cyklu transakce produkuje doménovou událost (`Trans
 - ✅ AuthN: Keycloak OIDC, RS256 JWT; service-to-service přes `oidc-client`
 - ✅ AuthZ: Quarkus `@RolesAllowed` — čtení gatováno na SERVICE/VIEWER/OPERATOR/ADMIN, iniciace jen OPERATOR; **žádné `@PermitAll`** (K7 / ADR-0018), zajištěno `TransactionSecurityContractTest`
 - ✅ Validace vstupu → 400; porušené invarianty → 422 (sdílené `CommonExceptionMappers`)
-- ✅ Idempotence: klíč volajícího + unique DB constrainty + idempotentní zaúčtování v ledgeru + otagované kompenzační vrácení
+- ✅ Idempotence: klíč volajícího + unique DB constrainty + idempotentní zaúčtování v ledgeru
 - ✅ Rate limiting: 150 max souběžných požadavků
 - ✅ Security hlavičky: CSP, HSTS, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, Permissions-Policy
 - ✅ TLS: mTLS v clusteru, terminace TLS na gateway
