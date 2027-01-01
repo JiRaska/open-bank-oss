@@ -141,7 +141,8 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#payments-validated-by-an-earlier-release"
         - alert: SepaPaymentNotSubmitted
           # SLA 1h. Nothing left, so no money is at risk, but the customer's payment does not move: the gateway
-          # was unreachable or its circuit breaker was open. The service does not export this state while
+          # was unreachable, its circuit breaker was open, or no worker finished the submission within the
+          # activity's 10 minutes, for example because the last one died. The service does not export this state while
           # submission is switched off, so a deliberate stop is silent. Once it is on again, payments that waited
           # are already over the limit and fire at once.
           expr: |
@@ -156,8 +157,73 @@ spec:
             absence: "covered-by:SepaPaymentDispatchMetricsAbsent"
             subject_period: 30s
             summary: "SEPA payment validated over an hour ago but never sent to the scheme"
-            description: "The oldest SEPA payment that provably never left has waited {{ $value | humanizeDuration }} although submission is switched on. Nothing retries it on its own. Restore the scheme gateway if it is down, then re-drive the payment."
+            description: "The oldest SEPA payment that provably never left has waited {{ $value | humanizeDuration }} although submission is switched on. Nothing retries it on its own. Restore the scheme gateway or the service's Temporal worker if it is down, then re-drive the payment."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-not-sent-to-the-scheme"
+        - alert: SepaDebtorStandingUnavailable
+          # Without an answer a payment is not sent; it asks again after about 1 and 7 minutes and is rejected at
+          # the last attempt. Two missed answers fire this, so a single waiting payment warns about 3 minutes
+          # before that. 1.5, not 1: increase() extrapolates, and one missed answer can read as slightly over 1.
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="SEPA", outcome="unavailable"}[15m])
+            ) > 1.5
+          for: 1m
+          labels:
+            severity: warning
+            service: sepa-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "SEPA payments are waiting for the debtor account check"
+            description: "{{ $value | humanize }} checks of a debtor account got no usable answer in 15 minutes. The payments are not sent. Each is rejected as a technical failure if about 7 minutes pass without an answer. Check account-service and its restriction coverage."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-debtor-account-check-before-submission"
+        - alert: SepaDebtorStandingGivenUp
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_given_up_total{rail="SEPA"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: critical
+            service: sepa-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "SEPA payments rejected because the debtor account could not be checked"
+            description: "{{ $value | humanize }} SEPA payment(s) were rejected unsent in 15 minutes because no attempt could read the debtor account's standing. Nothing was booked. Restore account-service; the payer has to submit the payment again."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-debtor-account-check-before-submission"
+        - alert: SepaRejectionNoticeFailing
+          # The run repeats at least every 6 minutes, so [10m] stays above 0 while the cause lasts. A short
+          # interruption clears before the 15m are over.
+          expr: |
+            sum by (rail, step) (
+              increase(openbank_payment_rejected_notice_failures_total{rail="SEPA", step=~"owner_unavailable|not_published"}[10m])
+            ) > 0
+          for: 15m
+          labels:
+            severity: warning
+            service: sepa-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "SEPA customers are not being told that their payment was rejected"
+            description: "For 15 minutes, attempts to tell customers about a rejected SEPA payment have kept failing at {{ $labels.step }}. Each notice is repeated for 7 days, so nothing is lost yet. For owner_unavailable restore account-service; for not_published check the broker and this service's write access to openbank.notification.requests."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-debtor-account-check-before-submission"
+        - alert: SepaRejectionNoticeNotScheduled
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_rejected_notice_failures_total{rail="SEPA", step="not_scheduled"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: sepa-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "A SEPA customer will not be told about a rejected payment"
+            description: "{{ $value | humanize }} customer notice(s) could not be handed to Temporal in 15 minutes. The rejection stands, but nothing repeats the notice. Start it by the runbook."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-debtor-account-check-before-submission"
         # Absence companion for the rules above, one branch per series: a comparison over a series that does
         # not exist is silent. Gated on the sweep's liveness like the companion below. The unsent branch
         # needs the exported switch to be on, because that state is left out on purpose while it is off.

@@ -66,6 +66,10 @@ class SctInstPaymentRepositoryImpl @Inject constructor(
                     entity.recallReason = payment.recallReason
                     entity.rejectReason = payment.rejectReason
                     entity.rejectDetail = payment.rejectDetail
+                    // A rejection of an unsent payment releases its dispatch claim; no write here sets one.
+                    if (payment.status == SctInstStatus.REJECTED && payment.schemeDispatchedAt == null) {
+                        entity.schemeDispatchedAt = null
+                    }
                     entity.executionTimeoutAt = payment.executionTimeoutAt
                     entity.updatedAt = OffsetDateTime.now(clock)
                     val outbox = outboxEntity(event, entity.synthetic == true)

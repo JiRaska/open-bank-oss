@@ -47,6 +47,8 @@ erDiagram
     varchar scheme_verdict "V17: ACCEPTED|REJECTED"
     varchar scheme_reason_code "V17"
     boolean scheme_dispatch_tracked "V17: null = may have been sent"
+    varchar initiated_by_account "V20: login account that created the payment"
+    varchar initiator_person_id "V20: person behind the account"
   }
 
   SEPA_PAYMENT_OUTBOX {
@@ -75,6 +77,7 @@ Flyway, immutable historical scripts, forward-only (`migrate-at-start: true`):
 | `V3__create_sepa_payment_outbox.sql` | Table `sepa_payment_outbox` (transactional outbox) + indexes | `DROP TABLE sepa_payment_outbox` |
 | `V4__hibernate_sequences.sql` | `sepa_payments_seq`, `sepa_payment_outbox_seq` (INCREMENT BY 50) — required by Hibernate Reactive + Panache (schema generation `none`) | `DROP SEQUENCE sepa_payments_seq, sepa_payment_outbox_seq` |
 | `V17__sepa_scheme_dispatch_marker.sql`, `V18__validate_sepa_scheme_dispatch_checks.sql`, `V19__index_sepa_scheme_dispatch.sql` | Scheme dispatch marker (#19423): `scheme_dispatched_at`, `scheme_verdict`, `scheme_reason_code`, `scheme_dispatch_tracked`, two CHECKs and a partial index | Keep the columns on an application rollback; resolve held payments first (see the header of V17) |
+| `V20__sepa_payment_initiator.sql` | `initiated_by_account`, `initiator_person_id`: the account that created the payment and the person behind it, from the verified token (ADR-0374). Immutable by trigger. Null when no creator is stored; the payment API does not return them | Roll the application back; the columns and the trigger can stay |
 
 > V4 fixes a runtime defect: BIGSERIAL only creates `<table>_id_seq`, but Hibernate allocates ids from `<table>_seq`. Guarded by the CI gate `hibernate-sequence-guard`. Never rewrite a migration once applied (checksum mismatch → startup fail; use `QUARKUS_FLYWAY_REPAIR_AT_START` if a live DB is affected).
 

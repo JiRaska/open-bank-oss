@@ -23,7 +23,6 @@ openbank-pid-service:party.events
 openbank-sdd-service:openbank.sdd.event
 openbank-security-scanner:openbank.security.ict.incident
 openbank-sepa-instant:openbank.sepa.instant.events
-openbank-sepa-payment:openbank.sepa.payment.events
 openbank-standing-order-service:openbank.standing-orders.order.event
 openbank-statement-service:openbank.statement.event
 openbank-tpp-registry-service:openbank.tpp.registry.event

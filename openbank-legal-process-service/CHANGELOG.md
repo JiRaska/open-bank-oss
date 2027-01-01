@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.9](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.8...legal-process-service-v0.6.9) (2027-01-01)
+
+
+### Security
+
+* **legal-process:** compare the token subject in two-person decisions ([#20909](https://github.com/JiRaska/open-bank-oss/issues/20909)) ([b4e2dab](https://github.com/JiRaska/open-bank-oss/commit/b4e2dabcd4d7191db8b17262f5b537e658a03b44))
+
 ## [0.6.8](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.7...legal-process-service-v0.6.8) (2026-12-30)
 
 

@@ -16,6 +16,13 @@
 #   - Strimzi CAs renew 30 days before expiry. Inside 21 days means the
 #     renewal window passed without a renewal.
 #
+# The two leaf-facing thresholds also require the renewal to be overdue. Days remaining alone is
+# not a fault signal: a 24h certificate (renewBefore 4h) is always inside both thresholds while
+# renewing normally. So an alert is suppressed until cert-manager's own renewal time is more than
+# the stated grace in the past (none for the warning, which already waits 1h in `for`; 1h for the
+# critical one). `unless`, not `and`: a certificate with no renewal-time series still alerts on
+# days remaining.
+#
 # The two *MetricsAbsent alerts are the negative case: if a scrape breaks, the
 # expiry alerts would silently evaluate to nothing, which reads exactly like
 # "nothing is expiring". Absence of the signal is itself an alert.
@@ -33,23 +40,27 @@ spec:
         - record: openbank:certificate_days_to_expiry
           expr: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400
         - alert: InternalCertRenewalFailing
-          expr: openbank:certificate_days_to_expiry{name!="openbank-sandbox-ca"} < 10
+          expr: |
+            (openbank:certificate_days_to_expiry{name!="openbank-sandbox-ca"} < 10)
+            unless on (namespace, name) (certmanager_certificate_renewal_timestamp_seconds > time())
           for: 1h
           labels:
             severity: warning
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/key-ceremonies/certificate-expiry.md
             summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | printf \"%.1f\" }} days"
-            description: "cert-manager should have renewed this certificate days ago. Check `kubectl describe certificate -n {{ $labels.namespace }} {{ $labels.name }}` and its CertificateRequest. If it expires, every caller that pins this service's mTLS identity fails its handshake."
+            description: "The renewal time cert-manager set for this certificate has passed and no new certificate was issued. Check `kubectl describe certificate -n {{ $labels.namespace }} {{ $labels.name }}` and its CertificateRequest. If it expires, every caller that pins this service's mTLS identity fails its handshake."
         - alert: InternalCertExpiringCritical
-          expr: openbank:certificate_days_to_expiry < 3
+          expr: |
+            (openbank:certificate_days_to_expiry < 3)
+            unless on (namespace, name) (certmanager_certificate_renewal_timestamp_seconds > time() - 3600)
           for: 15m
           labels:
             severity: critical
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/key-ceremonies/certificate-expiry.md
-            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires within 3 days"
-            description: "Expires in {{ $value | printf \"%.1f\" }} days. Renewal has failed. Act now: fix the issuer or force renewal (`cmctl renew -n {{ $labels.namespace }} {{ $labels.name }}`), then confirm the pod serves the new certificate (some workloads load it only at start)."
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is close to expiry and not renewed"
+            description: "Expires in {{ $value | printf \"%.2f\" }} days and the renewal is more than 1h overdue (or has no scheduled time). Act now: fix the issuer or force renewal (`cmctl renew -n {{ $labels.namespace }} {{ $labels.name }}`), then confirm the pod serves the new certificate (some workloads load it only at start)."
         - alert: CertificateAuthorityExpiring
           expr: openbank:certificate_days_to_expiry{namespace="cert-manager",name="openbank-sandbox-ca"} < 60
           for: 1h

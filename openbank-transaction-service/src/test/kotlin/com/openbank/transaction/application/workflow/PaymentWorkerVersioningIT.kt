@@ -209,6 +209,7 @@ class PaymentWorkerVersioningIT {
         override fun markCompleted(transactionId: UUID) {
             calls.getValue(transactionId).add("completed")
         }
+        override fun ledgerJournalState(transactionId: UUID) = error("Unexpected ledger question")
         override fun releaseHold(holdId: UUID) = error("Unexpected compensation")
         override fun reverseJournal(journalId: UUID) = error("Unexpected compensation")
         override fun markFailed(transactionId: UUID, reason: String) = error("Unexpected payment failure")

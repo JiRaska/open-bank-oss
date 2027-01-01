@@ -15,8 +15,8 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 40,
-      "gap": 101,
-      "unknown-default": 81
+      "gap": 102,
+      "unknown-default": 82
     },
     "at-rest": {
       "compliant": 102,
@@ -982,6 +982,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/mcp/mcp-service-internal-tls.yaml",
       "subject": "platform/mcp-service-internal-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fmobsf%2Fhttproute.yaml:mobsf%2Fmobsf-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/mobsf/httproute.yaml",
+      "subject": "mobsf/mobsf-edge-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -2798,6 +2814,22 @@
       "kind": "postgres-server",
       "file": "openbank-infra/gitops/components/mcp/postgres.yaml",
       "subject": "platform/mcp-db",
+      "algorithm": "server default groups",
+      "cnsaStatus": "unknown-default",
+      "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
+      "acknowledged": {
+        "reason": "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-03-31"
+      }
+    },
+    {
+      "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Fmobsf%2Fpostgres.yaml:mobsf%2Fmobsf-db",
+      "category": "key-exchange",
+      "kind": "postgres-server",
+      "file": "openbank-infra/gitops/components/mobsf/postgres.yaml",
+      "subject": "mobsf/mobsf-db",
       "algorithm": "server default groups",
       "cnsaStatus": "unknown-default",
       "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",

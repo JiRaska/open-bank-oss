@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { hasPermission } from '@/lib/auth/roles'
+import { hasPermission, ROLES } from '@/lib/auth/roles'
 import { loadMarketsFacts } from '@/lib/docs/marketsEvidence'
 import { loadMarketsGrounding } from '@/lib/docs/marketsGroundingServer'
 import { buildGroundingContext, citedPassages, classifyIntent, parseGroundedSelection } from '@/lib/docs/marketsAsk'
@@ -47,6 +47,9 @@ export async function POST(request: Request) {
   if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
   // The route guard already requires this; checked again so a guard regression cannot open it.
   if (!hasPermission(session.user?.roles ?? [], 'docs:view')) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  // docs:view includes VIEWER, and a demo session also carries ROLE_VIEWER. Keep the
+  // markets guide readable, but do not let ROLE_DEMO spend an agent-service chat turn.
+  if ((session.user?.roles ?? []).includes(ROLES.DEMO)) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   const actor = (session.user as { id?: string } | undefined)?.id
 
   let question: unknown
