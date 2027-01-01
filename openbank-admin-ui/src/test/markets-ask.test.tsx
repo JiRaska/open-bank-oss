@@ -105,6 +105,12 @@ describe('/api/markets/ask', () => {
     expect(relay).not.toHaveBeenCalled()
   })
 
+  it('403 for a demo session before calling agent-service', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } } as never)
+    expect((await ask('What is a market?')).status).toBe(403)
+    expect(relay).not.toHaveBeenCalled()
+  })
+
   it('refuses a write intent before any model call', async () => {
     const res = await ask('Approve the DE passport grant')
     expect(res.status).toBe(200)

@@ -4,6 +4,7 @@
 
 package com.openbank.sepa.application.workflow
 
+import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.CounterpartyRef
 import com.openbank.libs.fincrime.FraudVerdict
@@ -14,10 +15,12 @@ import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
 import com.openbank.sepa.application.port.out.OpenAmlCaseCommand
+import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -45,6 +48,8 @@ import java.util.UUID
 private const val PAYMENT_STATUS_CHANGED_EVENT = "sepa.payment.status-changed"
 private const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
 private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
+private const val DEBTOR_MAY_NOT_BE_DEBITED = "debtor account may not be debited"
+private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required check did not complete in time"
 
 @Suppress("LongParameterList", "TooManyFunctions")
 @ApplicationScoped
@@ -57,6 +62,8 @@ open class SepaPaymentActivitiesImpl(
     private val fraudScoringPort: FraudScoringPort,
     private val schemeGatewayPort: SchemeGatewayPort,
     private val schemeDispatch: SepaSchemeDispatchPort,
+    private val debtorStanding: DebtorStandingCheck,
+    private val rejectedNotice: PaymentRejectedNoticePort,
     private val settlementPort: SettlementPort,
     private val clock: Clock,
     private val metrics: DomainMetrics,
@@ -217,7 +224,31 @@ open class SepaPaymentActivitiesImpl(
         Unit
     }
 
-    override fun submitToScheme(paymentId: UUID): SepaPaymentStatus = runOnVertxContext {
+    /** Read on the activity's own thread, before [runOnVertxContext] leaves it. */
+    protected open fun progress(): ActivityProgress = ActivityProgress.current()
+
+    override fun submitToScheme(paymentId: UUID): SepaPaymentStatus {
+        val progress = progress()
+        val status = runOnVertxContext { submitChecked(paymentId, progress) }
+        if (status == SepaPaymentStatus.REJECTED) tellCustomer(paymentId)
+        return status
+    }
+
+    /**
+     * Hands the notice to a run of its own ([PaymentRejectedNoticePort]). It blocks, so it is called on the
+     * activity's thread, after the rejection is committed. A failure must not fail the activity: the
+     * rejection stands whether or not the customer can be told.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun tellCustomer(paymentId: UUID) {
+        try {
+            rejectedNotice.schedule(paymentId)
+        } catch (ex: Exception) {
+            log.errorf(ex, "Payment %s was rejected, but the notice to its customer could not be scheduled", paymentId)
+        }
+    }
+
+    private suspend fun submitChecked(paymentId: UUID, progress: ActivityProgress): SepaPaymentStatus {
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during scheme-submission activity")
         // #13623 re-drive: an ACCEPTED payment whose booking never proved stays PROCESSING with an open
@@ -232,19 +263,62 @@ open class SepaPaymentActivitiesImpl(
         // pinned to the due instant, and completion only through the locked, replay-tolerant write.
         if (payment.status == SepaPaymentStatus.PROCESSING) {
             val dueAt = bookingQuery.pendingBookingDueAt(paymentId)
-            if (dueAt != null) return@runOnVertxContext settleHeld(payment, paymentId, dueAt)
+            if (dueAt != null) return settleHeld(payment, paymentId, dueAt)
         }
-        if (payment.status != SepaPaymentStatus.VALIDATED) return@runOnVertxContext payment.status
+        if (payment.status != SepaPaymentStatus.VALIDATED) return payment.status
 
         // #19423: an answer that is already recorded is finished, never asked for again. Independent of
         // the pilot flag, because the payment has left.
         val recorded = schemeDispatch.find(paymentId)
         val answer = recorded?.verdict
         if (answer != null) {
-            return@runOnVertxContext applyAnswer(payment, answer, recorded.reasonCode, dueAt = recorded.claimedAt)
+            return applyAnswer(payment, answer, recorded.reasonCode, dueAt = recorded.claimedAt)
         }
-        if (!schemeSubmissionEnabled) return@runOnVertxContext payment.status
-        submitOnce(payment)
+        if (!schemeSubmissionEnabled) return payment.status
+        // A payment that may have been sent is ended only by the scheme's answer, so its debtor is not
+        // checked again: a refusal now would leave it sent and unbooked.
+        if (recorded == null || recorded.mayHaveBeenSent) return notClaimed(paymentId)
+        return when (val standing = debtorStanding.check(payment)) {
+            is AccountStandingLookup.Known ->
+                if (standing.mayDebit) {
+                    submitOnce(payment)
+                } else {
+                    rejectUnsent(payment, SepaRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
+                }
+
+            is AccountStandingLookup.Unavailable -> waitOrGiveUp(payment, progress)
+        }
+    }
+
+    /**
+     * No answer never sends the payment. The attempt fails and is repeated after [DebtorStandingRetry]'s own
+     * delay. The last one rejects the payment as a technical failure, because nothing re-drives it by itself.
+     */
+    private suspend fun waitOrGiveUp(payment: SepaPayment, progress: ActivityProgress): SepaPaymentStatus {
+        DebtorStandingRetry.delayAfter(progress)?.let { throw DebtorStandingRetry.failure(payment.id, it) }
+        val status = rejectUnsent(payment, SepaRejectReason.TECHNICAL_ERROR, DEBTOR_NOT_CHECKED)
+        if (status == SepaPaymentStatus.REJECTED) debtorStanding.recordGivenUp()
+        return status
+    }
+
+    /**
+     * Rejects a payment that was not sent. The write is judged under the row lock, so if another attempt
+     * claimed the payment since it was read, the write is refused and that attempt decides the outcome.
+     */
+    private suspend fun rejectUnsent(
+        payment: SepaPayment,
+        reason: SepaRejectReason,
+        detail: String,
+    ): SepaPaymentStatus {
+        val rejected = payment.transitionTo(SepaPaymentStatus.REJECTED, reason, detail, clock = clock)
+        try {
+            paymentRepository.update(rejected, rejectedEvent(rejected))
+        } catch (ex: ResourceConflictException) {
+            log.warnf(ex, "Payment %s was claimed by another attempt; it is not refused", payment.id)
+            return notClaimed(payment.id)
+        }
+        log.infof("Payment %s rejected before submission: %s", payment.id, detail)
+        return SepaPaymentStatus.REJECTED
     }
 
     /**
@@ -331,13 +405,7 @@ open class SepaPaymentActivitiesImpl(
             "$source: ${reasonCode ?: "unspecified"}",
             clock = clock,
         )
-        val event = SepaPaymentOutboxMessage(
-            aggregateId = rejected.id,
-            eventType = PAYMENT_STATUS_CHANGED_EVENT,
-            payload = """{"paymentId":"${rejected.id}","version":${rejected.revision},"status":"REJECTED",""" +
-                """"occurredAt":"${rejected.updatedAt}","sourceService":"$SOURCE_SERVICE"}""",
-            createdAt = Instant.now(clock),
-        )
+        val event = rejectedEvent(rejected)
         if (transmitted) {
             schemeDispatch.rejectByScheme(rejected, event)
         } else {
@@ -345,6 +413,15 @@ open class SepaPaymentActivitiesImpl(
         }
         return SepaPaymentStatus.REJECTED
     }
+
+    /** Carries no reject reason. */
+    private fun rejectedEvent(rejected: SepaPayment) = SepaPaymentOutboxMessage(
+        aggregateId = rejected.id,
+        eventType = PAYMENT_STATUS_CHANGED_EVENT,
+        payload = """{"paymentId":"${rejected.id}","version":${rejected.revision},"status":"REJECTED",""" +
+            """"occurredAt":"${rejected.updatedAt}","sourceService":"$SOURCE_SERVICE"}""",
+        createdAt = Instant.now(clock),
+    )
 
     /**
      * ADR-0108: persist PROCESSING, call transaction-service to book funds, then advance to COMPLETED.
@@ -408,7 +485,7 @@ open class SepaPaymentActivitiesImpl(
 
     /** Maps an ISO 20022 `ExternalStatusReason1Code` from the scheme onto a [SepaRejectReason]. */
     private fun mapSchemeReason(code: String?): SepaRejectReason = when (code) {
-        "AC04" -> SepaRejectReason.ACCOUNT_CLOSED
+        "AC04" -> SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED
         "AC06" -> SepaRejectReason.ACCOUNT_FROZEN
         "RC01" -> SepaRejectReason.INVALID_BIC
         "RR04" -> SepaRejectReason.AML_HOLD

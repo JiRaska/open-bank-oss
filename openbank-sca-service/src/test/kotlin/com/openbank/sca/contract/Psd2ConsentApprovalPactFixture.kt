@@ -17,7 +17,7 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
- * States and caller for psd2-service's `ConsentApprovalPactConsumerTest` and `PaymentPactConsumerTest`
+ * States and caller for psd2-service's `ConsentApprovalPactConsumerTest`
  * (#15016). Only psd2's own principal may raise or spend these challenges, so the replay has to be that principal.
  */
 object Psd2ConsentApprovalPactFixture {
@@ -38,7 +38,7 @@ object Psd2ConsentApprovalPactFixture {
         PAYMENT_COMPLETED_STATE,
     )
 
-    /** Must equal the ids in openbank-psd2-service's two consumer tests, which also use 000000000004 as unknown. */
+    /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest; 000000000004 is its unknown id. */
     val completedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000001")
     val pendingId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000002")
     val refusedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000003")
@@ -68,7 +68,7 @@ object Psd2ConsentApprovalPactFixture {
         dynamicLinkingData = DynamicLinkingData(
             amount = "250.00",
             currency = "CZK",
-            creditorIban = "CZ4501000000000123456788",
+            creditorIban = "CZ6508000000192000145981",
             creditorName = "Synthetic Payee",
             reference = null,
             approvalRequestId = "psd2-payment:c5016001-0000-4000-8000-000000000001",

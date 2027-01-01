@@ -5,6 +5,7 @@
 package com.openbank.sepa.infrastructure.persistence.mapper
 
 import com.openbank.libs.domain.money.Money
+import com.openbank.sepa.domain.model.PaymentInitiator
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -40,6 +41,7 @@ class SepaPaymentMapperTest {
             createdAt = Instant.parse("2026-01-02T10:00:00Z"),
             updatedAt = Instant.parse("2026-01-02T10:16:00Z"),
             revision = 7,
+            initiator = PaymentInitiator("operator-1", "person-1"),
         )
 
         val roundTripped = original.toEntity().toDomain()
@@ -113,5 +115,7 @@ class SepaPaymentMapperTest {
         assertThat(entity.rejectReason).isNull()
         assertThat(entity.amount).isEqualByComparingTo(BigDecimal("99.000000"))
         assertThat(entity.revision).isZero()
+        assertThat(entity.initiatedByAccount).isNull()
+        assertThat(entity.initiatorPersonId).isNull()
     }
 }

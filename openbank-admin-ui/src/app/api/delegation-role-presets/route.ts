@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 const upstream = () => serverSvcUrl('delegation-service', 'delegation', 8126, '/api/v1/delegation-role-presets')
@@ -19,5 +20,13 @@ async function relay(request: Request, method: 'GET' | 'POST') {
   } catch { return NextResponse.json({ error: 'upstream_unreachable' }, { status: 502 }) }
 }
 
-export async function GET(request: Request) { return relay(request, 'GET') }
-export async function POST(request: Request) { return relay(request, 'POST') }
+export async function GET(request: Request) {
+  const access = await requireApiPermission('delegations:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  return relay(request, 'GET')
+}
+export async function POST(request: Request) {
+  const access = await requireApiPermission('delegations:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  return relay(request, 'POST')
+}

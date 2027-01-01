@@ -20,6 +20,8 @@ class ProtectedAccountRedesignationTest {
     private val newSource = UUID.randomUUID()
     private val deadline = RedesignationDeadline(LocalDate.parse("2026-12-15"), "test")
 
+    private fun by(username: String, subject: String = "sub-$username") = StaffActor(username, subject)
+
     private fun established() = ProtectedAccountRequest(
         id = UUID.randomUUID(),
         partyId = UUID.randomUUID(),
@@ -40,13 +42,13 @@ class ProtectedAccountRedesignationTest {
     )
 
     private fun called() = established()
-        .requestRedesignation("officer-b", "LTR-1", LocalDate.parse("2026-12-01"), deadline, at)
+        .requestRedesignation(by("officer-b"), "LTR-1", LocalDate.parse("2026-12-01"), deadline, at)
 
-    private fun designated() = called().recordDesignation(newSource, "intake-c", "SIGNED-7", at)
+    private fun designated() = called().recordDesignation(newSource, by("intake-c"), "SIGNED-7", at)
 
     @Test
     fun `full cycle - call, designate, confirm by a third identity switches the enforced account`() {
-        val done = designated().confirmRedesignation("approver-d", LocalDate.parse("2026-12-10"), at)
+        val done = designated().confirmRedesignation(by("approver-d"), LocalDate.parse("2026-12-10"), at)
         assertThat(done.enforcedAccountId).isEqualTo(newSource)
         val cycle = checkNotNull(done.redesignation)
         assertThat(cycle.status).isEqualTo(RedesignationStatus.COMPLETED)
@@ -57,17 +59,17 @@ class ProtectedAccountRedesignationTest {
 
     @Test
     fun `the confirmer can be neither the designation recorder nor the caller`() {
-        assertThatThrownBy { designated().confirmRedesignation("intake-c", LocalDate.parse("2026-12-10"), at) }
+        assertThatThrownBy { designated().confirmRedesignation(by("intake-c"), LocalDate.parse("2026-12-10"), at) }
             .isInstanceOf(SameMakerCheckerException::class.java)
-        assertThatThrownBy { designated().confirmRedesignation("officer-b", LocalDate.parse("2026-12-10"), at) }
+        assertThatThrownBy { designated().confirmRedesignation(by("officer-b"), LocalDate.parse("2026-12-10"), at) }
             .isInstanceOf(SameMakerCheckerException::class.java)
-        assertThatThrownBy { designated().rejectDesignation("intake-c", "no", at) }
+        assertThatThrownBy { designated().rejectDesignation(by("intake-c"), "no", at) }
             .isInstanceOf(SameMakerCheckerException::class.java)
     }
 
     @Test
     fun `a rejection returns the call to REQUESTED with the deadline unchanged and the source untouched`() {
-        val rejected = designated().rejectDesignation("approver-d", "signature does not match", at)
+        val rejected = designated().rejectDesignation(by("approver-d"), "signature does not match", at)
         assertThat(rejected.enforcedAccountId).isEqualTo(oldSource)
         assertThat(rejected.redesignation?.status).isEqualTo(RedesignationStatus.REQUESTED)
         assertThat(rejected.redesignation?.dueBy).isEqualTo(deadline.dueBy)
@@ -79,14 +81,14 @@ class ProtectedAccountRedesignationTest {
     fun `only an established request can be called, and only one open call at a time`() {
         assertThatThrownBy {
             established().copy(status = ProtectedAccountRequestStatus.OPENING, accountId = null, establishedOn = null)
-                .requestRedesignation("officer-b", "LTR-1", LocalDate.parse("2026-12-01"), deadline, at)
+                .requestRedesignation(by("officer-b"), "LTR-1", LocalDate.parse("2026-12-01"), deadline, at)
         }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy {
-            called().requestRedesignation("officer-b", "LTR-2", LocalDate.parse("2026-12-02"), deadline, at)
+            called().requestRedesignation(by("officer-b"), "LTR-2", LocalDate.parse("2026-12-02"), deadline, at)
         }.isInstanceOf(IllegalStateException::class.java)
-        val done = designated().confirmRedesignation("approver-d", LocalDate.parse("2026-12-10"), at)
+        val done = designated().confirmRedesignation(by("approver-d"), LocalDate.parse("2026-12-10"), at)
         val next = done.requestRedesignation(
-            "officer-b",
+            by("officer-b"),
             "LTR-2",
             LocalDate.parse("2026-12-11"),
             deadline.copy(dueBy = LocalDate.parse("2026-12-25")),
@@ -98,19 +100,19 @@ class ProtectedAccountRedesignationTest {
 
     @Test
     fun `the protected account itself or the current source cannot be designated`() {
-        assertThatThrownBy { called().recordDesignation(protectedAccount, "intake-c", "S", at) }
+        assertThatThrownBy { called().recordDesignation(protectedAccount, by("intake-c"), "S", at) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { called().recordDesignation(oldSource, "intake-c", "S", at) }
+        assertThatThrownBy { called().recordDesignation(oldSource, by("intake-c"), "S", at) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { called().recordDesignation(newSource, "intake-c", " ", at) }
+        assertThatThrownBy { called().recordDesignation(newSource, by("intake-c"), " ", at) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test
     fun `confirm and reject need a pending designation`() {
-        assertThatThrownBy { called().confirmRedesignation("approver-d", LocalDate.parse("2026-12-10"), at) }
+        assertThatThrownBy { called().confirmRedesignation(by("approver-d"), LocalDate.parse("2026-12-10"), at) }
             .isInstanceOf(IllegalStateException::class.java)
-        assertThatThrownBy { established().rejectDesignation("approver-d", "x", at) }
+        assertThatThrownBy { established().rejectDesignation(by("approver-d"), "x", at) }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
@@ -121,7 +123,7 @@ class ProtectedAccountRedesignationTest {
         assertThat(escalated.redesignation?.escalatedAt).isEqualTo(at)
         assertThat(escalated.escalateRedesignationIfOverdue(LocalDate.parse("2026-12-20"), at)).isNull()
         assertThat(designated().escalateRedesignationIfOverdue(LocalDate.parse("2026-12-16"), at)).isNotNull()
-        val done = designated().confirmRedesignation("approver-d", LocalDate.parse("2026-12-20"), at)
+        val done = designated().confirmRedesignation(by("approver-d"), LocalDate.parse("2026-12-20"), at)
         assertThat(done.escalateRedesignationIfOverdue(LocalDate.parse("2026-12-30"), at)).isNull()
         assertThat(established().escalateRedesignationIfOverdue(LocalDate.parse("2026-12-30"), at)).isNull()
     }
@@ -130,7 +132,7 @@ class ProtectedAccountRedesignationTest {
     fun `work-list overdue covers an open re-designation past its deadline but not a completed one`() {
         assertThat(called().overdueOn(LocalDate.parse("2026-12-15"))).isFalse()
         assertThat(called().overdueOn(LocalDate.parse("2026-12-16"))).isTrue()
-        val done = designated().confirmRedesignation("approver-d", LocalDate.parse("2026-12-20"), at)
+        val done = designated().confirmRedesignation(by("approver-d"), LocalDate.parse("2026-12-20"), at)
         assertThat(done.overdueOn(LocalDate.parse("2026-12-30"))).isFalse()
     }
 
@@ -155,5 +157,76 @@ class ProtectedAccountRedesignationTest {
             .isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { RedesignationDeadlineAdapter("calendar-days-after", 0) }
             .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `the token subject decides after a rename, and a former username is refused to its next holder`() {
+        listOf(
+            by("renamed", "sub-intake-c"),
+            by("renamed", "sub-officer-b"),
+            by("intake-c", "sub-new-holder"),
+            by("officer-b", "sub-new-holder"),
+        ).forEach { who ->
+            assertThatThrownBy { designated().confirmRedesignation(who, LocalDate.parse("2026-12-10"), at) }
+                .describedAs("$who confirms").isInstanceOf(SameMakerCheckerException::class.java)
+            assertThatThrownBy { designated().rejectDesignation(who, "no", at) }
+                .describedAs("$who rejects").isInstanceOf(SameMakerCheckerException::class.java)
+        }
+    }
+
+    @Test
+    fun `a call or designation without a subject supports no confirmation and is recorded again`() {
+        val on = LocalDate.parse("2026-12-10")
+        val calledOn = LocalDate.parse("2026-12-01")
+        val legacy = designated().copy(subjects = StaffSubjects())
+        assertThatThrownBy { legacy.confirmRedesignation(by("approver-d"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        val open = legacy.rejectDesignation(by("approver-d"), "record again", at)
+        val halfNamed = open.recordDesignation(newSource, by("intake-c"), "SIGNED-7", at)
+        assertThatThrownBy { halfNamed.confirmRedesignation(by("approver-d"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+
+        val later = deadline.copy(dueBy = LocalDate.parse("2026-12-31"))
+        assertThatThrownBy { open.requestRedesignation(by("officer-e"), "LTR-2", calledOn, later, at) }
+            .isInstanceOf(IllegalStateException::class.java)
+        val named = open.requestRedesignation(by("officer-e"), "LTR-1", calledOn, later, at)
+        assertThat(named.redesignation?.requestedBy).isEqualTo("officer-e")
+        assertThat(named.redesignation?.dueBy).isEqualTo(deadline.dueBy)
+        val ready = named.recordDesignation(newSource, by("intake-c"), "SIGNED-7", at)
+        // Who issued the call first stays excluded, by username.
+        assertThatThrownBy { ready.confirmRedesignation(by("officer-b"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        assertThat(ready.confirmRedesignation(by("approver-d"), on, at).enforcedAccountId).isEqualTo(newSource)
+    }
+
+    @Test
+    fun `a rejected designation leaves nothing behind and the new one is judged by its own recorder`() {
+        listOf("sub-intake-c", null).forEach { earlier ->
+            val rejected = designated().run { copy(subjects = subjects.copy(designationRecorder = earlier)) }
+                .rejectDesignation(by("approver-d"), "unsigned", at)
+            assertThat(rejected.redesignation?.designation).describedAs("$earlier").isNull()
+            assertThat(rejected.subjects.designationRecorder).isNull()
+            val again = rejected.recordDesignation(newSource, by("intake-n"), "SIGNED-8", at)
+            val on = LocalDate.parse("2026-12-10")
+            // The call was not taken again, so its caller stays excluded beside the new recorder.
+            listOf("intake-n", "officer-b").forEach { who ->
+                assertThatThrownBy { again.confirmRedesignation(by(who), on, at) }
+                    .describedAs(who).isInstanceOf(SameMakerCheckerException::class.java)
+            }
+            val done = again.confirmRedesignation(by("intake-c"), on, at)
+            assertThat(done.redesignation?.completion?.designation?.documentReference).isEqualTo("SIGNED-8")
+        }
+    }
+
+    @Test
+    fun `the same designation recorded again belongs to whoever recorded it`() {
+        val on = LocalDate.parse("2026-12-10")
+        val again = designated().rejectDesignation(by("approver-d"), "unsigned", at)
+            .recordDesignation(newSource, by("intake-n"), "SIGNED-7", at)
+        assertThatThrownBy { again.confirmRedesignation(by("intake-n"), on, at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        val done = again.confirmRedesignation(by("intake-c"), on, at)
+        assertThat(done.redesignation?.completion?.designation?.by).isEqualTo("intake-n")
+        assertThat(done.enforcedAccountId).isEqualTo(newSource)
     }
 }

@@ -9,6 +9,7 @@ import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
 import com.openbank.balance.application.port.out.DisbursementStatus
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.LedgerProjectionPort
+import com.openbank.balance.application.port.out.LegalOperator
 import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.application.usecase.LegalDebitCommand
 import com.openbank.balance.application.usecase.LegalDebitOutcome
@@ -57,9 +58,7 @@ class LegalHoldExpiryIT {
 
     @Test
     fun `legal holds survive TTL and payment recovery until booking or distinct maker checker release`() {
-        val debtor = UUID.randomUUID()
-        val account = UUID.randomUUID()
-        val creditor = UUID.randomUUID()
+        val (debtor, account, creditor) = List(3) { UUID.randomUUID() }
         val proceedings = UUID.randomUUID()
         seed(account, "20000")
         await {
@@ -113,9 +112,11 @@ class LegalHoldExpiryIT {
         assertThat(reserved(account)).isEqualByComparingTo("100")
 
         // The only other release is the legal workflow's distinct human maker and checker.
-        assertThat(await { release.request(remittance, "human-maker") }).isEqualTo(VoidOutcome.REQUESTED)
+        val maker = LegalOperator("human-maker", "sub-human-maker")
+        assertThat(await { release.request(remittance, maker) }).isEqualTo(VoidOutcome.REQUESTED)
         ledger.revocations[remittance] = LedgerPermitRevocation.REVOKED
-        assertThat(await { release.approve(remittance, "human-checker") }).isEqualTo(VoidOutcome.VOIDED)
+        val checker = LegalOperator("human-checker", "sub-human-checker")
+        assertThat(await { release.approve(remittance, checker) }).isEqualTo(VoidOutcome.VOIDED)
         assertThat(releasedAt(remittance)).isNotNull()
         assertThat(reserved(account)).isEqualByComparingTo("0")
         assertThat(status(remittance)).isEqualTo(DisbursementStatus.VOID.name)

@@ -77,7 +77,7 @@ enum class TemplateFailureReason {
     /** The ledger trial-balance hop failed, so no report can be produced at all. An outage. */
     LEDGER_UNAVAILABLE,
 
-    /** The risk-engine capital or liquidity hop failed (C 02.00 / C 72.00, ADR-0313 D6), so that report cannot be produced. */
+    /** The risk-engine hop failed or its figures do not tie (ADR-0313 D6), so that report cannot be produced. */
     RISK_ENGINE_UNAVAILABLE,
 
     /** The lending hop failed (F 18.00 / F 19.00, #9888), so that report cannot be produced. */
