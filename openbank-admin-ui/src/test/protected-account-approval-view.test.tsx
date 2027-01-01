@@ -32,7 +32,7 @@ async function openPending(extra: object) {
 }
 const valueOf = (term: RegExp) => screen.getByText(term).nextElementSibling?.textContent
 const FILER = /^(Žádost zaznamenal|Request filed by)$/
-const ACCOUNT = /^(UUID postiženého účtu v žádosti|Enforced account UUID on the request)$/
+const ACCOUNT = /^(UUID postiženého účtu|Enforced account UUID)$/
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
