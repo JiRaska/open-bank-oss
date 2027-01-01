@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.copilot.infrastructure.client.AccountSummary
 import com.openbank.copilot.infrastructure.client.AccountsPage
 import com.openbank.copilot.infrastructure.client.BalanceDto
+import com.openbank.copilot.infrastructure.client.BalancesEnvelope
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
 import io.mockk.every
 import io.mockk.mockk
@@ -17,7 +18,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.UUID
 
-/** See BalanceToolTest's KDoc — same missing-coverage / bare-array wire-shape finding (#2322). */
+/** The wire shape itself is pinned by `CustomerEdgePactConsumerTest`; see [BalanceToolTest]. */
 class AccountsWithBalancesToolTest {
 
     private val client = mockk<CustomerEdgeRestClient>()
@@ -26,7 +27,7 @@ class AccountsWithBalancesToolTest {
     private val accountId = UUID.fromString("11111111-1111-1111-1111-111111111111")
 
     @Test
-    fun `lists each account with its balances from a bare array response`(): Unit = runBlocking {
+    fun `lists each account with its balances from the wrapped response`(): Unit = runBlocking {
         every { client.listAccounts() } returns Uni.createFrom().item(
             AccountsPage(
                 data = listOf(
@@ -40,9 +41,12 @@ class AccountsWithBalancesToolTest {
                 ),
             ),
         )
-        // Bare array, as balance-service really sends it — not wrapped in an envelope object.
         every { client.getBalances(accountId) } returns Uni.createFrom().item(
-            listOf(BalanceDto(currency = "CZK", bookedAmount = BigDecimal("500"), availableAmount = BigDecimal("480"))),
+            BalancesEnvelope(
+                listOf(
+                    BalanceDto(currency = "CZK", bookedAmount = BigDecimal("500"), availableAmount = BigDecimal("480")),
+                ),
+            ),
         )
 
         val result = tool.call(args)

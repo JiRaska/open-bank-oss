@@ -61,9 +61,11 @@ info:
   #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
   # 1.52.0 -> 1.53.0 (#20399): additive — 503 on settle and withdrawal, 409 on every termination
   #        operation while a settlement or withdrawal is unfinished.
-  # 1.53.0 -> 1.54.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
+  # 1.53.0 -> 1.54.0: additive — outstandingPrincipal on each row of GET /loans?partyId=, the principal
+  #        the customer still owes. Null when lending cannot state it; never zero in its place.
+  # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
   #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
-  version: 1.54.0
+  version: 1.55.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -770,7 +772,7 @@ paths:
         book. Opening is the end of the day before from, closing the end of to. The amounts are those
         queued for the ledger, not a statement of what it booked. Dates can differ from the ledger in three
         cases: ledger backfill postings carry the cut-over date there; a release made just after midnight
-        before 1.54.0 was posted one day before the assessment it releases and counts here from the day of
+        before 1.55.0 was posted one day before the assessment it releases and counts here from the day of
         that assessment; a voided backfill finished under a second request counts from the date of the
         first. Nothing is assessed on read, and no loan, party or contract identifier is returned. What the records cannot tell apart
         is counted. Read by finrep-service under its own service account, and by the credit desk.
@@ -1336,7 +1338,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/Loan' }
+                items: { $ref: '#/components/schemas/PartyLoan' }
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/lending/loans/{id}:
@@ -3165,6 +3167,24 @@ components:
           anyOf:
             - { $ref: '#/components/schemas/ProductIrPin' }
             - { type: 'null' }
+    PartyLoan:
+      type: object
+      description: A loan of the party with the principal still owed on it.
+      allOf:
+        - { $ref: '#/components/schemas/Loan' }
+        - type: object
+          required: [outstandingPrincipal]
+          properties:
+            outstandingPrincipal:
+              description: >-
+                Principal still owed now: the sum over unpaid installments, less what repayments have
+                already settled on them. The same figure as LoanBookEntry.outstandingPrincipal. Interest
+                is not included. Zero for a CLOSED, SETTLED, WITHDRAWN or UNWOUND loan. Null when lending
+                cannot state it, which is every WRITTEN_OFF loan (the claim still exists and recoveries
+                are not recorded here) and a loan without a schedule. Null must not be read as zero.
+              anyOf:
+                - { $ref: '#/components/schemas/MoneyResponse' }
+                - { type: 'null' }
     ProductIrPin:
       type: object
       required: [state]

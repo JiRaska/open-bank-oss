@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,15 +20,14 @@ function agentBase(): string {
   return (process.env.AGENT_SERVICE_URL ?? 'http://localhost:8109/mcp').replace(/\/mcp$/, '')
 }
 
-// ADR-0031 D3: the operator's Keycloak access token, relayed to agent-service's @RolesAllowed.
-async function operatorBearer(): Promise<string | null> {
-  return (await auth())?.user?.accessToken ?? null
-}
-
 export async function GET(req: NextRequest) {
   try {
-    const accessToken = await operatorBearer()
+    const session = await auth()
+    const accessToken = session?.user?.accessToken
     if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
     const agentId = req.nextUrl.searchParams.get('agentId')
     const upstream = agentId === null || agentId === ''
       ? `${agentBase()}/api/v1/agent-merge-records`

@@ -61,10 +61,12 @@ class SepaPaymentOutboxAtomicityIT {
 
     class NoDispatchInMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> =
-            InMemoryConnector.switchOutgoingChannelsToInMemory("events-out").toMutableMap().also {
-                it["quarkus.kafka.devservices.enabled"] = "false"
-                it["openbank.outbox.dispatch-enabled"] = "false"
-            }
+            InMemoryConnector.switchOutgoingChannelsToInMemory("events-out", "notification-requests-out")
+                .toMutableMap()
+                .also {
+                    it["quarkus.kafka.devservices.enabled"] = "false"
+                    it["openbank.outbox.dispatch-enabled"] = "false"
+                }
 
         override fun stop() = InMemoryConnector.clear()
     }

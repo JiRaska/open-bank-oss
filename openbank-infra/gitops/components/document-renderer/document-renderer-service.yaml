@@ -52,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: document-renderer
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-renderer:sandbox-de9d8744@sha256:81b712cc7f3eb2329f6efe0ee75589f4e8ae0c681d83a9bea52dadb28c9a5bd5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-renderer:sandbox-ae8a9c4e@sha256:2bdbfcc464d89a758d7b04bd98bd684815235b4da5ef19945931912519e62f6b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -172,7 +172,9 @@ export async function POST(req: NextRequest) {
     }
     const raw = await upstream.json().catch(() => null)
     const rca = extractRca(raw)
-    const mayRecordCase = (session.user.roles ?? []).some(role => role === 'ROLE_ADMIN' || role === 'ROLE_OPERATOR')
+    const roles = session.user.roles ?? []
+    const mayRecordCase = !roles.includes('ROLE_DEMO')
+      && roles.some(role => role === 'ROLE_ADMIN' || role === 'ROLE_OPERATOR')
     const shadowCase: ShadowCaseResult = mayRecordCase && session.user.accessToken
       ? await recordShadowCase(ask, rca, session.user.accessToken)
       : { recorded: false, reason: 'not_authorized' }

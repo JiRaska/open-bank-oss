@@ -7,6 +7,8 @@
 // plaintext service edge or trying to bypass Pyrra's user-facing identity gate.
 
 import { NextResponse } from 'next/server'
+import { auth } from '@/auth'
+import { hasPermission, ROLES } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +55,12 @@ async function queryVector(query: string, signal: AbortSignal): Promise<Map<stri
 }
 
 export async function GET() {
+  const session = await auth()
+  if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  const roles = session.user.roles ?? []
+  if (roles.includes(ROLES.DEMO) || !hasPermission(roles, 'system:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
   const selector = 'openbank-(transaction|ledger|sepa-instant|domestic-payment|settlement|fraud)-availability'

@@ -53,11 +53,13 @@ import com.openbank.lending.domain.model.ForbearanceMeasure
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanApplicationRequest
+import com.openbank.lending.domain.model.LoanBookAssembler
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateType
 import com.openbank.lending.domain.model.LoanStateSummary
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.PartyLoan
 import com.openbank.lending.domain.model.ProvisioningRunOutcome
 import com.openbank.lending.domain.model.ProvisioningSnapshot
 import com.openbank.lending.domain.model.RescheduleRequest
@@ -1477,7 +1479,12 @@ class LendingService @Inject constructor(
 
     override fun getSchedule(id: LoanId): Uni<List<LoanInstallment>> = installments.findByLoan(id)
 
-    override fun listLoans(partyId: UUID): Uni<List<Loan>> = loans.findByParty(partyId)
+    override fun listLoans(partyId: UUID): Uni<List<PartyLoan>> = loans.findByParty(partyId).flatMap { book ->
+        installments.findByLoans(book.map { it.id.value }).map { rows ->
+            val byLoan = rows.groupBy { it.loanId }
+            book.map { PartyLoan(it, LoanBookAssembler.outstandingPrincipalNow(it, byLoan[it.id].orEmpty())) }
+        }
+    }
 
     override fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean> = loans.findByParty(partyId).flatMap { book ->
         // Same accounting day as the provisioning cycle that emits loan.stage_changed.

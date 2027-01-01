@@ -135,16 +135,26 @@ test_lending_service_account_cannot_read_evidence_even_with_roles if {
 }
 
 # ADR-0406 D4: exactly legal-process's M2M principal, and only its own producer watermark.
+# `resource` has the shape AuthorizeInterceptor and OpaSidecarPolicyDecisionPoint send: {type, id}.
 legal_process_m2m := {"service_account": true, "client_id": "openbank-legal-process", "type": "HUMAN", "id": "service-account-openbank-legal-process", "roles": ["ROLE_API"]}
 
 test_legal_process_reads_its_watermark if {
-	"legal-process-admin-elevation-watermark" in allowed_reasons with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": "legal-process-service"}
+	"legal-process-admin-elevation-watermark" in allowed_reasons with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": {"type": "audit", "id": "legal-process-service"}}
 }
 
 test_other_service_account_cannot_read_watermark if {
-	count(allowed_reasons) == 0 with input as {"principal": service_m2m, "action": "audit.producer.watermark.inspect", "resource": "legal-process-service"}
+	count(allowed_reasons) == 0 with input as {"principal": service_m2m, "action": "audit.producer.watermark.inspect", "resource": {"type": "audit", "id": "legal-process-service"}}
 }
 
 test_legal_process_cannot_read_another_producer_watermark if {
-	count(allowed_reasons) == 0 with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": "delegation-service"}
+	count(allowed_reasons) == 0 with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": {"type": "audit", "id": "delegation-service"}}
+}
+
+test_watermark_read_without_a_resource_is_denied if {
+	count(allowed_reasons) == 0 with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect"}
+}
+
+test_person_named_like_legal_process_cannot_read_watermark if {
+	person := object.union(legal_process_m2m, {"service_account": false})
+	count(allowed_reasons) == 0 with input as {"principal": person, "action": "audit.producer.watermark.inspect", "resource": {"type": "audit", "id": "legal-process-service"}}
 }

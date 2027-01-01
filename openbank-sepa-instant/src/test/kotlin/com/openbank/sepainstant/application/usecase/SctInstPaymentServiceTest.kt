@@ -16,6 +16,9 @@ import com.openbank.sepainstant.application.port.out.AmlCasePort
 import com.openbank.sepainstant.application.port.out.FraudScoreOutcome
 import com.openbank.sepainstant.application.port.out.FraudScoringPort
 import com.openbank.sepainstant.application.port.out.OpenAmlCaseCommand
+import com.openbank.sepainstant.application.port.out.PaymentLimitAnswer
+import com.openbank.sepainstant.application.port.out.PaymentLimitPort
+import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SanctionsScreeningPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableException
@@ -62,7 +65,11 @@ class SctInstPaymentServiceTest {
     private val metrics = mockk<DomainMetrics>(relaxed = true)
     private val service = buildService(schemeSubmissionEnabled = false)
 
-    private fun buildService(schemeSubmissionEnabled: Boolean) = SctInstPaymentService(
+    private fun buildService(
+        schemeSubmissionEnabled: Boolean,
+        paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
+        serviceClock: Clock = clock,
+    ) = SctInstPaymentService(
         repo,
         claims,
         screeningPort,
@@ -73,7 +80,8 @@ class SctInstPaymentServiceTest {
         metrics,
         timeoutSeconds = 10L,
         schemeSubmissionEnabled = schemeSubmissionEnabled,
-        clock = clock,
+        clock = serviceClock,
+        paymentLimits = paymentLimits,
     )
 
     @BeforeEach
@@ -103,6 +111,136 @@ class SctInstPaymentServiceTest {
             Uni.createFrom().item(
                 ScreeningResult("Bob Creditor", ScreeningRole.CREDITOR, ScreeningMatchStatus.CLEAR, 0.0, null),
             )
+    }
+
+    @Test
+    fun `a refused reservation cannot reach the gateway`() {
+        val command = command(idempotencyKey = "limit-refused")
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.REFUSED)
+
+        val rejected = buildService(true, limits).submit(command).await().indefinitely()
+
+        assertThat(rejected.status).isEqualTo(SctInstStatus.REJECTED)
+        assertThat(rejected.rejectReason).isEqualTo("PAYMENT_LIMIT")
+        // Unsent: the stored rejection must not keep the dispatch claim.
+        assertThat(rejected.schemeDispatchedAt).isNull()
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { limits.settle(any(), any()) }
+    }
+
+    @Test
+    fun `no limit answer leaves the same id retryable and unsent`() {
+        val command = command(idempotencyKey = "limit-timeout")
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.UNAVAILABLE)
+
+        val held = buildService(true, limits).submit(command).await().indefinitely()
+
+        assertThat(held.status).isEqualTo(SctInstStatus.PENDING)
+        assertThat(held.schemeDispatchedAt).isNull()
+        verify(exactly = 1) { claims.clearSchemeDispatch(held.paymentId) }
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { limits.settle(any(), any()) }
+        verify(exactly = 1) { amlCasePort.openCase(match { it.alertCode == "LIMIT_UNAVAILABLE" }) }
+    }
+
+    @Test
+    fun `a limit answer that arrives after the instant window cannot dispatch`() {
+        val command = command(idempotencyKey = "limit-late")
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        var now = fixedInstant
+        val movingClock = object : Clock() {
+            override fun getZone() = ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId) = this
+            override fun instant() = now
+        }
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } answers {
+            now = fixedInstant.plusSeconds(10)
+            Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        }
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+
+        val rejected = buildService(true, limits, movingClock).submit(command).await().indefinitely()
+
+        assertThat(rejected.status).isEqualTo(SctInstStatus.REJECTED)
+        assertThat(rejected.rejectReason).isEqualTo("TIMEOUT")
+        assertThat(rejected.schemeDispatchedAt).isNull()
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 1) { limits.settle(any(), PaymentLimitSettlement.RELEASE) }
+    }
+
+    @Test
+    fun `replay after the verdict commit retries only limit settlement on the stored payment`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+        val subject = buildService(true, limits)
+        val cases = mapOf(
+            SctInstStatus.PROCESSING to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.SETTLED to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.RECALLED to PaymentLimitSettlement.CONFIRM,
+            SctInstStatus.REJECTED to PaymentLimitSettlement.RELEASE,
+        )
+        cases.forEach { (state, expected) ->
+            val request = command(idempotencyKey = "replay-$state")
+            val saved = payment(status = state).copy(
+                idempotencyKey = request.idempotencyKey,
+                schemeCleared = true,
+                schemeDispatchedAt = OffsetDateTime.now(clock),
+            )
+            every { repo.findByIdempotencyKey(request.idempotencyKey) } returns Uni.createFrom().item(saved)
+
+            assertThat(subject.submit(request).await().indefinitely()).isSameAs(saved)
+            verify(exactly = 1) { limits.settle(saved, expected) }
+        }
+        verify(exactly = 0) { limits.reserve(any()) }
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { settlementPort.settle(any()) }
+    }
+
+    @Test
+    fun `replay of an expired unsent rejection still releases the reservation`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
+        val saved = payment(status = SctInstStatus.REJECTED).copy(
+            rejectReason = "TIMEOUT",
+            schemeCleared = true,
+            schemeDispatchedAt = null,
+        )
+        every { repo.findByIdempotencyKey(any()) } returns Uni.createFrom().item(saved)
+
+        buildService(true, limits).submit(command()).await().indefinitely()
+
+        verify(exactly = 1) { limits.settle(saved, PaymentLimitSettlement.RELEASE) }
+    }
+
+    @Test
+    fun `an unresolved marker or an unrelated refusal is never a release on replay`() {
+        val limits = mockk<PaymentLimitPort>()
+        val subject = buildService(true, limits)
+        val claimed = payment(status = SctInstStatus.PENDING).copy(
+            schemeCleared = true,
+            schemeDispatchedAt = OffsetDateTime.now(clock),
+        )
+        listOf(
+            claimed,
+            claimed.copy(status = SctInstStatus.TIMEOUT),
+            claimed.copy(status = SctInstStatus.REJECTED, rejectReason = "PAYMENT_LIMIT"),
+            claimed.copy(status = SctInstStatus.REJECTED, schemeCleared = false),
+            claimed.copy(status = SctInstStatus.REJECTED, schemeDispatchedAt = null),
+        ).forEach { saved ->
+            every { repo.findByIdempotencyKey(any()) } returns Uni.createFrom().item(saved)
+            assertThat(subject.submit(command()).await().indefinitely()).isSameAs(saved)
+        }
+        verify(exactly = 0) { limits.settle(any(), any()) }
+        verify(exactly = 0) { limits.reserve(any()) }
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
     }
 
     @Test
@@ -141,6 +279,9 @@ class SctInstPaymentServiceTest {
 
     @Test
     fun `D4 and ADR-0108 scheme ACSC settles the instant payment`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         val command = command(idempotencyKey = "idem-scheme-acsc")
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
         clearScreening()
@@ -149,7 +290,7 @@ class SctInstPaymentServiceTest {
         every { settlementPort.settle(any()) } returns
             Uni.createFrom().item(SettlementOutcome(settled = true, transactionId = null))
 
-        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+        val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.SETTLED)
         verify(exactly = 1) { schemeGatewayPort.submit(any()) }
@@ -161,6 +302,7 @@ class SctInstPaymentServiceTest {
         verify(exactly = 1) { metrics.paymentCompleted("sepa_instant", result.currency, "settled") }
         verify(exactly = 1) { metrics.paymentProcessingDuration("sepa_instant", "settled", any()) }
         verify(exactly = 0) { metrics.paymentCompleted("sepa_instant", result.currency, "rejected") }
+        verify(exactly = 1) { limits.settle(any(), PaymentLimitSettlement.CONFIRM) }
     }
 
     @Test
@@ -180,50 +322,61 @@ class SctInstPaymentServiceTest {
 
     @Test
     fun `D4 scheme RJCT rejects the instant payment with the scheme reason`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         val command = command(idempotencyKey = "idem-scheme-rjct")
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
         clearScreening()
         every { schemeGatewayPort.submit(any()) } returns
             Uni.createFrom().item(SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04"))
 
-        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+        val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.REJECTED)
         assertThat(result.rejectReason).isEqualTo("AC04")
         verify(exactly = 1) { metrics.paymentCompleted("sepa_instant", result.currency, "rejected") }
         verify(exactly = 1) { metrics.paymentProcessingDuration("sepa_instant", "rejected", any()) }
         verify(exactly = 0) { metrics.paymentCompleted("sepa_instant", result.currency, "settled") }
+        verify(exactly = 1) { limits.settle(any(), PaymentLimitSettlement.RELEASE) }
     }
 
     @Test
     fun `D4 scheme gateway outage holds the payment PENDING (fail-closed)`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         val command = command(idempotencyKey = "idem-scheme-down")
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
         clearScreening()
         every { schemeGatewayPort.submit(any()) } returns
             Uni.createFrom().failure(SchemeGatewayUnavailableException(RuntimeException("down")))
 
-        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+        val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.PENDING)
         verify(exactly = 0) { claims.clearSchemeDispatch(any()) }
         verify(exactly = 1) { claims.reserveForScheme(any()) }
+        verify(exactly = 0) { limits.settle(any(), any()) }
     }
 
     @Test
     fun `a pending pacs002 holds the payment instead of rejecting it`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
         val command = command(idempotencyKey = "idem-scheme-pending")
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
         clearScreening()
         every { schemeGatewayPort.submit(any()) } returns
             Uni.createFrom().item(SchemeSubmissionOutcome(accepted = false, reasonCode = null, pending = true))
 
-        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+        val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.PENDING)
         assertThat(result.schemeDispatchedAt).isNotNull()
         verify(exactly = 0) { repo.updateWithEvent(any(), any(), any()) }
         verify(exactly = 0) { metrics.paymentCompleted(any(), any(), any()) }
+        verify(exactly = 0) { limits.settle(any(), any()) }
     }
 
     @Test
@@ -257,6 +410,9 @@ class SctInstPaymentServiceTest {
 
     @Test
     fun `the caller that loses the idempotency insert does not submit`() {
+        val limits = mockk<PaymentLimitPort>()
+        every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         val command = command(idempotencyKey = "idem-scheme-race")
         val winner = payment(status = SctInstStatus.PENDING).copy(
             idempotencyKey = command.idempotencyKey,
@@ -267,10 +423,12 @@ class SctInstPaymentServiceTest {
         clearScreening()
         every { claims.reserveForScheme(any()) } returns Uni.createFrom().item(winner)
 
-        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+        val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.paymentId).isEqualTo(winner.paymentId)
         verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { limits.settle(any(), any()) }
+        verify(exactly = 0) { limits.reserve(any()) }
     }
 
     @Test

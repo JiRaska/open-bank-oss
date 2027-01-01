@@ -58,6 +58,7 @@ class MigratedPostgres(migrations: List<String> = MIGRATIONS) : AutoCloseable {
             "V16__admin_elevation_requester_and_reject.sql",
             "V17__admin_elevation_restricted_scope.sql",
             "V18__admin_elevation_single_case.sql",
+            "V19__two_person_token_subject.sql",
         )
     }
 }

@@ -10,5 +10,7 @@ describe('FX refresh contract', () => {
     expect(source).toContain("aria-label={t('Stáhnout všechny kurzy FX', 'Fetch all FX rates')}")
     expect(source).toContain('aria-busy={refreshing === \'all\'}')
     expect(source).toContain('manualRefresh(\'all\')')
+    expect(source).toContain('canFetchRates')
+    expect(source).toContain('ROLES.DEMO')
   })
 })
