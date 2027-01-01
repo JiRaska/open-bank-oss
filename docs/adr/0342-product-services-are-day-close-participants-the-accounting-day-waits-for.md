@@ -7,11 +7,21 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [accounting-close, ledger, interest]
-summary: "Calendar-driven product services report a per-accounting-day participation record to ledger-service; a day leaves CUTOFF only when every declared participant reported or an operator waived it, and a refused post is reported."
+summary: "In shadow mode (default), missing or REFUSED participants are counted and the accounting day may advance. In enforce mode they block CUTOFF to TIED_OUT until a successful report or an operator waiver with a reason."
 followup: "#13167 — bank participants wired; retain at-close monthly evidence before enforcement; pension-company and participant-fund completion depend on separate event-to-book mappings (ADR-0338)"
 ---
 
 # ADR-0342 — Product services are day-close participants the accounting day waits for
+
+**Current participation check (D3–D4).** The default `shadow` mode counts the days the
+check would hold. In `enforce` mode, missing or `REFUSED` participants block the scheduler
+and manual `CUTOFF` → `TIED_OUT` transition until they report successfully or a human
+operator grants a waiver with a reason. The ordinary tie-out must also pass.
+See the [ledger API](../../openbank-ledger-service/src/main/resources/docs/03-api.en.md)
+and [day-close evidence](../../openbank-ledger-service/src/main/resources/docs/day-close-completeness.en.md).
+<!-- summary-requires: shadow -->
+<!-- summary-requires: enforce -->
+<!-- summary-requires: REFUSED -->
 
 ## Context
 

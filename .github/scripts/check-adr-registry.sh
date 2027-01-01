@@ -209,6 +209,17 @@ if [ "${1:-}" = "--self-test" ]; then
   d=$(mkdir_fixture longsummary); fm 0001 0001 summary="$long" > "$d/0001-first.md"
   expect "an over-long summary is caught" "$d" 1
 
+  # A regenerated digest can be perfectly up to date yet omit an important exception.
+  d=$(mkdir_fixture qualifiers)
+  fm 0001 0001 'summary=Retry only on 503. Leave [A] queued.' > "$d/0001-first.md"
+  printf '%s\n' '<!-- summary-requires: 503 -->' '<!-- summary-requires: [A] -->' >> "$d/0001-first.md"
+  expect "multiple literal summary qualifiers pass" "$d" 0
+  fm 0001 0001 'summary=Retry only on 503. Leave A queued.' > "$d/0001-first.md"
+  printf '%s\n' '<!-- summary-requires: 503 -->' '<!-- summary-requires: [A] -->' >> "$d/0001-first.md"
+  expect "a lost qualifier fails even when the first still matches" "$d" 1 "summary must retain"
+  printf '%s\n' '<!-- summary-requires:  -->' >> "$d/0001-first.md"
+  expect "empty requirements are rejected" "$d" 1 "invalid summary-requires"
+
   # The scaffold's placeholder must never survive into a committed ADR — that is the whole
   # point of new.sh rejecting it.
   d=$(mkdir_fixture placeholder); fm 0001 0001 tags="[TODO-pick-from-tags.txt]" > "$d/0001-first.md"
@@ -529,7 +540,7 @@ for f in "${adrs[@]}"; do
   # fm_field has first-key semantics; retain them for duplicate and empty values.
   # Keep values as data rather than starting a command-substitution subshell for
   # every lookup. The parser and all schema checks below remain unchanged.
-  decision=""; delivery=""; date=""; summary_raw=""
+  decision=""; delivery=""; date=""; summary_raw=""; summary=""
   authors_raw=""; tags_raw=""; repos_raw=""; supby_raw=""; sup_raw=""
   seen_fields=" "
   while IFS= read -r field_line; do
@@ -594,6 +605,23 @@ for f in "${adrs[@]}"; do
     if [[ ${#summary} -lt 20 ]]; then
       err "$base: summary is ${#summary} chars — too short to be a real decision statement."
     fi
+  fi
+
+  # Summary text is also shown in search previews. Match each reviewed
+  # qualifier literally, so punctuation in an identifier is never a pattern.
+  if [[ $(<"$f") == *'<!-- summary-requires'* ]]; then
+    required_line='^<!-- summary-requires: ([^[:space:]].*) -->$'
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" == '<!-- summary-requires'* ]] || continue
+      if [[ ! "$line" =~ $required_line ]]; then
+        err "$base: invalid summary-requires marker (see docs/adr/SCHEMA.md)."
+        continue
+      fi
+      qualifier=${BASH_REMATCH[1]}
+      if [[ "$summary" != *"$qualifier"* ]]; then
+        err "$base: summary must retain '$qualifier' — verify the decision and its current scope."
+      fi
+    done < "$f"
   fi
 
   # 4e. authors non-empty ------------------------------------------------------
