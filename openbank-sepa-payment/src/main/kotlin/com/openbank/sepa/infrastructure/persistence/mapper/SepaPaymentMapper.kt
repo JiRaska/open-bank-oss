@@ -46,6 +46,7 @@ fun SepaPayment.toEntity() = SepaPaymentEntity().also {
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.revision = revision
+    it.heldAt = heldAt
     it.applyReturnIntent(returnIntent)
 }
 
@@ -82,6 +83,7 @@ fun SepaPaymentEntity.toDomain() = SepaPayment(
     createdAt = createdAt,
     updatedAt = updatedAt,
     revision = revision,
+    heldAt = heldAt,
     returnIntent = returnFirstReceivedAt?.let { received ->
         SepaReturnIntent(
             originalTransactionId = returnOriginalTransactionId,
@@ -135,5 +137,6 @@ fun SepaPaymentEntity.applyLifecycleUpdate(payment: SepaPayment) {
     completedAt = payment.completedAt
     updatedAt = payment.updatedAt
     revision = payment.revision
+    heldAt = payment.heldAt
     applyReturnIntent(payment.returnIntent)
 }

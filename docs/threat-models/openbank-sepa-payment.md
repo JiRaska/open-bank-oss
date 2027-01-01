@@ -797,3 +797,17 @@ moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPoli
 
 Tests: `PaymentInitiatorsTest`, `SepaPaymentMapperTest` and `SepaPaymentInitiatorIT` on the stored row. Rollback: the
 previous image; the two nullable columns and the trigger can stay.
+
+## 2027-01-01 — The status HELD (#15724, ADR-0374)
+
+A payment can carry the status `HELD`: parked before it is sent, with the time in `held_at`. This change
+adds the status, its column and its rules. Nothing writes the status yet.
+
+- **Tampering / elevation:** the operator status endpoint can neither set nor end a hold; both requests
+  answer 409, whatever the role. `HELD` leads only to `VALIDATED` or `REJECTED`.
+- **Payment sent without a marker:** a payment that leaves a hold as `VALIDATED` gets the same dispatch
+  tracking as one that comes from `RECEIVED`, so the single-submission rule (#19423) covers it.
+- **Information disclosure:** the customer edge and psd2-service read `RECEIVED` in place of `HELD`. Staff
+  read the real status.
+- **Availability:** a release that does not know `HELD` cannot read such a row. Nothing may write the status
+  until every pod runs a release that knows it, and a rollback needs a check that no payment is `HELD`.
