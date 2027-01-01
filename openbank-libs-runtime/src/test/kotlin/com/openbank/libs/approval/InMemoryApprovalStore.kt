@@ -93,6 +93,14 @@ class InMemoryApprovalStore(
         decidedBy: String,
         decidedByPersonId: String?,
         approve: Boolean,
+    ): PendingApproval? = decideByPersonInRoles(id, decidedBy, decidedByPersonId, emptySet(), approve)
+
+    override suspend fun decideByPersonInRoles(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        decidedByRoles: Set<String>,
+        approve: Boolean,
     ): PendingApproval? = synchronized(lock) {
         val approval = backing[key(id)] ?: return null
         // Segregation of duties, checked BEFORE the status guard — same order as RedisApprovalStore,
@@ -107,6 +115,8 @@ class InMemoryApprovalStore(
         val decided = approval.copy(
             status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
             decidedBy = decidedBy,
+            decidedByPersonId = decidedByPersonId,
+            decidedByRoles = decidedByRoles,
         )
         backing[key(id)] = decided
         decided

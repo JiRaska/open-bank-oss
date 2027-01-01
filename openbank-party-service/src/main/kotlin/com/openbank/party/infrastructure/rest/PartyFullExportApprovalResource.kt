@@ -36,10 +36,13 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 @Tag(name = "Party Approvals", description = "Four-eyes decisions for gated party actions")
 class PartyFullExportApprovalResource(approvalStore: ApprovalStore) {
 
-    private val support = ApprovalEndpointSupport(ApprovalQueue(approvalStore) { it.isFullExport() })
-
     @Inject
     lateinit var identity: SecurityIdentity
+
+    // The person and the deciding roles are stored with the decision; the export checks both when it is used.
+    private val support = ApprovalEndpointSupport(
+        ApprovalQueue(approvalStore, { DECIDING_ROLES.filter(identity::hasRole).toSet() }) { it.isFullExport() },
+    )
 
     @GET
     @RolesAllowed("ROLE_ADMIN", "ROLE_DPO")
@@ -63,6 +66,11 @@ class PartyFullExportApprovalResource(approvalStore: ApprovalStore) {
                 it.requirePerson()
             }
         }
+
+    companion object {
+        /** The roles of [decide]'s `@RolesAllowed`. */
+        val DECIDING_ROLES = setOf("ROLE_ADMIN", "ROLE_DPO")
+    }
 }
 
 internal fun PendingApproval.isFullExport() = action == PartyStaffExportResource.ACTION

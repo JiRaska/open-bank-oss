@@ -49,6 +49,14 @@ class PartyFullExportApprovalResourceTest {
         }
     }
 
+    init {
+        coEvery { store.decideByPersonInRoles(any(), any(), any(), any(), any()) } answers {
+            val checker = secondArg<String>()
+            if (checker == MAKER || thirdArg<String?>() == MAKER_PERSON) throw SelfApprovalNotAllowedException(checker)
+            export.copy(id = firstArg(), status = ApprovalStatus.APPROVED, decidedBy = checker)
+        }
+    }
+
     private fun pending(id: String, action: String) = PendingApproval(
         id = id,
         action = action,
@@ -59,17 +67,22 @@ class PartyFullExportApprovalResourceTest {
         makerPersonId = MAKER_PERSON,
     )
 
-    private fun session(username: String, client: String = "openbank-admin-ui", person: String? = "EMP-2") =
-        mockk<SecurityIdentity> {
-            every { principal } returns mockk<JsonWebToken> {
-                every { name } returns username
-                every { subject } returns "staff-1"
-                every { getClaim<Any?>(any<String>()) } returns null
-                every { getClaim<Any?>("azp") } returns client
-                every { getClaim<Any?>("person_id") } returns person
-                every { getClaim<Any?>("preferred_username") } returns username
-            }
+    private fun session(
+        username: String,
+        client: String = "openbank-admin-ui",
+        person: String? = "EMP-2",
+        roles: Set<String> = setOf("ROLE_DPO", "ROLE_OPERATOR"),
+    ) = mockk<SecurityIdentity> {
+        every { hasRole(any()) } answers { firstArg<String>() in roles }
+        every { principal } returns mockk<JsonWebToken> {
+            every { name } returns username
+            every { subject } returns "staff-1"
+            every { getClaim<Any?>(any<String>()) } returns null
+            every { getClaim<Any?>("azp") } returns client
+            every { getClaim<Any?>("person_id") } returns person
+            every { getClaim<Any?>("preferred_username") } returns username
         }
+    }
 
     private fun exports(identity: SecurityIdentity = session("dpo.second")) =
         PartyFullExportApprovalResource(store).also { it.identity = identity }
@@ -110,10 +123,13 @@ class PartyFullExportApprovalResourceTest {
             .isInstanceOf(NotFoundException::class.java)
         assertThatThrownBy { runBlocking { exports().decide("merge-1", approve) } }
             .isInstanceOf(NotFoundException::class.java)
-        coVerify(exactly = 1) { store.decideByPerson("export-1", "dpo.second", "EMP-2", true) }
+        // Only a role that may decide is recorded, not every role of the session.
+        coVerify(exactly = 1) {
+            store.decideByPersonInRoles("export-1", "dpo.second", "EMP-2", setOf("ROLE_DPO"), true)
+        }
         coVerify(exactly = 1) { store.decideByPerson("merge-1", "operator.one", "EMP-3", true) }
-        coVerify(exactly = 0) { store.decideByPerson("export-1", "operator.one", any(), any()) }
-        coVerify(exactly = 0) { store.decideByPerson("merge-1", "dpo.second", any(), any()) }
+        coVerify(exactly = 0) { store.decideByPerson("export-1", any(), any(), any()) }
+        coVerify(exactly = 0) { store.decideByPersonInRoles("merge-1", any(), any(), any(), any()) }
     }
 
     @Test
@@ -141,6 +157,7 @@ class PartyFullExportApprovalResourceTest {
         }
         coVerify(exactly = 0) { store.decide(any(), any(), any()) }
         coVerify(exactly = 0) { store.decideByPerson(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { store.decideByPersonInRoles(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -170,6 +187,7 @@ class PartyFullExportApprovalResourceTest {
             val method = PartyFullExportApprovalResource::class.java.declaredMethods.single { it.name == name }
             assertThat(method.getAnnotation(RolesAllowed::class.java).value)
                 .containsExactlyInAnyOrder("ROLE_ADMIN", "ROLE_DPO")
+                .containsExactlyInAnyOrderElementsOf(PartyFullExportApprovalResource.DECIDING_ROLES)
             assertThat(method.getAnnotation(Authorize::class.java).action).isEqualTo(action)
         }
     }

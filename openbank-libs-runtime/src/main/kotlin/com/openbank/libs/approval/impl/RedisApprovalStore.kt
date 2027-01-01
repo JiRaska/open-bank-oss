@@ -133,6 +133,14 @@ class RedisApprovalStore(
         decidedBy: String,
         decidedByPersonId: String?,
         approve: Boolean,
+    ): PendingApproval? = decideByPersonInRoles(id, decidedBy, decidedByPersonId, emptySet(), approve)
+
+    override suspend fun decideByPersonInRoles(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        decidedByRoles: Set<String>,
+        approve: Boolean,
     ): PendingApproval? {
         if (!migrateLegacy(id)) return null
         val newStatus = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
@@ -146,6 +154,7 @@ class RedisApprovalStore(
                 OffsetDateTime.now(clock).toString(),
                 DECIDED_TTL_SECONDS.toString(),
                 decidedByPersonId?.ifBlank { null }.orEmpty(),
+                decidedByRoles.filter { it.isNotBlank() && ROLE_SEPARATOR !in it }.joinToString(ROLE_SEPARATOR),
             ),
         ) ?: return null
         return when (result[0].toString()) {
@@ -242,14 +251,15 @@ class RedisApprovalStore(
         """
 
         // KEYS: item, pending index. ARGV: id, decidedBy, newStatus, decidedAt, decidedTtl,
-        // decidedByPerson (empty when unknown).
+        // decidedByPerson, decidedByRoles (each empty when unknown).
         private const val DECIDE_SCRIPT = """
             if redis.call('EXISTS', KEYS[1]) == 0 then return {'MISSING'} end
             local f = redis.call('HMGET', KEYS[1], 'makerId', 'status', 'makerIndex', 'makerPerson')
             if f[1] == ARGV[2] then return {'SELF', f[1]} end
             if ARGV[6] ~= '' and f[4] == ARGV[6] then return {'SELF', f[1]} end
             if f[2] ~= 'PENDING' then return {'STATE', f[2]} end
-            redis.call('HSET', KEYS[1], 'status', ARGV[3], 'decidedBy', ARGV[2], 'decidedAt', ARGV[4])
+            redis.call('HSET', KEYS[1], 'status', ARGV[3], 'decidedBy', ARGV[2], 'decidedAt', ARGV[4],
+                'decidedByPerson', ARGV[6], 'decidedByRoles', ARGV[7])
             redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
             redis.call('ZREM', KEYS[2], ARGV[1])
             if f[3] then redis.call('ZREM', f[3], ARGV[1]) end
@@ -297,6 +307,7 @@ private fun makerIndex(prefix: String, action: String, makerId: String): String 
 }
 
 private const val MAX_ID_LENGTH = 64
+private const val ROLE_SEPARATOR = ","
 
 // Field order of the previous pipe-delimited layout.
 private const val LEGACY_SEPARATOR = "|"
@@ -342,6 +353,8 @@ private fun decodeHash(id: String, f: Map<String, String>): PendingApproval? {
         makerActorKind = f["actorKind"]?.let { value -> MakerActorKind.entries.firstOrNull { it.name == value } }
             ?: MakerActorKind.UNKNOWN,
         makerPersonId = f["makerPerson"]?.ifEmpty { null },
+        decidedByPersonId = f["decidedByPerson"]?.ifEmpty { null },
+        decidedByRoles = f["decidedByRoles"].orEmpty().split(ROLE_SEPARATOR).filter { it.isNotEmpty() }.toSet(),
     )
 }
 

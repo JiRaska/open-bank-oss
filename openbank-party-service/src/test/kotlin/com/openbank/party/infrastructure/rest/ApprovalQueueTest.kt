@@ -31,6 +31,7 @@ class ApprovalQueueTest {
         coEvery { find(any()) } answers { pending(firstArg()) }
         coEvery { decide(any(), any(), any()) } answers { pending(firstArg()) }
         coEvery { decideByPerson(any(), any(), any(), any()) } answers { pending(firstArg()) }
+        coEvery { decideByPersonInRoles(any(), any(), any(), any(), any()) } answers { pending(firstArg()) }
         coEvery { markExecuted(any()) } answers { pending(firstArg()) }
     }
     private val queue = ApprovalQueue(store) { it.action == "mine" }
@@ -41,6 +42,7 @@ class ApprovalQueueTest {
             { queue.find(it) },
             { queue.decide(it, "checker", true) },
             { queue.decideByPerson(it, "checker", "EMP-2", true) },
+            { queue.decideByPersonInRoles(it, "checker", "EMP-2", setOf("ROLE_ADMIN"), true) },
             { queue.markExecuted(it) },
         )
         calls.forEach { call ->
@@ -49,7 +51,22 @@ class ApprovalQueueTest {
         }
         coVerify(exactly = 0) { store.decide("other", any(), any()) }
         coVerify(exactly = 0) { store.decideByPerson("other", any(), any(), any()) }
+        coVerify(exactly = 0) { store.decideByPersonInRoles("other", any(), any(), any(), any()) }
         coVerify(exactly = 0) { store.markExecuted("other") }
+    }
+
+    @Test
+    fun `a queue with decider roles records them, and reads them only at the decision`(): Unit = runBlocking {
+        var roles = emptySet<String>()
+        val withRoles = ApprovalQueue(store, { roles }) { it.action == "mine" }
+        roles = setOf("ROLE_DPO")
+
+        withRoles.decideByPerson("mine", "checker", "EMP-2", true)
+        assertThat(withRoles.decideByPerson("other", "checker", "EMP-2", true)).isNull()
+
+        coVerify(exactly = 1) { store.decideByPersonInRoles("mine", "checker", "EMP-2", setOf("ROLE_DPO"), true) }
+        coVerify(exactly = 0) { store.decideByPersonInRoles("other", any(), any(), any(), any()) }
+        coVerify(exactly = 0) { store.decideByPerson(any(), any(), any(), any()) }
     }
 
     @Test

@@ -135,6 +135,47 @@ abstract class ApprovalStoreContractTest {
     }
 
     @Test
+    fun `the checker's person and roles are kept with the decision and its use`(): Unit = runBlocking {
+        val store = newStore()
+        val roles = setOf("ROLE_ADMIN", "ROLE_DPO")
+        val pending = store.createByPerson("sanctions.clear", "check-1", "operator-1", makerPersonId = "EMP-1")
+        assertThat(pending.decidedByPersonId).isNull()
+        assertThat(pending.decidedByRoles).isEmpty()
+
+        store.decideByPersonInRoles(pending.id, "operator-2", "EMP-2", roles, approve = true)
+
+        for (record in listOf(store.find(pending.id), store.markExecuted(pending.id))) {
+            assertThat(record?.decidedByPersonId).isEqualTo("EMP-2")
+            assertThat(record?.decidedByRoles).isEqualTo(roles)
+        }
+    }
+
+    @Test
+    fun `a decision made without a person or roles records neither`(): Unit = runBlocking {
+        val store = newStore()
+        val byAccount = store.create("sanctions.clear", null, "operator-1")
+        store.decide(byAccount.id, "operator-2", approve = true)
+        val byPerson = store.create("sanctions.clear", null, "operator-1")
+        store.decideByPerson(byPerson.id, "operator-2", "EMP-2", approve = true)
+
+        assertThat(store.find(byAccount.id)?.decidedByPersonId).isNull()
+        assertThat(store.find(byPerson.id)?.decidedByPersonId).isEqualTo("EMP-2")
+        for (id in listOf(byAccount.id, byPerson.id)) assertThat(store.find(id)?.decidedByRoles).isEmpty()
+    }
+
+    @Test
+    fun `the maker's person cannot decide whatever roles are passed`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.createByPerson("sanctions.clear", null, "operator-1", makerPersonId = "EMP-1")
+        assertThatThrownBy {
+            runBlocking {
+                store.decideByPersonInRoles(pending.id, "operator-1b", "EMP-1", setOf("ROLE_ADMIN"), approve = true)
+            }
+        }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        assertThat(store.find(pending.id)?.decidedByRoles).isEmpty()
+    }
+
+    @Test
     fun `without a person on both sides the accounts are compared`(): Unit = runBlocking {
         val store = newStore()
         for ((maker, checker) in listOf(null to "EMP-1", "EMP-1" to null, null to null)) {
