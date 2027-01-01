@@ -15,11 +15,11 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.xml.validation.Schema
 
 /** A schema-bound reader. Only successful parses return a pipeline to the single idle slot. */
-internal class ValidatedXml(resource: String, private val namespace: String?) {
+internal class ValidatedXml(resource: String) {
     private val schema = Iso20022Validator.loadSchema(resource)
     private val idle = AtomicReference<Pipeline?>()
 
-    // Both JAXP objects are mutable. A concurrent call gets its own pair and its own index.
+    // Both JAXP objects are mutable. A concurrent call gets its own pair and its own handler.
     private class Pipeline(schema: Schema) {
         val validator = schema.newValidatorHandler().apply { errorHandler = RejectInvalid }
         val reader = SecureXml.saxReader().apply {
@@ -34,10 +34,9 @@ internal class ValidatedXml(resource: String, private val namespace: String?) {
         override fun fatalError(e: SAXParseException): Nothing = throw e
     }
 
-    fun parse(xml: String, fail: (String) -> Nothing): StaxMessage.Field {
+    fun parse(xml: String, handler: ValidatedHandler, fail: (String) -> Nothing) {
         val pipeline = idle.getAndSet(null) ?: Pipeline(schema)
-        val fields = StaxMessage(namespace).Collector()
-        pipeline.validator.contentHandler = fields
+        pipeline.validator.contentHandler = handler
         try {
             pipeline.reader.parse(InputSource(xml.byteInputStream()))
         } catch (_: SAXException) {
@@ -46,9 +45,7 @@ internal class ValidatedXml(resource: String, private val namespace: String?) {
             fail("unreadable XML")
         }
         // Never expose partial data, including when a complete transaction has an invalid tail.
-        val root = fields.root()
         pipeline.validator.contentHandler = null
         idle.compareAndSet(null, pipeline)
-        return root
     }
 }

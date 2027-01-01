@@ -17,11 +17,15 @@ internal fun StaxMessage.Field.singleTransaction(local: String, fail: (String) -
     val found = firstByLocal(local) ?: fail("missing required element: $local")
     // Counted in any namespace: a look-alike elsewhere would never be read, so it must not pass unnoticed.
     val total = countAcrossNamespaces(local)
-    if (total > 1) fail("carries $total $local elements, exactly one is supported")
     val header = firstByLocal("GrpHdr")
     val declared = header?.firstByLocal("NbOfTxs")?.textContent?.trim()
-    if (declared != null && !(COUNT.matches(declared) && declared.toLong() == 1L)) fail("declares NbOfTxs other than 1")
+    checkTransactionCount(local, total, declared, fail)
     return found
+}
+
+internal fun checkTransactionCount(local: String, total: Int, declared: String?, fail: (String) -> Nothing) {
+    if (total > 1) fail("carries $total $local elements, exactly one is supported")
+    if (declared != null && !(COUNT.matches(declared) && declared.toLong() == 1L)) fail("declares NbOfTxs other than 1")
 }
 
 /** A positive ISO 20022 amount: plain decimal notation, at most 18 digits of which 5 are fraction. */

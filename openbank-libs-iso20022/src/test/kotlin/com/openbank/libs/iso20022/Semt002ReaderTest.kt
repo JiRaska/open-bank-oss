@@ -16,6 +16,25 @@ class Semt002ReaderTest {
     private val fixture = requireNotNull(javaClass.getResource("/semt002/pension-co-2026-12-31.xml")).readText()
 
     @Test
+    fun `validated statement isolates balance fields and statement choices`() {
+        val xml = fixture.replace("<Dt>2026-12-31</Dt>", "<DtTm>2026-12-31T23:59:00-03:00</DtTm>")
+            .replace("<Cd>COMP</Cd>", "<Prtry>COMP</Prtry>")
+            .replaceFirst("<Sgn>true</Sgn>", "<Sgn>0</Sgn>")
+            .replace("<Unit>12000</Unit>", "<AmtsdVal>12000</AmtsdVal>")
+        assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+        assertThat(reader.validateAndRead(fixture)).isEqualTo(reader.read(fixture))
+    }
+
+    @Test
+    fun `validated statement checks completeness and duplicate holdings only after XSD`() {
+        val duplicate = fixture.replace("CZ0001006266", "CZ0001005037")
+        assertThatThrownBy { reader.validateAndRead(duplicate) }.hasMessageContaining("more than once")
+        assertThatThrownBy { reader.validateAndRead(duplicate + "<extra/>") }.hasMessageContaining("non-conforming")
+        assertThatThrownBy { reader.validateAndRead(fixture.replace("<PgNb>1", "<PgNb>2")) }
+            .hasMessageContaining("paginated")
+    }
+
+    @Test
     fun `validated read preserves all fields`() {
         val xml = fixture
         assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))

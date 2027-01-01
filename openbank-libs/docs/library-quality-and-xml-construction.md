@@ -91,9 +91,15 @@ to hide regressions; throughput and timing observations need comparable hardware
 
 Use `reader.validateAndRead(xml)` when the entire message must match the bundled XSD before
 the application can use the result. The pacs.002, pacs.004, pacs.008, pacs.009 and semt.002
-readers feed SAX events through a schema-specific `ValidatorHandler` into the same field index
-as `read`. A malformed tail invalidates the entire message. The index and text buffer grow with
-the document. There is no DOM or second parse.
+readers feed SAX events through a schema-specific `ValidatorHandler` directly into per-message
+fields. A malformed tail invalidates the entire message. The validated path builds neither a DOM
+nor an element index. It buffers split text for the current field, the requested service levels
+and one set of values per securities holding. Only after validation succeeds does it construct
+the result. Standalone `read` still uses the StAX field index.
+
+The handlers rely on the pinned schema for required elements and nesting. When extending a
+schema, check for new uses of the same leaf name in other sections. Compare both reader paths
+on matching documents, especially account IDs, bank identifiers and transaction status codes.
 
 Reuse reader instances across messages. Concurrent calls own separate pipelines. The combined
 operation fails fast with the reader's parse exception. Use `Iso20022Validator.validate` for

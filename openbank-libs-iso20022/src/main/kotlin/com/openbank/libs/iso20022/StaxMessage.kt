@@ -11,7 +11,7 @@ import javax.xml.stream.XMLStreamException
 import javax.xml.stream.XMLStreamReader
 
 /**
- * StAX and validated SAX consume the complete input, including trailing content. A flat index of element
+ * Standalone readers consume the complete input, including trailing content. A flat index of element
  * ranges and a shared text buffer let readers distinguish direct children from descendants
  * and read split text (including CDATA) without constructing a DOM. Only Ccy is needed.
  * PACS matches a specific namespace. SEMT deliberately accepts multiple schema revisions.
@@ -84,31 +84,6 @@ internal class StaxMessage(private val namespace: String?) {
             }
         }
         return elements.first()
-    }
-
-    inner class Collector : org.xml.sax.helpers.DefaultHandler() {
-        private val stack = ArrayDeque<Field>()
-
-        override fun startElement(uri: String, localName: String, qName: String?, attributes: org.xml.sax.Attributes) {
-            val field = Field(localName, uri, attributes.getValue("", "Ccy").orEmpty())
-            elements.add(field)
-            stack.addLast(field)
-        }
-
-        override fun endElement(uri: String, localName: String, qName: String?) {
-            stack.removeLast().finish()
-        }
-
-        override fun characters(ch: CharArray, start: Int, length: Int) {
-            text.append(ch, start, length)
-        }
-
-        override fun ignorableWhitespace(ch: CharArray, start: Int, length: Int) = characters(ch, start, length)
-
-        fun root(): Field {
-            check(stack.isEmpty())
-            return elements.first()
-        }
     }
 
     companion object {

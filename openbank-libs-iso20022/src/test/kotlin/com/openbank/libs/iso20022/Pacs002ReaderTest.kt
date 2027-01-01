@@ -25,6 +25,22 @@ class Pacs002ReaderTest {
     )
 
     @Test
+    fun `validated status retains correlation and never trims the expected message type`() {
+        val name = "pacs.008.001.08"
+        val status = report(PaymentStatus.RJCT, "AC04").copy(
+            originalMessageId = "M1",
+            originalMessageNameId = name,
+            originalUetr = "1b4e28ba-2fa1-4d2e-883f-0016d3cca427",
+        )
+        val xml = builder.build(status)
+        assertThat(reader.validateAndRead(xml, name)).isEqualTo(reader.read(xml))
+        assertThatThrownBy { reader.validateAndRead(xml.replace(name, " $name "), name) }
+            .isInstanceOf(Pacs002ParseException::class.java)
+        assertThatThrownBy { reader.validateAndRead(xml.replace("RJCT", "XXXX")) }
+            .isInstanceOf(Pacs002ParseException::class.java)
+    }
+
+    @Test
     fun `validated status optionally requires the exact original message name`() {
         val name = "pacs.008.001.08"
         val status = report(PaymentStatus.ACSC)

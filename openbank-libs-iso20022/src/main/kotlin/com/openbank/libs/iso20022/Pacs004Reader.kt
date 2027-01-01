@@ -18,10 +18,14 @@ class Pacs004ParseException(message: String) : RuntimeException(message)
  * parses content from the wire). Mirrors [Pacs002Reader]. Safe to share across threads.
  */
 class Pacs004Reader {
-    private val validated by lazy { ValidatedXml(Pacs004Builder.SCHEMA_RESOURCE, NS) }
+    private val validated by lazy { ValidatedXml(Pacs004Builder.SCHEMA_RESOURCE) }
 
     /** Check XSD and [read] invariants in one pass. Throws [Pacs004ParseException] on invalid input. */
-    fun validateAndRead(xml: String): PaymentReturn = readDocument(validated.parse(xml, ::fail))
+    fun validateAndRead(xml: String): PaymentReturn {
+        val transfer = Pacs004Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
+    }
 
     fun read(xml: String): PaymentReturn {
         val root = try {

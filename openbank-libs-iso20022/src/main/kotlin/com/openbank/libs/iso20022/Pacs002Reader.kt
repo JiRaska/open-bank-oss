@@ -27,18 +27,19 @@ class Pacs002ParseException(message: String) : RuntimeException(message)
  * [Pacs008Reader]: namespace-aware and XXE-hardened (it parses content from the wire). Safe to share across threads.
  */
 class Pacs002Reader {
-    private val validated by lazy { ValidatedXml(Pacs002Builder.SCHEMA_RESOURCE, NS) }
+    private val validated by lazy { ValidatedXml(Pacs002Builder.SCHEMA_RESOURCE) }
 
     /** Check XSD and [read] invariants in one pass. Throws [Pacs002ParseException] on invalid input. */
-    fun validateAndRead(xml: String): ReceivedStatusReport = readDocument(validated.parse(xml, ::fail))
+    fun validateAndRead(xml: String): ReceivedStatusReport = status(xml, null)
 
     /** Also require the exact original message type when correlating a scheme response. */
-    fun validateAndRead(xml: String, expectedOriginalMessageName: String): ReceivedStatusReport {
-        val root = validated.parse(xml, ::fail)
-        if (root.firstByLocal("OrgnlMsgNmId")?.textContent != expectedOriginalMessageName) {
-            fail("unexpected original message type")
-        }
-        return readDocument(root)
+    fun validateAndRead(xml: String, expectedOriginalMessageName: String): ReceivedStatusReport =
+        status(xml, expectedOriginalMessageName)
+
+    private fun status(xml: String, expectedName: String?): ReceivedStatusReport {
+        val report = Pacs002Handler(expectedName)
+        validated.parse(xml, report, ::fail)
+        return report.result(::fail)
     }
 
     fun read(xml: String): ReceivedStatusReport {

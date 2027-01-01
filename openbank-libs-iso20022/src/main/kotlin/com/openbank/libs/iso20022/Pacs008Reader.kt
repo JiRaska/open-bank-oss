@@ -85,17 +85,18 @@ class Pacs008ParseException(message: String, cause: Throwable? = null) : Runtime
 /**
  * Reads the key fields out of an inbound `pacs.008.001.08` XML document (ADR-0104 D2).
  *
- * The scheme simulator validates the message against the XSD ([Iso20022Validator]) first, then
- * uses this reader to pull the references/amount/parties needed to build the `pacs.002` status
- * and the `camt.054` notification. Namespace-aware and XXE-hardened (no DTD, no external
- * entities) — this parses content that arrives over the wire, so the parser must be locked down.
- * Stateless and thread-safe.
+ * [validateAndRead] maps hardened, schema-validated SAX events. [read] uses StAX without XSD.
+ * Both paths check transaction count and amount. Instances can be shared across threads.
  */
 class Pacs008Reader {
-    private val validated by lazy { ValidatedXml(Pacs008Builder.SCHEMA_RESOURCE, NS) }
+    private val validated by lazy { ValidatedXml(Pacs008Builder.SCHEMA_RESOURCE) }
 
     /** Check XSD and [read] invariants in one pass. Throws [Pacs008ParseException] on invalid input. */
-    fun validateAndRead(xml: String): ReceivedCreditTransfer = readDocument(validated.parse(xml, ::fail))
+    fun validateAndRead(xml: String): ReceivedCreditTransfer {
+        val transfer = Pacs008Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
+    }
 
     fun read(xml: String): ReceivedCreditTransfer {
         // Untrusted wire input: parsed only through the fleet-wide hardened factory (SecureXml).

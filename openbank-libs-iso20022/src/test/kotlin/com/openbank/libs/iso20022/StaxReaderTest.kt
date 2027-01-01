@@ -15,6 +15,20 @@ class StaxReaderTest {
     private val xml = requireNotNull(javaClass.getResource("/iso20022/golden/pacs008-sct-inst.xml")).readText()
 
     @Test
+    fun `validated transfer preserves repeated service levels and rejects a second transaction`() {
+        val multiple = xml.replace("<SvcLvl>", "<SvcLvl><Cd>TEST</Cd></SvcLvl><SvcLvl>")
+        val parsed = reader.validateAndRead(multiple)
+        assertThat(parsed).isEqualTo(reader.read(multiple))
+        assertThat(parsed.serviceLevelCodes).containsExactly("TEST", "SEPA")
+        assertThat(parsed.isInstant).isTrue()
+        val batch = multiple.replace(Regex("(?s)<CdtTrfTxInf>.*?</CdtTrfTxInf>")) { it.value.repeat(2) }
+        assertThatThrownBy { reader.validateAndRead(batch) }
+            .isInstanceOf(Pacs008ParseException::class.java)
+            .hasMessageContaining("exactly one")
+        assertThat(reader.validateAndRead(xml).serviceLevelCodes).containsExactly("SEPA")
+    }
+
+    @Test
     fun `validated read checks the whole document and recovers after failure`() {
         val invalid = xml.replace("OB-MSG-0001", "x".repeat(36))
         assertThat(reader.read(invalid).messageId).hasSize(36)

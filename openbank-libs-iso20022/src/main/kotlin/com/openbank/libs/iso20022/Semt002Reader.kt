@@ -59,19 +59,30 @@ class Semt002ParseException(message: String, cause: Throwable? = null) : Illegal
  * XXE-hardened through [StaxMessage] (the input is an upload). Safe to share across threads.
  */
 class Semt002Reader {
-    private val validated by lazy { ValidatedXml(SCHEMA, null) }
+    private val validated by lazy { ValidatedXml(SCHEMA) }
 
     /** Check XSD and [read] invariants in one pass. Throws [Semt002ParseException] on invalid input. */
-    fun validateAndRead(xml: String): SecuritiesHoldingsStatement = readDocument(validated.parse(xml, ::fail))
+    fun validateAndRead(xml: String): SecuritiesHoldingsStatement {
+        val fields = Semt002Handler()
+        validated.parse(xml, fields, ::fail)
+        return convert {
+            checkPage(fields.page, fields.last)
+            checkUpdate(fields.updateType)
+            val date = date(fields.date, fields.dateTime)
+            val account = fields.account ?: fail("missing SfkpgAcct/Id")
+            val holdings = fields.balances.mapIndexed { i, balance -> balance.holding(i + 1) }
+            statement(fields.statementId, date, account, holdings)
+        }
+    }
 
     fun read(xml: ByteArray): SecuritiesHoldingsStatement = try {
-        readDocument(StaxMessage.parse(xml))
+        convert { mapDocument(StaxMessage.parse(xml)) }
     } catch (e: XMLStreamException) {
         throw Semt002ParseException("semt.002 is not well-formed XML: ${e.message}", e)
     }
 
-    private fun readDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement = try {
-        mapDocument(root)
+    private inline fun convert(block: () -> SecuritiesHoldingsStatement): SecuritiesHoldingsStatement = try {
+        block()
     } catch (e: DateTimeParseException) {
         throw Semt002ParseException("semt.002 carries an invalid date: ${e.parsedString}", e)
     } catch (e: NumberFormatException) {
@@ -83,27 +94,16 @@ class Semt002Reader {
     private fun mapDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement {
         val report = root.child("SctiesBalCtdyRpt") ?: fail("missing SctiesBalCtdyRpt")
         report.child("Pgntn")?.let { pg ->
-            val page = pg.child("PgNb")?.text()
-            val last = pg.child("LastPgInd")?.xmlBoolean("Pgntn/LastPgInd") ?: fail("missing Pgntn/LastPgInd")
-            if (page != "1" || !last) {
-                fail("is page $page (last=$last) of a paginated report; upload the complete statement as one page")
-            }
+            checkPage(pg.child("PgNb")?.text(), pg.child("LastPgInd")?.textContent?.trim())
         }
         val general = report.child("StmtGnlDtls") ?: fail("missing StmtGnlDtls")
         val updateType = general.child("UpdTp")?.let { (it.child("Cd") ?: it.child("Prtry"))?.text() }
-        if (updateType != "COMP") fail("UpdTp is '$updateType'; only a complete (COMP) statement is a snapshot")
-        val statementDate = date(general.child("StmtDtTm") ?: fail("missing StmtGnlDtls/StmtDtTm"))
+        checkUpdate(updateType)
+        val choice = general.child("StmtDtTm") ?: fail("missing StmtGnlDtls/StmtDtTm")
+        val statementDate = date(choice.child("Dt")?.text(), choice.child("DtTm")?.text())
         val account = report.child("SfkpgAcct")?.child("Id")?.text() ?: fail("missing SfkpgAcct/Id")
         val holdings = report.children("BalForAcct").mapIndexed { i, bal -> holding(i + 1, bal) }
-        holdings.groupBy { it.isin }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
-            fail("states ISIN $it more than once")
-        }
-        return SecuritiesHoldingsStatement(
-            statementId = general.child("StmtId")?.text(),
-            statementDate = statementDate,
-            safekeepingAccount = account,
-            holdings = holdings,
-        )
+        return statement(general.child("StmtId")?.text(), statementDate, account, holdings)
     }
 
     private fun holding(n: Int, bal: StaxMessage.Field): SecuritiesHolding {
@@ -116,45 +116,75 @@ class Semt002Reader {
         } ?: fail("BalForAcct[$n] ($isin) states no Unit, FaceAmt or AmtsdVal quantity")
         val holdingValue = bal.child("AcctBaseCcyAmts")?.child("HldgVal")
         val amount = holdingValue?.child("Amt")
-        val magnitude = amount?.text()?.let { BigDecimal(it) }
-        if (magnitude?.signum() == -1) fail("BalForAcct[$n] ($isin) holding amount is negative")
-        val positive = holdingValue?.child("Sgn")?.xmlBoolean("BalForAcct[$n]/HldgVal/Sgn") ?: true
-        return SecuritiesHolding(
-            isin = isin,
-            cfi = cfi,
-            quantity = BigDecimal(quantityEl.text() ?: fail("BalForAcct[$n] ($isin) quantity is empty")),
-            quantityType = type,
-            holdingValue = magnitude?.let { if (positive) it else it.negate() },
-            holdingValueCurrency = amount?.currency?.takeIf { it.isNotBlank() },
-        )
-    }
-
-    /** `Dt`, or the date part of `DtTm` as written (the custodian's own calendar day, never shifted). */
-    private fun date(choice: StaxMessage.Field): LocalDate {
-        choice.child("Dt")?.text()?.let { return LocalDate.parse(it) }
-        val raw = choice.child("DtTm")?.text() ?: fail("StmtDtTm states neither Dt nor DtTm")
-        return runCatching {
-            OffsetDateTime.parse(raw).toLocalDate()
-        }.getOrElse { LocalDateTime.parse(raw).toLocalDate() }
-    }
-
-    private fun fail(detail: String): Nothing = throw Semt002ParseException("semt.002 $detail")
-
-    private fun StaxMessage.Field.xmlBoolean(field: String): Boolean = when (text()) {
-        "true", "1" -> true
-        "false", "0" -> false
-        else -> fail("$field is not an XML boolean")
+        return BalanceFields().also {
+            it.isin = isin
+            it.cfi = cfi
+            it.type = type
+            it.quantity = quantityEl.text()
+            it.amount = amount?.text()
+            it.currency = amount?.currency
+            it.sign = holdingValue?.child("Sgn")?.textContent?.trim()
+        }.holding(n)
     }
 
     private fun StaxMessage.Field.text(): String? = textContent.trim().takeIf { it.isNotEmpty() }
 
     companion object {
         const val SCHEMA = "semt.002.001.11.xsd"
-
-        private val QUANTITY_ELEMENTS = listOf(
-            "Unit" to HoldingQuantityType.UNIT,
-            "FaceAmt" to HoldingQuantityType.FACE_AMOUNT,
-            "AmtsdVal" to HoldingQuantityType.AMORTISED_VALUE,
-        )
     }
+}
+
+private fun checkPage(page: String?, indicator: String?) {
+    val last = indicator?.xmlBoolean("Pgntn/LastPgInd") ?: fail("missing Pgntn/LastPgInd")
+    if (page != "1" || !last) {
+        fail("is page $page (last=$last) of a paginated report; upload the complete statement as one page")
+    }
+}
+
+private fun checkUpdate(updateType: String?) {
+    if (updateType != "COMP") fail("UpdTp is '$updateType'; only a complete (COMP) statement is a snapshot")
+}
+
+private fun statement(
+    id: String?,
+    date: LocalDate,
+    account: String,
+    holdings: List<SecuritiesHolding>,
+): SecuritiesHoldingsStatement {
+    holdings.groupingBy { it.isin }.eachCount().entries.firstOrNull { it.value > 1 }?.let {
+        fail("states ISIN ${it.key} more than once")
+    }
+    return SecuritiesHoldingsStatement(id, date, account, holdings)
+}
+
+private fun BalanceFields.holding(n: Int): SecuritiesHolding {
+    val identifier = isin ?: fail("BalForAcct[$n] has no FinInstrmId/ISIN")
+    val magnitude = amount?.let { BigDecimal(it) }
+    if (magnitude?.signum() == -1) fail("BalForAcct[$n] ($identifier) holding amount is negative")
+    val positive = sign?.xmlBoolean("BalForAcct[$n]/HldgVal/Sgn") ?: true
+    return SecuritiesHolding(
+        isin = identifier,
+        cfi = cfi,
+        quantity = BigDecimal(quantity ?: fail("BalForAcct[$n] ($identifier) quantity is empty")),
+        quantityType = type,
+        holdingValue = magnitude?.let { if (positive) it else it.negate() },
+        holdingValueCurrency = currency?.takeIf { it.isNotBlank() },
+    )
+}
+
+/** Preserve the custodian's calendar day without shifting the offset. */
+private fun date(day: String?, timestamp: String?): LocalDate {
+    day?.let { return LocalDate.parse(it) }
+    val raw = timestamp ?: fail("StmtDtTm states neither Dt nor DtTm")
+    return runCatching {
+        OffsetDateTime.parse(raw).toLocalDate()
+    }.getOrElse { LocalDateTime.parse(raw).toLocalDate() }
+}
+
+private fun fail(detail: String): Nothing = throw Semt002ParseException("semt.002 $detail")
+
+private fun String.xmlBoolean(field: String): Boolean = when (this) {
+    "true", "1" -> true
+    "false", "0" -> false
+    else -> fail("$field is not an XML boolean")
 }

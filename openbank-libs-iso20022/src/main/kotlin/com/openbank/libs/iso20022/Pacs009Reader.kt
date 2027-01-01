@@ -27,14 +27,18 @@ class Pacs009ParseException(message: String, cause: Throwable? = null) : Runtime
 
 /**
  * Reads the key fields out of an inbound `pacs.009.001.08` (ADR-0104 D2). Mirrors
- * [Pacs008Reader]: namespace-aware, parsed only through the hardened [StaxMessage] factory (wire
+ * [Pacs008Reader]: namespace-aware, parsed through hardened XML factories (wire
  * input), and every malformed document surfaces as the typed [Pacs009ParseException].
  */
 class Pacs009Reader {
-    private val validated by lazy { ValidatedXml(Pacs009Builder.SCHEMA_RESOURCE, NS) }
+    private val validated by lazy { ValidatedXml(Pacs009Builder.SCHEMA_RESOURCE) }
 
     /** Check XSD and [read] invariants in one pass. Throws [Pacs009ParseException] on invalid input. */
-    fun validateAndRead(xml: String): ReceivedInstitutionCreditTransfer = readDocument(validated.parse(xml, ::fail))
+    fun validateAndRead(xml: String): ReceivedInstitutionCreditTransfer {
+        val transfer = Pacs009Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
+    }
 
     fun read(xml: String): ReceivedInstitutionCreditTransfer {
         val root = parseDocument(xml)
