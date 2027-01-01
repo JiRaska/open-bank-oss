@@ -1,6 +1,6 @@
 {
   "openbank-account-service": "0.52.1",
-  "openbank-admin-ui": "6.19.0",
+  "openbank-admin-ui": "6.20.0",
   "openbank-agent-service": "1.39.2",
   "openbank-aml-service": "0.24.0",
   "openbank-anacredit-service": "0.11.3",
@@ -24,7 +24,7 @@
   "openbank-domestic-payment": "1.14.1",
   "openbank-engagement-service": "0.16.4",
   "openbank-finops-agent": "0.6.7",
-  "openbank-finrep-service": "2.1.0",
+  "openbank-finrep-service": "2.1.1",
   "openbank-fetch-broker": "0.3.0",
   "openbank-flaky-test-hunter": "0.16.4",
   "openbank-fraud-service": "0.22.0",
