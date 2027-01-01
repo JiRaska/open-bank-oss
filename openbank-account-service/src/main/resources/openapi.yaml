@@ -49,7 +49,9 @@ info:
   # 1.41 -> 1.42 (#15724): additive — payment rails reserve, confirm and release a payment's part of
   # the account's payment limits (ADR-0374 D5).
   # 1.42.0 -> 1.42.1 (#18908): descriptions only — which protected-account steps may be repeated.
-  version: 1.42.1
+  # 1.42.1 -> 1.43.0 (#18908): additive — ProtectedAccountRequest reports requestedBy, the staff
+  # member who filed it.
+  version: 1.43.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -2949,7 +2951,17 @@ components:
           type: string
           enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN]
         declaredNoOtherProtectedAccount: { type: boolean }
-        enforcedAccountId: { type: [string, 'null'], format: uuid }
+        enforcedAccountId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The debtor's account under enforcement at this bank, as entered when the request was filed
+            or as switched by a confirmed re-designation. Null when none was entered.
+        requestedBy:
+          type: [string, 'null']
+          description: >-
+            Username of the staff member who filed the request. Null when it is unknown, because the
+            request was filed before the filer was recorded.
         requestedOn: { type: string, format: date }
         dueBy: { type: string, format: date }
         operationalDueBy: { type: string, format: date }
