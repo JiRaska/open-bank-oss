@@ -47,7 +47,7 @@ import java.security.Principal as JavaPrincipal
 class AuthorizeInterceptorSuspendDispatchTest {
 
     @Suppress("UnusedParameter")
-    @Authorize(action = "balance.credit")
+    @Authorize(action = "balance.read")
     suspend fun suspendEndpoint(amount: Long): String = "executed-$amount"
 
     private val suspendMethod: Method =
