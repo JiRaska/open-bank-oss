@@ -15,7 +15,7 @@ class SctInstPaymentEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long = 0
 
     @Column(name = "payment_id", nullable = false, unique = true)
-    var paymentId: UUID = UUID.randomUUID()
+    lateinit var paymentId: UUID
 
     @Column(name = "idempotency_key", nullable = false, unique = true)
     var idempotencyKey: String = ""
@@ -27,7 +27,7 @@ class SctInstPaymentEntity {
     var status: String = "PENDING"
 
     @Column(name = "debtor_account_id", nullable = false)
-    var debtorAccountId: UUID = UUID.randomUUID()
+    lateinit var debtorAccountId: UUID
 
     @Column(name = "debtor_iban", nullable = false)
     var debtorIban: String = ""

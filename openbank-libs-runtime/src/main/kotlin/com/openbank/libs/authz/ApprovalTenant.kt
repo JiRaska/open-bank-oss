@@ -30,7 +30,7 @@ internal object ApprovalTenant {
     private const val RECALL = "sctInstPayment.recall"
     private const val DISPOSITION = "transaction.approval.decide"
 
-    fun scoped(action: String): Boolean = action == RECALL || action == "transaction.reverse"
+    fun scoped(action: String): Boolean = action == RECALL || action == "transaction.reverse" || action == "transaction.sweep"
 
     fun requireStaffTenant(identity: SecurityIdentity): String =
         VerifiedTenant.from(identity) ?: throw ForbiddenException()

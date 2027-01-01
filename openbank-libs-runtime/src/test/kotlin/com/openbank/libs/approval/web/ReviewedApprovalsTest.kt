@@ -56,7 +56,7 @@ class ReviewedApprovalsTest {
     )
 
     @Test
-    fun `native review requires a tenant bound at issue time and a different checker`() = runBlocking {
+    fun `native review requires a tenant bound at issue time and a different checker`(): Unit = runBlocking {
         for (action in listOf("transaction.reverse", "sctInstPayment.recall")) {
             val api = ReviewedApprovals(store, action)
             val same = staff("checker", "p2", tenant = "bank-a")

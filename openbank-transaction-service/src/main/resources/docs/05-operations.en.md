@@ -183,6 +183,11 @@ and a verified person identity. Both the account and the person must differ
 from the human maker. The service authorizes GET with `transaction.approval.read` and
 PATCH with `transaction.approval.decide`. The role alone cannot authorize either call.
 
+For `transaction.sweep`, the generic decision route checks the institution stored at
+proposal time against the independent operator’s verified tenant. The original
+operator must retry the exact sweep under the same institution. A pending sweep
+without verified ownership requires a new proposal. Never infer the owner on retry.
+
 For a reversal, the queue and both PATCH routes require the tenant recorded by this service
 from the verified human maker's session. An unscoped legacy proposal cannot be decided.
 The existing own-tenant operator rule additionally needs ROLE_OPERATOR on the independent

@@ -173,6 +173,11 @@ zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
 lišit účet i fyzická osoba. Služba pro GET ověřuje `transaction.approval.read`
 a pro PATCH `transaction.approval.decide`. Samotná role k vyřízení nestačí.
 
+U převodu zůstatku při sloučení účtů (`transaction.sweep`) porovnává služba při
+rozhodnutí instituci uloženou u návrhu s ověřenou institucí nezávislého operátora.
+Původní operátor opakuje shodný příkaz ve stejné instituci. Pokud u starého návrhu
+chybí ověřená instituce, vytvořte nový návrh. Původ při opakování nedoplňujte.
+
 Pro storno vyžaduje fronta i obě cesty PATCH příslušnost k tenantovi uloženou službou
 z ověřeného přihlášení člověka, který příkaz zadal. O starším návrhu bez této vazby
 nelze rozhodnout. Stávající pravidlo pro vlastní organizaci vyžaduje u nezávislého
