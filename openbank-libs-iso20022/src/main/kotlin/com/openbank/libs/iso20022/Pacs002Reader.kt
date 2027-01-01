@@ -5,6 +5,7 @@
 package com.openbank.libs.iso20022
 
 import javax.xml.stream.XMLStreamException
+import javax.xml.stream.XMLStreamReader
 
 /** The status a rail needs from an inbound `pacs.002`: the verdict and (on reject) why. */
 data class ReceivedStatusReport(
@@ -43,32 +44,45 @@ class Pacs002Reader {
     }
 
     fun read(xml: String): ReceivedStatusReport {
-        val root = try {
-            StaxMessage.parse(xml, NS)
-        } catch (failure: XMLStreamException) {
-            fail("malformed XML: ${failure.message}")
+        val fields = Pacs002Fields()
+        try {
+            fields.parse(xml.toByteArray(Charsets.UTF_8))
+        } catch (e: XMLStreamException) {
+            fail("malformed XML: ${e.message}")
         }
-        return readDocument(root)
-    }
-
-    private fun readDocument(root: StaxMessage.Field): ReceivedStatusReport {
-        val txSts = root.singleTransaction("TxInfAndSts", ::fail)
-        val statusCode = (txSts.firstByLocal("TxSts") ?: fail("missing TxSts")).textContent.trim()
+        fields.checkTransaction(::fail)
+        val statusCode = fields.status.value ?: fail("missing TxSts")
         val status = runCatching { PaymentStatus.valueOf(statusCode) }
             .getOrElse { fail("unknown TxSts: $statusCode") }
-
         return ReceivedStatusReport(
-            originalEndToEndId = txSts.firstByLocal("OrgnlEndToEndId")?.textContent?.trim(),
+            originalEndToEndId = fields.endToEnd.value,
             status = status,
-            reasonCode = txSts.firstByLocal("StsRsnInf")?.firstByLocal("Cd")?.textContent?.trim(),
-            originalMessageId = txSts.firstByLocal("OrgnlMsgId")?.textContent?.trim(),
-            originalUetr = txSts.firstByLocal("OrgnlUETR")?.textContent?.trim(),
+            reasonCode = fields.reason.value,
+            originalMessageId = fields.messageId.value,
+            originalUetr = fields.uetr.value,
         )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs002ParseException("pacs.002 $detail")
+}
 
-    private companion object {
-        const val NS = Pacs002Builder.NAMESPACE
+private class Pacs002Fields : PacsFields(Pacs002Builder.NAMESPACE, "TxInfAndSts") {
+    val status = Leaf()
+    val endToEnd = Leaf()
+    val reason = Leaf()
+    val messageId = Leaf()
+    val uetr = Leaf()
+    val reasonInfo = Section()
+
+    override fun field(name: String, reader: XMLStreamReader) {
+        if (!tx.active) return
+        when (name) {
+            "TxSts" -> status.open()
+            "OrgnlEndToEndId" -> endToEnd.open()
+            "StsRsnInf" -> reasonInfo.open()
+            "Cd" -> if (reasonInfo.active) reason.open()
+            "OrgnlMsgId" -> messageId.open()
+            "OrgnlUETR" -> uetr.open()
+        }
     }
 }

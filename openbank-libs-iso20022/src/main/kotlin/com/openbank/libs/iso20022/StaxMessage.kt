@@ -10,95 +10,148 @@ import javax.xml.stream.XMLStreamConstants
 import javax.xml.stream.XMLStreamException
 import javax.xml.stream.XMLStreamReader
 
+/** One slot per requested field or section. A closed first match never reopens. */
+internal open class Section {
+    internal var level = 0
+    internal var outer: Section? = null
+    val found: Boolean get() = level != 0
+    val active: Boolean get() = level > 0
+}
+
+internal class Leaf : Section() {
+    var offset = 0
+    var value: String? = null
+    val nonBlank: String? get() = value?.ifEmpty { null }
+}
+
 /**
- * Standalone readers consume the complete input, including trailing content. A flat index of element
- * ranges and a shared text buffer let readers distinguish direct children from descendants
- * and read split text (including CDATA) without constructing a DOM. Only Ccy is needed.
- * PACS matches a specific namespace. SEMT deliberately accepts multiple schema revisions.
+ * Standalone reads have no schema to enforce scope or order. Link only matching open
+ * sections, and buffer text only inside requested leaves. Nested markup contributes to
+ * the enclosing leaf's text even if it is in another namespace. Always consume the tail
+ * before checking business rules, so malformed XML takes precedence.
  */
-internal class StaxMessage(private val namespace: String?) {
-    private val elements = ArrayList<Field>()
+internal abstract class StaxMessage {
+    private var current: Section? = null
+    private var capturing = 0
     private val text = StringBuilder()
+    protected var depth = 0
+        private set
 
-    inner class Field(private val name: String, uri: String?, val currency: String) {
-        private val inScope = namespace == null || uri == namespace
-        private val start = text.length
-        private var end = start
-        private val first = elements.size + 1
-        private var limit = first
+    protected fun Section.direct(): Boolean = active && level + 1 == depth
 
-        val textContent: String get() = text.substring(start, end)
+    protected fun Section.childOf(parent: Section) {
+        if (parent.direct()) open()
+    }
 
-        fun finish() {
-            end = text.length
-            limit = elements.size
-        }
-
-        fun firstByLocal(local: String): Field? {
-            for (i in first until limit) {
-                val field = elements[i]
-                if (field.inScope && field.name == local) return field
-            }
-            return null
-        }
-
-        fun countAcrossNamespaces(local: String): Int {
-            var count = 0
-            for (i in first until limit) if (elements[i].name == local) count++
-            return count
-        }
-
-        private inline fun forEachChild(local: String, visit: (Field) -> Unit) {
-            var i = first
-            while (i < limit) {
-                val field = elements[i]
-                if (field.inScope && field.name == local) visit(field)
-                i = field.limit
-            }
-        }
-
-        fun child(local: String): Field? {
-            forEachChild(local) { return it }
-            return null
-        }
-
-        fun children(local: String): List<Field> = buildList {
-            forEachChild(local) { add(it) }
+    protected fun Section.open() {
+        if (found) return
+        level = depth
+        outer = current
+        current = this
+        if (this is Leaf) {
+            offset = text.length
+            capturing++
         }
     }
 
-    private fun index(reader: XMLStreamReader): Field {
-        val stack = ArrayDeque<Field>()
-        while (reader.hasNext()) {
-            when (reader.next()) {
-                XMLStreamConstants.DTD -> throw XMLStreamException("DOCTYPE is disallowed")
-                XMLStreamConstants.START_ELEMENT -> {
-                    val currency = reader.getAttributeValue("", "Ccy").orEmpty()
-                    val field = Field(reader.localName, reader.namespaceURI, currency)
-                    elements.add(field)
-                    stack.addLast(field)
-                }
-                XMLStreamConstants.END_ELEMENT -> stack.removeLast().finish()
-                XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE ->
-                    text.append(reader.textCharacters, reader.textStart, reader.textLength)
+    private fun close() {
+        while (current?.level == depth) {
+            val field = checkNotNull(current)
+            if (field is Leaf) {
+                field.value = text.substring(field.offset).trim()
+                if (--capturing == 0) text.setLength(0)
             }
+            current = field.outer
+            field.outer = null
+            field.level = -1
+            finished(field)
         }
-        return elements.first()
+        depth--
     }
 
-    companion object {
-        // XMLInputFactory is not thread-safe. Each call still gets a fresh cursor and index.
-        private val factories = ThreadLocal.withInitial { SecureXml.xmlInputFactory() }
+    protected open fun finished(field: Section) = Unit
 
-        fun parse(xml: String, namespace: String): Field = parse(xml.toByteArray(Charsets.UTF_8), namespace)
+    protected abstract fun start(reader: XMLStreamReader)
 
-        fun parse(xml: ByteArray, namespace: String? = null): Field {
-            val reader = factories.get().createXMLStreamReader(ByteArrayInputStream(xml))
-            return try {
-                StaxMessage(namespace).index(reader)
-            } finally {
-                reader.close()
+    fun parse(xml: ByteArray) {
+        val reader = factories.get().createXMLStreamReader(ByteArrayInputStream(xml))
+        try {
+            while (reader.hasNext()) {
+                event(reader)
             }
+        } finally {
+            reader.close()
         }
     }
+
+    private fun event(reader: XMLStreamReader) {
+        when (reader.next()) {
+            XMLStreamConstants.DTD -> throw XMLStreamException("DOCTYPE is disallowed")
+            XMLStreamConstants.START_ELEMENT -> {
+                depth++
+                if (depth > 1) start(reader)
+            }
+            XMLStreamConstants.END_ELEMENT -> close()
+            XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE ->
+                if (capturing > 0) text.append(reader.textCharacters, reader.textStart, reader.textLength)
+        }
+    }
+
+    private companion object {
+        val factories = ThreadLocal.withInitial { SecureXml.xmlInputFactory() }
+    }
+}
+
+internal abstract class PacsFields(private val namespace: String, private val transaction: String) : StaxMessage() {
+    protected val tx = Section()
+    val header = Section()
+    private val declared = Leaf()
+    private var count = 0
+
+    final override fun start(reader: XMLStreamReader) {
+        val name = reader.localName
+        // Count look-alikes at every depth, including foreign namespaces.
+        if (name == transaction) count++
+        if (reader.namespaceURI != namespace) return
+        when (name) {
+            transaction -> tx.open()
+            "GrpHdr" -> header.open()
+            "NbOfTxs" -> if (header.active) declared.open()
+            else -> field(name, reader)
+        }
+    }
+
+    protected abstract fun field(name: String, reader: XMLStreamReader)
+
+    fun checkTransaction(fail: (String) -> Nothing) {
+        if (!tx.found) fail("missing required element: $transaction")
+        checkTransactionCount(transaction, count, declared.value, fail)
+    }
+}
+
+internal abstract class TransferFields(namespace: String) : PacsFields(namespace, "CdtTrfTxInf") {
+    val messageId = Leaf()
+    val endToEnd = Leaf()
+    val transactionId = Leaf()
+    val amount = Leaf()
+    var currency = ""
+
+    final override fun field(name: String, reader: XMLStreamReader) {
+        if (name == "MsgId") messageId.open()
+        documentField(name)
+        if (!tx.active) return
+        when (name) {
+            "EndToEndId" -> endToEnd.open()
+            "TxId" -> transactionId.open()
+            "IntrBkSttlmAmt" -> if (!amount.found) {
+                currency = reader.getAttributeValue("", "Ccy").orEmpty()
+                amount.open()
+            }
+            else -> transactionField(name)
+        }
+    }
+
+    protected open fun documentField(name: String) = Unit
+
+    protected abstract fun transactionField(name: String)
 }

@@ -95,7 +95,14 @@ readers feed SAX events through a schema-specific `ValidatorHandler` directly in
 fields. A malformed tail invalidates the entire message. The validated path builds neither a DOM
 nor an element index. It buffers split text for the current field, the requested service levels
 and one set of values per securities holding. Only after validation succeeds does it construct
-the result. Standalone `read` still uses the StAX field index.
+the result.
+
+Standalone `read` streams StAX events directly into the requested fields. Each call tracks the
+depth of matching sections and collects text only inside selected leaves. It consumes the entire
+input before returning. PACS counts transactions across namespaces and extracts values only from
+the expected namespace. Preserve the distinction between direct children and descendants when
+adding a field. SEMT reuses one set of fields across holdings and retains the resulting positions.
+A malformed tail takes precedence over a holding error.
 
 The handlers rely on the pinned schema for required elements and nesting. When extending a
 schema, check for new uses of the same leaf name in other sections. Compare both reader paths

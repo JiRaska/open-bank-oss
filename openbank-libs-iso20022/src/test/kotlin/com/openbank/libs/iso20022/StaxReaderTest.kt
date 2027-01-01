@@ -89,4 +89,20 @@ class StaxReaderTest {
             assertThat(pool.invokeAll(jobs).map { it.get() }).containsExactlyElementsOf(names)
         }
     }
+
+    @Test
+    fun `nested text contributes to both selected fields and later duplicates do not replace them`() {
+        val nested = xml.replace("E2E-0001", "A<TxId>B</TxId><x xmlns='urn:test'>C</x>D")
+        val transfer = reader.read(nested)
+        assertThat(transfer.endToEndId).isEqualTo("ABCD")
+        assertThat(transfer.transactionId).isEqualTo("B")
+    }
+
+    @Test
+    fun `only the first payment type contributes its direct codes`() {
+        val modified = xml.replace("<PmtTpInf>", "<PmtTpInf><SvcLvl><Other><Cd>X</Cd></Other></SvcLvl>")
+            .replace("</SvcLvl>", "<Cd>Y</Cd><Cd>Z</Cd></SvcLvl>")
+            .replace("</PmtTpInf>", "</PmtTpInf><PmtTpInf><SvcLvl><Cd>W</Cd></SvcLvl></PmtTpInf>")
+        assertThat(reader.read(modified).serviceLevelCodes).containsExactly("Y", "SEPA")
+    }
 }

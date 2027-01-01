@@ -9,20 +9,6 @@ import java.math.BigDecimal
 // The readers return ONE transaction, so a message carrying more must be refused rather than
 // answered from its first: the rest would be dropped with nothing to show for it.
 
-/**
- * The message's one [local] element. Refused: none in the expected namespace; more than one element of that local name
- * anywhere in the document, whatever its namespace or depth; a `GrpHdr/NbOfTxs` that is not numerically 1.
- */
-internal fun StaxMessage.Field.singleTransaction(local: String, fail: (String) -> Nothing): StaxMessage.Field {
-    val found = firstByLocal(local) ?: fail("missing required element: $local")
-    // Counted in any namespace: a look-alike elsewhere would never be read, so it must not pass unnoticed.
-    val total = countAcrossNamespaces(local)
-    val header = firstByLocal("GrpHdr")
-    val declared = header?.firstByLocal("NbOfTxs")?.textContent?.trim()
-    checkTransactionCount(local, total, declared, fail)
-    return found
-}
-
 internal fun checkTransactionCount(local: String, total: Int, declared: String?, fail: (String) -> Nothing) {
     if (total > 1) fail("carries $total $local elements, exactly one is supported")
     if (declared != null && !(COUNT.matches(declared) && declared.toLong() == 1L)) fail("declares NbOfTxs other than 1")

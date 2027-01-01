@@ -99,56 +99,85 @@ class Pacs008Reader {
     }
 
     fun read(xml: String): ReceivedCreditTransfer {
-        // Untrusted wire input: parsed only through the fleet-wide hardened factory (SecureXml).
-        val root = parseDocument(xml)
-        return readDocument(root)
-    }
-
-    private fun readDocument(root: StaxMessage.Field): ReceivedCreditTransfer {
-        val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
-        val amountEl = tx.firstByLocal("IntrBkSttlmAmt") ?: missing("IntrBkSttlmAmt")
-        // Scoped to this transaction's own PmtTpInf by direct-child steps, never a descendant
-        // search: a SvcLvl/LclInstrm/Cd anywhere else in the document must not be read as the type.
-        val pmtTpInf = tx.child("PmtTpInf")
-
+        val fields = Pacs008Fields()
+        try {
+            fields.parse(xml.toByteArray(Charsets.UTF_8))
+        } catch (e: XMLStreamException) {
+            throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
+        }
+        fields.checkTransaction(::fail)
+        val amount = fields.amount.value ?: missing("IntrBkSttlmAmt")
         return ReceivedCreditTransfer(
-            messageId = root.requireText("MsgId"),
-            endToEndId = tx.requireText("EndToEndId"),
-            transactionId = tx.firstByLocal("TxId")?.trimmedText(),
-            amount = positiveAmount(amountEl.trimmedText(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.currency.ifBlank {
-                throw Pacs008ParseException("pacs.008 IntrBkSttlmAmt missing Ccy attribute")
-            },
-            creditorName = tx.requireChild("Cdtr").requireText("Nm"),
-            creditorIban = tx.requireChild("CdtrAcct").requireText("IBAN"),
-            creditorAgentBic = tx.requireChild("CdtrAgt").requireText("BICFI"),
-            debtorIban = tx.requireChild("DbtrAcct").requireText("IBAN"),
-            serviceLevelCodes = pmtTpInf?.children("SvcLvl")
-                ?.mapNotNull { it.child("Cd")?.trimmedText() }
-                .orEmpty(),
-            localInstrumentCode = pmtTpInf?.child("LclInstrm")?.child("Cd")?.trimmedText(),
+            messageId = fields.messageId.value ?: missing("MsgId"),
+            endToEndId = fields.endToEnd.value ?: missing("EndToEndId"),
+            transactionId = fields.transactionId.value,
+            amount = positiveAmount(amount, "IntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
+            creditorName = fields.nameText.value ?: missing(if (fields.creditor.found) "Nm" else "Cdtr"),
+            creditorIban = fields.iban.value ?: missing(if (fields.account.found) "IBAN" else "CdtrAcct"),
+            creditorAgentBic = fields.bic.value ?: missing(if (fields.agent.found) "BICFI" else "CdtrAgt"),
+            debtorIban = fields.debtorIban.value ?: missing(if (fields.debtor.found) "IBAN" else "DbtrAcct"),
+            serviceLevelCodes = fields.levels,
+            localInstrumentCode = fields.instrumentCode.value,
         )
-    }
-
-    private fun parseDocument(xml: String) = try {
-        StaxMessage.parse(xml, NS)
-    } catch (e: XMLStreamException) {
-        throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
     }
 
     private fun fail(detail: String): Nothing = throw Pacs008ParseException("pacs.008 $detail")
 
-    private fun missing(local: String): Nothing =
-        throw Pacs008ParseException("pacs.008 missing required element: $local")
+    private fun missing(local: String): Nothing = fail("missing required element: $local")
+}
 
-    private fun StaxMessage.Field.trimmedText(): String = textContent.trim()
+private class Pacs008Fields : TransferFields(Pacs008Builder.NAMESPACE) {
+    val creditor = Section()
+    val account = Section()
+    val agent = Section()
+    val debtor = Section()
+    val paymentType = Section()
+    val instrument = Section()
+    val nameText = Leaf()
+    val iban = Leaf()
+    val bic = Leaf()
+    val debtorIban = Leaf()
+    val instrumentCode = Leaf()
 
-    private fun StaxMessage.Field.requireText(local: String): String =
-        (firstByLocal(local) ?: missing(local)).trimmedText()
+    private val service = Section()
+    private val code = Leaf()
+    val levels = mutableListOf<String>()
 
-    private fun StaxMessage.Field.requireChild(local: String): StaxMessage.Field = firstByLocal(local) ?: missing(local)
+    override fun finished(field: Section) {
+        if (field === service) {
+            code.value?.let { levels.add(it) }
+            code.value = null
+            code.level = 0
+            service.level = 0
+        }
+    }
 
-    private companion object {
-        const val NS = Pacs008Builder.NAMESPACE
+    override fun transactionField(name: String) {
+        when (name) {
+            "Cdtr" -> creditor.open()
+            "CdtrAcct" -> account.open()
+            "CdtrAgt" -> agent.open()
+            "DbtrAcct" -> debtor.open()
+            "Nm" -> if (creditor.active) nameText.open()
+            "IBAN" -> {
+                if (account.active) iban.open()
+                if (debtor.active) debtorIban.open()
+            }
+            "BICFI" -> if (agent.active) bic.open()
+            else -> paymentField(name)
+        }
+    }
+
+    private fun paymentField(name: String) {
+        when (name) {
+            "PmtTpInf" -> if (tx.direct()) paymentType.open()
+            "LclInstrm" -> if (paymentType.direct()) instrument.open()
+            "SvcLvl" -> service.childOf(paymentType)
+            "Cd" -> {
+                if (instrument.direct()) instrumentCode.open()
+                code.childOf(service)
+            }
+        }
     }
 }

@@ -187,4 +187,20 @@ class Semt002ReaderTest {
             .isInstanceOf(Semt002ParseException::class.java)
             .hasMessageContaining(fragment)
     }
+
+    @Test
+    fun `standalone read preserves choice priority and ignores nested or repeated sections`() {
+        val changed = fixture.replace("<Cd>COMP</Cd>", "<Prtry>DELT</Prtry><Cd>COMP</Cd>")
+            .replace("<Unit>12000</Unit>", "<FaceAmt>1</FaceAmt><Unit>12000</Unit><Unit>2</Unit>")
+            .replace("<FinInstrmId>", "<Other><FinInstrmId><ISIN>ignored</ISIN></FinInstrmId></Other><FinInstrmId>")
+            .replace("</SctiesBalCtdyRpt>", "</SctiesBalCtdyRpt><SctiesBalCtdyRpt><BalForAcct/></SctiesBalCtdyRpt>")
+        assertThat(reader.read(changed)).isEqualTo(reader.read(fixture))
+    }
+
+    @Test
+    fun `standalone read checks malformed tail before an invalid quantity`() {
+        val bad = fixture.replace("<Unit>12000</Unit>", "<Unit>bad</Unit>")
+        assertThatThrownBy { reader.read(bad) }.hasMessageContaining("invalid number")
+        assertThatThrownBy { reader.read(bad + "<extra/>") }.hasMessageContaining("well-formed XML")
+    }
 }

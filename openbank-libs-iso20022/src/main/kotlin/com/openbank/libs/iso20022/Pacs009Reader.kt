@@ -41,45 +41,70 @@ class Pacs009Reader {
     }
 
     fun read(xml: String): ReceivedInstitutionCreditTransfer {
-        val root = parseDocument(xml)
-        return readDocument(root)
-    }
-
-    private fun readDocument(root: StaxMessage.Field): ReceivedInstitutionCreditTransfer {
-        val sttlmInf = root.requireChild("SttlmInf")
-        val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
-        val amountEl = tx.requireChild("IntrBkSttlmAmt")
-        val clrSys = sttlmInf.firstByLocal("ClrSys")
+        val fields = Pacs009Fields()
+        try {
+            fields.parse(xml.toByteArray(Charsets.UTF_8))
+        } catch (e: XMLStreamException) {
+            throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
+        }
+        if (!fields.settlement.found) missing("SttlmInf")
+        fields.checkTransaction(::fail)
+        val amount = fields.amount.value ?: missing("IntrBkSttlmAmt")
         return ReceivedInstitutionCreditTransfer(
-            messageId = root.requireText("MsgId"),
-            endToEndId = tx.requireText("EndToEndId"),
-            transactionId = tx.firstByLocal("TxId")?.textContent?.trim(),
-            uetr = tx.firstByLocal("UETR")?.textContent?.trim(),
-            amount = positiveAmount(amountEl.textContent.trim(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
-            instructingAgentBic = tx.requireChild("InstgAgt").requireText("BICFI"),
-            instructedAgentBic = tx.requireChild("InstdAgt").requireText("BICFI"),
-            creditorBic = tx.requireChild("Cdtr").requireText("BICFI"),
-            settlementMethod = sttlmInf.requireText("SttlmMtd"),
-            clearingSystem = clrSys?.let { (it.firstByLocal("Cd") ?: it.firstByLocal("Prtry"))?.textContent?.trim() },
+            messageId = fields.messageId.value ?: missing("MsgId"),
+            endToEndId = fields.endToEnd.value ?: missing("EndToEndId"),
+            transactionId = fields.transactionId.value,
+            uetr = fields.uetr.value,
+            amount = positiveAmount(amount, "IntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
+            instructingAgentBic = fields.sender.value ?: missing(if (fields.instructing.found) "BICFI" else "InstgAgt"),
+            instructedAgentBic = fields.receiver.value ?: missing(if (fields.instructed.found) "BICFI" else "InstdAgt"),
+            creditorBic = fields.bic.value ?: missing(if (fields.creditor.found) "BICFI" else "Cdtr"),
+            settlementMethod = fields.method.value ?: missing("SttlmMtd"),
+            clearingSystem = fields.code.value ?: fields.proprietary.value,
         )
-    }
-
-    private fun parseDocument(xml: String) = try {
-        StaxMessage.parse(xml, NS)
-    } catch (e: XMLStreamException) {
-        throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
     }
 
     private fun fail(detail: String): Nothing = throw Pacs009ParseException("pacs.009 $detail")
 
     private fun missing(local: String): Nothing = fail("missing required element: $local")
+}
 
-    private fun StaxMessage.Field.requireChild(local: String): StaxMessage.Field = firstByLocal(local) ?: missing(local)
+private class Pacs009Fields : TransferFields(Pacs009Builder.NAMESPACE) {
+    val settlement = Section()
+    val system = Section()
+    val instructing = Section()
+    val instructed = Section()
+    val creditor = Section()
+    val method = Leaf()
+    val code = Leaf()
+    val proprietary = Leaf()
+    val uetr = Leaf()
+    val sender = Leaf()
+    val receiver = Leaf()
+    val bic = Leaf()
 
-    private fun StaxMessage.Field.requireText(local: String): String = requireChild(local).textContent.trim()
+    override fun documentField(name: String) {
+        when (name) {
+            "SttlmInf" -> settlement.open()
+            "SttlmMtd" -> if (settlement.active) method.open()
+            "ClrSys" -> if (settlement.active) system.open()
+            "Cd" -> if (system.active) code.open()
+            "Prtry" -> if (system.active) proprietary.open()
+        }
+    }
 
-    private companion object {
-        const val NS = Pacs009Builder.NAMESPACE
+    override fun transactionField(name: String) {
+        when (name) {
+            "UETR" -> uetr.open()
+            "InstgAgt" -> instructing.open()
+            "InstdAgt" -> instructed.open()
+            "Cdtr" -> creditor.open()
+            "BICFI" -> {
+                if (instructing.active) sender.open()
+                if (instructed.active) receiver.open()
+                if (creditor.active) bic.open()
+            }
+        }
     }
 }

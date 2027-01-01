@@ -6,6 +6,7 @@ package com.openbank.libs.iso20022
 
 import java.time.OffsetDateTime
 import javax.xml.stream.XMLStreamException
+import javax.xml.stream.XMLStreamReader
 
 /** Thrown when a `pacs.004` cannot be parsed into a [PaymentReturn]. */
 class Pacs004ParseException(message: String) : RuntimeException(message)
@@ -28,55 +29,77 @@ class Pacs004Reader {
     }
 
     fun read(xml: String): PaymentReturn {
-        val root = try {
-            StaxMessage.parse(xml, NS)
-        } catch (failure: XMLStreamException) {
-            fail("malformed XML: ${failure.message}")
+        val fields = Pacs004Fields()
+        try {
+            fields.parse(xml.toByteArray(Charsets.UTF_8))
+        } catch (e: XMLStreamException) {
+            fail("malformed XML: ${e.message}")
         }
-        return readDocument(root)
-    }
-
-    private fun readDocument(root: StaxMessage.Field): PaymentReturn {
-        val grpHdr = root.firstByLocal("GrpHdr") ?: fail("missing GrpHdr")
-        val txInf = root.singleTransaction("TxInf", ::fail)
-
-        val messageId = (grpHdr.firstByLocal("MsgId") ?: fail("missing MsgId")).textContent.trim()
-        val creDtTmText = (grpHdr.firstByLocal("CreDtTm") ?: fail("missing CreDtTm")).textContent.trim()
+        if (!fields.header.found) fail("missing GrpHdr")
+        fields.checkTransaction(::fail)
+        val messageId = fields.messageId.value ?: fail("missing MsgId")
+        val creDtTmText = fields.created.value ?: fail("missing CreDtTm")
         val creationDateTime = runCatching { OffsetDateTime.parse(creDtTmText) }
             .getOrElse { fail("invalid CreDtTm: $creDtTmText") }
-
-        val sttlmMtdText = (
-            grpHdr.firstByLocal("SttlmInf")?.firstByLocal("SttlmMtd")
-                ?: fail("missing SttlmInf/SttlmMtd")
-            ).textContent.trim()
+        val sttlmMtdText = fields.method.value ?: fail("missing SttlmInf/SttlmMtd")
         val settlementMethod = runCatching { SettlementMethod.valueOf(sttlmMtdText) }
             .getOrElse { fail("unknown SttlmMtd: $sttlmMtdText") }
-
-        val amtEl = txInf.firstByLocal("RtrdIntrBkSttlmAmt") ?: fail("missing RtrdIntrBkSttlmAmt")
-        val returnedAmount = positiveAmount(amtEl.textContent.trim(), "RtrdIntrBkSttlmAmt", ::fail)
-        val currency = amtEl.currency.trim().ifEmpty { fail("missing Ccy attribute") }
-
-        val rtrRsnInf = txInf.firstByLocal("RtrRsnInf")
-        val returnReasonCode = rtrRsnInf?.firstByLocal("Rsn")?.firstByLocal("Cd")?.textContent?.trim()
-        val additionalInfo = rtrRsnInf?.firstByLocal("AddtlInf")?.textContent?.trim()
-
+        val amount = fields.amount.value ?: fail("missing RtrdIntrBkSttlmAmt")
         return PaymentReturn(
             messageId = messageId,
             creationDateTime = creationDateTime,
             settlementMethod = settlementMethod,
-            returnId = txInf.firstByLocal("RtrId")?.textContent?.trim(),
-            originalEndToEndId = txInf.firstByLocal("OrgnlEndToEndId")?.textContent?.trim(),
-            originalTransactionId = txInf.firstByLocal("OrgnlTxId")?.textContent?.trim(),
-            returnedAmount = returnedAmount,
-            currency = currency,
-            returnReasonCode = returnReasonCode,
-            additionalInfo = additionalInfo,
+            returnId = fields.returnId.value,
+            originalEndToEndId = fields.endToEnd.value,
+            originalTransactionId = fields.original.value,
+            returnedAmount = positiveAmount(amount, "RtrdIntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifEmpty { fail("missing Ccy attribute") },
+            returnReasonCode = fields.reason.value,
+            additionalInfo = fields.info.value,
         )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs004ParseException("pacs.004 $detail")
+}
 
-    private companion object {
-        const val NS = Pacs004Builder.NAMESPACE
+private class Pacs004Fields : PacsFields(Pacs004Builder.NAMESPACE, "TxInf") {
+    val messageId = Leaf()
+    val created = Leaf()
+    val method = Leaf()
+    val amount = Leaf()
+    val reason = Leaf()
+    val info = Leaf()
+    val returnId = Leaf()
+    val endToEnd = Leaf()
+    val original = Leaf()
+    val settlement = Section()
+    val reasonInfo = Section()
+    val reasonChoice = Section()
+    var currency = ""
+
+    override fun field(name: String, reader: XMLStreamReader) {
+        when (name) {
+            "MsgId" -> if (header.active) messageId.open()
+            "CreDtTm" -> if (header.active) created.open()
+            "SttlmInf" -> if (header.active) settlement.open()
+            "SttlmMtd" -> if (settlement.active) method.open()
+            else -> if (tx.active) transactionField(name, reader)
+        }
+    }
+
+    private fun transactionField(name: String, reader: XMLStreamReader) {
+        when (name) {
+            "RtrdIntrBkSttlmAmt" -> if (!amount.found) {
+                currency = reader.getAttributeValue("", "Ccy").orEmpty().trim()
+                amount.open()
+            }
+            "RtrRsnInf" -> reasonInfo.open()
+            "Rsn" -> if (reasonInfo.active) reasonChoice.open()
+            "Cd" -> if (reasonChoice.active) reason.open()
+            "AddtlInf" -> if (reasonInfo.active) info.open()
+            "RtrId" -> returnId.open()
+            "OrgnlEndToEndId" -> endToEnd.open()
+            "OrgnlTxId" -> original.open()
+        }
     }
 }
