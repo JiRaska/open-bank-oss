@@ -373,6 +373,15 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
 `not_verifiable` and `unavailable` never mean that the name matches.
 
+## Net worth sources
+
+`GET /customer/v1/net-worth` reads cash from account-service (the caller's first 50 accounts; more mark the
+branch `truncated`) and `bookedAmount` of every balance-service pocket. A figure that cannot be read makes its
+branch `UNAVAILABLE`, never zero.
+
+lending-service lists loans without an outstanding amount, only with the amount originally lent. A customer who
+has a loan therefore gets `LOANS` as `UNAVAILABLE` and `totals.complete` as `false` until it publishes one.
+
 ## Business factoring receivables
 
 Access is closed until the bank verifies the seller relationship and grants
