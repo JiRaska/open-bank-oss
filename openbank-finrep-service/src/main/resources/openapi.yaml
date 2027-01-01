@@ -127,10 +127,10 @@ paths:
         `F19.00` (Forborne exposures); any other value is rejected. F12.01 and F12.02 cover 1 January to
         `asOf` and state the loans-and-advances rows from lending-service's recorded allowance
         movements; F12.01 compares them with the ledger's allowance accounts, so frozen evidence needs
-        an attested close of every month so far, as for F02.00. The closing balance is compared at
-        month end only; on another date a data gap says so. F18.00 and F19.00 state row r0070 (loans
+        an attested close of every month so far, as for F02.00. F18.00 and F19.00 state row r0070 (loans
         and advances) from lending-service's recorded assessments for exactly `asOf`, compared with
-        the ledger's loan accounts; what lending does not record is a data gap, and with the read
+        the ledger's loan accounts; like F12.01, they compare balances at month end only and say so in a
+        data gap on another date; what lending does not record is a data gap, and with the read
         disabled they carry no cells. Every active account in the governed
         chart has an explicit mapping; an unclassified active code produces a visible data gap.
         `FROZEN` (the default) requires immutable FROZEN / LINES_V1 evidence. `LIVE_PREVIEW`

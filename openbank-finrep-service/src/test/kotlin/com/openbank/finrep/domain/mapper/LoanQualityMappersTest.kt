@@ -178,6 +178,28 @@ class LoanQualityMappersTest {
     }
 
     @Test
+    fun `within a month the month-end ledger balance is not compared with the loans at the date`() {
+        val midMonth = LocalDate.of(2026, 11, 16)
+        val laterPostings = ledger(principal = 130, allowance = 9, gl("1300", 3))
+        val loans = quality(loan(100, "STAGE_1", 0, ecl = 5))
+
+        for (map in listOf(F1800Mapper::map, F1900Mapper::map)) {
+            val within = map(laterPostings, loans, midMonth)
+            val monthEnd = map(laterPostings, loans, asOf)
+
+            assertThat(within.gapCodes())
+                .contains("LOAN_BALANCES_NOT_COMPARED_WITHIN_MONTH", "ACCRUED_INTEREST_NOT_CLASSIFIED")
+                .noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
+            assertThat(within.dataGaps.single { it.code == "LOAN_BALANCES_NOT_COMPARED_WITHIN_MONTH" }.reason)
+                .contains("month end only", "2026-11-16", "not compared")
+            assertThat(within.cells).isEqualTo(monthEnd.cells)
+            assertThat(monthEnd.gapCodes())
+                .contains("LOAN_BOOK_NOT_TIED_TO_LEDGER", "LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER")
+                .doesNotContain("LOAN_BALANCES_NOT_COMPARED_WITHIN_MONTH")
+        }
+    }
+
+    @Test
     fun `an unavailable source gives no cells and one reason, never zeros`() {
         for (map in listOf(F1800Mapper::map, F1900Mapper::map)) {
             val template = map(ledger(50, 0), ExposureQualityLookup.unavailable("switched off"), asOf)

@@ -80,7 +80,7 @@ The amounts come from `GET /api/v1/lending/reporting/exposure-quality` for the r
 
 Switch the read on only after the running lending image serves the route. With the read on, a failed call or a missing required field never produces figures. The request fails as described under [Failed reads](#failed-reads) and is counted with the reason `LENDING_UNAVAILABLE`.
 
-The outstanding principal is compared with GL 1200 and the expected credit loss with GL 1400. A difference is reported as `LOAN_BOOK_NOT_TIED_TO_LEDGER` or `LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER` with both amounts.
+The outstanding principal is compared with GL 1200 and the expected credit loss with GL 1400. A difference is reported as `LOAN_BOOK_NOT_TIED_TO_LEDGER` or `LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER` with both amounts. The ledger states balances at month end only. On any other report date the comparison is left out and `LOAN_BALANCES_NOT_COMPARED_WITHIN_MONTH` says so.
 
 Both templates always carry data gaps, so the preflight blocks their packaging:
 

@@ -15,7 +15,6 @@ import com.openbank.finrep.domain.model.FinrepDataGap
 import com.openbank.finrep.domain.model.FinrepTemplate
 import java.math.BigDecimal
 import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * FINREP F 12.01 (table F_12.01.a), movements in the allowance for credit losses (#9889): the "Loans
@@ -117,8 +116,6 @@ object F1201Mapper {
             )
         }
     }
-
-    private fun LocalDate.isMonthEnd() = this == YearMonth.from(this).atEndOfMonth()
 
     /** What the comparison with the ledger cannot show. */
     private fun comparisonGaps(movements: AllowanceMovements, asOf: LocalDate): List<FinrepDataGap> = listOfNotNull(
