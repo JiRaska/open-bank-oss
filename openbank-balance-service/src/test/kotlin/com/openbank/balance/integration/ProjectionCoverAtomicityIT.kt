@@ -6,6 +6,7 @@ package com.openbank.balance.integration
 import com.openbank.balance.application.port.`in`.AccountBookedChange
 import com.openbank.balance.application.port.`in`.LedgerProjectionUseCase
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import com.openbank.libs.domain.money.Money
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -103,8 +104,7 @@ class ProjectionCoverAtomicityIT {
     }
 
     private fun initialize(): UUID = UUID.randomUUID().also { account ->
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "1000"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "1000")
     }
 
     private fun reserve(account: UUID, transaction: UUID): String = given().contentType("application/json")

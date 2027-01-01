@@ -31,6 +31,8 @@ class InterestMissingBalanceLivenessTest {
         every { instance.isResolvable } returns true
         every { instance.get() } returns registry
         val metrics = DomainMetrics().apply { registryInstance = instance }
+        val atBoot = InterestAccrualUnitMetrics(registry).balanceUnavailable
+        assertThat(atBoot.count()).isZero()
         val clock = mockk<Clock>()
         var now = Instant.parse("2026-07-01T04:00:00Z")
         every { clock.instant() } answers { now }
@@ -82,6 +84,8 @@ class InterestMissingBalanceLivenessTest {
         scheduler.runDailyAccrual().await().indefinitely()
         assertThat(runs("succeeded")).isEqualTo(2.0)
         assertThat(missing()).isEqualTo((2 * MISSING_PER_DAY).toDouble())
+        // The scheduler increments the series registered at boot, not a second one with other tags.
+        assertThat(atBoot.count()).isEqualTo((2 * MISSING_PER_DAY).toDouble())
         assertThat(dates).containsExactly(
             LocalDate.parse("2026-07-01"),
             LocalDate.parse("2026-07-02"),

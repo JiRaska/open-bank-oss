@@ -233,7 +233,9 @@ class SepaPaymentService(
         val payment = paymentRepository.findById(command.paymentId)
             ?: throw SepaPaymentNotFoundException(command.paymentId)
 
-        if (!payment.canTransitionTo(command.targetStatus)) {
+        // ADR-0374: a hold begins and ends only by what the controls answer, its case decides, or its expiry.
+        val touchesHold = SepaPaymentStatus.HELD in setOf(payment.status, command.targetStatus)
+        if (touchesHold || !payment.canTransitionTo(command.targetStatus)) {
             throw InvalidSepaPaymentStateTransitionException(
                 "Invalid SEPA payment status transition: ${payment.status} -> ${command.targetStatus}",
             )

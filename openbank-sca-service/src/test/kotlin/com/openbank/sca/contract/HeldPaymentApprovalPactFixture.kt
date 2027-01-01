@@ -12,10 +12,14 @@ import com.openbank.sca.domain.model.ScaStatus
 import java.time.OffsetDateTime
 import java.util.UUID
 
-/** The spent challenge delegation-service reads before it holds a payment for co-signature. */
+/** The spent challenges delegation-service reads before it holds a payment for co-signature. */
 object HeldPaymentApprovalPactFixture {
     const val STATE = "a consumed payment APPROVAL SCA challenge exists"
     val challengeId: UUID = UUID.fromString("c1575900-0000-4000-8000-000000000001")
+
+    /** The payer of a payment session sees and signs a mask, never the account. */
+    const val SESSION_STATE = "a consumed PAYMENT_INITIATION SCA challenge for a masked payee exists"
+    val sessionChallengeId: UUID = UUID.fromString("c1575900-0000-4000-8000-000000000002")
     private val digest = "c".repeat(64)
 
     fun challenge(version: Int): ScaChallenge {
@@ -42,4 +46,10 @@ object HeldPaymentApprovalPactFixture {
             ),
         )
     }
+
+    fun sessionChallenge(version: Int): ScaChallenge = challenge(version).copy(
+        id = sessionChallengeId,
+        purpose = ScaPurpose.PAYMENT_INITIATION,
+        dynamicLinkingData = DynamicLinkingData("120000.00", "CZK", "CZ\u20265399", null, null),
+    )
 }

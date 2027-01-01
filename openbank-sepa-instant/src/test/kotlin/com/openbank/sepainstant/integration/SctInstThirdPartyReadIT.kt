@@ -4,6 +4,7 @@
 
 package com.openbank.sepainstant.integration
 
+import com.openbank.sepainstant.contract.Psd2PaymentPactFixture
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -86,6 +87,13 @@ class SctInstThirdPartyReadIT {
     )
     fun `the psd2 name on another client's token finds no payment`() {
         find(UUID.randomUUID()).statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    fun `the pact state creates its payment as psd2-service, whoever the test runs as`() {
+        Psd2PaymentPactFixture.seedPayment(dataSource)
+        read(Psd2PaymentPactFixture.paymentId).statusCode(200)
     }
 
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
