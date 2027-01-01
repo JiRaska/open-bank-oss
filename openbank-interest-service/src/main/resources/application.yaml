@@ -193,8 +193,12 @@ authz:
     rest-client:
       account-service:
         url: http://localhost:1
+        connect-timeout: 2000
+        read-timeout: 5000
       party-service:
         url: http://localhost:1
+        connect-timeout: 2000
+        read-timeout: 5000
   # OPA is not present in CI integration tests — keep advisory so @Authorize methods proceed
   # instead of 503ing on the absent sidecar (the interceptor fails CLOSED on an unreachable
   # PDP, by design). Scoped and explicit, which is the point: the fleet default above is now
