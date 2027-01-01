@@ -324,12 +324,26 @@ class AccountPactFolderProviderVerificationTest {
     }
 
     /**
+     * The folder and broker replays share one database, and the refused and the successful reservation
+     * carry the same payment id. A reservation left by an earlier interaction would answer 409 here.
+     */
+    private fun forgetPactAccountReservations() {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("delete from account_payment_limit_reservations where account_id = ?").use {
+                it.setObject(1, ACCOUNT_ID)
+                it.executeUpdate()
+            }
+        }
+    }
+
+    /**
      * Seeds the account delegation-service's ownership gate asks about (ADR-0232 D7). Guarded by a
      * `findById`: `AccountRepositoryImpl.save` calls `persist` on an application-assigned id, so a
      * second call for the same account would fail on the primary key rather than upsert.
      */
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
+        forgetPactAccountReservations()
         runBlocking {
             Mockito.doReturn(Instant.now()).`when`(restrictionCoverage).verifiedAt()
             Mockito.doReturn(mapOf(ACCOUNT_ID to emptyList<AccountRestriction>()))
