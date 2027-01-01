@@ -770,3 +770,11 @@ an identity-administration control; the verified `person_id` claim is not compar
 A person excluded by username only, because their request was recorded without a `sub`,
 is not recognised after a rename.
 Evidence: `LegalFundsIT`.
+
+## 2026-12-31: initialize opens an empty pocket only
+
+`POST /api/v1/balances/{accountId}/initialize` now refuses a non-zero `initialAmount` or
+`arrangedOverdraftLimit` with 400, for every caller. **Risk class:** integrity. A pocket's opening
+state is always zero; booked funds change only through movements and the arranged overdraft limit
+only through its supervisory operation. account-service, the in-repo HTTP caller, already sends
+zero for both. Covered over HTTP by `BalanceInitializeFundingIT`.

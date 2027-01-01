@@ -6,6 +6,7 @@ package com.openbank.balance.integration
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.infrastructure.client.AccountServiceClient
+import com.openbank.balance.it.seedPocket
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.quarkus.test.junit.QuarkusMock
@@ -61,14 +62,7 @@ class LowBalanceAlertIT {
         coEvery { owner.getPartyId(accountId) } returns partyId
         QuarkusMock.installMockForType(owner, AccountServiceClient::class.java)
 
-        Given {
-            contentType("application/json")
-            body("""{"currency":"CZK","initialAmount":200}""")
-        } When {
-            post("/api/v1/balances/$accountId/initialize")
-        } Then {
-            statusCode(201)
-        }
+        seedPocket(accountId, "200")
 
         Given {
             contentType("application/json")
@@ -123,14 +117,7 @@ class LowBalanceAlertIT {
         coEvery { accounts.getPartyId(accountId) } returns ownerParty
         QuarkusMock.installMockForType(accounts, AccountServiceClient::class.java)
 
-        Given {
-            contentType("application/json")
-            body("""{"currency":"CZK","initialAmount":200}""")
-        } When {
-            post("/api/v1/balances/$accountId/initialize")
-        } Then {
-            statusCode(201)
-        }
+        seedPocket(accountId, "200")
         Given {
             contentType("application/json")
             header("X-Customer-Party-Id", ownerParty.toString())
