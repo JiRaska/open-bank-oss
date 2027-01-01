@@ -154,6 +154,23 @@ credit-dataset model itself) is untouched — wiring the stage projection into t
 (`AnaCreditReturnBuilder`, for `LOAN`-instrument-type exposures) is a separate, later increment.
 `balance.overdraft.*` event ingestion for the overdraft side remains future work.
 
+## Delivery note (loans in the return, issue #9890)
+
+Term loans now enter the return. Once a month the service captures lending's loan book as of the month
+end and keeps it as an insert-only snapshot; the return of that date reads the newest one.
+
+- **The book is the source, the lifecycle facts are the control.** Facts alone would omit every loan
+  disbursed before they existed. The book alone cannot show a loan that ended after the date, because
+  lending keeps no status history; its facts reveal it.
+- **The commitment of a disbursed term loan is its outstanding principal.** There is no undrawn part.
+- **Default is lending's stage 3 as recorded for that very day**, not the latest stage.
+- **The EUR value uses the CNB fixing** of the last Czech working day on or before the date.
+- **Nothing is filled in.** A loan that lacks a value is neither reported nor excluded; the return lists it
+  and its `loanCoverage.status` is `INCOMPLETE`.
+
+Not covered: accrued and past-due interest in the outstanding amount, the position of a loan that left the
+book before the capture, and the CNB transmission.
+
 ## Compliance impact
 
 - PCI DSS: not applicable (no card PAN data; debtor/exposure reference data only).

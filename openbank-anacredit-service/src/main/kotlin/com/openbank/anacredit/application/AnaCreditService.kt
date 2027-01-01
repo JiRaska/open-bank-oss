@@ -9,6 +9,7 @@ import com.openbank.anacredit.application.port.`in`.RegisterExposureCommand
 import com.openbank.anacredit.application.port.`in`.RegisterExposureUseCase
 import com.openbank.anacredit.application.port.out.AnaCreditMetricsPort
 import com.openbank.anacredit.application.port.out.CreditExposureRepository
+import com.openbank.anacredit.application.port.out.LoanExposureCaptureRepository
 import com.openbank.anacredit.domain.model.CreditExposure
 import com.openbank.anacredit.domain.report.AnaCreditReturn
 import com.openbank.anacredit.domain.report.AnaCreditReturnBuilder
@@ -26,8 +27,11 @@ import java.time.LocalDate
  * evidence that the return submitted for a reference date was assembled from a live book.
  */
 @ApplicationScoped
-class AnaCreditService(private val exposures: CreditExposureRepository, private val metrics: AnaCreditMetricsPort) :
-    RegisterExposureUseCase,
+class AnaCreditService(
+    private val exposures: CreditExposureRepository,
+    private val loanCaptures: LoanExposureCaptureRepository,
+    private val metrics: AnaCreditMetricsPort,
+) : RegisterExposureUseCase,
     ListExposuresUseCase,
     BuildAnaCreditReturnUseCase {
 
@@ -55,7 +59,11 @@ class AnaCreditService(private val exposures: CreditExposureRepository, private 
 
     override suspend fun build(referenceDate: LocalDate): AnaCreditReturn {
         val startedAt = System.nanoTime()
-        val report = AnaCreditReturnBuilder.build(exposures.listAll(), referenceDate)
+        val report = AnaCreditReturnBuilder.build(
+            exposures.listAll(),
+            loanCaptures.findLatest(referenceDate),
+            referenceDate,
+        )
         metrics.returnBuilt(
             recordCount = report.records.size,
             exclusionCount = report.exclusions.size,

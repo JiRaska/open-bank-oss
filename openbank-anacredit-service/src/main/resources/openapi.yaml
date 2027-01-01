@@ -6,10 +6,10 @@ info:
   title: OpenBank AnaCredit Service
   description: >-
     Granular credit-exposure reporting (ADR-0037): the AnaCredit credit dataset
-    (Reg. (EU) 2016/867, ČNB-collected) for overdraft exposures. Derive-only — it renders the
+    (Reg. (EU) 2016/867, ČNB-collected) for overdrafts and the captured loan book. Derive-only — it renders the
     return as of a monthly reference date; it moves no money and submits nothing to the ČNB
     channel in v1. Scope is legal-entity debtors above the €25 000 per-debtor commitment threshold.
-  version: 1.0.0
+  version: 1.1.0
 tags:
   - name: AnaCredit
 paths:
@@ -55,8 +55,74 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AnaCreditReturn' }
+  /api/v1/anacredit/loan-captures/{referenceDate}:
+    post:
+      tags: [AnaCredit]
+      summary: Capture lending's loan book of a closed month
+      description: >-
+        Safe to repeat. A complete month is returned unchanged (200); otherwise the book is captured
+        again as a new version (201). A schedule does the same on the first ten days of every month.
+      parameters:
+        - name: referenceDate
+          in: path
+          required: true
+          description: The last day of a month that has ended, ISO yyyy-MM-dd
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The month was already captured completely
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanCoverage' }
+        '201':
+          description: The loan book was captured; status says whether every loan is covered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanCoverage' }
+        '400':
+          description: Not the last day of a month that has ended
+        '409':
+          description: Reading the loan book is switched off in this environment
+        '502':
+          description: Lending, party or fx gave an unusable answer; nothing was captured
+        '503':
+          description: Lending, party or fx cannot be read right now; nothing was captured
 components:
   schemas:
+    LoanCoverage:
+      type: object
+      description: Whether the return covers the loan book of its reference date
+      required: [status, loanExposureCount, unresolved]
+      properties:
+        status:
+          type: string
+          enum: [NOT_CAPTURED, INCOMPLETE, COMPLETE]
+          description: >-
+            INCOMPLETE means at least one loan is missing or lacks a value, so the return understates
+            the loan book.
+        capturedAt: { type: string, format: date-time, nullable: true }
+        loanBookCount:
+          type: integer
+          nullable: true
+          description: Loans on lending's book at the reference date
+        loanExposureCount:
+          type: integer
+          description: Loans of that book the capture holds
+        unresolved:
+          type: array
+          items: { $ref: '#/components/schemas/UnresolvedLoan' }
+    UnresolvedLoan:
+      type: object
+      description: A loan that is neither reported nor excluded, because a source did not supply a value
+      required: [instrumentId, debtorId, missing]
+      properties:
+        instrumentId: { type: string }
+        debtorId: { type: string }
+        missing:
+          type: array
+          items:
+            type: string
+            enum: [DEBTOR_TYPE, COMMITMENT_EUR, DEFAULT_STATUS, LOAN_BOOK_POSITION, LIFECYCLE_CONFLICT]
     CounterpartyType:
       type: string
       enum: [LEGAL_ENTITY, NATURAL_PERSON]
@@ -127,3 +193,4 @@ components:
         exclusions:
           type: array
           items: { $ref: '#/components/schemas/Exclusion' }
+        loanCoverage: { $ref: '#/components/schemas/LoanCoverage' }

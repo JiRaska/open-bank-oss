@@ -30,6 +30,9 @@ import java.time.Duration
  *    mix. `outcome=parse_error|malformed|apply_error` is the acked-and-dropped population that the
  *    poison-pill guard deliberately swallows.
  *
+ *  - `openbank_anacredit_loan_book_captures_total{outcome}` — stored captures of a month's loan book;
+ *    `incomplete` means a return for that month still misses loans.
+ *
  * Service-local `MeterRegistry`, null-safe via [Instance] exactly like libs `DomainMetrics`: a
  * regulatory-return shape counter is AnaCredit-specific, so adding it to the shared libs facade
  * would force a fleet-wide rebuild for a one-service concern.
@@ -82,6 +85,17 @@ class AnaCreditMetricsAdapter(private val registry: MeterRegistry?) : AnaCreditM
                 .tag("service", SERVICE)
                 .tag("outcome", outcome.name.lowercase())
                 .description("Consumed lending loan.stage_changed events by outcome")
+                .register(r)
+                .increment()
+        }
+    }
+
+    override fun loanBookCaptured(complete: Boolean) {
+        registry?.let { r ->
+            Counter.builder("openbank.anacredit.loan_book.captures")
+                .tag("service", SERVICE)
+                .tag("outcome", if (complete) "complete" else "incomplete")
+                .description("Loan books captured for an AnaCredit return, by whether every loan was covered")
                 .register(r)
                 .increment()
         }

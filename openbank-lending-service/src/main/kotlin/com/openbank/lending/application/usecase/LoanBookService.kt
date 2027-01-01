@@ -11,14 +11,15 @@ import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.LoanBook
 import com.openbank.lending.domain.model.LoanBookAssembler
 import com.openbank.lending.domain.model.LoanBookTooLargeException
+import com.openbank.lending.domain.model.RecordedAssessment
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.LocalDate
 
 /**
- * The loan book for the risk engine (ADR-0314 D4). READ-ONLY BY CONSTRUCTION: four repository
- * reads, no write, no posting, no event. The IFRS 9 stage is the latest provisioning record's, read
+ * The loan book for the risk engine (ADR-0314 D4). READ-ONLY BY CONSTRUCTION: five repository
+ * reads, no write, no posting, no event. The IFRS 9 stages are provisioning records, read
  * back, never recomputed here.
  *
  * The book is returned whole or not at all: a prefix of the book would tie out against nothing, so
@@ -38,15 +39,21 @@ class LoanBookService(
             val ids = book.map { it.id.value }
             installments.findByLoans(ids).flatMap { schedule ->
                 repayments.settledOn(ids, asOf).flatMap { settled ->
-                    provisioning.findLatestPerLoan().map { latest ->
-                        LoanBookAssembler.assemble(
-                            asOf = asOf,
-                            loans = book,
-                            installments = schedule,
-                            latestStage = latest.associate { it.loanId to it.stage.name },
-                            glCode = LendingGlChart::loansReceivableCode,
-                            settled = settled,
-                        )
+                    provisioning.findLatestPerLoan().flatMap { latest ->
+                        provisioning.findByAsOf(asOf).map { recorded ->
+                            LoanBookAssembler.assemble(
+                                asOf = asOf,
+                                loans = book,
+                                installments = schedule,
+                                latestStage = latest.associate { it.loanId to it.stage.name },
+                                glCode = LendingGlChart::loansReceivableCode,
+                                settled = settled,
+                                // The newest row of the day wins, as in the exposure-quality report.
+                                assessedAtAsOf = recorded.associate {
+                                    it.loanId to RecordedAssessment(it.stage.name, it.daysPastDue)
+                                },
+                            )
+                        }
                     }
                 }
             }

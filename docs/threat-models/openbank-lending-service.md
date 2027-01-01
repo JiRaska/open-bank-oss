@@ -705,8 +705,20 @@ OPA action `lending.list` are unchanged. The customer edge will subtract the fig
 | **D**oS | A failure in the trigger blocks repayment or write-off | It only inserts a row it can join to an existing assessment, and ignores a repeated one. A command it cannot read rolls the whole step back before anything is committed; the service builds the command itself, and the tests drive a write-off through it. |
 | **D**oS | A long period reads much of the provisioning history | One caller. Each loan is read through an index on loan and date (V46), three rows per loan. |
 
+## 9l. AnaCredit's monthly loan-book read (#9890) — STRIDE supplement
+
+anacredit-service reads the existing `GET /api/v1/lending/loan-book?asOf=` once a month over the private-CA listener (8443). No route, OPA rule or role is new. Each entry gains `assessmentAtAsOf`, the stage and days past due recorded for that day.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | A pod in the `anacredit` namespace uses other lending routes | It authenticates as the shared M2M client, which already had this read (§9f). The generated ingress also admits the namespace to the HTTP port, as for every caller; OPA decides per action on both listeners. |
+| **I**nformation disclosure | One more service receives the whole book with party references | anacredit keeps amounts for legal entities only. For a household loan it stores identifiers. |
+| **T**ampering / misleading | The latest stage is taken for the stage on the reference date | `assessmentAtAsOf` is null unless that day's cycle covered the loan, and anacredit then lists the loan as unresolved. |
+| **D**oS | The read costs more | One more query per request, for the assessments of a single date. |
+
 ## 10. Change log
 
+- **2027-01-01** — **AnaCredit reads the loan book (#9890).** New caller and generated ingress for the `anacredit` namespace; additive response field `assessmentAtAsOf`. No new route, OPA rule, event or migration. STRIDE is in §9l. Rollback: switch anacredit's read off, then revert the NetworkPolicy.
 - **2026-12-31** — **Allowance-movement read and recorded releases (#9889).** New inbound route `GET /api/v1/lending/reporting/allowance-movements` under the existing OPA action `lending.exposureQuality.read`, table `loan_allowance_release` and its outbox trigger (V46). STRIDE is in §9k. Rollback: revert the route; the table and trigger can stay.
 - **2026-12-31** — **Outstanding principal on the party's loan list.** Additive response field on `GET /api/v1/lending/loans?partyId=`; no new route, caller, role, event or migration. STRIDE is in §9j. Rollback: revert; a reader then sees the field missing and must treat the amount as unknown.
 - **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.

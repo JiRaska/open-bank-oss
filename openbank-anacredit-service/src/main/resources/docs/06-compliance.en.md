@@ -38,6 +38,7 @@ The reportable AnaCredit dataset covers **legal entities only**. Natural-person 
 ### In
 
 - ← **operator / upstream feed** (REST `POST /exposures`): credit-instrument attributes incl. `debtorId`, native and EUR amounts. `committedAmountEur` is caller-supplied (sourced from `openbank-fx-service`).
+- ← **lending, party, fx** (monthly read, #9890): the loan book, the debtor's type, the CNB fixing. Of the party only its type is read. A natural person's loan is stored with its identifiers only, to count it against the book.
 
 ### Internal
 

@@ -17,6 +17,12 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
 
+    // Reads of lending's loan book, the debtor's type and the CNB fixing (#9890).
+    implementation(libs.quarkus.rest.client.reactive)
+    implementation(libs.quarkus.rest.client.reactive.jackson)
+    implementation(libs.quarkus.oidc.client.reactive.filter)
+    implementation(libs.quarkus.scheduler)
+
     // Loan stage-changed event ingestion (ADR-0037 follow-up, issue #638): the projection is
     // anacredit-service's first persisted state, scoped narrowly to `loan_stage_projection` — the
     // existing CreditExposure feed stays in-memory in this increment.

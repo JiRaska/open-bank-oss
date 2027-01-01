@@ -63,10 +63,20 @@ service — read-only access to internal data, write-only to the regulator's end
   accept exact replays and reject conflicting reuse. The stored loan, application and party
   identifiers and native amounts remain within the reporting service's Postgres boundary. The
   fact history is separate from the exposure register used to submit reports.
+- **Loan-book capture (#9890):** once a month, or when an operator asks, the service reads lending's loan
+  book, each debtor's party type and the CNB fixing. All three go over the private-CA mTLS listeners (8443)
+  with the service token; `anacredit.create` keeps the trigger humans-only.
+  *Tampering:* captures are insert-only and a complete month is never captured again, so a later change in
+  lending cannot alter a past return. *Wrong return:* a partial or failed read stores nothing; a loan
+  missing from the store, or lacking a value, turns the month `INCOMPLETE` and is listed by id, and nothing
+  is defaulted. *Disclosure:* the party detail carries names and contacts, but only the type is bound, and a
+  natural person's loan is stored without amounts. Residual: the shared `openbank-services` identity
+  authorises the reads, so lending, party and fx cannot tell this service from its peers by token.
 - **Data completeness gate:** if lending-service returns partial data (circuit open), the service should skip and alarm rather than submit incomplete records — this is a compliance risk, currently mitigated by a health-check gate before submission.
 
 ## 6. Change log
 
+- **2027-01-01** — monthly loan-book capture with reads of lending, party and fx (#9890).
 - **2026-08-09** — `anacredit.create` narrowed to humans only (GHSA-58jq-9hq3-66jr, issue #4228);
   the extension also moved out of the generator heredoc into `anacredit_rest_ext.rego` so
   `opa-policy.yml`'s file-pair discovery can cover it — until then it had no test at all.

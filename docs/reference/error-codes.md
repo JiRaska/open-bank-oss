@@ -36,6 +36,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `LEDGER_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Ledger cannot be read right now | openbank-finrep-service.FinrepErrorCode |
 | `LENDING_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | Lending's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
 | `LENDING_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Lending cannot be read right now | openbank-finrep-service.FinrepErrorCode |
+| `LOAN_BOOK_READ_DISABLED` | `CONFLICT` | false | Reading the loan book is switched off in this environment | openbank-anacredit-service.AnaCreditErrorCode |
+| `LOAN_CAPTURE_NOT_STORED` | `UNAVAILABLE` | true | The captured loan book could not be read back | openbank-anacredit-service.AnaCreditErrorCode |
 | `MALWARE_DETECTED` | `RULE_VIOLATION` | false | Document rejected by malware scanning | openbank-party-service.DocumentScanError |
 | `MALWARE_SCAN_UNAVAILABLE` | `UNAVAILABLE` | true | Document malware scanning is temporarily unavailable | openbank-party-service.DocumentScanError |
 | `MANDATE_CHANGED` | `CONFLICT` | false | The spending mandate changed concurrently | openbank-delegation-service.McpMandateErrorCode |
@@ -71,6 +73,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `RISK_ENGINE_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | The risk engine's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
 | `RISK_ENGINE_READ_UNAVAILABLE` | `UNAVAILABLE` | true | The risk engine cannot be read right now | openbank-finrep-service.FinrepErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
+| `SOURCE_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | A source's answer cannot be used for the return | openbank-anacredit-service.AnaCreditErrorCode |
+| `SOURCE_READ_UNAVAILABLE` | `UNAVAILABLE` | true | A source of the return cannot be read right now | openbank-anacredit-service.AnaCreditErrorCode |
 | `TARGET_ACCOUNT_NOT_CREDITABLE` | `RULE_VIOLATION` | false | The target account cannot receive a credit | openbank-transaction-service.TransactionBookingErrorCode |
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |

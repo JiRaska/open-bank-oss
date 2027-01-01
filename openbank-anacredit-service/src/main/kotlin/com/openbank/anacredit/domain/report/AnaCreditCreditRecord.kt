@@ -39,6 +39,7 @@ data class AnaCreditReturn(
     val referenceDate: LocalDate,
     val records: List<AnaCreditCreditRecord>,
     val exclusions: List<ExclusionNote>,
+    val loanCoverage: LoanCoverage = LoanCoverage.NOT_CAPTURED,
 ) {
     val reportableCount: Int get() = records.size
     val excludedCount: Int get() = exclusions.size

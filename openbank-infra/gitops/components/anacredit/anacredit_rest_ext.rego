@@ -4,7 +4,8 @@
 # Mounted alongside rest.rego in the same OPA bundle — OPA merges same-package rules.
 #
 # Actions gated (AnaCreditResource):
-#   anacredit.create  — registerExposure (feed a credit exposure in)
+#   anacredit.create  — registerExposure (feed a credit exposure in),
+#                       captureLoanBook (capture a month's loan book)
 #   anacredit.list    — listAllExposures
 #   anacredit.read    — renderReturn (#referenceDate)
 #

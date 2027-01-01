@@ -20,6 +20,9 @@ data class RemainingInstallment(
     val interest: BigDecimal,
 )
 
+/** The IFRS 9 stage and days past due one provisioning cycle recorded for a loan. */
+data class RecordedAssessment(val stage: String, val daysPastDue: Int)
+
 /**
  * One loan as the risk engine's instrument model needs it (ADR-0314 D4): the contract terms plus
  * the remaining contractual schedule, and the Loans Receivable GL code it is carried on.
@@ -48,6 +51,11 @@ data class LoanBookEntry(
     val remainingInstallments: List<RemainingInstallment>,
     /** Human contract number (#11107); a label for people, never part of any computation. */
     val contractNumber: String? = null,
+    /**
+     * What the provisioning cycle OF THE AS-OF DATE recorded (#9890), unlike [ifrs9Stage], which is the
+     * latest record whatever its date. Null = that day's cycle did not cover the loan.
+     */
+    val assessmentAtAsOf: RecordedAssessment? = null,
 )
 
 /**
@@ -97,6 +105,7 @@ object LoanBookAssembler {
         glCode: (String) -> String?,
         /** Per installment, what repayments completed on or before [asOf] settled; absent = nothing. */
         settled: Map<UUID, SettledAmounts> = emptyMap(),
+        assessedAtAsOf: Map<LoanId, RecordedAssessment> = emptyMap(),
     ): LoanBook {
         val byLoan = installments.groupBy { it.loanId }
         val entries = loans
@@ -124,6 +133,7 @@ object LoanBookAssembler {
                     ifrs9Stage = latestStage[loan.id],
                     remainingInstallments = remaining,
                     contractNumber = loan.contractNumber,
+                    assessmentAtAsOf = assessedAtAsOf[loan.id],
                 )
             }
         return LoanBook(asOf, entries)

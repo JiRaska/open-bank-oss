@@ -611,6 +611,13 @@ class ProvisioningRepositoryImpl @Inject constructor(
         ).resultList
     }.map { it.map(mapper::toDomain) }
 
+    @WithSession override fun findByAsOf(asOf: LocalDate): Uni<List<LoanProvisioningRecord>> = sf.withSession { s ->
+        s.createQuery(
+            "FROM LoanProvisioningEntity p WHERE p.asOf = :asOf ORDER BY p.createdAt ASC, p.id ASC",
+            LoanProvisioningEntity::class.java,
+        ).setParameter("asOf", asOf).resultList
+    }.map { it.map(mapper::toDomain) }
+
     @WithSession override fun findByLoanAndPeriod(loanId: LoanId, period: String): Uni<LoanProvisioningRecord?> =
         sf.withSession { s ->
             s.createQuery(

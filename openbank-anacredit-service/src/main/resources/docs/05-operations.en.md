@@ -143,9 +143,43 @@ acknowledges unfamiliar event types, which advances its offsets. Keep the additi
 application rollback and reconcile any consumer downtime or older-version window against the
 retained lending events before using the facts for reporting.
 
-The report still reads the existing exposure register. #9890 tracks historical population and
-reconciliation at the reference date, debtor classification, the reference-date FX conversion,
-and regulatory arrears and default attributes needed before these facts can supply report rows.
+The facts are the control of the monthly capture below; they are not its source, because a loan
+disbursed before the facts existed has none.
+
+## Monthly loan-book capture (#9890)
+
+On each of the first ten days of a month, at 09:30 Prague time, the service captures lending's loan
+book as of the last day of the previous month. `POST /api/v1/anacredit/loan-captures/{referenceDate}`
+does the same on demand, for operators only.
+
+| What | Source |
+|---|---|
+| principal, arrears, disbursement date | lending's loan book as of the date |
+| default status | the IFRS 9 stage lending's provisioning cycle recorded for that very day (stage 3 is a default) |
+| debtor type | party register; companies and trusts are legal entities, sole traders are not |
+| EUR commitment | the CNB fixing of the last Czech working day on or before the date |
+| loans that left the book since | `loan_exposure_facts` |
+
+A complete capture is final. An incomplete one is kept and captured again as a new version. A missing
+value is never filled in: the loan is listed in `loanCoverage.unresolved` with what is missing. For a
+household loan only its identifiers are stored.
+
+| `missing` | What to do |
+|---|---|
+| `DEBTOR_TYPE` | correct the party in party-service |
+| `COMMITMENT_EUR` | ingest the CNB fixing of that day in fx-service |
+| `DEFAULT_STATUS` | lending has no provisioning record for that day; check its provisioning cycle |
+| `LOAN_BOOK_POSITION` | the loan was open on the date but ended since, so lending can no longer state its position; report it from lending's records |
+| `LIFECYCLE_CONFLICT` | lending's facts end the loan before the date but its book still holds it; compare both in lending |
+
+Then repeat the capture. `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}` counts
+incomplete captures. The workflow heartbeat is `anacredit-loan-book-capture`.
+
+Limits: accrued and past-due interest is not part of the outstanding amount, a loan written off before
+the capture is unresolved, and nothing is sent to the CNB.
+
+Switch: `OPENBANK_ANACREDIT_LOAN_BOOK_ENABLED` (off by default). When off, `loanCoverage.status` of a
+month without a capture is `NOT_CAPTURED`.
 
 ## Schema management
 

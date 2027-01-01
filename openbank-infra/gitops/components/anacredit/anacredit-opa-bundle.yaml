@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: anacredit-service
     app.kubernetes.io/part-of: anacredit
   annotations:
-    openbank.tech/policy-checksum: "4600cd922efc2e90"
+    openbank.tech/policy-checksum: "d09820b696fcea01"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1152,7 +1152,8 @@ data:
     # Mounted alongside rest.rego in the same OPA bundle — OPA merges same-package rules.
     #
     # Actions gated (AnaCreditResource):
-    #   anacredit.create  — registerExposure (feed a credit exposure in)
+    #   anacredit.create  — registerExposure (feed a credit exposure in),
+    #                       captureLoanBook (capture a month's loan book)
     #   anacredit.list    — listAllExposures
     #   anacredit.read    — renderReturn (#referenceDate)
     #

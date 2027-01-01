@@ -21,7 +21,7 @@ graph LR
   classDef svc fill:#dbeafe,stroke:#2563eb
 ```
 
-There is **no** outbound integration: anacredit-service publishes no events and calls no other OpenBank service. The ČNB submission channel is out of scope in v1.
+anacredit-service publishes no events. Once a month it reads lending (loan book), party (debtor type) and fx (CNB fixing) for the loan-book capture (#9890); rendering a return calls nobody. The ČNB submission channel is out of scope in v1.
 
 ## C4 — Container (internal structure)
 
@@ -81,7 +81,7 @@ domain and application layers did not change.
 
 ## The render pipeline (no outbox — derive-only)
 
-Unlike the money-path services, anacredit-service has **no transactional outbox** and **no event flow**. The return is computed synchronously, on demand, from the current exposure set:
+Unlike the money-path services, anacredit-service has **no transactional outbox**. The return is computed synchronously, on demand, from the registered exposures and the newest loan-book capture of its date:
 
 ```mermaid
 sequenceDiagram

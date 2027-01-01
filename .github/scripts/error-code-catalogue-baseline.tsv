@@ -30,6 +30,8 @@ LEDGER_PERIOD_NOT_ATTESTED	CONFLICT	false	Ledger has no valid attested evidence 
 LEDGER_READ_UNAVAILABLE	UNAVAILABLE	true	Ledger cannot be read right now
 LENDING_ANSWER_UNUSABLE	UPSTREAM_FAILURE	false	Lending's answer cannot be used for the report
 LENDING_READ_UNAVAILABLE	UNAVAILABLE	true	Lending cannot be read right now
+LOAN_BOOK_READ_DISABLED	CONFLICT	false	Reading the loan book is switched off in this environment
+LOAN_CAPTURE_NOT_STORED	UNAVAILABLE	true	The captured loan book could not be read back
 MALWARE_DETECTED	RULE_VIOLATION	false	Document rejected by malware scanning
 MALWARE_SCAN_UNAVAILABLE	UNAVAILABLE	true	Document malware scanning is temporarily unavailable
 MANDATE_CHANGED	CONFLICT	false	The spending mandate changed concurrently
@@ -65,6 +67,8 @@ RECORD_ONLY_TYPE_NOT_ALLOWED	RULE_VIOLATION	false	The producer may not record th
 RISK_ENGINE_ANSWER_UNUSABLE	UPSTREAM_FAILURE	false	The risk engine's answer cannot be used for the report
 RISK_ENGINE_READ_UNAVAILABLE	UNAVAILABLE	true	The risk engine cannot be read right now
 SERVICE_UNAVAILABLE	UNAVAILABLE	true	The service is temporarily unavailable
+SOURCE_ANSWER_UNUSABLE	UPSTREAM_FAILURE	false	A source's answer cannot be used for the return
+SOURCE_READ_UNAVAILABLE	UNAVAILABLE	true	A source of the return cannot be read right now
 TARGET_ACCOUNT_NOT_CREDITABLE	RULE_VIOLATION	false	The target account cannot receive a credit
 TPP_ALREADY_EXISTS	CONFLICT	false	The third party provider is already registered
 TPP_NOT_FOUND	NOT_FOUND	false	The third party provider does not exist

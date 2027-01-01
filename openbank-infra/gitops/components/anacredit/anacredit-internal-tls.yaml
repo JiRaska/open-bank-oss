@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Private-CA client certificate for anacredit-service's mTLS reads of lending, party and fx on their
+# 8443 listeners (client auth REQUIRED, ASVS V9.1). Same shape as finrep-internal-tls.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: anacredit-internal-tls
+  namespace: anacredit
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: anacredit-internal-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  commonName: anacredit-service.anacredit.svc
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

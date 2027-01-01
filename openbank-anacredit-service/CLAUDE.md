@@ -38,6 +38,11 @@ audit trail** explaining every dropped instrument.
   `infrastructure/persistence/{entity,repository}/LoanStageProjection*` — the durable "last known IFRS
   9 stage per loan" projection (issue #638). **The one piece of real Postgres persistence in this
   service** — narrowly scoped to this table; `CreditExposure` itself is untouched and still in-memory.
+- `application/LoanExposureCaptureService.kt` — the monthly loan-book capture (#9890): lending's book as of
+  the month end is the source of positions, `loan_exposure_facts` the independent control, party the debtor
+  type, fx the CNB fixing. Stored insert-only in `loan_exposure_capture`/`loan_exposure` (V4); the newest
+  capture of a date feeds the return. **Never default a value a source did not supply**: the loan goes to
+  `loanCoverage.unresolved`. Natural persons' loans keep their identifiers only.
 - `infrastructure/kafka/LoanStageEventConsumer.kt` — `@Incoming("lending-events-in")`, consumes
   `openbank-lending-service`'s `loan.stage_changed` (topic `openbank.lending.events`) and applies it to
   the projection via `LoanStageProjectionRepository.applyIfNewer` (idempotent, keyed on loanId +
@@ -80,13 +85,7 @@ properties directly via `QuarkusTestResourceLifecycleManager`, bypassing Dev Ser
 
 - **No ČNB submission transport** (SDMX/statistical-reporting channel) — renders only.
 - **No counterparty reference dataset** golden-sourcing; **no quarterly accounting dataset**.
-- The **`CreditExposure` feed itself is still fed in via REST only** — no Kafka consumer of
-  `balance.overdraft.*` (or any other) events exists yet. Persistence of that fed-in state is now
-  durable/Postgres-backed (ADR-0037 v2), but event *ingestion* for the overdraft side remains an
-  explicit, separate non-goal until a consumer is built. A *different*, narrowly-scoped persisted
-  projection (`loan_stage_projection`, issue #638) does already consume lending's IFRS 9 stage
-  events — wiring that projection into `AnaCreditReturnBuilder`/`CreditExposure` (so a
-  `LOAN`-instrument-type row actually reflects real overdue/stage data in the rendered return) is a
-  separate, later increment.
+- **Registered exposures (overdrafts) come in via REST only** — no consumer of `balance.overdraft.*` exists.
+  Loans come from the monthly capture above, not from `loan_stage_projection` (it has no history).
 - **EUR-equivalent commitment is supplied** (`committedAmountEur`) — FX conversion for the threshold
-  is the caller's responsibility (`openbank-fx-service`).
+  of a registered exposure is the caller's responsibility (`openbank-fx-service`).

@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-anacredit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "4600cd922efc2e90"
+        openbank.tech/policy-checksum: "d09820b696fcea01"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -121,6 +121,16 @@ spec:
             # boot (quarkusio/quarkus#30106, smallrye/smallrye-reactive-messaging#2028).
             - name: QUARKUS_CONFIG_LOCATIONS
               value: /mnt/msg-config/override.properties
+            # #9890: the monthly loan-book capture reads lending, party and fx over their private-CA
+            # mTLS listeners (8443), as openbank-services with the certificate anacredit-internal-tls.
+            - name: LENDING_SERVICE_URL
+              value: https://lending-service.lending.svc:8443
+            - name: PARTY_SERVICE_URL
+              value: https://party-service.party.svc:8443
+            - name: FX_SERVICE_URL
+              value: https://fx-service.fx.svc:8443
+            - name: OPENBANK_ANACREDIT_LOAN_BOOK_ENABLED
+              value: "true"
             # OPA sidecar bootstrap (ADR-0034 Phase 5, issue #938). Advisory mode first
             # (AUTHZ_ENFORCE=false, @Authorize logs "would DENY" without blocking) — matches
             # every other service's rollout convention. Flip to true only after an observation
@@ -163,6 +173,9 @@ spec:
               readOnly: true
             - name: msg-override
               mountPath: /mnt/msg-config
+              readOnly: true
+            - name: internal-tls
+              mountPath: /mnt/internal-tls
               readOnly: true
           resources:
             requests:
@@ -263,6 +276,10 @@ spec:
         - name: msg-override
           configMap:
             name: anacredit-service-msg-override
+        - name: internal-tls
+          secret:
+            secretName: anacredit-internal-tls
+            optional: false
 ---
 apiVersion: v1
 kind: Service

@@ -60,6 +60,7 @@ erDiagram
 | Skript | Stav |
 |---|---|
 | `V2__create_credit_exposures.sql` | Aplikováno — vytváří `credit_exposures` + `idx_credit_exposures_debtor_id`. Rollback: `DROP TABLE credit_exposures;` |
+| `V4__create_loan_exposure_capture.sql` | Vytváří `loan_exposure_capture` a `loan_exposure` (#9890), jen vkládání. Návrat: obě tabulky smazat po exportu snímků, z nichž vznikl podaný výkaz. |
 
 ## Pravidla způsobilosti (odvození, které produkuje data)
 
@@ -77,6 +78,7 @@ Práh €25 000 (`AnaCreditEligibilityPolicy.REPORTING_THRESHOLD_EUR`) se vyhodn
 | Data | Úložiště |
 |---|---|
 | úvěrové expozice | trvanlivé — tabulka `credit_exposures`, 10 let (`governance.yaml: retentionPolicy`), AML / regulatorní záznam |
+| snímky knihy úvěrů | trvale — `loan_exposure_capture`, `loan_exposure`, 10 let; u domácností jen identifikátory |
 | vykreslené výkazy | neukládají se (přepočítány při každém požadavku, odvozené) |
 
 ## PII / klasifikace dat
