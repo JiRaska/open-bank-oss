@@ -5,6 +5,7 @@
 package com.openbank.interest.application.port.out
 
 import com.openbank.interest.domain.model.AccrualRequest
+import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.domain.model.InterestAccrual
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.RoundingPolicy
@@ -78,6 +79,8 @@ class ProductIrDecisionRefusedException(
  * The ADR-0341 pin of one (account, product, currency): the revision, its catalog content hash and its config.
  * [productId] is the interest product the pinned revision's rate config was cached for (null when the snapshot
  * names no config), [currency] the snapshot's currency; both feed the identity guard and the preload probe.
+ * [annualRate] and [dayCount] are that config's terms, what the legacy path pays: the signed IR must state the same
+ * ones, or it is refused (#21147). Null means they could not be read, which is refused too.
  */
 data class PinnedRevisionRef(
     val revisionId: UUID,
@@ -85,6 +88,8 @@ data class PinnedRevisionRef(
     val configId: UUID?,
     val productId: String? = null,
     val currency: String? = null,
+    val annualRate: BigDecimal? = null,
+    val dayCount: DayCount? = null,
 )
 
 /** Reads ADR-0341 pins with the snapshot each names. Reactive: the decision runs inside the accrual transaction. */

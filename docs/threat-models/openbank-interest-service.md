@@ -558,7 +558,9 @@ comparator now accepts only the shape the legacy path has: an unconditional accr
 alone on its trigger apart from notifications and schedules, at the legacy roundings. Anything else is
 unmapped in the shadow, refused under `ir`, and makes the revision not eligible in the preflight. As a
 second guard, a capitalisation that the IR answers with zero although the accrued total rounds to money
-is refused before the claim. **Detection.** Two new gauges carry only a time and a count: when a preload
+is refused before the claim. The signed rate and day count must also equal those of the pinned rate
+config, checked in the preflight and again at each decision: the catalog does not hold the two together
+on every publish path, and under `ir` the shadow would compare the IR with itself. **Detection.** Two new gauges carry only a time and a count: when a preload
 last settled every pinned revision, and how many are not eligible. `InterestProductIrRefused` now also
 fires on the second one, because a refusal counter that first appears at 1 shows no increase. No new
 input, role, network call or stored data.

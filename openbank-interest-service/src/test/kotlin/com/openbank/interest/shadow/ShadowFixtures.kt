@@ -68,6 +68,22 @@ object ShadowFixtures {
         )
         .also { require("MATURE" in it && "termDeposit" in it && "\"irVersion\":2" in it) { "reference moved" } }
 
+    /** The reference IR with [rule] added last on its schedule. */
+    fun withLastRule(rule: String): String =
+        SAVINGS_CZK.replace("\"trigger\":\"CAPITALISATION\"}]", "\"trigger\":\"CAPITALISATION\"},$rule]")
+            .also { require(it != SAVINGS_CZK) { "reference schedule literal moved" } }
+
+    /** The reference IR paying [rate] as a TIERED rate with one band. */
+    fun withSingleTier(rate: String): String = SAVINGS_CZK
+        .replace("\"rate\":\"0.0300000000\",", "")
+        .replace(
+            "\"rateType\":\"FIXED\"",
+            "\"rateType\":\"TIERED\",\"tiers\":[{\"from\":\"0.0000\",\"rate\":\"$rate\"}]",
+        )
+        .also {
+            require("TIERED" in it && "\"rate\":\"0.0300000000\",\"rateType" !in it) { "reference rate literal moved" }
+        }
+
     /** The reference IR whose capitalise rule applies only from [threshold] CZK of balance. */
     fun withConditionalCapitalise(threshold: String): String = SAVINGS_CZK.replace(
         "\"trigger\":\"CAPITALISATION\"}",

@@ -6,6 +6,7 @@ package com.openbank.interest.application.usecase
 
 import com.openbank.interest.application.port.out.ProductIrDecisionRefusedException
 import com.openbank.interest.domain.model.AccrualRequest
+import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.domain.shadow.ShadowLegacyAccrual
 import com.openbank.interest.domain.shadow.ShadowLegacyCapitalization
 import com.openbank.libs.domain.money.CurrencyCode
@@ -82,6 +83,22 @@ class InterestIrDecider(private val comparator: InterestShadowComparator) {
         return gross
     }
 
+    /**
+     * Refuses a [revision] whose signed rate or day count is not what the pinned rate config pays (#21147). The
+     * catalog does not hold the two together on every publish path, and once the IR decides, the shadow compares
+     * its amounts with themselves, so nothing later would notice.
+     */
+    fun requireSameTerms(revision: ProductRevisionIr, annualRate: BigDecimal?, dayCount: DayCount?) {
+        val terms = revision.interest
+        val signedRate = terms?.rate ?: terms?.tiers?.singleOrNull()?.rate
+        val differing = when {
+            annualRate == null || signedRate?.compareTo(annualRate) != 0 -> "rate"
+            dayCount == null || terms?.dayCount?.kernel != dayCount.convention -> "day-count"
+            else -> return
+        }
+        throw ProductIrDecisionRefusedException("$TERMS_MISMATCH:$differing", deterministic = true)
+    }
+
     /** Whether the legacy path would post [total]: it rounds to at least one minor unit, of either sign. */
     private fun roundsToMoney(currency: String, total: BigDecimal): Boolean =
         RoundingPolicy.LEDGER_POSTING.round(total, CurrencyCode.of(currency.uppercase())).signum() != 0
@@ -105,6 +122,7 @@ class InterestIrDecider(private val comparator: InterestShadowComparator) {
 
     companion object {
         const val RULE_UNMAPPED = "PRODUCT_IR_RULE_UNMAPPED"
+        const val TERMS_MISMATCH = "PRODUCT_IR_TERMS_MISMATCH"
         const val ZERO_CAPITALISATION = "zero-capitalisation"
         const val EVALUATION_FAILED = "PRODUCT_IR_IR_EVALUATION_FAILED"
 

@@ -36,7 +36,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
  *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
  *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a rule shape or
- *   rounding the legacy path has no counterpart for, a currency mismatch, an evaluation error) is recorded as not
+ *   rounding the legacy path has no counterpart for, a rate or day count that is not the pinned config's, a
+ *   currency mismatch, an evaluation error) is recorded as not
  *   eligible for `ir` and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`
  *   with the specific construct in the reason. Each revision is isolated: one that throws is counted
  *   (`PRELOAD_ERROR`) and the others still load.
@@ -95,8 +96,10 @@ class InterestIrDecisionService(
             }
         }
         // A revision no account is pinned to any more is nobody's problem: its verdict must not hold the gauge up.
-        if (refs.size < limit) ineligible.keys.retainAll(refs.map { it.revisionId }.toSet())
-        if (refs.all { settled(it) }) lastPreload.set(Instant.now().epochSecond)
+        // A full page may be cut off, so it proves neither that nor that every pinned revision is settled.
+        val complete = refs.size < limit
+        if (complete) ineligible.keys.retainAll(refs.map { it.revisionId }.toSet())
+        if (complete && refs.all { settled(it) }) lastPreload.set(Instant.now().epochSecond)
         return verified.size
     }
 
@@ -138,6 +141,8 @@ class InterestIrDecisionService(
         val id = ref.revisionId.toString()
         decider.accrual(revision, id, AccrualRequest(PROBE_ACCOUNT, productId, PROBE_BALANCE, currency, on))
         decider.capitalisation(revision, id, PROBE_ACCOUNT, productId, currency, on, probeAccrued(revision))
+        // Without a config the pin governs nothing (see accrualAmount), so there are no terms to hold it to.
+        if (ref.configId != null) decider.requireSameTerms(revision, ref.annualRate, ref.dayCount)
         null
     } catch (e: ProductIrDecisionRefusedException) {
         e.reason
@@ -193,8 +198,11 @@ class InterestIrDecisionService(
             else -> null
         }
         // `refusal == null` implies a held entry.
-        return entry?.takeIf { refusal == null }?.revision
+        val revision = entry?.takeIf { refusal == null }?.revision
             ?: throw (refusal ?: ProductIrDecisionRefusedException(NOT_PRELOADED))
+        // Again at the decision: the config is a row of its own, and the preflight is not repeated once settled.
+        decider.requireSameTerms(revision, ref.annualRate, ref.dayCount)
+        return revision
     }
 
     /** The pin's config was cached for [productId], and the revision's product code is bound to no other product. */

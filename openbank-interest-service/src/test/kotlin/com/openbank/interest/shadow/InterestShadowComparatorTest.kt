@@ -128,6 +128,22 @@ class InterestShadowComparatorTest {
     }
 
     @Test
+    fun `a notification on the same trigger is compared, a second interest rule after the first is not`() {
+        fun last(action: String, trigger: String) = ShadowFixtures.parse(
+            ShadowFixtures.withLastRule("{\"action\":$action,\"ruleId\":\"scheduled.last\",\"trigger\":\"$trigger\"}"),
+        )
+        val notify = "{\"templateId\":\"interest-posted\",\"type\":\"NOTIFY\",\"variables\":{}}"
+        val cap = ShadowFixtures.capitalization("41.095900", "41.10")
+        val accrual = ShadowFixtures.accrual("250000.00", "20.547950")
+        for ((trigger, legacy) in listOf("ACCRUAL" to accrual, "CAPITALISATION" to cap)) {
+            assertThat(comparator.compare(last(notify, trigger), legacy).single())
+                .isInstanceOfSatisfying(InterestShadowResult.Compared::class.java) { assertThat(it.diverged).isFalse() }
+            assertThat(comparator.compare(last("{\"type\":\"ACCRUE_INTEREST\"}", trigger), legacy))
+                .containsExactly(InterestShadowResult.Unmapped("shared-trigger"))
+        }
+    }
+
+    @Test
     fun `an operator override rate is not the revision's decision and is never compared`() {
         assertThat(
             comparator.compare(

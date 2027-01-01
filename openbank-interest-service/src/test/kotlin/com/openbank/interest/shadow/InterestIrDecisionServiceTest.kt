@@ -15,6 +15,7 @@ import com.openbank.interest.application.usecase.InterestIrDecisionService
 import com.openbank.interest.application.usecase.InterestShadowComparator
 import com.openbank.interest.application.usecase.VerifiedRevisionResolver
 import com.openbank.interest.domain.model.AccrualRequest
+import com.openbank.interest.domain.model.DayCount
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
@@ -98,7 +99,12 @@ class InterestIrDecisionServiceTest {
         config: UUID? = configId,
         product: String? = "savings",
         currency: String? = "CZK",
-    ) = Pins(PinnedRevisionRef(revisionId, hash, config, product, currency))
+        rate: String? = "0.030000000000000000",
+        dayCount: DayCount? = DayCount.ACT_365,
+    ) = Pins(PinnedRevisionRef(revisionId, hash, config, product, currency, rate?.let(::BigDecimal), dayCount))
+
+    /** Another revision pinned under the reference product's own terms. */
+    private fun sameTerms(id: UUID, config: UUID) = pinned(config = config).ref!!.copy(revisionId = id)
 
     private fun preloadRefusals(reason: String) =
         meters.find(InterestIrDecisionService.PRELOAD_REFUSED).tag("reason", reason).counter()?.count() ?: 0.0
@@ -142,11 +148,11 @@ class InterestIrDecisionServiceTest {
     @Test
     fun `one revision failing to preload is counted and does not stop the others`(): Unit = runBlocking {
         val broken =
-            PinnedRevisionRef(UUID.randomUUID(), ShadowFixtures.CONTENT_HASH, UUID.randomUUID(), "savings", "CZK")
+            sameTerms(UUID.randomUUID(), UUID.randomUUID())
         val svc =
             service(
                 Pins(
-                    PinnedRevisionRef(revisionId, ShadowFixtures.CONTENT_HASH, configId, "savings", "CZK"),
+                    sameTerms(revisionId, configId),
                     listOf(broken),
                 ),
             ) {
@@ -216,7 +222,7 @@ class InterestIrDecisionServiceTest {
     fun `a zero-rate revision without a capitalise rule is eligible, and still refuses a non-zero total`(): Unit =
         runBlocking {
             val ir = ShadowFixtures.withoutCapitaliseRule(ShadowFixtures.withRate("0.0000000000"))
-            val svc = service(pinned()) { signed(it, ir) }
+            val svc = service(pinned(rate = "0.000000000000000000")) { signed(it, ir) }
             assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
             assertThat(accrual(svc)).isEqualByComparingTo("0")
             assertThat(gross(svc, setOf(configId), BigDecimal("0.000000"))).isEqualByComparingTo("0")
@@ -232,7 +238,7 @@ class InterestIrDecisionServiceTest {
         // The second rate is so small that the probe accrual itself rounds to zero.
         for (rate in listOf("0.0300000000", "0.0000000001")) {
             val ir = ShadowFixtures.withoutCapitaliseRule(ShadowFixtures.withRate(rate))
-            val svc = service(pinned()) { signed(it, ir) }
+            val svc = service(pinned(rate = rate)) { signed(it, ir) }
             assertThat(svc.preload(request.accrualDate)).isZero()
             assertThat(svc.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:capitalise-rule")
         }
@@ -291,6 +297,63 @@ class InterestIrDecisionServiceTest {
         }
 
     @Test
+    fun `a signed rate or day count that is not the pinned config's is not eligible, whichever is lower`(): Unit =
+        runBlocking {
+            suspend fun verdict(ir: String, pins: Pins): String? {
+                val svc = service(pins) { signed(it, ir) }
+                svc.preload(request.accrualDate)
+                return svc.ineligibleReason(revisionId)
+            }
+            for (rate in listOf("0.0030000000", "0.0000000000", "-0.0300000000", "0.0300000001")) {
+                assertThat(verdict(ShadowFixtures.withRate(rate), pinned())).isEqualTo("PRODUCT_IR_TERMS_MISMATCH:rate")
+            }
+            assertThat(verdict(ShadowFixtures.withDayCount("ACT_360"), pinned()))
+                .isEqualTo("PRODUCT_IR_TERMS_MISMATCH:day-count")
+            assertThat(verdict(ShadowFixtures.withDayCount("ACT_360"), pinned(dayCount = DayCount.ACT_360))).isNull()
+            // A config that could not be read is refused, never assumed to agree.
+            assertThat(verdict(ShadowFixtures.SAVINGS_CZK, pinned(rate = null)))
+                .isEqualTo("PRODUCT_IR_TERMS_MISMATCH:rate")
+            assertThat(verdict(ShadowFixtures.SAVINGS_CZK, pinned(dayCount = null)))
+                .isEqualTo("PRODUCT_IR_TERMS_MISMATCH:day-count")
+            val tiered = ShadowFixtures.withSingleTier("0.0300000000")
+            assertThat(verdict(tiered, pinned())).isNull()
+            assertThat(verdict(tiered, pinned(rate = "0.04"))).isEqualTo("PRODUCT_IR_TERMS_MISMATCH:rate")
+        }
+
+    @Test
+    fun `a config whose rate changed after the preload refuses the decision`(): Unit = runBlocking {
+        val pins = pinned()
+        val svc = service(pins)
+        assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
+        pins.ref = pins.ref!!.copy(annualRate = BigDecimal("0.04"))
+        val refused = { call: () -> Unit ->
+            assertThatThrownBy { call() }
+                .isInstanceOfSatisfying(ProductIrDecisionRefusedException::class.java) {
+                    assertThat(it.reason).isEqualTo("PRODUCT_IR_TERMS_MISMATCH:rate")
+                    assertThat(it.deterministic).isTrue()
+                }
+        }
+        refused { accrual(svc) }
+        refused { gross(svc, setOf(configId)) }
+    }
+
+    @Test
+    fun `a page of pins that may be cut off neither completes the preload nor drops a verdict`(): Unit = runBlocking {
+        val pins = pinned()
+        val svc = service(pins) {
+            if (it == revisionId.toString()) signed(it, ShadowFixtures.withConditionalAccrue()) else signed(it)
+        }
+        svc.preload(request.accrualDate, limit = 1)
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
+        pins.ref = sameTerms(UUID.randomUUID(), configId)
+        svc.preload(request.accrualDate, limit = 1)
+        assertThat(svc.ineligibleReason(revisionId)).isNotNull()
+        svc.preload(request.accrualDate, limit = 2)
+        assertThat(svc.ineligibleReason(revisionId)).isNull()
+        assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isPositive()
+    }
+
+    @Test
     fun `re-pinning to a sound revision clears the not eligible gauge`(): Unit = runBlocking {
         val sound = UUID.randomUUID()
         val pins = pinned()
@@ -299,7 +362,7 @@ class InterestIrDecisionServiceTest {
         }
         svc.preload(request.accrualDate)
         assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
-        pins.ref = PinnedRevisionRef(sound, ShadowFixtures.CONTENT_HASH, configId, "savings", "CZK")
+        pins.ref = sameTerms(sound, configId)
         assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
         assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isZero()
     }
