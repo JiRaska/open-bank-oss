@@ -1393,6 +1393,40 @@ synthetic and the attributed posting route.
 
 **Rollback.** Revert the code and the setting together. Posted journals stay.
 
+## Factoring reserve and control-account reconciliation (#20341)
+
+A balanced factoring journal can still break deposit tie-out if an advance names the
+customer but a second credit on the same deposit control omits the customer dimension.
+The ledger validates every line against the loaded GL classification for factoring commands,
+reserved keys and the authenticated factoring origin. A missing customer dimension on
+a control leg fails before entry numbering and creation of a new posting intent. The
+existing check for a dimension on a non-control GL remains in force. A retained reserve
+belongs on a separate approved liability until release, outside booked customer deltas.
+
+The check applies to new factoring entries. Existing immutable journals retain their
+replay rules. Other posting producers need separate compatibility review before a global
+mandatory dimension can be introduced. Historical breaks need independent reconciliation
+and approval of any compensating entries. Never edit posted journals or reopen locked days
+to make the tie-out pass.
+
+A distinct but misconfigured UUID could redirect reserve to another account. Ledger
+checks each new factoring leg against the CZK bank chart before reserving its intent.
+Only funding can credit liability 2210. Only recourse, credit notes and release can
+debit it. Fee income 4003 is restricted to funding credits. This check binds the
+account classification and direction, while the originating service owns pricing.
+
+The operation and source reference are parsed once before allocating a number on
+both posting routes. An unknown operation, extra field or empty reference cannot
+select a payable direction. An exact historical replay retains its stored facts.
+The retained leg never emits a customer balance event. The isolated posting
+intent test checks funding and credit-note retries against both the GL and the
+customer outbox, including a disabled chart row and a wrong-direction entry.
+
+A factoring deposit-control leg without a customer dimension is the journal shape of the previous
+factoring worker, which treats a 4xx as final. The ledger answers 503 instead, before numbering or
+reserving an intent, so the same key posts once the caller is upgraded. It accepts nothing it
+refused before. The cost is that a permanently outdated caller retries until it is upgraded.
+
 ### Independent review of a paused request (#20857)
 
 The service admits ‘ledger.reverse’ on

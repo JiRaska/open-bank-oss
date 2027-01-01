@@ -28,7 +28,8 @@ info:
   # and withdraw it. The owner of a registration is the calling service, taken from its token and
   # from no request value. No existing operation, schema or response changes. Registration
   # answers 503 while `openbank.sanctions.monitoring.enabled` is false, which is the default.
-  version: 3.5.0
+  # 3.5.0 -> 3.6.0: ADDITIVE. The check result gains `truncated`, true or false on new screens.
+  version: 3.6.0
   # 1.4.0 -> 2.0.0 (#9048, ADR-0048): POST /lists/refresh-all could not keep answering 200 — that
   # required the whole external-feed fan-out to finish inside the request, which was the defect.
   # oasdiff classifies 200 -> 202 as breaking, and a breaking change here means a new URL major:
@@ -710,8 +711,12 @@ components:
           enum: [INDIVIDUAL, ORGANIZATION, VESSEL, AIRCRAFT]
         name:
           type: string
+          description: >-
+            At most 500 characters; a longer name is refused with 400. A name of more than 64 parts
+            is not filtered by name structure and the result is marked truncated.
         aliases:
           type: array
+          description: At most 50 names of 500 characters each; more is refused with 400.
           items:
             type: string
           default: []
@@ -777,8 +782,12 @@ components:
           enum: [INDIVIDUAL, ORGANIZATION, VESSEL, AIRCRAFT]
         name:
           type: string
+          description: >-
+            At most 500 characters; a longer name is refused with 400. A name of more than 64 parts
+            is not filtered by name structure and the result is marked truncated.
         aliases:
           type: array
+          description: At most 50 names of 500 characters each; more is refused with 400.
           items:
             type: string
           default: []
@@ -972,6 +981,14 @@ components:
             End of the 90-day WHITELISTED clearance on this check; null for other statuses and
             legacy checks. A new attempt receives WHITELISTED only while this clearance is valid
             and covers the fresh result's subject and match identities.
+        truncated:
+          type: boolean
+          nullable: true
+          description: >-
+            Whether `matches` is incomplete because the candidate search (counted before name
+            filtering and de-duplication) or the reported list reached its bound. Where the candidate
+            search is bounded the result is not CLEAR and takes no earlier clearance. A truncated
+            check cannot be reviewed to CLEAR or WHITELISTED. Null on a check that does not record it.
 
     SanctionsMatch:
       type: object
@@ -1070,6 +1087,14 @@ components:
             End of the 90-day WHITELISTED clearance on this check; null for other statuses and
             legacy checks. A new attempt receives WHITELISTED only while this clearance is valid
             and covers the fresh result's subject and match identities.
+        truncated:
+          type: boolean
+          nullable: true
+          description: >-
+            Whether `matches` is incomplete because the candidate search (counted before name
+            filtering and de-duplication) or the reported list reached its bound. Where the candidate
+            search is bounded the result is not CLEAR and takes no earlier clearance. A truncated
+            check cannot be reviewed to CLEAR or WHITELISTED. Null on a check that does not record it.
         profile:
           type: string
           enum: [PAYMENT, CUSTOMER]

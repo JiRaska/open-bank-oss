@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicReference
  *  - [DELTA_PENDING] — changed list entries not yet matched against the registry.
  *  - [SWEEP_LAG] — how many seconds the least recently swept subject is OVERDUE, 0 while the
  *    sweep keeps up with its interval. A never-swept subject counts from its registration.
+ *  - [SWEEP_INCOMPLETE] — subjects whose last sweep could not read every candidate. They do not
+ *    count as swept, so their part of [SWEEP_LAG] keeps growing.
  *  - [FINDINGS] — findings actually written, by match kind and detection path. A match that was
  *    already found or is covered by a clearance is not counted, because nothing was raised.
  *  - [RUNS] — scheduled runs by path and outcome. `disabled` is its own outcome: a tick that
@@ -52,6 +54,7 @@ class SanctionsMonitoringMetrics(
         gauge(ENABLED) { if (settings.enabled) 1.0 else 0.0 }
         gauge(SUBJECTS) { observed.get()?.stats?.subjects?.toDouble() ?: Double.NaN }
         gauge(DELTA_PENDING) { observed.get()?.pendingEntries?.toDouble() ?: Double.NaN }
+        gauge(SWEEP_INCOMPLETE) { observed.get()?.stats?.incompleteSweeps?.toDouble() ?: Double.NaN }
         gauge(SWEEP_LAG) {
             observed.get()?.let { observation ->
                 (observation.stats.oldestSweepAgeSeconds - settings.sweepInterval.seconds).coerceAtLeast(0).toDouble()
@@ -85,6 +88,7 @@ class SanctionsMonitoringMetrics(
         const val ENABLED: String = "openbank.sanctions.monitoring.enabled"
         const val SUBJECTS: String = "openbank.sanctions.monitoring.subjects"
         const val DELTA_PENDING: String = "openbank.sanctions.monitoring.delta.pending"
+        const val SWEEP_INCOMPLETE: String = "openbank.sanctions.monitoring.sweep.incomplete"
         const val SWEEP_LAG: String = "openbank.sanctions.monitoring.sweep.lag_seconds"
         const val FINDINGS: String = "openbank.sanctions.monitoring.findings"
         const val RUNS: String = "openbank.sanctions.monitoring.runs"

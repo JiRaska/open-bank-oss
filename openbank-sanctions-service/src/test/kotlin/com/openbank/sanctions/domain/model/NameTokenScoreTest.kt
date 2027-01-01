@@ -159,4 +159,48 @@ class NameTokenScoreTest {
             }
         }
     }
+
+    @Test
+    fun `a prepared query scores a sample of names exactly as a pairwise comparison does`() {
+        val sample = listOf(
+            "Jiří Raška", "Raska Jiri", "Jiří Rathouský", "Vladimir Vladimirovich Putin", "VV Putin",
+            "Osama Binladen", "Usama bin Laden", "Abd el Aziz Bouteflika", "Choe Ryong Hae", "Ng Wai",
+            "John John Smith", "Juan de la Cruz", "Abu Abd", " - ",
+        )
+        for (name in sample) {
+            val query = NameTokenScore.Query(listOf(name))
+            for (entry in sample) {
+                val pairwise = NameTokenScore.variants(name).flatMap { q ->
+                    NameTokenScore.variants(entry).map { e -> NameTokenScore.score(q, e) }
+                }.maxOrNull() ?: 0.0
+                assertThat(query.best(listOf(entry))).describedAs("%s vs %s", name, entry).isEqualTo(pairwise)
+            }
+        }
+    }
+
+    @Test
+    fun `a name over the part limit keeps the trigram score of every candidate`() {
+        val atLimit = NameTokenScore.Query(listOf(List(NameTokenScore.MAX_QUERY_PARTS) { "Zorvath" }.joinToString(" ")))
+        val over = NameTokenScore.Query(
+            listOf(List(NameTokenScore.MAX_QUERY_PARTS + 1) { "Zorvath" }.joinToString(" ")),
+        )
+
+        assertThat(atLimit.overPartLimit).isFalse()
+        assertThat(atLimit.decide(0.7, listOf("Quellinbrook"), 0.65, 0.65, 0.85)).isNull()
+        assertThat(over.overPartLimit).isTrue()
+        assertThat(over.decide(0.7, listOf("Quellinbrook"), 0.65, 0.65, 0.85)).isEqualTo(0.7)
+    }
+
+    @Test
+    fun `work is counted, and once it is used up candidates keep their trigram score`() {
+        val perEntry = NameTokenScore.NAME_WORK + 1
+        val work = NameTokenScore.Work(2 * perEntry)
+        val query = NameTokenScore.Query(listOf("Zorvath"), work)
+        fun decide() = query.decide(0.7, listOf("Quellinbrook"), 0.65, 0.65, 0.85)
+
+        assertThat(listOf(decide(), decide())).containsOnlyNulls()
+        assertThat(work.exceeded).isFalse()
+        assertThat(decide()).isEqualTo(0.7)
+        assertThat(work.exceeded).isTrue()
+    }
 }

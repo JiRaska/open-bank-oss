@@ -10,7 +10,8 @@ info:
   # 2.9.0 -> 2.10.0: optional KYC terminal decision provenance.
   # 2.10.0 -> 2.11.0 (#15759): additive dispute-refund outcome channel, dispute.refund_paid_manually,
   # and the optional refund fields of dispute.remediation_requested.
-  version: 2.11.0
+  # 2.11.0 -> 2.12.0: additive `truncated` on sanctions check events.
+  version: 2.12.0
   description: |
     Kafka event streams across OpenBank services.
 
@@ -2742,6 +2743,11 @@ components:
         bankIdentifier:
           type: string
           description: Present only when the screen request carried a bank identifier (BIC).
+        truncated:
+          type: [boolean, 'null']
+          description: >-
+            True when the candidate search or the reported match list was bounded, so the matches
+            are not the whole answer. Null on a check that does not record it.
         pepStatus:
           type: string
           enum: [CLEAR, HIT, POTENTIAL_HIT]
