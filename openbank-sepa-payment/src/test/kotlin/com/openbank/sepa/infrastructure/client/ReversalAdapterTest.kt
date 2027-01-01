@@ -69,13 +69,28 @@ class ReversalAdapterTest {
     }
 
     @Test
-    fun `a PENDING 200 or a 202 is not a proven reversal`() {
+    fun `a pending 200 does not prove a reversal`() {
         answer(200, txStatus = "PENDING")
-        assertThat(reverseFails()).hasCauseInstanceOf(TransactionCompletionUncertainException::class.java)
-        answer(202)
-        assertThat(reverseFails()).isInstanceOf(ReversalUnavailableException::class.java)
+        assertThat(reverseFails()).isExactlyInstanceOf(ReversalUnavailableException::class.java)
+            .hasCauseExactlyInstanceOf(TransactionCompletionUncertainException::class.java)
+        verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
+    }
+
+    @Test
+    fun `a pending 202 stops the retry and retains the uncertain completion`() {
+        answer(202, txStatus = "PENDING")
+        assertThat(reverseFails()).isExactlyInstanceOf(ReversalUnavailableException::class.java)
             .hasMessageContaining("Unexpected HTTP 202")
-            .hasCauseInstanceOf(TransactionCompletionUncertainException::class.java)
-        verify(exactly = 2) { client.reverseTransaction(original, any(), xApprovalId = null) }
+            .hasCauseExactlyInstanceOf(TransactionCompletionUncertainException::class.java)
+        verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
+    }
+
+    @Test
+    fun `a 202 does not prove a reversal even if the body says COMPLETED`() {
+        answer(202, txStatus = "COMPLETED")
+        assertThat(reverseFails()).isExactlyInstanceOf(ReversalUnavailableException::class.java)
+            .hasMessageContaining("Unexpected HTTP 202")
+            .hasNoCause()
+        verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
     }
 }
