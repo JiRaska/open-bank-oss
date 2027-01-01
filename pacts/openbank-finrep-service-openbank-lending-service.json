@@ -290,6 +290,204 @@
       }
     },
     {
+      "description": "GET the allowance released by a repayment and by a write-off",
+      "providerStates": [
+        {
+          "name": "one CZK loan was repaid and another written off in the first half of 2017"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/reporting/allowance-movements",
+        "query": {
+          "from": [
+            "2017-01-01"
+          ],
+          "to": [
+            "2017-06-30"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "cycleStatus": "COMPLETE",
+          "endedLoansWithoutRelease": 0,
+          "from": "2017-01-01",
+          "lines": [
+            {
+              "closing": 0.00,
+              "creditRiskChange": 0.00,
+              "currency": "CZK",
+              "derecognition": -31.25,
+              "firstAssessment": 0.00,
+              "opening": 31.25,
+              "origination": 0.00,
+              "stage": "STAGE_1",
+              "writeOff": 0.00
+            },
+            {
+              "closing": 0.00,
+              "creditRiskChange": 0.00,
+              "currency": "CZK",
+              "derecognition": 0.00,
+              "firstAssessment": 0.00,
+              "opening": 847.75,
+              "origination": 0.00,
+              "stage": "STAGE_3",
+              "writeOff": -847.75
+            }
+          ],
+          "loansModified": 0,
+          "loansOnDemonstrationModel": 0,
+          "loansWithModelChange": 0,
+          "to": "2017-06-30",
+          "transfers": [
+
+          ],
+          "unassessedLoans": 0
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.endedLoansWithoutRelease": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.lines[0].closing": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].creditRiskChange": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].firstAssessment": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].origination": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[0].writeOff": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[1].closing": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[1].creditRiskChange": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[1].derecognition": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[1].firstAssessment": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.lines[1].origination": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            },
+            "$.loansModified": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.loansOnDemonstrationModel": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.loansWithModelChange": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.unassessedLoans": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the recorded credit quality of the loan book on a FINREP report date",
       "providerStates": [
         {

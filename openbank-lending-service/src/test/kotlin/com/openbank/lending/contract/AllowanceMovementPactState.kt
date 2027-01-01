@@ -67,10 +67,9 @@ object AllowanceMovementPactState {
         stage: String,
         loss: String,
         loan: String = LOAN,
-    ) =
-        "INSERT INTO loan_provisioning (loan_id, period, as_of, outstanding_balance, currency, days_past_due, " +
-            "bucket, stage, expected_credit_loss, model_version) VALUES ('$loan', '$day', '$day', $balance, 'CZK', " +
-            "$daysPastDue, 'CURRENT', '$stage', $loss, 'pact-v1') ON CONFLICT (loan_id, period) DO NOTHING"
+    ) = "INSERT INTO loan_provisioning (loan_id, period, as_of, outstanding_balance, currency, days_past_due, " +
+        "bucket, stage, expected_credit_loss, model_version) VALUES ('$loan', '$day', '$day', $balance, 'CZK', " +
+        "$daysPastDue, 'CURRENT', '$stage', $loss, 'pact-v1') ON CONFLICT (loan_id, period) DO NOTHING"
 
     private val statements = listOf(
         "INSERT INTO loan_application (id, party_id, requested_amount, currency, nominal_annual_rate, " +

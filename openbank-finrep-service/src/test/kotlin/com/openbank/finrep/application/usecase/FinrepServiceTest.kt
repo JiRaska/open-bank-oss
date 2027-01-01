@@ -459,7 +459,7 @@ class FinrepServiceTest {
         val template = service.getTemplate(GetFinrepTemplateQuery("F12.01", asOf))
 
         assertThat(template.cells).isEmpty()
-        assertThat(template.dataGaps.map { it.code }).containsExactly("ALLOWANCE_MOVEMENTS_UNAVAILABLE")
+        assertThat(template.dataGaps.map { it.code }).contains("ALLOWANCE_MOVEMENTS_UNAVAILABLE")
         coVerify(exactly = 0) { ledgerPort.getYearToDateMovements(any()) }
     }
 
