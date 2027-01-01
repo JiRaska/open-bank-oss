@@ -98,6 +98,8 @@ data class PaymentInitiation(
     val creditorAddress: ObAddress?,
     val remittanceInformationUnstructured: String?,
     val requestedExecutionDate: LocalDate?,
+    /** Taken in only to be refused: the creditor's bank follows from the IBAN. */
+    val creditorAgent: String? = null,
 )
 
 data class DomesticCzPayment(
@@ -111,6 +113,8 @@ data class DomesticCzPayment(
     val constantSymbol: String?,
     val remittanceInformationUnstructured: String?,
     val requestedExecutionDate: LocalDate?,
+    /** Taken in only to be refused: the creditor's bank follows from the IBAN. */
+    val creditorAgent: String? = null,
 )
 
 data class SipoPayment(

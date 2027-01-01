@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-1240d299@sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-ad0926f3@sha256:08b9e2c9cd9ea213fe53b5d16f73dc172167cc432fc7b598aa08013b04f514e2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -60,6 +60,13 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             # Major units by account currency: per payment, then per Prague calendar day.
             # Personal and business accounts share the policy. Each rail has a separate, disabled switch.
             - name: OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS

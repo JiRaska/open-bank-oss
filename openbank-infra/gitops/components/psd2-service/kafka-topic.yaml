@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Steps of third-party payments, published by psd2-service's outbox and consumed by audit-service
+# (#15016). Declared because the broker does not auto-create topics. Single partition and RF 1 for the
+# single-broker sandbox.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.psd2.payment.events
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete

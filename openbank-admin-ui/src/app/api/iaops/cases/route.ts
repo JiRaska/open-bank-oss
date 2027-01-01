@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { ROLES } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,9 +29,13 @@ function caseCoordinatorBase(): string {
 }
 
 export async function GET(req: NextRequest) {
-  const accessToken = (await auth())?.user?.accessToken
+  const session = await auth()
+  const accessToken = session?.user?.accessToken
   if (!accessToken) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  }
+  if ((session.user.roles ?? []).includes(ROLES.DEMO)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
 
   const url = new URL(req.url)

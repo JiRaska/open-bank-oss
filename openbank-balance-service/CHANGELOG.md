@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.6](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.5...balance-service-v1.27.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **balance:** describe the balance responses the service sends ([#20939](https://github.com/JiRaska/open-bank-oss/issues/20939)) ([0deb7c2](https://github.com/JiRaska/open-bank-oss/commit/0deb7c28de04693b35027f153647b1219ce89188))
+
+
+### Security
+
+* **balance:** compare the token subject in legal debit releases ([#20911](https://github.com/JiRaska/open-bank-oss/issues/20911)) ([2e5f277](https://github.com/JiRaska/open-bank-oss/commit/2e5f2773aa3c1c6e1b1a6bd3147b1c11f01d43da))
+
 ## [1.27.5](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.4...balance-service-v1.27.5) (2026-12-28)
 
 

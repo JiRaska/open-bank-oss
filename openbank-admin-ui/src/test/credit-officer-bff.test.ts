@@ -16,9 +16,18 @@ function request(body: unknown) {
 describe('credit officer BFF', () => {
   beforeEach(() => {
     vi.resetModules()
-    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'officer-token' } } as never)
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'officer-token', roles: ['ROLE_CREDIT_RISK'] } } as never)
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('refuses a demo session before any upstream call', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    const { GET } = await import('@/app/api/agent/credit-officer/route')
+    expect((await GET(new NextRequest('http://localhost/api/agent/credit-officer'))).status).toBe(403)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
 
   it('rejects a browser without a session before any upstream call', async () => {
     vi.mocked(auth).mockResolvedValue(null as never)

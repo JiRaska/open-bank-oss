@@ -8,6 +8,7 @@ import com.openbank.finrep.application.port.out.ExposureQuality
 import com.openbank.finrep.application.port.out.ExposureQualityLine
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
 import com.openbank.finrep.application.port.out.ExposureQualityPort
+import com.openbank.finrep.infrastructure.client.UpstreamSource.LENDING
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
@@ -77,36 +78,35 @@ class LendingExposureQualityAdapter(
 
     override suspend fun exposureQualityAt(asOf: LocalDate): ExposureQualityLookup {
         if (!enabled) return ExposureQualityLookup.unavailable(DISABLED_REASON)
-        val response = client.exposureQuality(asOf.toString()).awaitSuspending()
-        check(response.asOf == asOf.toString()) { "lending answered for ${response.asOf}, not the report date" }
+        val response = LENDING.read { client.exposureQuality(asOf.toString()).awaitSuspending() }
+        if (response.asOf != asOf.toString()) {
+            throw LENDING.unusable("the answer is for ${response.asOf}, not the report date")
+        }
         return ExposureQualityLookup.found(
             ExposureQuality(
                 asOf = asOf,
                 cycleStatus = response.cycleStatus,
-                unassessedLoans = requireNotNull(response.unassessedLoans) { "lending omitted unassessedLoans" },
-                loansWithForeignCurrencySecurity = requireNotNull(response.loansWithForeignCurrencySecurity) {
-                    "lending omitted loansWithForeignCurrencySecurity"
-                },
-                reschedulesWithoutMeasure = requireNotNull(response.reschedulesWithoutMeasure) {
-                    "lending omitted reschedulesWithoutMeasure"
-                },
+                unassessedLoans = LENDING.required(response.unassessedLoans, "unassessedLoans"),
+                loansWithForeignCurrencySecurity =
+                LENDING.required(response.loansWithForeignCurrencySecurity, "loansWithForeignCurrencySecurity"),
+                reschedulesWithoutMeasure =
+                LENDING.required(response.reschedulesWithoutMeasure, "reschedulesWithoutMeasure"),
                 lines = response.lines.map(::toLine),
             ),
         )
     }
 
     private fun toLine(line: ExposureQualityLineResponse): ExposureQualityLine {
-        check(line.stage in KNOWN_STAGES) { "lending answered an unknown IFRS 9 stage: ${line.stage}" }
+        if (line.stage !in KNOWN_STAGES) throw LENDING.unusable("unknown IFRS 9 stage ${line.stage}")
         return ExposureQualityLine(
             currency = line.currency,
             stage = line.stage,
-            daysPastDue = requireNotNull(line.daysPastDue) { "lending omitted daysPastDue" },
-            forborne = requireNotNull(line.forborne) { "lending omitted forborne" },
+            daysPastDue = LENDING.required(line.daysPastDue, "daysPastDue"),
+            forborne = LENDING.required(line.forborne, "forborne"),
             nonPerformingBeforeForbearance = line.nonPerformingBeforeForbearance,
-            nonPerformingSinceForbearance = requireNotNull(line.nonPerformingSinceForbearance) {
-                "lending omitted nonPerformingSinceForbearance"
-            },
-            demonstrationModel = requireNotNull(line.demonstrationModel) { "lending omitted demonstrationModel" },
+            nonPerformingSinceForbearance =
+            LENDING.required(line.nonPerformingSinceForbearance, "nonPerformingSinceForbearance"),
+            demonstrationModel = LENDING.required(line.demonstrationModel, "demonstrationModel"),
             outstandingPrincipal = line.outstandingPrincipal,
             expectedCreditLoss = line.expectedCreditLoss,
             collateralReceived = line.collateralReceived,

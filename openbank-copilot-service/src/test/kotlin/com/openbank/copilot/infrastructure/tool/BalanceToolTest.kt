@@ -5,6 +5,7 @@ package com.openbank.copilot.infrastructure.tool
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.copilot.infrastructure.client.BalanceDto
+import com.openbank.copilot.infrastructure.client.BalancesEnvelope
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
 import io.mockk.every
 import io.mockk.mockk
@@ -16,14 +17,10 @@ import java.math.BigDecimal
 import java.util.UUID
 
 /**
- * `BalanceTool` and `AccountsWithBalancesTool` had NO test at all before this (issue #2322)
- * — the only two of copilot's nine READ tools missing coverage. That gap is exactly what let
- * [CustomerEdgeRestClient.getBalances] declare `Uni<BalancesEnvelope>` — an object wrapper —
- * against a wire response that is a bare JSON array (customer-edge passes balance-service's own
- * `GET /api/v1/balances/{accountId}` body through unchanged). Jackson threw
- * `MismatchedInputException` on every real call; verified against the real classes before fixing
- * (`mapper.readValue<BalancesEnvelope>("[{...}]")` throws `Cannot deserialize ... from Array
- * value`). Fixed by making the client return `Uni<List<BalanceDto>>` directly.
+ * What the tool says for each answer of the edge. These tests stub [CustomerEdgeRestClient], so
+ * they cannot see a wrong wire shape: #2458 changed the client to a bare array that
+ * balance-service never sent, and this class stayed green. `CustomerEdgePactConsumerTest` pins the
+ * shape, and decodes it into the type the client declares.
  */
 class BalanceToolTest {
 
@@ -33,18 +30,21 @@ class BalanceToolTest {
     private val args = ObjectMapper().createObjectNode().put("accountId", accountId.toString())
 
     @Test
-    fun `returns formatted balances when the edge responds with a bare array`(): Unit = runBlocking {
-        // The wire shape: customer-edge forwards balance-service's response verbatim, and
-        // balance-service returns `[BalanceResponse, ...]` — a JSON array, never an object with a
-        // "balances" field. This is the exact shape that broke before the fix.
+    fun `returns formatted balances when the edge responds with balances`(): Unit = runBlocking {
         every { client.getBalances(accountId) } returns Uni.createFrom().item(
-            listOf(
-                BalanceDto(
-                    currency = "CZK",
-                    bookedAmount = BigDecimal("1000.00"),
-                    availableAmount = BigDecimal("950.00"),
+            BalancesEnvelope(
+                listOf(
+                    BalanceDto(
+                        currency = "CZK",
+                        bookedAmount = BigDecimal("1000.00"),
+                        availableAmount = BigDecimal("950.00"),
+                    ),
+                    BalanceDto(
+                        currency = "EUR",
+                        bookedAmount = BigDecimal("40.00"),
+                        availableAmount = BigDecimal("40.00"),
+                    ),
                 ),
-                BalanceDto(currency = "EUR", bookedAmount = BigDecimal("40.00"), availableAmount = BigDecimal("40.00")),
             ),
         )
 
@@ -57,7 +57,7 @@ class BalanceToolTest {
 
     @Test
     fun `returns a not-found message when the account has no balances`(): Unit = runBlocking {
-        every { client.getBalances(accountId) } returns Uni.createFrom().item(emptyList())
+        every { client.getBalances(accountId) } returns Uni.createFrom().item(BalancesEnvelope(emptyList()))
 
         val result = tool.call(args)
 

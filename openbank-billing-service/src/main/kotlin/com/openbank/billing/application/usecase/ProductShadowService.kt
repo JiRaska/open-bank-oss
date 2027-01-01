@@ -11,6 +11,8 @@ import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
+import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -28,7 +30,7 @@ class ProductShadowService(
     private val resolver: VerifiedRevisionResolver,
     private val comparator: FeeShadowComparator,
     private val recorder: ProductShadowRecorder,
-    private val meters: io.micrometer.core.instrument.MeterRegistry? = null,
+    private val meters: MeterRegistry? = null,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     /** Facts billing has no read port for; the same set `decision-mode: ir` refuses on. */
     private val unsuppliedFacts: Set<String> = BILLING_UNSUPPLIED_FACTS,
@@ -36,8 +38,32 @@ class ProductShadowService(
     private val log = org.jboss.logging.Logger.getLogger(ProductShadowService::class.java)
 
     init {
-        // The pre-switch signal must read 0, not absent, until a revision first trips it.
-        recorder.registerEagerly(ShadowNotComparable.IR_FACT_UNSUPPORTED)
+        // Every series an alert reads must be 0, not absent, until its first event.
+        recorder.registerEagerly(
+            ShadowNotComparable.NO_IR,
+            ShadowNotComparable.REVISION_UNAVAILABLE,
+            ShadowNotComparable.VERIFICATION_DISABLED,
+            ShadowNotComparable.VERIFICATION_FAILED,
+            ShadowNotComparable.VERIFIER_UNAVAILABLE,
+            ShadowNotComparable.RULE_UNMAPPED,
+            ShadowNotComparable.INPUT_UNKNOWN,
+            ShadowNotComparable.IR_EVALUATION_FAILED,
+            ShadowNotComparable.IR_FACT_UNSUPPORTED,
+        )
+        recorder.registerLosses(
+            RETRIED_OUTCOMES.map { "$it$EXHAUSTED_SUFFIX" } + CLAIM_EXHAUSTED + FACTS_EXPIRED +
+                ProductShadowRecorder.CAUSE_PERSIST_FAILED + ProductShadowRecorder.CAUSE_LOST_LEASE,
+        )
+    }
+
+    /**
+     * Erases the facts of up to [limit] inputs older than [maxAge] and returns how many. The queue answers after
+     * its commit, so a loss is recorded only for inputs that really are closed without a verdict.
+     */
+    suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int {
+        val erased = queue.eraseExpiredFacts(maxAge, limit)
+        if (erased.unfinished > 0) recorder.evidenceLost(FACTS_EXPIRED)
+        return erased.rows
     }
 
     /** Processes one batch; returns how many inputs were claimed. */
@@ -82,7 +108,7 @@ class ProductShadowService(
     private suspend fun renew(item: QueuedShadowInput): Boolean? = runCatching { queue.touch(item) }
         .fold(
             onSuccess = { held ->
-                if (!held) count(LOST_LEASE)
+                if (!held) count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
                 held
             },
             onFailure = { e ->
@@ -108,11 +134,15 @@ class ProductShadowService(
                 }
             }
         }.onSuccess { written ->
-            if (written) outcome.emit.forEach { it() } else count(LOST_LEASE)
+            if (written) {
+                outcome.emit.forEach { it() }
+            } else {
+                count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
+            }
         }.onFailure { e ->
             if (e is CancellationException || e is Error) throw e
             log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
-            count(PERSIST_FAILED)
+            count(PERSIST_FAILED, ProductShadowRecorder.CAUSE_PERSIST_FAILED)
         }
     }
 
@@ -123,6 +153,7 @@ class ProductShadowService(
                 Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", done.label)
                     .register(it).increment()
             }
+            if (done.label.endsWith(EXHAUSTED_SUFFIX)) recorder.evidenceLost(done.label)
         }
         return written
     }
@@ -199,7 +230,7 @@ class ProductShadowService(
             unknownInput -> "INPUT_UNKNOWN"
             results.isEmpty() -> {
                 // Neither side has a fee: nothing was compared, which must not read as agreement.
-                emit += ::countNothingToCompare
+                emit += { meters.countNothingToCompare() }
                 NO_FEES
             }
             else -> "AGREED"
@@ -211,16 +242,9 @@ class ProductShadowService(
         return if (retry) Outcome.Retry(reason.name, emit) else Outcome.Done(reason.name, emit = emit)
     }
 
-    private fun countNothingToCompare() {
-        meters?.let {
-            Counter.builder(NOTHING_TO_COMPARE)
-                .description("Shadow inputs with no fee on either side, so nothing compared (ADR-0352)")
-                .register(it).increment()
-        }
-    }
-
-    private fun count(name: String) {
+    private fun count(name: String, lossCause: String) {
         meters?.let { Counter.builder(name).tag(TAG_CONSUMER, CONSUMER).register(it).increment() }
+        recorder.evidenceLost(lossCause)
     }
 
     companion object {
@@ -235,6 +259,17 @@ class ProductShadowService(
         const val CLAIM_EXHAUSTED = "CLAIM_EXHAUSTED"
         const val EXHAUSTED_SUFFIX = "_EXHAUSTED"
 
+        /** The input's facts reached their retention age before it was compared. */
+        const val FACTS_EXPIRED = "FACTS_EXPIRED"
+
+        /** Every outcome that is retried, so each can also end with [EXHAUSTED_SUFFIX]. */
+        private val RETRIED_OUTCOMES = listOf(
+            ShadowNotComparable.REVISION_UNAVAILABLE.name,
+            ShadowNotComparable.VERIFIER_UNAVAILABLE.name,
+            ShadowNotComparable.VERIFICATION_FAILED.name,
+            TRANSIENT_FAILURE,
+        )
+
         /** One increment per terminal queue row, by outcome. */
         const val COMPLETED = "openbank_product_shadow_completed_total"
 
@@ -245,5 +280,13 @@ class ProductShadowService(
         const val LOST_LEASE = "openbank_product_shadow_lost_lease_total"
         private const val TAG_CONSUMER = "consumer"
         private const val CONSUMER = "billing"
+    }
+}
+
+private fun MeterRegistry?.countNothingToCompare() {
+    this?.let {
+        Counter.builder(ProductShadowService.NOTHING_TO_COMPARE)
+            .description("Shadow inputs with no fee on either side, so nothing compared (ADR-0352)")
+            .register(it).increment()
     }
 }

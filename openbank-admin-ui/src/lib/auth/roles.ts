@@ -5,6 +5,9 @@
 // OpenBank RBAC — role definitions and permission matrix
 // Aligned with EBA ICT Risk, PSD2, AML 5AMLD, CNB requirements
 
+import { canonicalPathname } from '@/lib/auth/canonicalPath'
+import { demoRelayOpen } from '@/lib/services/registry'
+
 export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
   OPERATOR:   "ROLE_OPERATOR",
@@ -453,6 +456,85 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
     || permission === 'vulns:detail' || permission === 'posture-reports:view') {
     if (roles.includes(ROLES.DEMO) || !roles.includes(ROLES.ADMIN)) return false
   }
+  // Demo stays out of the agent cockpit even if a local realm also grants ADMIN.
+  if (permission === 'agent:view' && roles.includes(ROLES.DEMO)) return false
+  // A public demo session must not read the audit trail even if a local realm also
+  // grants ADMIN/AUDITOR/COMPLIANCE. Gitops demo is VIEWER+DEMO and already lacks audit:view.
+  if (permission === 'audit:view' && roles.includes(ROLES.DEMO)) return false
+  // Same deny for compliance evidence: docker/local demo also holds ADMIN/COMPLIANCE/AUDITOR.
+  if (permission === 'compliance:view' && roles.includes(ROLES.DEMO)) return false
+  // Approval queues include agent HITL proposals; keep a demo session out even with ADMIN.
+  if (permission === 'approvals:view' && roles.includes(ROLES.DEMO)) return false
+  // Sanctions hits are leftover screening evidence; VIEWER without DEMO still reads them.
+  if (permission === 'sanctions:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'operational-resilience:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'campaign:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'campaign:create' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'delegations:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'communication:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'operator-approvals:decide' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'settlements:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'mcp-native-passkey-age-exception:manage' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'feedback:view' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'legal:elevate' && roles.includes(ROLES.DEMO)) return false
+  if (permission === 'regulatory:view' && roles.includes(ROLES.DEMO)) return false
+  // Docker/local demo also holds ADMIN/OPERATOR/COMPLIANCE/AUDITOR. Keep leftover PII,
+  // KYC, legal, statutory and write surfaces closed even when those extra roles are present.
+  if (roles.includes(ROLES.DEMO) && (
+    permission.startsWith('legal:')
+    || permission === 'kyc:view' || permission === 'kyc:approve'
+    || permission === 'pid:view'
+    || permission === 'identity-cases:view'
+    || permission === 'business-onboarding:view'
+    || permission === 'statutory-returns:view' || permission === 'statutory-returns:operate'
+    || permission === 'submission-register:view'
+    || permission === 'pension:view' || permission === 'pension:operate'
+    || permission === 'communication:style:propose' || permission === 'communication:style:decide'
+    || permission === 'settings:view'
+    || permission === 'notifications:view'
+    || permission === 'templates:view' || permission === 'templates:edit'
+    || permission === 'communication:templates:view'
+    || permission === 'communication:templates:manage'
+    || permission === 'communication:templates:publish'
+    || permission === 'parties:create' || permission === 'parties:edit' || permission === 'parties:reveal-pii'
+    || permission === 'parties:search'
+    || permission === 'accounts:create' || permission === 'accounts:freeze' || permission === 'accounts:close'
+    || permission === 'referral:program:create' || permission === 'referral:program:publish'
+    || permission === 'lending:compliance:view' || permission === 'lending:risk:view'
+    || permission === 'lending:compliance:propose' || permission === 'lending:compliance:decide'
+    || permission === 'lending:decline-review:manage'
+    || permission === 'account:protected-status'
+    || permission === 'account:protected-client-document'
+    || permission === 'account:protected-client-document-erase'
+    || permission === 'ledger-backfill:view'
+    || permission === 'treasury:view' || permission === 'treasury:nostro:read'
+    || permission === 'treasury:reference:read'
+    || permission === 'balance-sheet:view'
+    || permission === 'system:config'
+    || permission === 'game:view' || permission === 'game:edit' || permission === 'game:manage'
+    || permission === 'catalog:read' || permission === 'catalog:author' || permission === 'catalog:publish'
+    || permission === 'payments:create' || permission === 'payments:approve'
+    || permission === 'cards:issue' || permission === 'cards:manage' || permission === 'cards:block'
+    || permission === 'factoring:operate' || permission === 'factoring:approve'
+    || permission === 'closings:run'
+    || permission === 'transactions:create' || permission === 'transactions:reverse'
+    || permission === 'opsmessage:compose' || permission === 'opsmessage:approve'
+    || permission === 'finrep-submissions:operate'
+    || permission === 'sanctions:screen' || permission === 'sanctions:manage' || permission === 'sanctions:review'
+    || permission === 'flaky-test-hunter:trigger'
+    || permission === 'agent:execute' || permission === 'agent:decide'
+    || permission === 'communication:golden-set:manage'
+    || permission === 'identity-cases:decide'
+    || permission === 'business-onboarding:attest' || permission === 'business-onboarding:publish'
+    || permission === 'technical-accounts:view' || permission === 'technical-accounts:edit'
+    || permission === 'campaign:submit' || permission === 'campaign:activate'
+    || permission === 'balance-sheet:snapshot:create' || permission === 'balance-sheet:curves:upload'
+    || permission === 'ledger-backfill:propose' || permission === 'ledger-backfill:decide'
+    || permission === 'ledger-backfill:execute'
+    || permission === 'regulatory:submit'
+    || permission === 'delegations:mcp-operate'
+    || permission === 'devops:decide'
+  )) return false
   const allowed = PERMISSIONS[permission] as readonly string[]
   return roles.some(r => allowed.includes(r))
 }
@@ -484,13 +566,14 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants', '/api/markets/grants/revoke']],
   ['markets:grant:propose', ['/markets/grants/new', '/api/markets/grants/propose']],
   ['templates:view', ['/document-templates']],
-  ['delegations:view', ['/delegations']],
-  ['feedback:view', ['/feedback']],
+  ['delegations:view', ['/delegations', '/api/delegations', '/api/delegation-role-presets']],
+  ['feedback:view', ['/feedback', '/api/feedback']],
   ['operational-resilience:view', ['/operational-resilience', '/api/operational-resilience']],
-  ['regulatory:view', ['/regulatory']],
+  ['regulatory:view', ['/regulatory', '/api/regulatory']],
   // Longest prefix wins: the statutory-returns workbench is the operator's (ADR-0336), and the
   // bare '/regulatory' guard (ADMIN, COMPLIANCE) would wall out the only role allowed to act.
   ['statutory-returns:view', ['/regulatory/statutory-returns']],
+  ['accounts:view', ['/api/closings']],
   ['submission-register:view', ['/regulatory/submissions']],
   ['audit:view', ['/audit']],
   ['kyc:view', ['/kyc']],
@@ -499,6 +582,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['business-onboarding:view', ['/business-onboarding']],
   ['pid:view', ['/pid']],
   ['parties:create', ['/parties/new']],
+  ['mcp-native-passkey-age-exception:manage', ['/api/parties']],
   ['parties:view', ['/parties']],
   ['transactions:view', ['/transactions', '/merchants']],
   ['payment-rails:view', ['/swift', '/clearing', '/sdd']],
@@ -524,19 +608,22 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',
-    '/docs/compliance', '/docs/bcp',
+    '/docs/compliance', '/docs/bcp', '/api/bcp',
     // ADR-0379: the compliance trace and its auditor export carry the same audience as the page.
     '/api/compliance',
+    '/api/disputes', '/api/context', '/api/customer-360', '/api/reporting',
     // ADR-0286: the warehouse-backed risk reporting surface. Each registry entry also carries
     // its own permission at the BFF boundary — this prefix only gates the page shell.
     '/reporting',
   ]],
-  ['game:view', ['/loyalty/game']],
-  ['loyalty:view', ['/loyalty']],
-  ['campaign:view', ['/segments']],
+  ['game:view', ['/loyalty/game', '/api/game']],
+  ['loyalty:view', ['/loyalty', '/api/loyalty']],
+  ['campaign:view', ['/segments', '/api/segments', '/api/audiences']],
   ['campaign:create', ['/segments/new']],
-  ['campaign:view', ['/campaigns']],
+  ['campaign:view', ['/campaigns', '/api/campaigns']],
   ['campaign:create', ['/campaigns/new']],
+  [['campaign:view', 'referral:program:create'], ['/api/referral-programs']],
+  ['campaign:view', ['/api/incentives']],
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
@@ -555,25 +642,31 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // bare '/approvals' guard below would wall them out of the very queue their publish
   // pauses land in. Longest-prefix wins: this OR-set only loosens /approvals/communication.
   [['approvals:view', 'communication:style:decide'], ['/approvals/communication']],
-  ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement']],
-  ['approvals:view', ['/approvals']],
+  ['operator-approvals:decide', ['/approvals/sca', '/approvals/settlement', '/api/sca', '/api/settlements']],
+  ['approvals:view', ['/approvals', '/api/approvals']],
   ['settlements:view', ['/settlements']],
   ['security:view', [
     '/security', '/api/security', '/system/inventory', '/api/sbom',
     '/docs/cluster', '/api/cluster/topology', '/docs/zero-trust', '/docs/threat-models',
     // Control-tower joins authored controls with build-derived security posture.
     '/docs/control-tower',
+    // C7 pentest scores are security evidence, not general system telemetry.
+    '/system/readiness', '/api/prod-readiness',
   ]],
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['jobs:view', ['/observability/scheduled-jobs', '/api/observability/scheduled-jobs']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
-    '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system', '/api/observability', '/api/prometheus', '/api/infra/lifecycle',
+    '/devops', '/finops', '/iaops', '/api/iaops', '/infrastructure', '/observability', '/temporal',
+    '/system', '/api/observability', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra', '/api/tempo',
   ]],
   ['notifications:view', ['/notifications']],
-  ['agent:view', ['/system/agent']],
+  ['agent:view', [
+    '/system/agent',
+    '/api/agent/chat', '/api/agent/mcp', '/api/agent/proposals',
+    '/api/agent/merge-records', '/api/agent/catalog-reviews', '/api/agent/obo-mcp',
+  ]],
   // Longest-prefix-wins: '/communication/edit' must be registered so it beats the bare
   // '/communication' entry below for anything under it, since ROUTE_PREFIXES only does a
   // startsWith match (no wildcards) — a dynamic segment can only differentiate a permission
@@ -581,18 +674,170 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   // /communication/edit/[personaKey], not /communication/[personaId]/edit.
   [['communication:style:propose', 'communication:style:decide'], ['/communication/edit']],
   ['communication:templates:view', ['/communication/notification-templates']],
-  ['communication:view', ['/communication']],
+  ['communication:view', ['/communication', '/api/communication']],
   // /api/markets: the markets guide's grounded assistant (#16327) carries the guide's audience.
   ['docs:view', ['/docs', '/services', '/api/markets']],
   ['settings:view', ['/settings']],
 ]
 
+/** Permission the generic `/api/svc` relay must enforce for a canonical upstream path. */
+export function permissionForRelay(upstreamPath: string): Permission | undefined {
+  if (upstreamPath === '/q/openbank/sbom' || upstreamPath.startsWith('/q/openbank/sbom/')) {
+    return 'security:view'
+  }
+  // `/info` is deliberate PermitAll capability metadata, not scan evidence.
+  if (upstreamPath === '/api/v1/security/info' || upstreamPath.startsWith('/api/v1/security/info/')) {
+    return undefined
+  }
+  if (upstreamPath === '/api/v1/security' || upstreamPath.startsWith('/api/v1/security/')
+    || upstreamPath === '/api/v1/ict-incidents' || upstreamPath.startsWith('/api/v1/ict-incidents/')
+    || upstreamPath === '/api/v2/ict-incidents' || upstreamPath.startsWith('/api/v2/ict-incidents/')) {
+    return 'security:view'
+  }
+  if (upstreamPath === '/api/v1/audit' || upstreamPath.startsWith('/api/v1/audit/')) {
+    return 'audit:view'
+  }
+  if (upstreamPath === '/api/v1/vuln-intel-watcher/findings'
+    || upstreamPath.startsWith('/api/v1/vuln-intel-watcher/findings/')
+    || upstreamPath === '/api/v1/vuln-intel-watcher/run'
+    || upstreamPath.startsWith('/api/v1/vuln-intel-watcher/run/')) {
+    return 'vulns:detail'
+  }
+  if (upstreamPath === '/mcp' || upstreamPath.startsWith('/mcp/')
+    || ((upstreamPath === '/agent' || upstreamPath.startsWith('/agent/'))
+      && upstreamPath !== '/agent/credit-officer'
+      && !upstreamPath.startsWith('/agent/credit-officer/')
+      && upstreamPath !== '/agent/resilience'
+      && !upstreamPath.startsWith('/agent/resilience/'))
+    || upstreamPath === '/api/v1/proposals' || upstreamPath.startsWith('/api/v1/proposals/')
+    || upstreamPath === '/api/v1/redteam-findings' || upstreamPath.startsWith('/api/v1/redteam-findings/')
+    || upstreamPath === '/api/v1/agent-merge-records' || upstreamPath.startsWith('/api/v1/agent-merge-records/')
+    || upstreamPath === '/api/v1/admin/agents' || upstreamPath.startsWith('/api/v1/admin/agents/')) {
+    return 'agent:view'
+  }
+  return undefined
+}
+
+function relayPrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`)
+}
+
+const DEMO_PARTY_RESERVED_SEGMENTS = new Set([
+  'cases', 'approvals', 'search', 'me', 'resolve', 'self-register',
+  'mcp-native-passkey-age-policy',
+])
+
+/** Party directory stays readable; nested KYC bytes, exports, approvals and policy paths do not. */
+function demoBlockedPartyRelay(upstreamPath: string): boolean {
+  if (!relayPrefix(upstreamPath, '/api/v1/parties')) return false
+  if (upstreamPath === '/api/v1/parties' || upstreamPath === '/api/v1/parties/search') return false
+  const detail = /^\/api\/v1\/parties\/([^/]+)$/.exec(upstreamPath)
+  if (detail && !DEMO_PARTY_RESERVED_SEGMENTS.has(detail[1])) return false
+  return true
+}
+
+/** Whole-service demo deny. Health stays reachable so the system board can still probe. */
+export function demoBlockedRelayService(service: string, upstreamPath: string): boolean {
+  if (upstreamPath === '/q/health' || upstreamPath.startsWith('/q/health/')) return false
+  // Bare `/api/v1` is not a board path; VIEWER screens call a named resource under it.
+  if (upstreamPath === '/api/v1' || upstreamPath === '/api/v1/') return true
+  // Party directory lives only on party-service. The same path on any other
+  // allowlisted board would otherwise skip the nested-party deny.
+  if (relayPrefix(upstreamPath, '/api/v1/parties') && service !== 'party-service') return true
+  // Product Studio v2 (offerings, revisions, passport grants, pension approvals)
+  // is catalog:read. VIEWER boards keep /api/v1/products and /api/v1/fees.
+  if (service === 'product-catalog' && (upstreamPath === '/api/v2' || upstreamPath.startsWith('/api/v2/'))) return true
+  return !demoRelayOpen(service)
+}
+
+/** Evidence relays that stay open to staff roles the page permissions do not cover. */
+export function demoBlockedRelay(upstreamPath: string): boolean {
+  return relayPrefix(upstreamPath, '/api/v1/aml')
+    || relayPrefix(upstreamPath, '/api/v1/kyc')
+    || relayPrefix(upstreamPath, '/api/v1/fraud')
+    || relayPrefix(upstreamPath, '/api/v1/lending/risk')
+    || relayPrefix(upstreamPath, '/agent/credit-officer')
+    || relayPrefix(upstreamPath, '/agent/resilience')
+    || relayPrefix(upstreamPath, '/api/v1/sanctions')
+    || relayPrefix(upstreamPath, '/api/v2/sanctions')
+    || relayPrefix(upstreamPath, '/api/v3/sanctions')
+    || relayPrefix(upstreamPath, '/api/v1/disputes')
+    || relayPrefix(upstreamPath, '/api/v1/complaints')
+    || demoBlockedPartyRelay(upstreamPath)
+    || upstreamPath.includes('/aml-profile')
+    || upstreamPath.includes('/pii-reveal')
+    || relayPrefix(upstreamPath, '/api/v1/lending')
+    || relayPrefix(upstreamPath, '/api/v1/onboarding/business')
+    || relayPrefix(upstreamPath, '/api/v1/ledger/pension-accounting')
+    || relayPrefix(upstreamPath, '/api/v1/documents')
+    || relayPrefix(upstreamPath, '/api/v1/consents')
+    || relayPrefix(upstreamPath, '/api/v1/context')
+    || relayPrefix(upstreamPath, '/api/v1/entities')
+    || relayPrefix(upstreamPath, '/api/v1/kyb')
+    || relayPrefix(upstreamPath, '/api/v1/notifications')
+    || relayPrefix(upstreamPath, '/api/v1/devices')
+    || relayPrefix(upstreamPath, '/api/v1/statements')
+    || relayPrefix(upstreamPath, '/api/v1/card-disputes')
+    || relayPrefix(upstreamPath, '/api/v1/campaigns')
+    || relayPrefix(upstreamPath, '/api/v1/audiences')
+    || relayPrefix(upstreamPath, '/api/v1/segments')
+    || relayPrefix(upstreamPath, '/api/v1/delegations')
+    || relayPrefix(upstreamPath, '/api/v1/referrals')
+    || relayPrefix(upstreamPath, '/api/v1/incentives')
+    || relayPrefix(upstreamPath, '/api/v1/tax')
+    || relayPrefix(upstreamPath, '/api/v1/sca')
+    || relayPrefix(upstreamPath, '/api/v1/approvals')
+    || relayPrefix(upstreamPath, '/api/v1/treasury')
+    || relayPrefix(upstreamPath, '/api/v1/risk')
+    || relayPrefix(upstreamPath, '/api/v1/billing')
+    || relayPrefix(upstreamPath, '/api/v1/loyalty/parties')
+    || relayPrefix(upstreamPath, '/api/v1/reporting')
+    || relayPrefix(upstreamPath, '/api/v1/notification-templates')
+    || relayPrefix(upstreamPath, '/api/v1/delegation-role-presets')
+    || relayPrefix(upstreamPath, '/api/v1/delegation-portfolios')
+    || relayPrefix(upstreamPath, '/api/v1/payment-proposals')
+    || relayPrefix(upstreamPath, '/api/v1/statutory-returns')
+    || relayPrefix(upstreamPath, '/api/v1/ledger/periods')
+    || relayPrefix(upstreamPath, '/api/v1/corporate-register')
+    || relayPrefix(upstreamPath, '/api/v1/personas')
+    || relayPrefix(upstreamPath, '/api/v2/personas')
+    || relayPrefix(upstreamPath, '/api/v1/eligibility')
+    || relayPrefix(upstreamPath, '/api/v1/finrep')
+    || relayPrefix(upstreamPath, '/api/v1/corep')
+    || relayPrefix(upstreamPath, '/api/v1/protected-account-requests')
+    || relayPrefix(upstreamPath, '/api/v1/card-tokens')
+    || relayPrefix(upstreamPath, '/api/v1/settlements')
+    || relayPrefix(upstreamPath, '/api/v1/legal-cases')
+    || relayPrefix(upstreamPath, '/api/v1/legal-replies')
+    || relayPrefix(upstreamPath, '/api/v1/legal-inbox')
+    || relayPrefix(upstreamPath, '/api/v1/admin-elevations')
+    || relayPrefix(upstreamPath, '/api/v1/anacredit')
+    || relayPrefix(upstreamPath, '/api/v1/wealth')
+    || relayPrefix(upstreamPath, '/api/v1/interest/withholding')
+    || relayPrefix(upstreamPath, '/api/v1/card-authorizations')
+    || upstreamPath.includes('/tax-facts')
+    || upstreamPath.includes('/approvals')
+    || upstreamPath.includes('/documents')
+    || upstreamPath.includes('/gdpr-export')
+    || upstreamPath.includes('/payees')
+    || upstreamPath.includes('/protection')
+    || upstreamPath.includes('/authorizations')
+    || upstreamPath.includes('/delegation')
+    || upstreamPath.includes('/secure-details')
+}
+
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
-  if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
+  const canonical = canonicalPathname(pathname)
+  if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(canonical)) return 'security:view'
+  const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
+  if (relay) {
+    const permission = permissionForRelay(relay[2] || '/')
+    if (permission) return permission
+  }
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined
   for (const [permission, prefixes] of ROUTE_PREFIXES) {
     for (const prefix of prefixes) {
-      if ((pathname === prefix || pathname.startsWith(`${prefix}/`)) && (!match || prefix.length > match.length)) {
+      if ((canonical === prefix || canonical.startsWith(`${prefix}/`)) && (!match || prefix.length > match.length)) {
         match = { permission, length: prefix.length }
       }
     }
@@ -604,10 +849,46 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
 export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
   // Demo keeps general system telemetry, but PromQL and the observability console
   // can read security KPI series that /api/security/kpis denies.
+  const canonical = canonicalPathname(pathname)
   if (roles.includes(ROLES.DEMO) && (
-    pathname === '/observability' || pathname.startsWith('/observability/')
-    || pathname === '/api/observability' || pathname.startsWith('/api/observability/')
-    || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
+    canonical === '/observability' || canonical.startsWith('/observability/')
+    || canonical === '/api/observability' || canonical.startsWith('/api/observability/')
+    || canonical === '/api/prometheus' || canonical.startsWith('/api/prometheus/')
+    || canonical === '/api/pyrra' || canonical.startsWith('/api/pyrra/')
+    || canonical === '/api/tempo' || canonical.startsWith('/api/tempo/')
+    || canonical === '/api/agent/credit-officer' || canonical.startsWith('/api/agent/credit-officer/')
+    || canonical === '/api/sanctions' || canonical.startsWith('/api/sanctions/')
+    || canonical === '/api/iaops/cases' || canonical.startsWith('/api/iaops/cases/')
+    || canonical === '/api/iaops/kill-switch'
+    || canonical === '/api/iaops/flaky-test-hunter' || canonical.startsWith('/api/iaops/flaky-test-hunter/')
+    || canonical === '/api/devops' || canonical.startsWith('/api/devops/')
+    || canonical === '/api/flaky-test-hunter' || canonical.startsWith('/api/flaky-test-hunter/')
+    || canonical === '/api/test-intelligence/agents'
+    || canonical.startsWith('/api/context/incidents/')
+    || canonical === '/api/iaops/agents' || canonical.startsWith('/api/iaops/agents/')
+    || canonical === '/api/closings' || canonical.startsWith('/api/closings/')
+    || canonical.startsWith('/api/loyalty/party/')
+    || canonical === '/cards/tokens' || canonical.startsWith('/cards/tokens/')
+    || canonical === '/cards/disputes' || canonical.startsWith('/cards/disputes/')
+    || canonical === '/iaops/cases' || canonical.startsWith('/iaops/cases/')
+    || canonical === '/iaops/agents' || canonical.startsWith('/iaops/agents/')
+    || canonical === '/iaops/flaky-test-hunter' || canonical.startsWith('/iaops/flaky-test-hunter/')
+    || canonical === '/legal-process' || canonical.startsWith('/legal-process/')
+    || canonical === '/pension' || canonical.startsWith('/pension/')
+    || canonical.startsWith('/lending/applications')
+    || canonical === '/api/fx/refresh'
+    || canonical === '/api/entities/resolve'
+    || canonical === '/api/governance/agent-identities'
+    || canonical.startsWith('/api/product-catalog/') && (
+      canonical.endsWith('/activate') || canonical.endsWith('/deactivate')
+    )
+  )) {
+    return false
+  }
+  const relay = /^\/api\/svc\/([^/]+)(\/.*)?$/.exec(canonical)
+  if (roles.includes(ROLES.DEMO) && relay && (
+    demoBlockedRelayService(relay[1], relay[2] || '/')
+    || demoBlockedRelay(relay[2] || '/')
   )) {
     return false
   }

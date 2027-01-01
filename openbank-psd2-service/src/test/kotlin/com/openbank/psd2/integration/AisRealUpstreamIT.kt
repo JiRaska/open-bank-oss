@@ -12,13 +12,11 @@ import com.openbank.psd2.application.port.out.AisPage
 import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.TransactionHistoryClient
-import com.openbank.psd2.application.port.out.TransactionServiceClient
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.infrastructure.client.RestAccountServiceClient
 import com.openbank.psd2.infrastructure.client.RestConsentServiceClient
 import com.openbank.psd2.infrastructure.client.RestTransactionHistoryClient
-import com.openbank.psd2.infrastructure.client.UnconnectedPaymentRail
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.arc.ClientProxy
@@ -70,9 +68,6 @@ class AisRealUpstreamIT {
     lateinit var consents: ConsentServiceClient
 
     @Inject
-    lateinit var payments: TransactionServiceClient
-
-    @Inject
     lateinit var ledger: AisAccessLedger
 
     @Inject
@@ -94,7 +89,6 @@ class AisRealUpstreamIT {
         assertThat(ClientProxy.unwrap(accounts)).isInstanceOf(RestAccountServiceClient::class.java)
         assertThat(ClientProxy.unwrap(history)).isInstanceOf(RestTransactionHistoryClient::class.java)
         assertThat(ClientProxy.unwrap(consents)).isInstanceOf(RestConsentServiceClient::class.java)
-        assertThat(ClientProxy.unwrap(payments)).isInstanceOf(UnconnectedPaymentRail::class.java)
         listOf("StubAccountServiceClient", "StubConsentServiceClient", "StubTransactionServiceClient").forEach {
             assertThat(runCatching { Class.forName("com.openbank.psd2.infrastructure.client.$it") }.isFailure)
                 .describedAs(it).isTrue()
@@ -111,6 +105,16 @@ class AisRealUpstreamIT {
         read("/v1/accounts/$ACCOUNT/transactions?bookingStatus=both", OWN).statusCode(200)
             .body("account.iban", equalTo(IBAN))
             .body("transactions.booked", hasSize<Any>(1))
+    }
+
+    @Test
+    fun `account information works while payment initiation is off`() {
+        // This class runs with the service's own default, which is off.
+        given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}")
+            .contentType("application/json").body(PaymentUpstreams.order()).post("/v1/payments/domestic-cz")
+            .then().statusCode(503).body("tppMessages[0].text", equalTo("Payment initiation is not available"))
+
+        read("/v1/accounts", OWN).statusCode(200).body("accounts[0].iban", equalTo(IBAN))
     }
 
     @Test
@@ -188,19 +192,6 @@ class AisRealUpstreamIT {
         // The upstream was healthy all along: only the breaker stood in the way.
         breakers.resetAll()
         read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(200)
-    }
-
-    @Test
-    fun `a payment is refused while no payment rail is connected`() {
-        given().contentType("application/json").header("X-TPP-ID", TPP).header("Consent-ID", OWN)
-            .header("X-Request-ID", "${UUID.randomUUID()}").header("Idempotency-Key", "${UUID.randomUUID()}")
-            .body(
-                """{"endToEndIdentification":"e2e","debtorAccount":{"iban":"$IBAN"},
-                    "instructedAmount":{"currency":"CZK","amount":10.00},
-                    "creditorAccount":{"iban":"CZ1234567890123456789012"},"creditorName":"Acme"}""",
-            )
-            .post("/v1/payments/domestic-cz").then().statusCode(503)
-        read("/v1/payments/domestic-cz/${UUID.randomUUID()}/status", OWN).statusCode(503)
     }
 
     @Test
