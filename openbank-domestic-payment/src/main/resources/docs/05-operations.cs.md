@@ -417,3 +417,19 @@ python3 "$proof_script" --cnpg-kubeconfig "$proof_dir/kubeconfig" --ledger
 ```
 
 Pro každý běh použijte nový cluster. Bez `--ledger` test dokončí zachované schválení s jiným schvalovatelem. Před vyvoláním výpadku ověří vlastnictví lokálních uzlů v Dockeru, samostatný kubeconfig, označení testovacího namespace a obě zapisovací služby spravované CNPG. Počká na přehrání potvrzené platby a čekajícího schválení na replice. Pak zastaví pouze worker s primární instancí a nechá CNPG povýšit repliku. Adresa aplikace na loopbacku zůstává stejná. Výstup měří zvlášť čas přechodu na zapisovatelnou repliku a opětovné připojení původního JVM. Naměřené hodnoty platí pro tento lokální běh s předem přehrátým WAL. Doba výpadku a okno možné ztráty dat při asynchronní replikaci závisejí v nasazení na konkrétním prostředí.
+
+## Platební limity před odesláním (ADR-0374)
+
+Ve výchozím stavu vypnuto: `OPENBANK_DOMESTIC_PAYMENT_LIMITS_ENABLED`. Zapněte až ve chvíli, kdy account-service rezervace obsluhuje a má nastavené výchozí limity, protože bez nich se odmítne každá platba. Řetězec přijetí k tomu zapnutý být nemusí.
+
+Po kontrole účtu plátce si `submitScheme` v account-service rezervuje částku platby pod jejím id. Převody mezi vlastními účty jednoho zákazníka se neomezují.
+
+- **Rezervováno**: platba pokračuje. Rezervace se potvrdí, jakmile je uložené přijetí schématem.
+- **Nad limitem na platbu nebo na den, nebo v jiné měně než je měna účtu**: platba končí `REJECTED` s `AMOUNT_LIMIT_EXCEEDED` a neodešle se.
+- **Žádná použitelná odpověď** (timeout, chyba, nenastavené limity): platba se neodešle. Zeptá se znovu stejně jako kontrola účtu plátce a poslední pokus ji zamítne s `TECHNICAL_ERROR`.
+
+Částka se uvolní jen tehdy, když platba nikdy neodešla nebo ji schéma odmítlo. Dokud je výsledek nejasný nebo se platba ještě může odeslat, zůstává rezervovaná.
+
+Neúspěšné potvrzení nebo uvolnění na platbě nic nemění. Rezervace zůstane otevřená a částka se ten den dál počítá. Eviduje to `openbank_payment_limit_settlement_failures_total{rail="DOMESTIC"}`. Odpovědi počítá `openbank_payment_limit_answers_total{rail="DOMESTIC",outcome="reserved|over_limit|other_currency|unavailable"}`.
+
+Návrat zpět: přepínač vypněte. Rezervace, které jsou ještě otevřené, tak zůstanou; ovlivňují jen den, kdy vznikly.
