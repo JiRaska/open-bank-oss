@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# ---------------------------------------------------------------------------
+# image-expiry-watch (#14189): is an image in use about to expire from ECR for good?
+#
+# ECR lifecycle policies do not know what runs. An expired image breaks nothing until its pod moves
+# to a node that has to pull it. This job lists the images in use, asks ECR when each one expires,
+# and fails when one is due within 14 days and the upstream registry does not have it either.
+#
+# The failed Job is the alert: CronJobLatestRunFailed (prometheus-rules-jobs.yaml) fires for it, and
+# CronJobSuccessStale fires if the job stops running. The findings are in the pod log. A run that
+# could not read ECR or the cluster also fails: it must not look like "nothing found".
+#
+# The logic is .github/scripts/check-running-image-expiry.py, tested in CI, never a copy here.
+# ECR access: Pod Identity role from aws/envs/sandbox-platform/image-expiry-watch.tf, metadata only.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: image-expiry-watch
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: image-expiry-watch
+    app.kubernetes.io/part-of: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: image-expiry-watch-read
+  labels:
+    app.kubernetes.io/name: image-expiry-watch
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    verbs: ["list"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: image-expiry-watch-read
+  labels:
+    app.kubernetes.io/name: image-expiry-watch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: image-expiry-watch-read
+subjects:
+  - kind: ServiceAccount
+    name: image-expiry-watch
+    namespace: observability
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: image-expiry-watch
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: image-expiry-watch
+    app.kubernetes.io/part-of: observability
+  annotations:
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two missed daily runs plus slack.
+    openbank.tech/max-success-age-seconds: "180000"
+spec:
+  schedule: "40 5 * * *"
+  timeZone: "UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 172800
+      activeDeadlineSeconds: 900
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: image-expiry-watch
+        spec:
+          serviceAccountName: image-expiry-watch
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
+              command: ["/bin/sh", "-ec"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 768Mi
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: AWS_DEFAULT_REGION
+                  value: eu-north-1
+              args:
+                - |
+                  git clone --quiet --depth 1 --filter=blob:none --sparse --branch main \
+                    https://github.com/JiRaska/open-bank-oss.git /tmp/repo
+                  git -C /tmp/repo sparse-checkout set --no-cone /.github/scripts/check-running-image-expiry.py
+
+                  # One "<user><TAB><image>" per line, image references only: pod specs also hold
+                  # environment values, and those have no business in a file here. Each command is its
+                  # own statement, so a failed read stops the Job (sh -e) and is not half a list.
+                  # Pods: the digest that was actually pulled, for every container kind.
+                  for kind in containerStatuses initContainerStatuses ephemeralContainerStatuses; do
+                    kubectl get pods -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .status.'$kind'}}{{$u}}{{"\t"}}{{.imageID}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # Pods again, from the spec: a container that cannot pull has no digest in its status, and
+                  # that is exactly the container whose image is already gone.
+                  for kind in containers initContainers; do
+                    kubectl get pods -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.'$kind'}}{{$u}}{{"\t"}}{{.image}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # Workload templates: a workload scaled to zero has no pod, and needs its image again later.
+                  for kind in containers initContainers; do
+                    kubectl get deployments.apps,statefulsets.apps,daemonsets.apps,rollouts.argoproj.io -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.template.spec.'$kind'}}{{$u}}{{"\t"}}{{.image}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # CronJobs: between runs no pod shows their image.
+                  for kind in containers initContainers; do
+                    kubectl get cronjobs -A -o go-template='{{range .items}}{{$u := printf "%s/%s" .metadata.namespace .metadata.name}}{{range .spec.jobTemplate.spec.template.spec.'$kind'}}{{$u}}{{"\t"}}{{.image}}{{"\n"}}{{end}}{{end}}' >> /tmp/images.tsv
+                  done
+                  # Database clusters: the image the operator uses for the next replica or restart.
+                  kubectl get clusters.postgresql.cnpg.io -A -o go-template='{{range .items}}{{.metadata.namespace}}/{{.metadata.name}}{{"\t"}}{{.status.image}}{{"\n"}}{{end}}' >> /tmp/images.tsv
+
+                  python3 /tmp/repo/.github/scripts/check-running-image-expiry.py \
+                    --images /tmp/images.tsv --days 14 || exit 1
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
