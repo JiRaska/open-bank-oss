@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.util.UUID
 
+private const val LAST_LOST = "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
+
 /**
  * The interest shadow end to end over in-memory ports (ADR-0352 §6): what it COUNTS is the contract the
  * ProductShadowDiverged / ProductShadowComparedNothing / ProductShadowStalled rules read, so each test
@@ -161,6 +163,40 @@ class ProductShadowServiceTest {
 
     private fun count(name: String, vararg tags: String) = registry.find(name).tags(*tags).counter()?.count() ?: 0.0
 
+    /** Unix time the evidence was last lost for [cause]; fails if the series is absent (absent is not 0). */
+    private fun lastLost(cause: String): Double {
+        val gauge = registry.find(LAST_LOST).tags("cause", cause).gauge()
+        assertThat(gauge).describedAs("evidence lost series for %s", cause).isNotNull()
+        return gauge!!.value()
+    }
+
+    @Test
+    fun `every series the alert rules read is registered at zero before the first input`() {
+        service(World(), { signed(it) })
+
+        assertThat(registry.find(ProductShadowRecorder.INPUTS).counters().map { it.count() }).containsExactly(0.0)
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters().map { it.id.getTag("reason") })
+            .containsExactlyInAnyOrder(
+                "no_ir",
+                "revision_unavailable",
+                "verification_disabled",
+                "verification_failed",
+                "verifier_unavailable",
+                "rule_unmapped",
+                "ir_evaluation_failed",
+            )
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters().sumOf { it.count() }).isZero()
+        val losses = registry.find(LAST_LOST).gauges()
+        assertThat(losses.map { it.id.getTag("cause") to it.value() }).containsExactlyInAnyOrder(
+            "claim_exhausted" to 0.0,
+            "persist_failed" to 0.0,
+            "lost_lease" to 0.0,
+            "revision_unavailable_exhausted" to 0.0,
+            "verifier_unavailable_exhausted" to 0.0,
+            "transient_failure_exhausted" to 0.0,
+        )
+    }
+
     private fun drain(svc: ProductShadowService): Int = runBlocking { intakeAndRun(svc) }
 
     private suspend fun intakeAndRun(svc: ProductShadowService): Int {
@@ -203,10 +239,11 @@ class ProductShadowServiceTest {
     }
 
     @Test
-    fun `no events leaves every shadow series absent - never agreement it did not measure`() {
+    fun `no events counts nothing and leaves compared absent - never agreement it did not measure`() {
         val world = World()
         assertThat(drain(service(world, { signed(it) }))).isZero()
-        assertThat(registry.meters).isEmpty()
+        assertThat(registry.find(ProductShadowRecorder.COMPARED).counter()).isNull()
+        assertThat(registry.meters.flatMap { it.measure() }.map { it.value }).containsOnly(0.0)
     }
 
     @Test
@@ -414,6 +451,8 @@ class ProductShadowServiceTest {
         assertThat(world.retries).isEqualTo(ProductShadowService.MAX_ATTEMPTS - 1)
         assertThat(world.completed.values.map { it.outcome }).containsExactly("TRANSIENT_FAILURE_EXHAUSTED")
         assertThat(count(ProductShadowService.COMPLETED, "outcome", "TRANSIENT_FAILURE_EXHAUSTED")).isEqualTo(1.0)
+        assertThat(lastLost("transient_failure_exhausted")).isPositive()
+        assertThat(lastLost("claim_exhausted")).isZero()
     }
 
     @Test
@@ -427,6 +466,7 @@ class ProductShadowServiceTest {
         assertThat(world.completed.values.map { it.outcome }).containsExactly("AGREED")
         assertThat(count(ProductShadowRecorder.COMPARED)).isEqualTo(1.0)
         assertThat(count(ProductShadowService.PERSIST_FAILED, "consumer", "interest")).isEqualTo(1.0)
+        assertThat(lastLost("persist_failed")).isPositive()
     }
 
     @Test
@@ -444,6 +484,7 @@ class ProductShadowServiceTest {
         assertThat(early.completed.keys + late.completed.keys + early.retried.keys + late.retried.keys).isEmpty()
         assertThat(count(ProductShadowRecorder.COMPARED)).isZero()
         assertThat(count(ProductShadowService.LOST_LEASE)).isEqualTo(2.0)
+        assertThat(lastLost("lost_lease")).isPositive()
     }
 
     @Test
@@ -457,6 +498,7 @@ class ProductShadowServiceTest {
         )
         service(world, { error("must not be processed") }).runOnce(10)
         assertThat(world.completed.values.map { it.outcome }).containsExactly("CLAIM_EXHAUSTED")
+        assertThat(lastLost("claim_exhausted")).isPositive()
     }
 
     @Test
