@@ -76,8 +76,8 @@ internal object AllowanceMovementTemplate {
         if (movements.loansOnDemonstrationModel > 0) {
             gap(
                 "DEMONSTRATION_RISK_MODEL",
-                "The allowance of ${movements.loansOnDemonstrationModel} loan(s) was computed with demonstration risk " +
-                    "parameters, not a calibrated model.",
+                "The allowance of ${movements.loansOnDemonstrationModel} loan(s) was computed with demonstration " +
+                    "risk parameters, not a calibrated model.",
             )
         }
         val foreign = (movements.lines.map { it.currency } + movements.transfers.map { it.currency })

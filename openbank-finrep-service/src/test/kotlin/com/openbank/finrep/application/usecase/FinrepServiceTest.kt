@@ -422,8 +422,10 @@ class FinrepServiceTest {
             val transfers = service.getTemplate(GetFinrepTemplateQuery("F12.02", asOf))
 
             assertThat(frozen.dataGaps.map { it.code }).noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
-            assertThat(live.dataGaps.filter { it.code.endsWith("NOT_TIED_TO_LEDGER") }.map { it.reason })
-                .satisfiesExactly({ assertThat(it).contains("-131 CZK") }, { assertThat(it).contains("-32 CZK") })
+            val differences = live.dataGaps.filter { it.code.endsWith("NOT_TIED_TO_LEDGER") }.map { it.reason }
+            assertThat(differences).hasSize(2)
+            assertThat(differences.first()).contains("-131 CZK")
+            assertThat(differences.last()).contains("-32 CZK")
             assertThat(frozen.cells.single { it.rowRef == "r0080" && it.colRef == "c0100" }.value)
                 .isEqualByComparingTo("-130")
             assertThat(transfers.templateId).isEqualTo("F12.02")

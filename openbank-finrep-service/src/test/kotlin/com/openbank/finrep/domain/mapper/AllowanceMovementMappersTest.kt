@@ -62,6 +62,8 @@ class AllowanceMovementMappersTest {
         ledgerReportsBalanced = true,
     )
 
+    private val noAllowance = ledger(allowance(500, code = "1200"))
+
     private fun FinrepTemplate.at(row: String, column: String): Int =
         cells.single { it.rowRef == row && it.colRef == column }.value.intValueExact()
 
@@ -99,7 +101,7 @@ class AllowanceMovementMappersTest {
 
     @Test
     fun `a book without an allowance is zero and tied`() {
-        val template = F1201Mapper.map(ledger(), ledger(), movements(), asOf)
+        val template = F1201Mapper.map(noAllowance, noAllowance, movements(), asOf)
 
         assertThat(template.cells).hasSize(21).allMatch { it.value.signum() == 0 }
         assertThat(template.gapCodes()).containsExactlyInAnyOrder(*alwaysMissing)
@@ -144,16 +146,25 @@ class AllowanceMovementMappersTest {
     @Test
     fun `F12_02 sorts transfers by direction and leaves other currencies out`() {
         val directions = listOf(
-            STAGE_1 to STAGE_2, STAGE_2 to STAGE_1, STAGE_2 to STAGE_3,
-            STAGE_3 to STAGE_2, STAGE_1 to STAGE_3, STAGE_3 to STAGE_1,
+            STAGE_1 to STAGE_2,
+            STAGE_2 to STAGE_1,
+            STAGE_2 to STAGE_3,
+            STAGE_3 to STAGE_2,
+            STAGE_1 to STAGE_3,
+            STAGE_3 to STAGE_1,
         )
         val transfers = directions.mapIndexed { i, (a, b) -> StageTransferLine("CZK", a, b, (i + 1).toBigDecimal()) } +
             StageTransferLine("EUR", STAGE_1, STAGE_2, BigDecimal(1000))
 
-        val template = F1202Mapper.map(ledger(), movements(transfers = transfers), asOf)
+        val template = F1202Mapper.map(noAllowance, movements(transfers = transfers), asOf)
 
         assertThat(template.cells.map { it.colRef to it.value.intValueExact() }).containsExactly(
-            "c0010" to 1, "c0020" to 2, "c0030" to 3, "c0040" to 4, "c0050" to 5, "c0060" to 6,
+            "c0010" to 1,
+            "c0020" to 2,
+            "c0030" to 3,
+            "c0040" to 4,
+            "c0050" to 5,
+            "c0060" to 6,
         )
         assertThat(template.cells).allMatch { it.rowRef == "r0070" && it.currency == "CZK" }
         assertThat(template.gapCodes()).containsExactlyInAnyOrder(
@@ -189,8 +200,16 @@ class AllowanceMovementMappersTest {
             "ENDED_LOANS_WITHOUT_RELEASE",
             "DEMONSTRATION_RISK_MODEL",
         )
-        assertThat(template.dataGaps.single { it.code == "MODIFICATION_EFFECT_NOT_SEPARATED" }.reason).contains("1 loan")
-        assertThat(template.dataGaps.single { it.code == "MODEL_CHANGE_EFFECT_NOT_SEPARATED" }.reason).contains("2 loan")
+        assertThat(
+            template.dataGaps.single {
+                it.code == "MODIFICATION_EFFECT_NOT_SEPARATED"
+            }.reason,
+        ).contains("1 loan")
+        assertThat(
+            template.dataGaps.single {
+                it.code == "MODEL_CHANGE_EFFECT_NOT_SEPARATED"
+            }.reason,
+        ).contains("2 loan")
     }
 
     @Test
