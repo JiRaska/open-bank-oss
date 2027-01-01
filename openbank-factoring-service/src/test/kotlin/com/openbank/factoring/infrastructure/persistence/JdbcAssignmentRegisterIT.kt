@@ -444,7 +444,9 @@ class JdbcAssignmentRegisterIT {
             "expires_at" to "clock_timestamp() + interval '4 minutes'",
             "status" to "'PROPOSED'",
         )
-        change.forEach { (column, value) -> row[column] = if (value == "original_sha256") row.getValue(value) else value }
+        change.forEach { (column, value) ->
+            row[column] = if (value == "original_sha256") row.getValue(value) else value
+        }
         execute0(
             "INSERT INTO factoring_assignment_reviews (${row.keys.joinToString()}) " +
                 "VALUES (${row.values.joinToString()})",
