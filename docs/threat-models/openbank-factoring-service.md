@@ -127,3 +127,10 @@ original instruction and posting intent. Do not retry an uncertain post with new
 Keep dispatch paused under operator control during the approved migration window. A rollback
 must preserve the bank's original journal identities and control-account reconciliation.
 
+A receivable funded before the change has its reserve on deposit control. Debiting the payable for
+it would create a negative liability and leave the original reserve in place. The service records
+per receivable whether it posted the funding with the payable, defaulting to no. Without it, a
+credit note or recourse is refused, and a queued operation that would debit the reserve stops
+before the ledger call. Only an approved reclassification may change that record. The image is under
+a deploy hold until the chart binding and this treatment are approved.
+

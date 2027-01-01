@@ -1367,3 +1367,8 @@ select a payable direction. An exact historical replay retains its stored facts.
 The retained leg never emits a customer balance event. The isolated posting
 intent test checks funding and credit-note retries against both the GL and the
 customer outbox, including a disabled chart row and a wrong-direction entry.
+
+A factoring deposit-control leg without a customer dimension is the journal shape of the previous
+factoring worker, which treats a 4xx as final. The ledger answers 503 instead, before numbering or
+reserving an intent, so the same key posts once the caller is upgraded. It accepts nothing it
+refused before. The cost is that a permanently outdated caller retries until it is upgraded.

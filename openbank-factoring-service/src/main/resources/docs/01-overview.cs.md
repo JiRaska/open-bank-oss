@@ -78,6 +78,10 @@ různé nenulové identifikátory účtů hlavní knihy. Účetní klasifikaci t
 Při chybě už může být operace ve frontě. Zastavte odesílání a před opakováním s původními
 klíči prověřte čekající i neúspěšné operace.
 
+Faktury profinancované dříve, než měla rezerva vlastní účet, ji mají na kontrolním účtu vkladů.
+Dobropis a regres se u nich odmítnou a automatické uvolnění rezervy se zastaví pro operátora,
+dokud účetní neschválí přeúčtování. Inkasa pokračují.
+
 ## Co chybí
 
 Platby, bankovní výpisy, vlastní kontrola sankcí a firem v rejstříku a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.

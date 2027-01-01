@@ -76,6 +76,10 @@ distinct nonzero ledger account identifiers when it builds a journal. That check
 the accounting classification. An operation can already be queued when the check fails. Stop
 dispatch and reconcile pending and failed operations before retrying with the original keys.
 
+Invoices funded before the reserve had its own account keep it on deposit control. For them a credit
+note or recourse is refused, and an automatic reserve release stops for an operator, until an
+approved accounting reclassification. Collections continue.
+
 ## Not included
 
 Payments, bank statements, independent registry or sanctions screening, and reading invoices with AI. The AI endpoint always abstains.

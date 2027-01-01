@@ -35,6 +35,10 @@ deploy_holds:
       issue: "#15724"
       reason: "Images built from 6fdae8a0aa or later read account standing from account-service before a direct credit. That answer is verified in sandbox first"
       release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayCredit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
+    openbank-factoring-service:
+      issue: "#20341"
+      reason: "Images with the retained reserve payable refuse to start without an approved reserve-payable GL binding, and cannot act on reserves funded before it"
+      release_condition: "Accounting approves the reserve-payable GL, it is provisioned and enabled in the ledger, the reviewed change adds OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE, pending operations are reconciled and the treatment of already-funded reserves is recorded on #20341 (docs/runbooks/factoring-reserve-payable.md). Remove this entry in its own reviewed change"
 # ---------------------------------------------------------------------------------------
 # Conventional Commits — the vocabulary (mirrors CONTRIBUTING.md, authoritative here).
 # ---------------------------------------------------------------------------------------

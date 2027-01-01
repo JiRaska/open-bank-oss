@@ -83,6 +83,42 @@ none. Keep the candidate SQL outside the application migration directory during 
    normal intake. Verify the customer projection, trial balance, GL to subledger tie-out, dates,
    idempotent retry and the absence of a second transaction. Require two independent money-path reviews.
 
+## Rollout order
+
+The `deploy_holds` entry for `openbank-factoring-service` blocks a new image pin in GitOps until
+the gates above are met. It does not block a manual `kubectl` apply, which needs the same gates.
+
+1. Ledger may be deployed first or second. A new ledger answers an old factoring worker's
+   unassigned deposit-control leg with 503, so that worker keeps retrying and nothing is reserved
+   or posted. Funding, release, credit notes and recourse from the old worker wait until factoring
+   is upgraded; collections are unaffected.
+2. Before the factoring upgrade, provision and enable the approved GL and add the binding. The new
+   service refuses to start a worker without it.
+3. Replace every factoring replica. An old and a new worker share one task queue.
+
+## Receivables funded before the change
+
+Their reserve is on deposit control, not on the payable. Migration `V11` leaves
+`factoring_receivables.reserve_on_payable` false for them, and for any funding whose journal id was
+stored by the previous version. For such a receivable with a reserve above zero the new service:
+
+- refuses a new credit note or recourse (409);
+- stops a queued credit note, recourse or the automatic reserve release as `FAILED` with no ledger
+  call, leaving it listed for an operator;
+- still takes collections, and still records the customer side of a journal already posted.
+
+A funding queued before the upgrade is submitted under the same key. If the previous version had
+already reserved or posted it, the ledger rejects the changed lines and the operation stops for
+reconciliation.
+
+Releasing these reserves is an accounting decision. If Accounting approves a reclassification from
+deposit control to the payable, post it as linked journals, set the flag for exactly the reconciled
+receivables in a reviewed change, then retry the stopped operations. Nothing does this automatically.
+
+Rollback: the column is additive and the previous image ignores it. The previous image debits
+deposit control for every reserve, including reserves this version credited to the payable, and a
+new ledger answers those legs with 503. Reconcile payable-funded receivables before rolling back.
+
 ## Existing entries
 
 Use [the read-only synthetic scan](../../openbank-factoring-service/src/test/scripts/inspect_reserve_control.sql)

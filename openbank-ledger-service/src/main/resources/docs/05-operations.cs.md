@@ -170,6 +170,8 @@ U nového zápisu factoringu musí mít každý řádek na kontrolním účtu vk
 Platí to pro vyhrazený endpoint, rezervované klíče i ověřeného klienta factoringu. Shodné opakování
 vrátí uložený zápis bez dalšího zaúčtování. Při chybě zkontrolujte účet dodavatele nebo odběratele
 a přiřazení závazku z rezervy. Před nasazením vypořádejte nevyřízené požadavky starších verzí.
+Chybějící podúčet na řádku kontrolního účtu vkladů vrací 503 místo 422, takže starší factoringový
+worker požadavek opakuje a operaci neoznačí za neúspěšnou. Opakování ukončí jeho aktualizace.
 
 V obou následujících případech se nic nezaúčtuje:
 

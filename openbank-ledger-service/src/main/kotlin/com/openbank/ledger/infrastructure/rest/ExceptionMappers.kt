@@ -11,6 +11,7 @@ import com.openbank.ledger.application.usecase.ClosedAccountingDayException
 import com.openbank.ledger.application.usecase.ClosedFiscalPeriodException
 import com.openbank.ledger.application.usecase.ClosedPeriodConflictException
 import com.openbank.ledger.application.usecase.ClosedPeriodNotFoundException
+import com.openbank.ledger.application.usecase.FactoringWriterOutdatedException
 import com.openbank.ledger.application.usecase.FrozenPeriodException
 import com.openbank.ledger.application.usecase.GlAccountNotFoundException
 import com.openbank.ledger.application.usecase.GlAccountValidationException
@@ -56,6 +57,15 @@ class GlAccountValidationExceptionMapper : ExceptionMapper<GlAccountValidationEx
         .entity(mapOf("error" to (exception.message ?: "Invalid GL account")))
         .type(MediaType.APPLICATION_JSON)
         .build()
+}
+
+@Provider
+class FactoringWriterOutdatedExceptionMapper : ExceptionMapper<FactoringWriterOutdatedException> {
+    override fun toResponse(exception: FactoringWriterOutdatedException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(mapOf("error" to (exception.message ?: "Factoring writer is outdated")))
+            .type(MediaType.APPLICATION_JSON)
+            .build()
 }
 
 // LedgerValidationException/LedgerConflictException (domain layer) replace bare

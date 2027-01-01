@@ -90,6 +90,9 @@ spec:
               value: a0000000-0000-0000-0000-000000004003
             - name: OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL
               value: a0000000-0000-0000-0000-000000000002
+            # OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE is deliberately absent: Accounting has not
+            # approved the GL. Newer images refuse to start the worker without it, and the service is
+            # under deploy_holds (docs/runbooks/factoring-reserve-payable.md).
             - name: OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT
               value: b0000000-0000-0000-0000-000000000001
             - name: OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT

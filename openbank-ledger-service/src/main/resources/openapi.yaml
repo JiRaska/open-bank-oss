@@ -702,7 +702,10 @@ paths:
         '422':
           description: Journal failed accounting validation
         '503':
-          description: Factoring account bindings unavailable, retry using the same key
+          description: >-
+            Factoring account bindings unavailable, or a deposit-control leg has no customer
+            sub-account (the journal shape of an outdated writer). Nothing was reserved or posted;
+            retry using the same key.
           headers:
             Retry-After:
               schema: {type: integer}

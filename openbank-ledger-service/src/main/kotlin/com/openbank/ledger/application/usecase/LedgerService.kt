@@ -29,10 +29,10 @@ import com.openbank.ledger.domain.model.AccountCurrencyBalance
 import com.openbank.ledger.domain.model.ControlAccountTieOut
 import com.openbank.ledger.domain.model.GlAccount
 import com.openbank.ledger.domain.model.GlAccountType
-import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
 import com.openbank.ledger.domain.model.JournalOriginKind
+import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
@@ -219,7 +219,9 @@ class LedgerService(
             command.lines.forEach { line ->
                 val account = glAccounts.getValue(line.glAccountId)
                 if (account.isDepositControl && line.subAccountId == null) {
-                    throw GlAccountValidationException(
+                    // Retryable on purpose: an older factoring worker sends the reserve like this
+                    // and treats any other 4xx as final. Nothing is reserved or posted yet.
+                    throw FactoringWriterOutdatedException(
                         "A factoring deposit-control leg requires a customer sub-account",
                     )
                 }
@@ -583,6 +585,9 @@ private fun recordPostingAmounts(entry: JournalEntry, metrics: DomainMetrics) {
 class JournalNotFoundException(message: String) : RuntimeException(message)
 class GlAccountNotFoundException(message: String) : RuntimeException(message)
 class GlAccountValidationException(message: String) : RuntimeException(message)
+
+/** A factoring journal in the shape written before the retained reserve had its own liability. */
+class FactoringWriterOutdatedException(message: String) : RuntimeException(message)
 
 /**
  * A reversal targeted a journal that is not POSTED — repeated or concurrent reversal (#465).

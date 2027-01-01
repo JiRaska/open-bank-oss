@@ -408,7 +408,7 @@ class LedgerServiceTest {
                 .forEach { invalid ->
                     assertThatThrownBy {
                         runBlocking { service.postJournal(invalid) }
-                    }.isInstanceOf(GlAccountValidationException::class.java)
+                    }.isInstanceOf(FactoringWriterOutdatedException::class.java)
                         .hasMessageContaining("customer sub-account")
                 }
             coVerify(exactly = 0) { journalRepository.nextEntryNumber() }

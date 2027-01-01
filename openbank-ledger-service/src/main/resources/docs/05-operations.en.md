@@ -181,6 +181,8 @@ on every deposit-control line. This applies to the dedicated route, reserved key
 authenticated factoring client. A matching replay returns the stored journal without posting
 again. If a new journal fails this check, verify the seller or debtor account and the reserve
 liability mapping before retrying. Reconcile outstanding requests from older workers before rollout.
+A missing sub-account on a deposit-control line answers 503 rather than 422, so an older factoring
+worker keeps retrying instead of failing the operation; upgrade it to clear the retries.
 
 Nothing is posted in either of these cases:
 

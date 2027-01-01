@@ -6,6 +6,7 @@ import com.openbank.factoring.application.FactoringService
 import com.openbank.factoring.application.port.out.FactoringStore
 import com.openbank.factoring.application.port.out.FactoringWorkflowPort
 import com.openbank.factoring.application.workflow.FactoringAccountingActivities
+import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.libs.observability.DomainMetrics
@@ -53,6 +54,10 @@ class FactoringAccountingState @Inject constructor(
 
     fun failed(id: String, reason: String) = service.failAccounting(id, reason)
 
+    @Transactional
+    fun requireReserveOnPayable(receivableId: String) =
+        service.requireReserveOnPayable(requireNotNull(store.receivable(receivableId)))
+
     private companion object {
         const val MAX_BATCH_SIZE = 20
     }
@@ -71,6 +76,9 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
         requireRecoverable(operation)
         operation.journalId?.let { return it }
         try {
+            // Also covers operations queued before the upgrade and the automatic reserve release.
+            // Only the posting is refused: an already posted journal still gets its customer record.
+            if (operation.kind in DEBITS_RESERVE) state.requireReserveOnPayable(operation.receivableId)
             val request = journal(operation)
             val response = ledger.postJournal(request).ifNoItem().after(TIMEOUT).fail().await().indefinitely()
             require(response.status == "POSTED" && response.transactionId == UUID.fromString(operation.transactionId)) {
@@ -156,6 +164,8 @@ class FactoringAccountingActivitiesImpl @Inject constructor(
 
     private companion object {
         const val REFUSAL_TYPE = "FactoringAccountingRefused"
+        val DEBITS_RESERVE =
+            setOf(AccountingKind.CREDIT_NOTE, AccountingKind.RECOURSE, AccountingKind.RESERVE_RELEASE)
         const val HTTP_CLIENT_ERROR_MIN = 400
         const val HTTP_CLIENT_ERROR_MAX = 499
         const val HTTP_REQUEST_TIMEOUT = 408

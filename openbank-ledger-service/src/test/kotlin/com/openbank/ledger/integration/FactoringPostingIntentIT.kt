@@ -95,6 +95,18 @@ class FactoringPostingIntentIT {
     }
 
     @Test
+    fun `an outdated writer is told to retry and the same key then posts in the new shape`() {
+        val key = newKey()
+        listOf(false, true).forEach { generic ->
+            assertEquals(503, post(key, generic = generic, depositAccount = null).statusCode)
+        }
+        assertEquals(0, intentCount(key))
+        assertEquals(0, journalCount(key))
+
+        assertEquals(201, post(key).statusCode)
+    }
+
+    @Test
     fun `disabled retained payable rejects before reservation then both directions replay exactly once`() {
         val funding = newKey()
         val creditNote = "factoring:credit_note:${UUID.randomUUID()}"
@@ -508,6 +520,7 @@ class FactoringPostingIntentIT {
         pairs: Int = 1,
         description: String? = null,
         retained: Boolean = false,
+        depositAccount: String? = SELLER,
     ): Response {
         val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
         fun line(gl: String, side: String, value: String, account: String? = null) = mapOf(
@@ -531,7 +544,7 @@ class FactoringPostingIntentIT {
                 "origin" to mapOf("kind" to "OTHER", "sourceRecordId" to transaction),
                 "lines" to when {
                     !retained -> List(pairs) {
-                        listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, SELLER))
+                        listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, depositAccount))
                     }.flatten()
                     key.startsWith("factoring:credit_note:") ->
                         listOf(line(PAYABLE, "DEBIT", "1.00"), line(RECEIVABLE, "CREDIT", "1.00"))
