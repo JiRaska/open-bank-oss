@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.contract
 
+import au.com.dius.pact.core.model.Pact
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.JsonNodeFactory
@@ -59,11 +60,16 @@ class HeldPaymentProviderFixture(
         challenges[id.toString()] = json.writeValueAsString(challenge)
     }
 
-    /** The company's submission is bound with the request customer-edge sends first. */
-    fun claimedAndSigned() {
+    /**
+     * The company's submission is bound with the request customer-edge sends first, read from the contract
+     * being replayed. A broker may write a number with fewer digits than the committed file, and a claim
+     * and its payment must state the same payload, so both come from one source.
+     */
+    fun claimedAndSigned(replayed: Pact) {
         twoSignatures()
-        answerChallenge(CHALLENGE, signedChallenge())
-        val claimed = post("/approval-requests/submissions/claim", claimRequest())
+        val challenge = request(replayed, HOLD).path("initiatorSignature").path("scaChallengeId").asText()
+        answerChallenge(UUID.fromString(challenge), signedChallenge().put("id", challenge))
+        val claimed = post("/approval-requests/submissions/claim", request(replayed, CLAIM))
         assertThat(claimed.statusCode).describedAs(claimed.body.asString()).isEqualTo(OK)
         assertThat(claimed.jsonPath().getString("mode")).isEqualTo("HELD")
     }
@@ -78,6 +84,8 @@ class HeldPaymentProviderFixture(
 
         private const val OK = 200
         private const val NOT_FOUND = 404
+        private const val CLAIM = "POST bind a held payment to its submission key"
+        private const val HOLD = "POST hold a payment whose payee came from a payment session"
         private const val EDGE_PACT = "openbank-customer-edge-openbank-delegation-service"
         private const val SCA_PACT = "openbank-delegation-service-openbank-sca-service"
 
@@ -87,13 +95,21 @@ class HeldPaymentProviderFixture(
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true))
 
         val COMPANY: UUID = UUID.fromString("c1575900-1111-4000-8000-000000000001")
-        val CHALLENGE: UUID = UUID.fromString("c1575900-0000-4000-8000-000000000002")
         val INITIATOR: UUID = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
         private val COSIGNER = UUID.fromString("c1575900-5555-4000-8000-000000000001")
 
-        fun claimRequest() = request("POST bind a held payment to its submission key")
+        fun claimRequest() = request(CLAIM)
 
-        fun holdRequest() = request("POST hold a payment whose payee came from a payment session")
+        fun holdRequest() = request(HOLD)
+
+        /** The payment [replayed] sends, in the digits that contract is written in. */
+        fun holdRequest(replayed: Pact) = request(replayed, HOLD)
+
+        private fun request(replayed: Pact, description: String): ObjectNode {
+            val interaction = replayed.interactions.single { it.description == description }
+            val http = checkNotNull(interaction.asSynchronousRequestResponse()) { "$description is not an HTTP call" }
+            return json.readTree(http.request.body.valueAsString()) as ObjectNode
+        }
 
         fun signedChallenge() = interaction(
             SCA_PACT,

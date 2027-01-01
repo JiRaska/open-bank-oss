@@ -41,13 +41,15 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | lets the service start with the CA of synthetic TPPs in its trust store; **sandbox only** |
+| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | payment initiation by third parties; only `true` switches it on. While off, a new payment answers `503`, nothing is sent to a payment service, and account information and consents work. Precondition: customer payment limits apply to these payments |
+| `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | needed besides the switch above for `sepa-credit-transfers` and `instant-sepa-credit-transfers`; only `true` switches it on. Preconditions: the SEPA payment services can route a payment without the creditor bank's BIC, or psd2 supplies it; both services have a TLS listener, and the deployment sets `SEPA_PAYMENT_SERVICE_URL` and `SEPA_INSTANT_SERVICE_URL` to it |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |
 
 **TPP trust store:** An issuer added to or removed from the trust store takes effect only after a restart; the server certificate is reloaded hourly.
 
-Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
+Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-payment-events-out` (topic `openbank.psd2.payment.events`, String serializers).
 
 Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
@@ -69,7 +71,7 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 |---|---|---|
 | Availability | 99.9% | `up{service="openbank-psd2-service"}` |
 | Latency p95 AIS GET | < 150 ms | `http_server_requests_seconds{quantile=0.95}` (incl. consent validate + downstream read) |
-| Latency p95 PIS POST | < 400 ms | includes consent validate + transaction-service initiate |
+| Latency p95 PIS POST | < 400 ms | includes account and payer lookup and the request to the PSU |
 | Outbox lag | < 10 s | age of oldest `PENDING` row (poll interval 5 s) |
 | Error rate | < 0.1% 5xx | `http_server_requests_seconds_count{status=~"5.."}` |
 
@@ -89,11 +91,24 @@ Cause: `consent-service` returned not-valid, the consent was given to another TP
 2. Verify the consent scope matches the operation (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Confirm the consent is not expired (capped at 90 days at creation).
 
+### Payment initiation switched off or on
+
+A switch takes effect after a restart. While payment initiation is off, approvals are not spent and nothing is sent or sent again. A payment the payer has not approved stays `RCVD`. One approved but without a known result stays `PDNG`; an earlier attempt is still looked up. One already sent keeps reporting its real status. When it is switched on again, a payment whose approval has expired meanwhile ends as `RJCT`.
+
+SEPA products: psd2 sends no BIC, and the SEPA payment services reject such a payment with `RC01` after the payer has approved it. While scheme submission is off there (`SEPA_SCHEME_SUBMISSION_ENABLED`, `SCT_INST_SCHEME_SUBMISSION_ENABLED`), an approved payment stays unsent and reads `ACTC` or `PDNG`, never `ACSC`.
+
+### A third-party payment stays PDNG
+
+Its result is unknown. The service looks it up in the payment service every 30 s and sends it again only under the same key.
+1. If it does not settle, find the payment in the payment service by the key `psd2-payment:<id>` before any manual step. Never create a second one.
+2. An approval is good for one hour, also across midnight. After that the payment is only looked up. If the payment service holds it, its real status is reported. If it holds none and the last attempt is over ten minutes old, the payment ends as `RJCT`. If the lookup fails, the result stays unknown until the lookup works again.
+3. `Payment service answered 401/403/409` in the log (ERROR), repeating for one payment, is not cured by repeating the call. `401`/`403`: check the `openbank-psd2` client and the policy of the payment service. `409`: compare the order in the payment service with the one in `payment_initiation`.
+
 ### Outbox lag growing
 
-1. Count pending rows: `SELECT count(*) FROM psd2_outbox WHERE status='PENDING'`.
-2. Check Kafka reachability and the `openbank.psd2.events` topic.
-3. Inspect `Psd2OutboxDispatcher` logs; the publish path is bulkhead-limited (1) and circuit-broken — a Kafka outage parks rows as `PENDING`/`FAILED` and they retry on the next poll.
+1. Count pending rows: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
+2. Check Kafka reachability and the `openbank.psd2.payment.events` topic.
+3. Inspect `PaymentEventOutboxDispatcher` logs; the publish path is bulkhead-limited (1) and circuit-broken — a Kafka outage parks rows as `PENDING`/`FAILED` and they retry on the next poll.
 
 ### Idempotency replay
 

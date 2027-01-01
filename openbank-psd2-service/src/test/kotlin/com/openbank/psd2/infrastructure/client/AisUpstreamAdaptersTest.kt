@@ -11,6 +11,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.clients.account.AccountLookup
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.model.AccountStanding
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.clients.transaction.model.TransactionSearchResult
 import com.openbank.psd2.application.port.out.TransactionWindow
@@ -39,7 +40,7 @@ class AisUpstreamAdaptersTest {
     private val window = TransactionWindow(null, null, BookingStatus.BOTH, limit = 10)
 
     @Test
-    fun `an account is open unless closed or never activated`(): Unit = runBlocking {
+    fun `an account is open unless closed or never activated, and pays only when active`(): Unit = runBlocking {
         val open = mapOf(
             "ACTIVE" to true,
             "DORMANT" to true,
@@ -51,8 +52,25 @@ class AisUpstreamAdaptersTest {
             coEvery { accountGateway.byId(ACCOUNT) } returns AccountLookup.Found(account(status))
             val linked = checkNotNull(accounts.findById(ACCOUNT))
             assertThat(linked.open).describedAs(status).isEqualTo(expected)
+            assertThat(linked.debitable).describedAs(status).isEqualTo(if (status == "ACTIVE") null else false)
             assertThat(linked.iban).isEqualTo("CZ6508000000192000145399")
             assertThat(linked.partyId).isEqualTo("$OTHER")
+        }
+    }
+
+    @Test
+    fun `an active account pays only as its standing says, and an unknown standing is no answer`(): Unit = runBlocking {
+        val standings = mapOf(
+            """{"mayDebit":true,"mayCredit":true}""" to true,
+            """{"mayDebit":false,"mayCredit":true,"restrictionReason":"ACCOUNT_RESTRICTED"}""" to false,
+            """{"mayDebit":false,"mayCredit":false,"restrictionReason":"ACCOUNT_RESTRICTION_UNKNOWN"}""" to null,
+        )
+        standings.forEach { (standing, expected) ->
+            val active = account("ACTIVE").copy(standing = mapper.readValue(standing, AccountStanding::class.java))
+            coEvery { accountGateway.byId(ACCOUNT) } returns AccountLookup.Found(active)
+            val linked = checkNotNull(accounts.findById(ACCOUNT))
+            assertThat(linked.debitable).describedAs(standing).isEqualTo(expected)
+            assertThat(linked.open).describedAs("still readable").isTrue()
         }
     }
 
