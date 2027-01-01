@@ -27,7 +27,8 @@ info:
   # the factoring client while its accounts are not configured.
   # 1.43.0 -> 1.43.1: clarify the opt-in, fixture-scoped Transaction synthetic relay.
   # Additive: dedicated Factoring posting intent route, with the generic journal contract unchanged.
-  version: 1.45.0
+  # #20857: review a paused command and record an independent decision.
+  version: 1.46.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0

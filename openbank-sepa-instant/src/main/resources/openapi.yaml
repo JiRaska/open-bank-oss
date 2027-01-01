@@ -16,7 +16,8 @@ info:
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
   # 1.10 -> 1.11 (#19436): additive — SctInstPaymentResponse.schemeDispatchedAt, set before the
   # scheme call. Non-null means the payment may already have been sent.
-  version: 1.12.0
+  # #20857: review a paused command and record an independent decision.
+  version: 1.13.0
   description: >-
     SEPA Instant Credit Transfer — sub-10s settlement, recall support. On submit, debtor and creditor
     names are synchronously screened against the sanctions lists (ADR-0032): a clean payment proceeds
