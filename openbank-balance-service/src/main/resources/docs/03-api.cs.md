@@ -60,6 +60,15 @@ Vrací datované účetní zápisy jedné kapsy (znaménkový `delta`, `entryDat
 
 Kapsa, která ještě nemá řádek zůstatku, odpoví na čtení zůstatku `404` s `code: BALANCE_ROW_ABSENT`; ten kód je stabilní kontrakt. Jiná 404 tento kód nenese.
 
+### Inicializace kapsy
+
+```http
+POST /api/v1/balances/{accountId}/initialize
+{ "currency": "EUR" }
+```
+
+Otevírá jen prázdnou kapsu. `initialAmount` a `arrangedOverdraftLimit` musí být nula nebo chybět, a to pro každého volajícího; jinak je odpověď 400. Zaúčtované prostředky přicházejí přes pohyby a sjednaný limit přečerpání má vlastní operaci.
+
 ### Vytvoř hold
 
 ```http
@@ -121,6 +130,7 @@ pohybu pro credit/debit (V8), dřív než jakýkoli zápis a outbox event. Plat�
 | není ISO 4217 kód s minor unit (`XYZ`, `EURO`, `XAU`, prázdný) | 400 `CURRENCY_UNSUPPORTED` |
 | chybějící částka/měna, víc než 19 celých číslic | 400 `VALIDATION_ERROR` |
 | `amount` holdu/creditu/debitu nula nebo méně; záporný overdraft limit | 400 `VALIDATION_ERROR` |
+| nenulový `initialAmount` nebo `arrangedOverdraftLimit` na `/initialize` | 400 `VALIDATION_ERROR` |
 | první aplikace creditu, když standing účtu publikuje `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
 | první aplikace creditu, když standing účtu nejde přečíst | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
 

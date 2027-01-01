@@ -425,3 +425,19 @@ python3 "$proof_script" --cnpg-kubeconfig "$proof_dir/kubeconfig" --ledger
 ```
 
 Use a fresh cluster per run. Omit `--ledger` to execute the preserved approval with a separate checker. The harness verifies the local Docker node, the dedicated kubeconfig, the opt-in namespace and both CNPG-owned writer Services before fault injection. It waits for the standby to replay the committed payment and pending approval, stops only the primary's worker and lets CNPG elect the standby. The application keeps its loopback endpoint. The report measures the time to a writable standby and the original JVM's reconnect separately. These timings describe one local drill with pre-replayed WAL. Deployed outage timing and the asynchronous data-loss window depend on the target environment.
+
+## Payment limits before submission (ADR-0374)
+
+Off by default: `OPENBANK_DOMESTIC_PAYMENT_LIMITS_ENABLED`. Turn it on only after account-service serves the reservations and has its default limits, because without them every payment is refused. It does not need the admission chain.
+
+After the debtor account check, `submitScheme` reserves the payment's amount in account-service under the payment id. Transfers between one customer's own accounts are not limited.
+
+- **Reserved**: the payment goes on. The reservation is confirmed once the scheme's acceptance is stored.
+- **Over the per-payment or daily limit, or not in the account's own currency**: the payment is `REJECTED` with `AMOUNT_LIMIT_EXCEEDED`, unsent.
+- **No usable answer** (timeout, error, no limits configured): the payment is not sent. It asks again like the debtor account check, and the last attempt rejects it with `TECHNICAL_ERROR`.
+
+The amount is released only when the payment was never sent or the scheme refused it. While the outcome is unclear, or the payment can still be sent, it stays reserved.
+
+A confirmation or release that fails changes nothing about the payment. The reservation stays open and the amount stays used for that day. It is counted in `openbank_payment_limit_settlement_failures_total{rail="DOMESTIC"}`. Answers are counted in `openbank_payment_limit_answers_total{rail="DOMESTIC",outcome="reserved|over_limit|other_currency|unavailable"}`.
+
+To roll back, turn the switch off. Reservations that are still open then stay open; they only affect the day they were made.

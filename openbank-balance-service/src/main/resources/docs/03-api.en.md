@@ -60,6 +60,15 @@ Lists the dated ledger postings (signed `delta`, `entryDate`, `journalEntryId`, 
 
 A pocket with no balance row yet answers the balance read with `404` and `code: BALANCE_ROW_ABSENT`, which is a stable contract. Any other 404 carries no such code.
 
+### Initialise a pocket
+
+```http
+POST /api/v1/balances/{accountId}/initialize
+{ "currency": "EUR" }
+```
+
+Opens an empty pocket only. `initialAmount` and `arrangedOverdraftLimit` must be zero or omitted, for every caller; otherwise the answer is 400. Booked funds arrive through movements, and the arranged overdraft limit has its own operation.
+
 ### Create hold
 
 ```http
@@ -121,6 +130,7 @@ credit/debit `referenceId` movement marker (V8), any write, and any outbox event
 | not an ISO 4217 code with a minor unit (`XYZ`, `EURO`, `XAU`, blank) | 400 `CURRENCY_UNSUPPORTED` |
 | absent amount/currency, more than 19 integer digits | 400 `VALIDATION_ERROR` |
 | hold/credit/debit `amount` of zero or less; negative overdraft limit | 400 `VALIDATION_ERROR` |
+| a non-zero `initialAmount` or `arrangedOverdraftLimit` on `/initialize` | 400 `VALIDATION_ERROR` |
 | first credit application when account standing publishes `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
 | first credit application when account standing cannot be read | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
 

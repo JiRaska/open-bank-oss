@@ -17,6 +17,13 @@ Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které start
 
 Build image je host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYuje `quarkus-app/` na golden runtime. Generický build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
+## Fail-safe daňového profilu
+
+Selhané čtení daňového profilu spadne na profil CZ rezidenta fyzické osoby a zvýší
+`openbank_interest_tax_profile_resolution_fail_safe_total`. Čítač se registruje při startu a na
+čerstvém podu má hodnotu `0`. Alert `InterestTaxProfileFailSafe` zazní při jakémkoli přírůstku; viz
+runbook `docs/runbooks/interest-tax-profile-fail-safe.md`.
+
 ## Endpointy & porty
 
 | Cesta | Port | Účel |
@@ -80,6 +87,12 @@ synchronizaci katalogu z něj nelze určit.
 - **Readiness:** `/q/health/ready` (port 8085) — reaktivní DB pool + Kafka producer.
 
 Flyway běží `migrate-at-start` s `connect-retries: 10` (interval 2s), takže pod při studeném startu počká na DB.
+
+## Alert na nedostupný zůstatek při akruaci
+
+`InterestAccrualBalanceUnavailable` se spustí při jakémkoli nárůstu počtu `balance_unavailable` u
+akruace za 2 dny (`openbank_workflow_units_total`). Služba tuto řadu registruje s nulou už při
+startu, takže Prometheus vidí i první chybu po restartu.
 
 ## Záznam kapitalizovaných úroků pro výpisy (ADR-0392)
 
