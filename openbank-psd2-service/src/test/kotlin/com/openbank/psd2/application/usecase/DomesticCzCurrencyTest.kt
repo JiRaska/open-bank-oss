@@ -6,7 +6,7 @@ package com.openbank.psd2.application.usecase
 
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
 import com.openbank.psd2.application.port.out.ConsentServiceClient
-import com.openbank.psd2.application.port.out.TransactionServiceClient
+import com.openbank.psd2.application.port.out.PaymentRails
 import com.openbank.psd2.domain.model.DomesticCzPayment
 import com.openbank.psd2.domain.model.ObAccountRef
 import com.openbank.psd2.domain.model.ObAmount
@@ -17,11 +17,21 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Clock
 
 class DomesticCzCurrencyTest {
     private val consentClient = mockk<ConsentServiceClient>()
-    private val transactionClient = mockk<TransactionServiceClient>()
-    private val paymentInitiationService = PaymentInitiationService(transactionClient, consentClient)
+    private val rails = mockk<PaymentRails>()
+    private val paymentInitiationService =
+        PaymentInitiationService(
+            mockk(),
+            mockk(),
+            consentClient,
+            mockk(),
+            rails,
+            Clock.systemUTC(),
+            PaymentInitiationSwitch("true", "true"),
+        )
 
     @Test
     fun `DOMESTIC_CZ rejects EUR before asking consent or initiating a payment`(): Unit = runBlocking {
@@ -46,18 +56,7 @@ class DomesticCzCurrencyTest {
             }
         }.isInstanceOf(Psd2RequestFormatException::class.java).hasMessageContaining("requires CZK")
         coVerify(exactly = 0) { consentClient.validateConsent(any(), any(), any(), any()) }
-        coVerify(exactly = 0) {
-            transactionClient.initiatePayment(
-                any(),
-                any(),
-                any(),
-                any(),
-                any(),
-                any(),
-                any(),
-                any(),
-            )
-        }
+        coVerify(exactly = 0) { rails.submit(any()) }
     }
 
     private fun account(iban: String) = ObAccountRef(

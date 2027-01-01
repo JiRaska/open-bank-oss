@@ -96,6 +96,8 @@ The shared `TopicProducers` table in `openbank-libs-domain` attributes `openbank
 
 `TopicProducers` attributes `openbank.delegation.payment-proposal-events` to delegation-service (ADR-0383 D6, #16590). audit-service subscribes before the producer publishes; `rules.yaml` lists the topic as a consumer-first exemption until the producer PR removes it.
 
+`TopicProducers` attributes `openbank.psd2.payment.events` to psd2-service (#15016), so audit-service can name the source of each step of a third-party payment.
+
 The same table attributes `openbank.tpp.registry.event` to tpp-registry-service, so audit-service can label the TPP register changes (registered, blacklisted) it records on the audit trail.
 
 ### Temporal worker pilot
