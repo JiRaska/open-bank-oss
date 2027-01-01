@@ -243,6 +243,26 @@ The states are `held` (possibly sent, no finished answer), `unknown` (validated 
 
 Alerts: `SepaPaymentDispatchHeld` (held over 15 minutes, critical), `SepaPaymentDispatchHeldMore` (another held payment, critical), `SepaPaymentDispatchUnknown` (warning) and `SepaPaymentNotSubmitted` (unsent over 1 hour, warning). Operator steps, and the three-step rollout and rollback with submission switched off, are in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
 
+### Debtor standing before submission (ADR-0374, #15724)
+
+Right before the claim, on every attempt, the activity reads the debtor account from account-service (`GET /api/v1/accounts/{id}`).
+
+| Answer | Result |
+|---|---|
+| `ACTIVE` and `standing.mayDebit=true` | The payment is claimed and submitted. |
+| A status other than `ACTIVE`, `mayDebit=false`, or 404 with the code `ACCOUNT_NOT_FOUND` | `REJECTED` with `DEBTOR_ACCOUNT_BLOCKED`. |
+| No usable answer: an error, a timeout, another 404, a missing `standing`, or an active account with `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN` | The attempt fails and is repeated after about 1 and 7 minutes. No worker thread waits. If the last attempt has no answer either, `REJECTED` with `TECHNICAL_ERROR`. |
+
+The last attempt is the third one, or an earlier one after which no other fits into the activity's 10 minutes. A rejected payment was neither sent nor booked. If no worker finishes an attempt within the 10 minutes, the workflow fails and the payment stays `VALIDATED` and unsent: `SepaPaymentNotSubmitted` reports it after 1 hour. The rail holds no funds reservation before the booking, so there is nothing to release.
+
+A payment that may already have been sent is not checked: only the scheme's answer ends it, and an accepted payment is booked whatever the standing is by then.
+
+After a rejection at submission, unless its reason is `SANCTIONS_HIT` or `AML_HOLD`, the owner of the debtor account is told (`TRANSACTION_FAILED` on `openbank.notification.requests`). A Temporal run of its own, `sepa-failed-notice-<payment id>` on the queue `openbank-sepa-payment-notices`, sends the notice. It retries for up to 7 days, because the owner is read from account-service too. The payment's workflow does not wait for it. The text names no control.
+
+`openbank_payment_debtor_standing_checks_total{rail="SEPA",outcome}` counts the checks (`may_debit`, `may_not_debit`, `unavailable`) and `openbank_payment_debtor_standing_given_up_total{rail="SEPA"}` the payments rejected without an answer. `openbank_payment_rejected_notice_failures_total{rail="SEPA",step}` counts failed attempts to tell the customer (`not_scheduled`, `owner_unavailable`, `not_published`). Alerts: `SepaDebtorStandingUnavailable`, `SepaDebtorStandingGivenUp`, `SepaRejectionNoticeFailing` and `SepaRejectionNoticeNotScheduled`. The order of deployment is in `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
+An account that changes between the check and the claim, or whose change has not reached account-service yet, is not caught. See runbook 0032 before a rollback.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

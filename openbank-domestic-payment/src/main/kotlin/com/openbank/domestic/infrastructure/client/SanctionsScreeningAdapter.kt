@@ -5,6 +5,7 @@
 package com.openbank.domestic.infrastructure.client
 
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
@@ -43,7 +44,7 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
 
     private val log = Logger.getLogger(SanctionsScreeningAdapter::class.java)
 
-    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult = try {
+    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName = try {
         self.screenWithResilience(name, role, idempotencyKey)
     } catch (ex: Exception) {
         throw ScreeningUnavailableException(ex)
@@ -52,7 +53,7 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [Exception::class])
     @Timeout(5_000)
-    open suspend fun screenWithResilience(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult {
+    open suspend fun screenWithResilience(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName {
         // INSIDE the annotated method, so it runs per attempt and inside the breaker. @Retry sits
         // outside @CircuitBreaker (fixed MicroProfile order), so once the breaker opens mid-retry
         // the only thing that reaches the outer catch is CircuitBreakerOpenException — the 500,
@@ -75,12 +76,15 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
                 ScreenRequest(idempotencyKey = idempotencyKey, entityType = ENTITY_TYPE, name = name),
             ).awaitSuspending()
         }
-        return ScreeningResult(
-            subject = name,
-            role = role,
-            status = mapStatus(response.status),
-            score = response.overallScore ?: 0.0,
-            matchedEntity = response.matches.firstOrNull()?.matchedName,
+        return ScreenedName(
+            result = ScreeningResult(
+                subject = name,
+                role = role,
+                status = mapStatus(response.status),
+                score = response.overallScore ?: 0.0,
+                matchedEntity = response.matches.firstOrNull()?.matchedName,
+            ),
+            truncated = response.truncated,
         )
     }
 

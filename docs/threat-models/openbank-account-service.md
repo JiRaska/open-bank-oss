@@ -1550,8 +1550,8 @@ front-line staff is refused (403). A separate client-document hand-over action i
 | E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). |
 | S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
 | E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it by `rules.yaml: authz.operator_read_any_excluded_actions`, added by #18767; the rego tests read the real generated data, so they pass only with that exclusion in place and measure the explicit grant). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged for every action in this section (its one exception is `account.protected.partyStatus` for customer-edge), so a service-account holding `ROLE_OPERATOR` is still refused. |
-| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
-| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. Filing persists the filer as `protected_account_requests.requested_by` (V45) and in the additive nullable `requestedBy` field of `ProtectedAccountRequested` v1; the idempotency record is not the audit record. Pre-V45 rows/events retain NULL because their filer cannot be reconstructed. |
+| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<username>`, no client data); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
+| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own username, as for legal intake. Filing persists the filer as `protected_account_requests.requested_by` (V45) and in the additive nullable `requestedBy` field of `ProtectedAccountRequested` v1; the idempotency record is not the audit record. Pre-V45 rows/events retain NULL because their filer cannot be reconstructed. |
 ## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
 
 `openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
@@ -1714,6 +1714,12 @@ network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountT
 
 ## 2026-12-27 — Payment limit reservations (ADR-0374 D5, #15724)
 
+The SEPA Instant deployment supplies ACCOUNT_SERVICE_URL for the new reservation calls.
+When payment limits are enabled, only the winning dispatch claimant sends the stored account,
+payment ID, currency and amount using the SEPA Instant machine identity. On a timeout or
+incomplete reservation response the rail stops before dispatch. If settlement is uncertain,
+reconcile the reservation against scheme records before releasing capacity.
+
 Three new write operations let a payment rail reserve, confirm and release a payment's part of the
 account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
 instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can
@@ -1739,6 +1745,50 @@ three rails). The start date of that period for this table is not defined and no
 both are to be settled before any rail is switched on. `PARTY_ERASED` leaves the rows unchanged; the
 account they refer to is kept with its name and free-text fields cleared. Database backups keep the rows
 for the backup retention (30 days).
+
+## 2026-12-31 — Protected-account steps compare the token subject (#18908)
+
+**S/E:** the protected-account rules that need different people (notice recorder, proposer, approver;
+withdrawal requester and confirmer; re-designation caller, recorder and confirmer) compare the verified
+token `sub` as well as the username. Either match means the same person, so a username change does not make
+one person two, and the next holder of a former username is refused too. Resuming an interrupted opening
+grants, so there only the `sub` counts. A token without a `sub` changes nothing (403).
+**T:** V50 stores the `sub` next to each username; its CHECKs refuse equal subjects on both sides, and a
+trigger clears a `sub` when only the username beside it changed (an older replica during the rollout).
+**R:** a step recorded before V50 has no `sub` and is not backfilled. A decision that rests on it is refused;
+rejecting, declining or recording the same facts again leads on. Recording the same
+facts again may name a second person; the first one is kept and stays excluded by username (domain and CHECK). An interrupted
+opening whose approver has no `sub` is rejected back to READY, proposed and approved afresh; an account
+it already opened stays with the request, which then cannot be withdrawn. During a rolling update, and after a rollback, a replica on the earlier version still compares
+usernames only. **I:** the `sub` is in no API response,
+event or log. Refusals keep their codes; no new endpoint, role or network edge.
+**Voided steps:** a rejected proposal or designation and a declined withdrawal are cleared, with or without a
+`sub`; the system copies nothing into the new step. A colleague may record the same values again and then
+answers for them, so the earlier person may review that step. An account opened before a
+rejected interrupted opening stays, and still needs a new proposal and approval by two people. The filer
+(`requested_by`, V45) is not one of the three identities, as before, unless they file together with the
+notice, which makes them its recorder.
+**Residual:** two staff accounts of one human have two subjects and count as two people; issuing one account
+per person stays an identity-administration control; the verified `person_id` claim is not compared here.
+A person excluded by username only, because their step was recorded without a `sub`,
+is not recognised after a rename.
+Evidence: `ProtectedAccountRequestTest`,
+`ProtectedAccountRedesignationTest`, `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationIT`.
+
+## 2027-01-01 — Protected-account detail names the filer (#18908)
+
+**R:** the request detail returns `requestedBy`, the username stored since V45, next to `enforcedAccountId`,
+which it already returned, so an approver can see who filed the request and which account was entered. Both
+are information for the approver: no rule compares them. Whoever filed a request may
+still approve it, unless they also recorded the court notice or proposed the opening (owner decision,
+2026-12-31), to be decided again before anything acts on
+`enforcedAccountId`. Today nothing outside this service reads that value, and inside it only the ownership
+check and the re-designation rules do. **Missing filer:** a row filed before V45 answers null; the filer
+cannot be reconstructed and clients must show it as unknown.
+**I:** the field adds a staff username to a response that already names the other staff members of the request,
+for the same readers. The work list does not carry it. The token `sub` stays out of every response, event and
+log. No new endpoint, role, event field or network edge.
+Evidence: `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationOpenApiTest`.
 
 ## Independent staff review for account transitions (#20857)
 

@@ -206,7 +206,7 @@ spec:
           enabled: true
           # Pin the fleet Valkey patch by its multi-platform OCI index.
           image:
-            tag: "9.1.5-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee"
+            tag: "9.1.5-alpine@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc"
         # In-cluster Postgres via the CloudNativePG operator (installed in the
         # sandbox). The chart creates a CNPG `Cluster` (glitchtip-pg) + the
         # `glitchtip-pg-app` secret and wires DATABASE_URL from it automatically —

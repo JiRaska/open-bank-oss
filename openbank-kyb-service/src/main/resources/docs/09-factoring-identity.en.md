@@ -12,7 +12,9 @@ factoring. Delegation continues to use its own statutory representation check.
 
 KYB looks for exactly one case for the entity and exactly one linked case for the registration.
 The case must be active, its monitoring revision synchronised, activation unblocked and exit incomplete.
-The verified, active registry extract must match a valid Czech IČO. The sandbox demo source is excluded.
+The verified, active registry extract must match a valid Czech IČO. The sandbox demo source is excluded
+unless both `OPENBANK_KYB_DEMO_ENTITY_ENABLED` and `OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE` are on.
+Only the sandbox may set them. The demo company still has to pass every other check.
 KYB then asks the party directory for that same active, unmerged entity with approved KYC, the
 matching legal type and the exact Czech registration. It reads the case again after that call.
 If the evidence or extract changed during the lookup, the first answer is discarded.

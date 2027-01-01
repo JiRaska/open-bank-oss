@@ -11,7 +11,7 @@
   "asOf": "2026-08-19",
   "appRepo": "customer-app",
   "derived": {
-    "version": "0.58.0",
+    "version": "0.60.0",
     "useFakeData": false,
     "edgeBaseUrl": "https://customer.open-bank.tech",
     "keycloakIssuer": "https://kc.open-bank.tech/realms/openbank-customers",
@@ -327,8 +327,8 @@
         "ADR-0066"
       ],
       "gap": {
-        "cs": "app-security.yml: dependency CVE gate (High+ blokuje merge), gitleaks secret scan (PR + týdenní full-history), explicitní pinning/auth/contract unit gate. MoneyPathChaosTest hlídá money-path invarianty (idempotence, žádné tiché retry). P2 MobSF/MASTG binární scan store artefaktů má od 2026-08-19 hotové CI scaffolding (app-mobsf-scan.yml, scripts/mobsf-scan.sh, scripts/mobsf-severity-gate.py + testy) — běží nočně/on-demand, ale je záměrně dormantní (skip s notice), dokud chybí MOBSF_HOST/MOBSF_API_KEY secrets a provisionovaný MobSF host (aktivační kroky v hlavičce workflow souboru). Zbývá: samotné provisionování hostu a MITM pinning test přes proxy.",
-        "en": "app-security.yml: dependency CVE gate (High+ blocks merges), gitleaks secret scan (per-PR + weekly full-history), explicit pinning/auth/contract unit gate. MoneyPathChaosTest guards money-path invariants (idempotency, no silent retries). The P2 MobSF/MASTG binary scan of store artifacts has had CI scaffolding since 2026-08-19 (app-mobsf-scan.yml, scripts/mobsf-scan.sh, scripts/mobsf-severity-gate.py + tests) — runs nightly/on-demand but is deliberately dormant (skips with a notice) until the MOBSF_HOST/MOBSF_API_KEY secrets and a provisioned MobSF host exist (activation steps are in that workflow file's header). Remaining: actually provisioning the host, and a MITM pinning test via proxy."
+        "cs": "Kontrola závislostí blokuje nálezy High a Critical. Gitleaks kontroluje změny na main a celou historii při nočním nebo ručním běhu app-security.yml. Chybí ověřené výsledky MobSF pro podepsané APK i IPA. Distribuce zůstane zablokovaná až do ověření obou balíčků a výslovného souhlasu s vydáním.",
+        "en": "The dependency check blocks High and Critical findings. Gitleaks checks pushes to main and the full history on nightly and manual app-security.yml runs. Verified live MobSF results are missing for the signed APK and IPA. Distribution stays blocked until both packages have been verified and release is explicitly approved."
       }
     },
     {

@@ -92,6 +92,14 @@ synthetic submissions and transitions before that artifact can emit events.
 
 ## 6. Change log
 
+- **2026-12-27** — **psd2-service may initiate and read back its own payments (#15016).** `service-account-openbank-psd2` (`ROLE_API`) is granted create and read by name; no other `ROLE_API` holder gains anything. It acts for a PSU who approved the payment on their own device, so it may name any debtor account; that approval is checked in psd2-service, not here.
+  - Ingress admits namespace `psd2`, where psd2-service runs. The policy above still decides what it may do. psd2-service's payment initiation is off by default.
+  - `GET /api/v1/sepa-instant/third-party/{initiationId}` tells psd2-service alone whether an initiation already became a payment, and its id. It reveals no payment made under any other key.
+  - Confinement: only under keys `psd2-payment:<uuid>`, a namespace refused to everybody else, and it reads only payments carrying such a key (`404` otherwise). Enforced in the resource as well as by the policy, so an advisory policy does not open the endpoint to other machines.
+  - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account, and the stated account id, IBAN and name are that account's; its standing permits a debit; only the owner, an individual, pays, so accounts that need several signatures and delegates are refused; a single-use SCA is bound to amount, currency and payee. This rail screens the payment against the sanctions lists; it checks none of the above.
+  - **Open:** Customer payment limits are not applied to third-party payments yet, neither here nor in psd2-service. Applying them is a precondition for enabling psd2-service's client.
+  - An `UNKNOWN` initiation is not final, because a running submission can still commit: the caller repeats with the same key or waits, and never reports a refusal on it.
+  - Residual: a compromised psd2-service could initiate a payment nobody approved. Screening applies to it unchanged.
 - **2026-11-13** — **The fraud-scoring call carries the payee's account identifier (ADR-0377 D3).** `FraudScoringAdapter`/`FraudScoreClient` now send a typed `counterparty` (`scheme=IBAN`, the normalised creditor IBAN) on `POST /api/v1/fraud/score`, over the existing mutually-authenticated hop to fraud-service. The identifier is not logged by the caller: the value type redacts `toString()`. fraud-service keys it with HMAC and stores only the pseudonym (ADR-0377 D3). **STRIDE-I:** one additional field crosses an existing internal edge; no new external party, no new endpoint, no new credential or network path. Evidence: `FraudScoringAdapterTest`, the fraud consumer pact (replayed by fraud-service's `@PactFolder` provider classes, including the 401 no-identity interaction). Rollback: revert the PR.
 - **2026-10-24** — **Screening, AML case severity and fraud verdict types come from `openbank-libs-fincrime` (ADR-0353, #13435/#13439).** The local copies of `ScreeningPolicy`, `ScreeningMatchStatus`, `ScreeningDecision`, `ScreeningRole`, `ScreeningResult`, the AML case risk level enum (now `AmlCaseSeverity`) and `FraudVerdict` are deleted; the rail uses the one shared definition its producers (sanctions, aml, fraud) also use. Decision logic, the 0.85 block threshold and both fail-closed wire mappings (unknown sanctions status ⇒ ESCALATED ⇒ BLOCK; unknown fraud verdict ⇒ UNKNOWN, never ALLOW) are unchanged — the adapters now call the shared parsers. No wire, DB or Pact change. Rollback: revert the PR.
 - **2026-10-24** — **The SCT Inst pacs.008 carries `PmtTpInf` (#13663).** `SchemeGatewayAdapter` sends `SvcLvl/Cd=SEPA` and `LclInstrm/Cd=INST` on every message, as the EPC SCT Inst rulebook requires; before this the instant flag was absent from the wire. **STRIDE-T:** the message now states the scheme it claims; it is validated against the shared XSD before submission. No new endpoint, caller, credential or network path. Rollback: revert the commit.
@@ -386,6 +394,18 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 **Tampering / denial of funds.** The unique idempotency key was checked in memory and the row was inserted only after the scheme call, so two concurrent submits, a client retry, or a failed save after acceptance could send a second pacs.008. `SctInstSchemeDispatch` now inserts the payment and `schemeDispatchedAt` before `SchemeGatewayAdapter` submits. The insert that loses the unique key returns the stored payment and does not submit. A timeout, reset, or other failure that does not prove the request stayed local keeps the claim. The claim is cleared only when `SchemeGatewayUnavailableException.requestLeftThisProcess` is false. A pending pacs.002 (`RCVD`/`ACSP`) is held, not rejected. `submitWithResilience` has no retry. No new endpoint, caller, credential, or listener. Residual risk: a payment held with the claim set needs an operator or reconciliation; this change does not query the scheme for a later verdict. Rollback: drop `scheme_dispatched_at` and `scheme_cleared` only after the binary that writes them is gone; until then a missing column fails startup.
 
 Evidence: `SctInstPaymentServiceTest`, `SchemeGatewayAdapterTest`.
+
+## Payment limit reservation before scheme dispatch (ADR-0374 D5)
+
+Only the winning dispatch claimant calls account-service using this rail's dedicated machine identity.
+The amount, account, currency and payment ID come from the stored payment. Dispatch requires the matching
+reservation. A foreign ID, incomplete response, unknown error or timeout blocks submission. A refusal
+does not reach the gateway. Another claimant must never release the winner's reservation.
+
+Only definitive refusals restore capacity. A lost scheme response, an uncertain write or a failed
+settlement can consume capacity without a completed payment. Reconcile against scheme records before
+releasing any amount. The switch is off by default. Configuration that would bypass dispatch while
+requiring limits fails startup.
 
 ### Independent review of a paused request (#20857)
 

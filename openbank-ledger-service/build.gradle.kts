@@ -116,6 +116,8 @@ System.setProperty("pact.rootDir", "${rootProject.projectDir}/pacts")
 val isolatedIntegrationTests = mapOf(
     "factoringPostingIntentIT" to "FactoringPostingIntentIT",
     "clusterLockRollbackIT" to "ClusterLockRollbackIT",
+    "adjustedCloseHttpIT" to "AdjustedCloseHttpIT",
+    "syntheticTransferEvidenceIT" to "SyntheticTransferEvidenceIT",
 ).map { (taskName, testClass) ->
     tasks.named<Test>("test") {
         exclude("**/$testClass.class")
@@ -373,4 +375,23 @@ tasks.register<Test>("transactionSyntheticProviderPactTest") {
         check(suite.getAttribute("name") == verifierClass && suite.getAttribute("tests") == "2")
         for (attribute in listOf("failures", "errors", "skipped")) check(suite.getAttribute(attribute) == "0")
     }
+}
+
+// Run the opt-in close verifier on an isolated instance, outside the application's migration set.
+// The verifier is intentionally outside Flyway. Ship only test copies to the test classpath.
+tasks.named<ProcessResources>("processTestResources") {
+    from("sandbox/adjusted-close") {
+        include("install.sql", "fixture-roles.sql", "fixture.sql")
+        into("adjusted-close")
+    }
+}
+
+val adjustedCloseTest by tasks.registering(Exec::class) {
+    group = "verification"
+    workingDir(projectDir)
+    commandLine("bash", "sandbox/adjusted-close/test.sh")
+}
+
+tasks.named("check") {
+    dependsOn(adjustedCloseTest)
 }

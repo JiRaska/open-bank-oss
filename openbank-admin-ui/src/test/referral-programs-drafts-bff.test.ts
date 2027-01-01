@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token', roles: ['ROLE_OPERATOR'] } })) }))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -19,7 +19,7 @@ describe('referral program drafts BFF', () => {
 
     const response = await GET()
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+    expect(await response.json()).toEqual({ error: 'unauthorized' })
     expect(upstream).not.toHaveBeenCalled()
   })
 

@@ -11,12 +11,15 @@
 // unverifiable" rather than silently report every proposer as unchartered.
 
 import { NextResponse } from 'next/server'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { loadAgentCharters } from '@/lib/governance/agentCharters'
 import type { AgentIdentityRegistry } from '@/lib/governance/agentIdentity'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const access = await requireApiPermission('agent:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   try {
     const { available, agents } = await loadAgentCharters()
     const body: AgentIdentityRegistry = {

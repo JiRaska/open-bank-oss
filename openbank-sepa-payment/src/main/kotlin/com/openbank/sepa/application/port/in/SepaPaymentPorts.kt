@@ -6,6 +6,7 @@ package com.openbank.sepa.application.port.`in`
 
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepa.domain.model.InitiationOrigin
+import com.openbank.sepa.domain.model.PaymentInitiator
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -32,6 +33,8 @@ data class CreateSepaPaymentCommand(
     val requestHash: String? = null,
     /** ADR-0400 D7: agent-origin reference, asserted only by the verified customer-edge workload. */
     val initiationOrigin: InitiationOrigin? = null,
+    /** Who creates the payment, from the verified token. */
+    val initiator: PaymentInitiator? = null,
 )
 
 data class ListSepaPaymentsQuery(

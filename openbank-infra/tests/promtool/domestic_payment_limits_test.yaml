@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+rule_files:
+  - payments-openbank-domestic-payment-alerts.yaml
+evaluation_interval: 1m
+
+tests:
+
+  - interval: 1m
+    name: "DomesticPaymentLimitUnavailable fires on a new failure and clears when the window expires"
+    input_series:
+      - series: 'openbank_payment_limit_answers_total{rail="DOMESTIC", outcome="unavailable"}'
+        values: "0+0x9 2+0x23"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DomesticPaymentLimitUnavailable
+        exp_alerts:
+          - exp_labels:
+              rail: DOMESTIC
+              severity: warning
+              service: domestic-payment
+            exp_annotations:
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+              summary: "Domestic payments are waiting for limit reservations"
+              description: >-
+                At least two reservation attempts have had no usable answer in 15 minutes. Check account-service, its configured currency limits and the domestic payment identity.
+      - eval_time: 30m
+        alertname: DomesticPaymentLimitUnavailable
+        exp_alerts: []
+
+  - interval: 1m
+    name: "DomesticPaymentLimitSettlementFailed fires on a new failure and clears when the window expires"
+    input_series:
+      - series: 'openbank_payment_limit_settlement_failures_total{rail="DOMESTIC"}'
+        values: "0+0x9 1+0x23"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DomesticPaymentLimitSettlementFailed
+        exp_alerts:
+          - exp_labels:
+              rail: DOMESTIC
+              severity: warning
+              service: domestic-payment
+            exp_annotations:
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+              summary: "A domestic payment limit reservation needs reconciliation"
+              description: >-
+                A confirmation or release failed in the last 15 minutes. Check the stored payment and scheme outcome before reconciling its reservation.
+      - eval_time: 30m
+        alertname: DomesticPaymentLimitSettlementFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: "one missed answer, normal refusals and failures on other rails stay quiet"
+    input_series:
+      - series: 'openbank_payment_limit_answers_total{rail="DOMESTIC", outcome="unavailable"}'
+        values: "0+0x9 1+0x5"
+      - series: 'openbank_payment_limit_answers_total{rail="DOMESTIC", outcome="over_limit"}'
+        values: "0+10x15"
+      - series: 'openbank_payment_limit_settlement_failures_total{rail="SEPA"}'
+        values: "0+10x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DomesticPaymentLimitUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: DomesticPaymentLimitSettlementFailed
+        exp_alerts: []

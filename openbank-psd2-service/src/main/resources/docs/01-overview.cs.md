@@ -40,7 +40,7 @@ Služba je **bezstavová** kromě transakčního outboxu; nevlastní žádná da
       │       ┌───────────────────────────►┌──────────────────┐
       │       │                             │transaction-service│→ SEPA/instant/tuzemské
       │       │                             └──────────────────┘   + clearing + ledger
-      ▼ outbox → Kafka (openbank.psd2.events)
+      ▼ outbox → Kafka (openbank.psd2.payment.events)
    ┌─────────────────┐
    │ audit / TPP     │  (konzumenti událostí, doručení webhooků)
    │ webhooky        │
@@ -60,7 +60,7 @@ Služba je **bezstavová** kromě transakčního outboxu; nevlastní žádná da
 | Dotaz na stav platby | `GET /open-banking/v2/payments/{product}/{id}/status` | `transaction-service` |
 | Vývojářský sandbox (fixtures) | `…/open-banking/sandbox/v2/…` | statické fixtures, bez downstream volání |
 
-Outbox topic `openbank.psd2.events` nese asynchronní notifikace (např. zrušený souhlas, změna stavu platby, hlášení transakcí) pro audit a doručení TPP webhooků. Typy událostí TPP webhooku jsou `TRANSACTION_REPORT`, `CONSENT_REVOKED`, `PAYMENT_STATUS_CHANGED`, `ACCOUNT_STATUS_CHANGED`.
+Outbox topic `openbank.psd2.payment.events` nese asynchronní notifikace (např. zrušený souhlas, změna stavu platby, hlášení transakcí) pro audit a doručení TPP webhooků. Typy událostí TPP webhooku jsou `TRANSACTION_REPORT`, `CONSENT_REVOKED`, `PAYMENT_STATUS_CHANGED`, `ACCOUNT_STATUS_CHANGED`.
 
 ## Volající
 
@@ -73,7 +73,7 @@ Outbox topic `openbank.psd2.events` nese asynchronní notifikace (např. zrušen
 - **account-service** (REST, přes port `AccountServiceClient`) — čtení účtů a zůstatků.
 - **transaction-service** (REST, přes port `TransactionHistoryClient`) — čtení transakcí. Iniciace plateb zatím není napojená (#15016).
 - **tpp-registry-service** (REST klient `tpp-registry`, výchozí `http://localhost:8108`) — autorizace / kontrola role TPP.
-- **Kafka** (`openbank-kafka`, topic `openbank.psd2.events`) — drain outboxu.
+- **Kafka** (`openbank-kafka`, topic `openbank.psd2.payment.events`) — drain outboxu.
 - **Redis (Valkey)** — idempotenční cache.
 - **Keycloak** — OIDC je nakonfigurován (service-to-service), ale neautorizuje Open Banking cesty.
 - **openbank-libs** — `IdempotencyStore` (Redis impl), outbox plumbing, `DocsResource`, build/service-info, bezpečnostní hlavičky.

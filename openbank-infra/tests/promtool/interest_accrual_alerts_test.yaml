@@ -99,3 +99,85 @@ tests:
       - eval_time: 30h
         alertname: InterestProductIrRefused
         exp_alerts: []
+
+  - interval: 1h
+    name: "a balance_unavailable increment within the last 2d fires"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}'
+        values: "0+0x10 1+0x70"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: 24h
+              summary: "Interest accrual skipped accounts whose balance could not be read"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#accrual-and-capitalization-liveness"
+              absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
+              description: "interest-service could not read the booked balance of at least one ACTIVE account in the last two days. The accrual for those accounts was skipped and the ledger holds the accounting day. A 404 means the balance row is absent; a 403 or timeout means the read itself failed. Repair the missing row through the supported initialize path, restore the read, then re-run the business date."
+
+  - interval: 1h
+    name: "a flat balance_unavailable counter does NOT fire"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}'
+        values: "1+0x80"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts: []
+
+  - interval: 1h
+    name: "a succeeded accrual unit does NOT fire the unavailable alert"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="succeeded",reason="none"}'
+        values: "0+1x80"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts: []
+
+  - interval: 1h
+    name: "a balance_unavailable increment older than the 2d window does NOT fire"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}'
+        values: "0+0x10 1+0x70"
+    alert_rule_test:
+      - eval_time: 70h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts: []
+
+  - interval: 1h
+    name: "a failure before the first scrape of a new process fires"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}'
+        values: "3+0x20"
+      - series: 'process_start_time_seconds{pod="a"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: 24h
+              summary: "Interest accrual skipped accounts whose balance could not be read"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#accrual-and-capitalization-liveness"
+              absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
+              description: "interest-service could not read the booked balance of at least one ACTIVE account in the last two days. The accrual for those accounts was skipped and the ledger holds the accounting day. A 404 means the balance row is absent; a 403 or timeout means the read itself failed. Repair the missing row through the supported initialize path, restore the read, then re-run the business date."
+
+  - interval: 1h
+    name: "an old process with an unchanged non-zero counter does NOT fire"
+    input_series:
+      - series: 'openbank_workflow_units_total{pod="a",workflow="interest-accrual",outcome="failed",reason="balance_unavailable"}'
+        values: "3+0x80"
+      - series: 'process_start_time_seconds{pod="a"}'
+        values: "-2592000+0x80"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestAccrualBalanceUnavailable
+        exp_alerts: []

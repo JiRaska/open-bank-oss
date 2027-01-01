@@ -96,3 +96,28 @@ test_funding_hold_preserves_cash_application_and_recovery if {
 		rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": action}
 	}
 }
+
+edge := {"type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_API"], "service_account": true, "client_id": "openbank-edge"}
+
+test_edge_reads_only_customer_receivables if {
+	rest.allowed_reasons == {"factoring-customer-read"} with input as {"principal": edge, "action": "factoring.customerReceivables"}
+	rest.allow with input as {"principal": edge, "action": "factoring.customerReceivables"}
+	every action in {"factoring.receivableList", "factoring.receivable", "factoring.company", "factoring.submit", "factoring.fund"} {
+		not rest.allow with input as {"principal": edge, "action": action}
+	}
+}
+
+test_no_other_identity_reads_customer_receivables if {
+	callers := [
+		object.union(edge, {"id": "service-account-openbank-services"}),
+		object.union(edge, {"client_id": "openbank-services"}),
+		object.union(edge, {"service_account": false}),
+		object.remove(edge, ["service_account"]),
+		object.remove(edge, ["client_id"]),
+		human("customer", "ROLE_CUSTOMER"),
+		human("operator", "ROLE_OPERATOR"),
+	]
+	every caller in callers {
+		not rest.allow with input as {"principal": caller, "action": "factoring.customerReceivables"}
+	}
+}

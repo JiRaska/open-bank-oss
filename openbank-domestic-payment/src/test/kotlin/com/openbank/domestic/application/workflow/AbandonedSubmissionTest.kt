@@ -97,6 +97,7 @@ class AbandonedSubmissionTest {
         fraudEnforcementEnabled = true,
         debtorStanding = debtorStandingCheck(),
         noticeRetry = noticeRetry,
+        paymentLimits = noPaymentLimits(),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }

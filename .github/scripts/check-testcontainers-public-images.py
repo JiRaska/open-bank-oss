@@ -78,6 +78,10 @@ OPA_DEPLOYMENTS = {
     ),
 }
 RYUK = "testcontainers/ryuk:0.14.0"
+# Registries the hosted prewarm may pull from. quay.io is not one of them: it can serve a
+# layer from a host the hosted egress policy does not list. A canonical quay.io name is
+# still fine, it is pulled from a mirror by the same digest.
+PULL_SOURCES = ("public.ecr.aws/", "mirror.gcr.io/", "docker.io/", "ghcr.io/")
 
 
 def load_inventory(path: Path) -> dict[str, str]:
@@ -955,6 +959,20 @@ def check(root: Path, inventory_path: Path) -> int:
     return 0
 
 
+def pull_sources_declared(path: Path) -> int:
+    status = 0
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("canonical\t"):
+            continue
+        canonical, _aliases, mirror, upstream, _digest = line.split("\t")
+        for source in (mirror, upstream):
+            if not source.startswith(PULL_SOURCES):
+                print(f"undeclared pull source {source} for {canonical}")
+                status = 1
+    return status
+
+
 def prewarm_preserves_empty_aliases(path: Path) -> int:
     # Tab is IFS whitespace, so `read` drops an empty aliases column and the digest
     # never reaches docker. The helper self-test reads the committed OpenBao row.
@@ -1268,6 +1286,26 @@ def self_test() -> int:
                 print(f"self-test: {name} image was accepted")
                 return 1
             (src / name).unlink()
+        row = "quay.io/example/idp:1\t\t{}\t{}\t" + "c" * 64 + "\n"
+        sources = root / "sources.tsv"
+        good = "mirror.gcr.io/example/idp", "docker.io/example/idp"
+        sources.write_text(row.format(*good))
+        if pull_sources_declared(sources) != 0:
+            print("self-test: declared pull sources were rejected")
+            return 1
+        for bad in ("quay.io/example/idp", "registry.example/example/idp", "mirror.gcr.io.example/idp"):
+            for pair in ((bad, good[1]), (good[0], bad)):
+                sources.write_text(row.format(*pair))
+                if pull_sources_declared(sources) == 0:
+                    print(f"self-test: undeclared pull source {bad} was accepted")
+                    return 1
+        pinned = "quay.io/keycloak/keycloak:1@sha256:" + "c" * 64
+        if not image_known(pinned, {"quay.io/keycloak/keycloak:1": "c" * 64}):
+            print("self-test: matching digest was rejected")
+            return 1
+        if image_known(pinned, {"quay.io/keycloak/keycloak:1": "d" * 64}):
+            print("self-test: wrong inventory digest was accepted")
+            return 1
         inventory.write_text(
             inventory.read_text()
             + "example/unused:1\t\tmirror\tupstream\t"
@@ -1313,7 +1351,7 @@ def self_test() -> int:
         if prewarm_preserves_empty_aliases(PREWARM) != 0:
             print("self-test: committed prewarm helper dropped an empty aliases column")
             return 1
-        print("self-test: dynamic image, unused pin, malformed digest, and digest tag were rejected")
+        print("self-test: dynamic image, unused pin, malformed or wrong digest, undeclared source, and digest tag were rejected")
         return 0
 
 
@@ -1326,6 +1364,9 @@ def main() -> int:
         return self_test()
     if args.enforce:
         status = check(ROOT, INVENTORY)
+        if status != 0:
+            return status
+        status = pull_sources_declared(INVENTORY)
         if status != 0:
             return status
         status = prewarm_rejects_digest_tags(PREWARM)

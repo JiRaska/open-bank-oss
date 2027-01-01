@@ -35,6 +35,16 @@ describe('federated approvals inbox (ADR-0227 D2)', () => {
     expect(res.status).toBe(401)
   })
 
+  it('403s a demo session before reading any approval queue', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await (await route()).GET()
+    expect(res.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('keeps an authority-by-authority outage explicit when every upstream transport fails', async () => {
     const transport = vi.fn().mockRejectedValue(new Error('private upstream diagnostics'))
     vi.stubGlobal('fetch', transport)

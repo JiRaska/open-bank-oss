@@ -16,7 +16,8 @@ export async function POST(request: Request): Promise<Response> {
   if (!token) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
   // Same permission as the /system/tests page. Without it any signed-in role could
   // trigger an AI explanation (and spend the LLM budget) for evidence it cannot view.
-  if (!hasPermission(session.user.roles ?? [], 'system:view')) {
+  if (!hasPermission(session.user.roles ?? [], 'system:view')
+    || !hasPermission(session.user.roles ?? [], 'agent:view')) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   if (Number(request.headers.get('content-length')) > 2048) return NextResponse.json({ error: 'invalid_request' }, { status: 400 })

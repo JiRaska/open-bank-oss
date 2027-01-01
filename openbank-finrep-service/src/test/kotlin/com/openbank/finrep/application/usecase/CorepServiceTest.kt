@@ -7,6 +7,8 @@ package com.openbank.finrep.application.usecase
 import com.openbank.finrep.application.port.inbound.GetCorepTemplateQuery
 import com.openbank.finrep.application.port.inbound.TrialBalanceEvidence
 import com.openbank.finrep.application.port.out.LedgerPort
+import com.openbank.finrep.application.port.out.RiskCapitalLookup
+import com.openbank.finrep.application.port.out.RiskCapitalResult
 import com.openbank.finrep.application.port.out.RiskHqlaLine
 import com.openbank.finrep.application.port.out.RiskLiquidityLookup
 import com.openbank.finrep.application.port.out.RiskLiquidityPort
@@ -14,6 +16,7 @@ import com.openbank.finrep.application.port.out.RiskLiquidityResult
 import com.openbank.finrep.application.port.out.TrialBalanceLineDto
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
 import com.openbank.finrep.infrastructure.observability.FinrepMetricsAdapter
+import com.openbank.libs.domain.error.UpstreamFailure
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -128,6 +131,34 @@ class CorepServiceTest {
         assertThat(
             registry.get("openbank.finrep.template.failures")
                 .tag("framework", "corep").tag("reason", "unknown_template").counter().count(),
+        ).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `figures the mapper refuses are the risk engine's fault and are counted once`(): Unit = runBlocking {
+        val contradictory = object : com.openbank.finrep.application.port.out.RiskCapitalPort {
+            override suspend fun capitalAt(asOf: LocalDate) = RiskCapitalLookup.found(
+                RiskCapitalResult(
+                    runId = "run-1",
+                    asOf = asOf,
+                    parameterSetId = "eu-crr3-sa",
+                    parameterSetVersion = "1",
+                    currency = "CZK",
+                    classes = emptyList(),
+                    totalRwa = BigDecimal("500"),
+                    currencyCount = 1,
+                    unclassifiedBalances = 0,
+                ),
+            )
+        }
+        val service = CorepService(ledgerPort, FinrepMetricsAdapter(registry), contradictory, noLiquidity)
+        val query = GetCorepTemplateQuery(templateId = "C_02.00", asOf = LocalDate.of(2026, 6, 30))
+
+        assertThatThrownBy { runBlocking { service.getTemplate(query) } }.isInstanceOf(UpstreamFailure::class.java)
+
+        assertThat(
+            registry.get("openbank.finrep.template.failures")
+                .tag("framework", "corep").tag("reason", "risk_engine_unavailable").counter().count(),
         ).isEqualTo(1.0)
     }
 

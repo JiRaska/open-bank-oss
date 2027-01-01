@@ -18,6 +18,7 @@
 import { delegatedSession, mcpUrl, UPSTREAM_DEADLINE_MS } from '@/lib/agent/actions/delegation'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,6 +37,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthenticated' } },
         { status: 401 },
+      )
+    }
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32003, message: 'forbidden' } },
+        { status: 403 },
       )
     }
     // One deadline across session creation, exchange, bind, relay and response body reads.

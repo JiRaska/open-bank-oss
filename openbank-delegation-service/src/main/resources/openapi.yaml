@@ -1,5 +1,7 @@
 openapi: 3.1.0
 info:
+  # 1.62.0 -> 1.63.0 (#20857): human-only lifecycle gate read, verified maker flag and reviewed decision preconditions.
+  version: 1.63.0
   title: OpenBank Delegation Service API
   description: |
     Customer-to-party delegated access (ADR-0232): granular, SCA-bound grants over
@@ -37,8 +39,7 @@ info:
   # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
   # 1.59.1 -> 1.60.0: reservation writes document the 403 a customer-acting caller without the header receives.
   # 1.60.0 -> 1.61.0: POST and PUT approval-groups document the 422 for an ineligible member (#19337).
-  # 1.62.0: human-only lifecycle gate read, verified maker flag and reviewed decision preconditions.
-  version: 1.62.0
+  # 1.61.0 -> 1.62.0: additive creditorFromPaymentSession on payment approvals (#15759).
 servers:
   - url: http://localhost:8126
 tags:
@@ -4490,6 +4491,11 @@ components:
       properties:
         kind: { type: string, enum: [PAYMENT, STANDING_ORDER, SDD_MANDATE], description: Defaults to PAYMENT }
         initiatorSignature: { $ref: '#/components/schemas/ApprovalSignatureRequest' }
+        creditorFromPaymentSession:
+          type: boolean
+          description: >-
+            Domestic payments only, and only from customer-edge: it resolved the creditor account from its
+            own payment session, so the initiator signed the masked account.
         payload:
           type: object
           required: [rail, railRequest]
@@ -4509,7 +4515,10 @@ components:
             railRequest:
               type: object
               additionalProperties: true
-              description: The exact rail request body (minus secrets) the edge posts on release.
+              description: >-
+                The exact rail request body (minus secrets) the edge posts on release. It states the same debit
+                account (payload.debtorAccountId), amount, currency and creditor as the payload, and payload.rail
+                is a rail of this kind. Anything else is refused with 400.
         expiresInSeconds:
           type: integer
           minimum: 1

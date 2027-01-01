@@ -2,6 +2,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 openapi: 3.1.0
 info:
+  # 1.23.1 -> 1.24.0 (#20857): independent approval review for paused balance commands.
+  version: 1.24.0
   title: Balance Service API
   # 1.10.0 -> 1.11.0 (#11604): additive — holds/credit/debit/initialize/overdraft-limit document
   # 400 AMOUNT_SCALE_EXCEEDED / CURRENCY_UNSUPPORTED / VALIDATION_ERROR (amount + currency are built
@@ -18,7 +20,11 @@ info:
   # 1.20.0 -> 1.21.0: place hold answers 503 when the pocket lock is not taken within 2 s (#19254).
   # 1.21.0 -> 1.22.0: additive credit refusal when account standing says the account may not
   # be credited, and 503 when that standing cannot be read (#19363).
-  version: 1.23.0
+  # 1.22.0 -> 1.23.0: CORRECTION. GET /balances/{accountId} answers {"balances": [...]}, and
+  # BalanceResponse lists the fields the service sends (bookedAmount, availableAmount, ...), not
+  # availableBalance/currentBalance/lastUpdatedAt, which it never sent. No served behaviour changed.
+  # 1.23.0 -> 1.23.1: initialize opens an empty pocket only; a non-zero initialAmount or
+  # arrangedOverdraftLimit answers 400.
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -252,9 +258,13 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/BalanceResponse'
+                type: object
+                required: [balances]
+                properties:
+                  balances:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BalanceResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -738,7 +748,9 @@ paths:
       summary: Initialize balance for a new account
       description: >-
         Idempotent on the natural key (accountId, currency): a repeat call for an already
-        initialized pair returns the existing balance unchanged (ADR-0287).
+        initialized pair returns the existing balance unchanged (ADR-0287). Opens an empty pocket
+        only: initialAmount and arrangedOverdraftLimit must be zero or omitted, otherwise 400.
+        Funds arrive through booked movements; the overdraft limit has its own operation.
       operationId: initializeBalance
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -1192,25 +1204,53 @@ components:
             Retrievable pointer to the maker's original request payload, when a future phase
             persists one. Null today - the persisted fingerprint is an integrity digest, not
             a payload pointer.
+    # Mirrors the domain Balance, which BalanceResource serialises directly.
     BalanceResponse:
       type: object
+      required:
+        - id
+        - accountId
+        - currency
+        - bookedAmount
+        - availableAmount
+        - reservedAmount
+        - pendingAmount
+        - updatedAt
+        - version
+        - arrangedOverdraftLimit
+        - notYetEffectiveCredit
+        - effectiveAvailableAmount
+        - isOverdrawn
       properties:
+        id:
+          type: string
+          format: uuid
         accountId:
           type: string
           format: uuid
         currency:
           type: string
-        availableBalance:
+        bookedAmount:
           type: number
-        currentBalance:
+        availableAmount:
           type: number
-        reservedBalance:
+          description: >-
+            Booked less reserved. Not the spendable figure, which is `effectiveAvailableAmount`.
+        reservedAmount:
           type: number
-        pendingBalance:
+        pendingAmount:
           type: number
-        lastUpdatedAt:
+        updatedAt:
           type: string
           format: date-time
+        version:
+          type: integer
+          format: int64
+        arrangedOverdraftLimit:
+          type: number
+        isOverdrawn:
+          type: boolean
+          description: True when `bookedAmount` is below zero.
         notYetEffectiveCredit:
           type: number
           description: >-
@@ -1229,9 +1269,8 @@ components:
             for a payment that has not yet left, which is the unsafe direction.
           readOnly: true
         effectiveAvailableAmount:
-          type: string
-          format: decimal
-          example: "3000.00"
+          type: number
+          example: 3000.00
           description: >-
             What may actually be spent right now: `availableAmount - notYetEffectiveCredit`,
             computed per read.
