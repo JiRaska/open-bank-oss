@@ -31,6 +31,10 @@ The generated files are `docs/reference/error-codes.md` and
 `openbank-libs/governance/error-model.openapi.yaml`. Edit the enum and baseline,
 not the generated documents.
 
+Party service adds `UNSUPPORTED_DOCUMENT_CONTENT` (`RULE_VIOLATION`): a stored
+document awaiting its first malware scan is not released when its bytes are not
+PDF, JPEG or PNG.
+
 ## Typed responses and legacy compatibility
 
 `DomainExceptionMapper` renders a consistent typed exception as `ProblemDetail`.
