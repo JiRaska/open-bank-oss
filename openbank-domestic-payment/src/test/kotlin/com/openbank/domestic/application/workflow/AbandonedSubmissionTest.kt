@@ -127,6 +127,7 @@ class AbandonedSubmissionTest {
         override fun rejectPayment(paymentId: UUID) = step("RejectPayment")
         override fun shadowFraudScore(paymentId: UUID) = step("ShadowFraudScore")
         override fun fraudGate(paymentId: UUID): FraudGateAction = gate.also { step("FraudGate") }
+        override fun screenReleasedPayment(paymentId: UUID): ReleaseScreening = ReleaseScreening.CLEAR
         override fun rejectForFraud(paymentId: UUID, cause: FraudRejectCause) = step("RejectForFraud")
         override fun submitScheme(paymentId: UUID): DomesticPaymentStatus =
             DomesticPaymentStatus.VALIDATED.also { step("SubmitScheme") }

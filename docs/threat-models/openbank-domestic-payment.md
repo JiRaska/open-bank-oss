@@ -1562,3 +1562,18 @@ previous image.
 - **Rollout:** the switch goes on only when no pod of an earlier image runs.
 - **Rollback:** the switch off, then the previous image once no payment with `admission_required` is
   `RECEIVED` or `HELD`.
+
+## 2027-01-01 — Screening after a released fraud hold (#15724, #4403)
+
+- **Elevation of privilege:** the release of a fraud hold decides the fraud question only. Both names are screened before
+  the payment goes to the scheme. A hit, a review and a missing answer each stop it: a hit rejects it, the other two
+  leave it `VALIDATED` and unsent with a case, and nothing sends it later.
+- **Tampering:** the screening uses request keys derived from the Temporal run and activity id, so it has a result of its
+  own and a retried attempt repeats it. A payment that is no longer `VALIDATED` is not screened and not sent.
+- **Denial of service:** a missing answer is asked for again every 15 minutes, up to five times. A payment that stays
+  unsent keeps its delegated reservation until staff reject or cancel it; a hit gives the reservation back.
+- **Information disclosure:** the case follows the same path as that of the first screening. The customer gets no notice.
+- No new caller, endpoint, credential or privilege. The workflow version marker is `fraud-release-screening`.
+
+Tests: `FraudReleaseScreeningTest`, `RecordedMainHistoryReplayTest`. Rollback: the previous image, once no released
+payment is being screened.

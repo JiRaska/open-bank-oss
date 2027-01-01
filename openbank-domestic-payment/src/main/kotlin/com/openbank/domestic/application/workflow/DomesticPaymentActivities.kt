@@ -23,6 +23,13 @@ interface DomesticPaymentActivities {
      */
     fun fraudGate(paymentId: UUID): FraudGateAction
 
+    /**
+     * Screens both names of a payment whose fraud hold was released, right before it goes to the scheme.
+     * Every scheduled activity is a screening of its own; the attempts of one share it. A payment that is
+     * no longer VALIDATED is not screened and answers CLEAR: [submitScheme] does not send it.
+     */
+    fun screenReleasedPayment(paymentId: UUID): ReleaseScreening
+
     /** #4403: REJECTED with FRAUD_SUSPECTED. Notifies nobody: telling the customer is tipping-off. */
     fun rejectForFraud(paymentId: UUID, cause: FraudRejectCause)
 

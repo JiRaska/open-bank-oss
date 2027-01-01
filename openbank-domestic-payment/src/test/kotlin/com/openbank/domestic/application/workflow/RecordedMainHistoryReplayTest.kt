@@ -86,6 +86,17 @@ class RecordedMainHistoryReplayTest {
         assertThat(events.activityAttempts()).isEqualTo(recorded.activities.map { recorded.attempts[it] ?: 1 })
     }
 
+    /** The screening after a released fraud hold is a step this history does not have, so its version marker is used. */
+    @Test
+    fun `the released hold was recorded without a screening after its release`() {
+        val events = WorkflowExecutionHistory.fromJson(load("fraud-hold-released.json")).events
+
+        assertThat(events.scheduledActivities()).doesNotContain("ScreenReleasedPayment")
+        assertThat(events.versionMarkers()).noneMatch {
+            it.startsWith(DomesticPaymentWorkflowImpl.RELEASE_SCREENING_CHANGE_ID)
+        }
+    }
+
     @Test
     fun `the recorded directory holds exactly the expected histories`() {
         val directory = File(checkNotNull(javaClass.getResource(RESOURCE_DIR)) { "$RESOURCE_DIR is missing" }.toURI())

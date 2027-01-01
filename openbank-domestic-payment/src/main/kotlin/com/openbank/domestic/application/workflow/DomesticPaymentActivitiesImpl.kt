@@ -118,20 +118,43 @@ open class DomesticPaymentActivitiesImpl(
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during screening activity")
 
+        screenNames(payment, key = "$paymentId") ?: ScreeningDecision.REVIEW
+    }
+
+    override fun screenReleasedPayment(paymentId: UUID): ReleaseScreening {
+        val screening = AdmissionEvaluation.current()
+        return vtx {
+            val payment = paymentRepository.findById(paymentId)
+                ?: error("Payment $paymentId not found during screening after a fraud hold")
+            if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx ReleaseScreening.CLEAR
+            when (screenNames(payment, key = "$paymentId:$screening")) {
+                ScreeningDecision.CLEAR -> ReleaseScreening.CLEAR
+                ScreeningDecision.REVIEW -> ReleaseScreening.REVIEW
+                ScreeningDecision.BLOCK -> ReleaseScreening.BLOCK
+                null -> ReleaseScreening.UNAVAILABLE
+            }
+        }
+    }
+
+    /**
+     * Screens both names under [key] and opens the case of whatever stops the payment. Null when
+     * sanctions-service gave no answer. sanctions-service answers a repeated key with the screening it stored.
+     */
+    private suspend fun screenNames(payment: DomesticPayment, key: String): ScreeningDecision? {
         if (!DomesticScreeningScope.isScreened(payment.transferScope)) {
-            log.infof("%s transfer %s — sanctions screening skipped (SDD)", payment.transferScope, paymentId)
-            return@vtx ScreeningDecision.CLEAR
+            log.infof("%s transfer %s — sanctions screening skipped (SDD)", payment.transferScope, payment.id)
+            return ScreeningDecision.CLEAR
         }
 
         val screened = try {
             listOf(
-                screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "$paymentId:debtor"),
-                screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "$paymentId:creditor"),
+                screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "$key:debtor"),
+                screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "$key:creditor"),
             )
         } catch (ex: ScreeningUnavailableException) {
-            log.warnf(ex, "Sanctions screening unavailable for payment %s; returning REVIEW", paymentId)
+            log.warnf(ex, "Sanctions screening unavailable for payment %s; it is not sent", payment.id)
             openCaseQuietly(payment, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null)
-            return@vtx ScreeningDecision.REVIEW
+            return null
         }
 
         val results = screened.map { it.result }
@@ -152,7 +175,7 @@ open class DomesticPaymentActivitiesImpl(
         if (decision == ScreeningDecision.BLOCK || decision == ScreeningDecision.REVIEW) {
             openSanctionsCase(payment, screened, decision)
         }
-        decision
+        return decision
     }
 
     private suspend fun openSanctionsCase(

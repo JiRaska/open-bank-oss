@@ -10,6 +10,7 @@ import com.openbank.domestic.application.workflow.DomesticPaymentWorkflow
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflowImpl
 import com.openbank.domestic.application.workflow.FraudGateAction
 import com.openbank.domestic.application.workflow.FraudRejectCause
+import com.openbank.domestic.application.workflow.ReleaseScreening
 import com.openbank.domestic.application.workflow.domesticPaymentWorkflowId
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.infrastructure.observability.FraudHoldDurationMeterFilter
@@ -139,6 +140,7 @@ class FraudHoldDecisionJourneyIT {
     private fun startWorkflow(paymentId: UUID, workflowId: String): WorkflowStub {
         every { runtime.activities.screenPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { runtime.activities.fraudGate(paymentId) } returns FraudGateAction.HOLD
+        every { runtime.activities.screenReleasedPayment(paymentId) } returns ReleaseScreening.CLEAR
         every { runtime.activities.submitScheme(paymentId) } returns DomesticPaymentStatus.SENT_TO_CLEARING
         every { runtime.activities.settlePayment(paymentId) } returns DomesticPaymentStatus.SETTLED
         val options = WorkflowOptions.newBuilder()
@@ -156,6 +158,7 @@ class FraudHoldDecisionJourneyIT {
 
     private fun assertActivities(paymentId: UUID, expectedStatus: DomesticPaymentStatus) {
         if (expectedStatus == DomesticPaymentStatus.SETTLED) {
+            verify(exactly = 1) { runtime.activities.screenReleasedPayment(paymentId) }
             verify(exactly = 1) { runtime.activities.submitScheme(paymentId) }
             verify(exactly = 1) { runtime.activities.settlePayment(paymentId) }
             verify(exactly = 0) { runtime.activities.rejectForFraud(paymentId, any()) }
