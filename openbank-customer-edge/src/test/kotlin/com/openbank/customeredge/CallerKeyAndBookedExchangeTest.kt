@@ -12,12 +12,14 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.LocalDate
 import java.util.UUID
 
 class CallerKeyAndBookedExchangeTest {
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
     private val mapper = ObjectMapper()
+    private val cutover = LocalDate.parse(CallerIdempotencyKey.DEFAULT_AUTOPILOT_SCOPE_FROM)
 
     private val forwarded = mutableListOf<String>()
     private var booked = reply(sell = "100.00", buy = "2500.00")
@@ -112,7 +114,7 @@ class CallerKeyAndBookedExchangeTest {
             call("interest-withholding-1")
             call("interest-withholding-1")
         }
-        assertThat(forwarded).containsOnly(CallerIdempotencyKey.scoped(party, "interest-withholding-1"))
+        assertThat(forwarded).containsOnly(CallerIdempotencyKey.scoped(party, "interest-withholding-1", cutover))
         assertThat(forwarded.first()).startsWith(CallerIdempotencyKey.PREFIX)
     }
 
@@ -137,10 +139,10 @@ class CallerKeyAndBookedExchangeTest {
             "${CallerIdempotencyKey.PREFIX}anything",
             "x".repeat(300),
         ).forEach { key ->
-            val scoped = CallerIdempotencyKey.scoped(party, key)!!
+            val scoped = CallerIdempotencyKey.scoped(party, key, cutover)!!
             assertThat(scoped).`as`(key).startsWith(CallerIdempotencyKey.PREFIX).isNotEqualTo(key)
             assertThat(scoped.length).isLessThanOrEqualTo(100)
-            assertThat(CallerIdempotencyKey.scoped(UUID.randomUUID(), key)).`as`(key).isNotEqualTo(scoped)
+            assertThat(CallerIdempotencyKey.scoped(UUID.randomUUID(), key, cutover)).`as`(key).isNotEqualTo(scoped)
         }
     }
 
@@ -149,9 +151,36 @@ class CallerKeyAndBookedExchangeTest {
         listOf(
             UUID.randomUUID().toString(),
             UUID.randomUUID().toString().uppercase(),
-            "autopilot-stash_live-3100-2027-01-01",
-        ).forEach { assertThat(CallerIdempotencyKey.scoped(party, it)).isEqualTo(it) }
-        assertThat(CallerIdempotencyKey.scoped(party, " ")).isNull()
-        assertThat(CallerIdempotencyKey.scoped(party, null)).isNull()
+            "autopilot-stash_live-3100-${cutover.minusDays(1)}",
+        ).forEach { assertThat(CallerIdempotencyKey.scoped(party, it, cutover)).isEqualTo(it) }
+        assertThat(CallerIdempotencyKey.scoped(party, " ", cutover)).isNull()
+        assertThat(CallerIdempotencyKey.scoped(party, null, cutover)).isNull()
+    }
+
+    @Test
+    fun `an autopilot key dated from the cutover is bound to the party`() {
+        listOf(cutover, cutover.plusDays(1), cutover.plusYears(1)).forEach { day ->
+            val key = "autopilot-stash_live-3100-$day"
+            val mine = CallerIdempotencyKey.scoped(party, key, cutover)
+            assertThat(mine).`as`(key).startsWith(CallerIdempotencyKey.PREFIX)
+            assertThat(CallerIdempotencyKey.scoped(party, key, cutover)).isEqualTo(mine)
+            assertThat(CallerIdempotencyKey.scoped(UUID.randomUUID(), key, cutover)).isNotEqualTo(mine)
+        }
+        assertThat(CallerIdempotencyKey.scoped(party, "autopilot-stash_live-3100-2027-99-99", cutover))
+            .startsWith(CallerIdempotencyKey.PREFIX)
+    }
+
+    @Test
+    fun `the routes apply the configured autopilot cutover`() {
+        val key = "autopilot-stash_live-3100-2027-03-10"
+        edge.autopilotKeyScopeFrom = LocalDate.parse("2027-03-11")
+        routes.values.forEach { it(key) }
+        assertThat(forwarded).containsOnly(key)
+
+        forwarded.clear()
+        edge.autopilotKeyScopeFrom = LocalDate.parse("2027-03-10")
+        routes.values.forEach { it(key) }
+        assertThat(forwarded).containsOnly(CallerIdempotencyKey.scoped(party, key, edge.autopilotKeyScopeFrom))
+        assertThat(forwarded.first()).startsWith(CallerIdempotencyKey.PREFIX)
     }
 }
