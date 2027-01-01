@@ -1402,9 +1402,11 @@ A withdrawal now debits the borrower's current account for the outstanding princ
 (`BorrowerCreditPort.debitOn`, the caller identity and transaction-service grant that repayments already use)
 before it posts or closes anything. No new caller, credential or outbound service.
 
+- **Replay.** The debit reference carries a random part bound on the exit for each attempt, so only this
+  debit can confirm it.
 - **Tampering.** The loan is unwound only after a confirmed debit. An unanswered or rejected debit is retried
-  under the same reference; a refused one is spent and the next attempt takes the next number.
-- **Wrong debit.** A loan row can exist although the disbursement credit failed. V46 records a receipt from
+  under the same reference; a refused one is spent and the next attempt takes a new one.
+- **Wrong debit.** A loan row can exist although the disbursement credit failed. V47 records a receipt from
   the `loan.disbursed` event, which is written only after the credit is confirmed; without it nothing is debited.
 - **Denial of service.** A borrower without cover, a loan without a receipt or a party without a current
   account leaves the exit open: the request answers 503, the loan stays frozen and `LendingExitOpenTooLong`

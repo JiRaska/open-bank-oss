@@ -160,17 +160,18 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
 
     override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> = sf.withTransaction { s ->
         s.createMutationQuery(BIND_CASH_ACCOUNT)
-            .setParameter("loan", loanId.value).setParameter("account", accountId).executeUpdate()
+            .setParameter("loan", loanId.value).setParameter("account", accountId)
+            .setParameter("nonce", UUID.randomUUID()).executeUpdate()
             .flatMap { s.find(LoanExitEntity::class.java, loanId.value) }
     }.map { row ->
         row?.takeIf { it.completedAt == null }
-            ?.let { CashDebit(checkNotNull(it.cashDebitAccountId), it.cashDebitAttempt) }
+            ?.let { CashDebit(checkNotNull(it.cashDebitAccountId), checkNotNull(it.cashDebitNonce)) }
     }
 
-    override fun refuseCashDebit(loanId: LoanId, attempt: Int, nextRecoveryAt: OffsetDateTime): Uni<Int> =
+    override fun refuseCashDebit(loanId: LoanId, nonce: UUID, nextRecoveryAt: OffsetDateTime): Uni<Int> =
         sf.withTransaction { s ->
             s.createMutationQuery(REFUSE_CASH_DEBIT)
-                .setParameter("loan", loanId.value).setParameter("attempt", attempt)
+                .setParameter("loan", loanId.value).setParameter("nonce", nonce)
                 .setParameter("next", nextRecoveryAt).executeUpdate()
         }
 
@@ -257,12 +258,13 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             "WHERE loanId = :loan AND completedAt IS NULL"
         const val RECEIPT = "SELECT count(*) FROM loan_disbursement_receipt WHERE loan_id = :loan"
         const val BIND_CASH_ACCOUNT = "UPDATE LoanExitEntity e " +
-            "SET e.cashDebitAccountId = coalesce(e.cashDebitAccountId, :account) " +
+            "SET e.cashDebitAccountId = coalesce(e.cashDebitAccountId, :account), " +
+            "e.cashDebitNonce = coalesce(e.cashDebitNonce, :nonce) " +
             "WHERE e.loanId = :loan AND e.completedAt IS NULL"
         const val REFUSE_CASH_DEBIT = "UPDATE LoanExitEntity e " +
-            "SET e.cashDebitAttempt = e.cashDebitAttempt + 1, e.cashDebitAccountId = null, " +
+            "SET e.cashDebitNonce = null, e.cashDebitAccountId = null, " +
             "e.nextRecoveryAt = :next " +
-            "WHERE e.loanId = :loan AND e.completedAt IS NULL AND e.cashDebitAttempt = :attempt"
+            "WHERE e.loanId = :loan AND e.completedAt IS NULL AND e.cashDebitNonce = :nonce"
         const val CLAIM_EXITS = """
             UPDATE loan_exit SET next_recovery_at = :next WHERE loan_id IN (
                 SELECT loan_id FROM loan_exit WHERE completed_at IS NULL AND next_recovery_at <= :now

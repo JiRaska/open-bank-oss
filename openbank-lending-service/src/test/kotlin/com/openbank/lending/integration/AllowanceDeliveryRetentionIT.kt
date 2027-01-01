@@ -168,7 +168,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44', '45', '46'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44', '45', '47'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
@@ -201,7 +201,7 @@ class AllowanceDeliveryRetentionIT {
         assertThat(postingState()).isEqualTo(AllowancePostings(0, 1, 0, covered = false))
     }
 
-    /** Takes away what V46 added; its `loan_exit` columns go with the table. */
+    /** Takes away what V47 added; its `loan_exit` columns go with the table. */
     private fun dropCashCollection(): String =
         "DROP TRIGGER loan_disbursement_receipt_from_outbox ON lending_outbox; " +
             "DROP FUNCTION record_loan_disbursement_receipt(); " +

@@ -103,18 +103,16 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
     /** Loans whose disbursement credit never got through. */
     val unpaid = mutableSetOf<LoanId>()
     private val cashDebits = mutableMapOf<LoanId, CashDebit>()
-    private val spent = mutableMapOf<LoanId, Int>()
 
     override fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean> = item(loanId !in unpaid)
 
     override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> {
         if (exits[loanId]?.completedAt != null) return item(null)
-        return item(cashDebits.getOrPut(loanId) { CashDebit(accountId, spent[loanId] ?: 0) })
+        return item(cashDebits.getOrPut(loanId) { CashDebit(accountId, UUID.randomUUID()) })
     }
 
-    override fun refuseCashDebit(loanId: LoanId, attempt: Int, nextRecoveryAt: OffsetDateTime): Uni<Int> {
-        if ((spent[loanId] ?: 0) != attempt) return item(0)
-        spent[loanId] = attempt + 1
+    override fun refuseCashDebit(loanId: LoanId, nonce: UUID, nextRecoveryAt: OffsetDateTime): Uni<Int> {
+        if (cashDebits[loanId]?.nonce != nonce) return item(0)
         cashDebits.remove(loanId)
         return item(1)
     }

@@ -96,7 +96,7 @@ interface LoanRepaymentRepository {
      * Spends [attempt] after a refused debit and puts the next recovery off to [nextRecoveryAt]. Rows
      * changed: 0 when another caller already did.
      */
-    fun refuseCashDebit(loanId: LoanId, attempt: Int, nextRecoveryAt: OffsetDateTime): Uni<Int>
+    fun refuseCashDebit(loanId: LoanId, nonce: UUID, nextRecoveryAt: OffsetDateTime): Uni<Int>
 
     /** As [claimForRecovery], for open settlements and withdrawals. */
     fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>>
@@ -122,7 +122,7 @@ interface LoanRepaymentRepository {
     }
 }
 
-/** One debit request of a withdrawal: [attempt] is part of its reference. */
-data class CashDebit(val accountId: UUID, val attempt: Int)
+/** One debit request of a withdrawal: the random [nonce] is part of its reference. */
+data class CashDebit(val accountId: UUID, val nonce: UUID)
 
 data class PendingRepayments(val count: Long, val oldestRequestedAt: OffsetDateTime?)

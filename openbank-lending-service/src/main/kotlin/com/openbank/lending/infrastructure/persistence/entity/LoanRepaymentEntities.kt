@@ -196,6 +196,6 @@ class LoanExitEntity : PanacheEntityBase() {
     @Column(name = "cash_debit_account_id", columnDefinition = "uuid")
     var cashDebitAccountId: UUID? = null
 
-    @Column(name = "cash_debit_attempt")
-    var cashDebitAttempt: Int = 0
+    @Column(name = "cash_debit_nonce", columnDefinition = "uuid")
+    var cashDebitNonce: UUID? = null
 }

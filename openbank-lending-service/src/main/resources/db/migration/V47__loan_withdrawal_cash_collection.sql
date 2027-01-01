@@ -31,16 +31,17 @@ INSERT INTO loan_disbursement_receipt (loan_id, confirmed_at)
     WHERE o.event_type = 'loan.disbursed' GROUP BY l.id
     ON CONFLICT (loan_id) DO NOTHING;
 
--- The account is bound before the first debit request. A refused debit reference is spent, so the next
--- attempt takes the next number.
+-- The account and a random reference part are bound before a debit request and kept until it is refused.
+-- transaction-service answers a known key with whatever it stored under it, so a reference that could be
+-- derived from the loan id would not prove that this debit was made.
 ALTER TABLE loan_exit
     ADD COLUMN cash_debit_account_id UUID,
-    ADD COLUMN cash_debit_attempt    INTEGER NOT NULL DEFAULT 0 CHECK (cash_debit_attempt >= 0);
+    ADD COLUMN cash_debit_nonce      UUID;
 
 CREATE OR REPLACE FUNCTION refuse_loan_exit_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     writable CONSTANT TEXT[] :=
-        ARRAY['completed_at', 'next_recovery_at', 'cash_debit_account_id', 'cash_debit_attempt'];
+        ARRAY['completed_at', 'next_recovery_at', 'cash_debit_account_id', 'cash_debit_nonce'];
 BEGIN
     IF OLD.completed_at IS NOT NULL OR (to_jsonb(NEW) - writable) IS DISTINCT FROM (to_jsonb(OLD) - writable)
     THEN

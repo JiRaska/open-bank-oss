@@ -8,6 +8,7 @@ import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.it.TestBorrowerAccountLookupPort
 import com.openbank.lending.it.TestBorrowerCreditPort
 import com.openbank.lending.it.TestRecordingLedgerPostingPort
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -109,6 +110,24 @@ class LoanWithdrawalCashIT {
 
         assertThat(credit.debitAttempts.filter { f.loan.toString() in it }).isEmpty()
         assertThat(loanStatus(f)).isEqualTo("ACTIVE")
+    }
+
+    @Test
+    fun `a transaction already stored under the loan id alone does not stand in for the debit`() {
+        val f = fixture()
+        val guessable = "withdraw-cash-${f.loan}"
+        credit.debits[guessable] = TestBorrowerCreditPort.Debit(
+            guessable,
+            f.account,
+            Money.of(BigDecimal("1.00"), "EUR"),
+            LocalDate.now(),
+        )
+
+        withdraw(f, expected = 200)
+
+        val owed = BigDecimal("1000.00") + exitAmount(f, "charge_amount")
+        assertThat(debits(f).filter { it.reference != guessable }.map { it.amount.amount.compareTo(owed) })
+            .containsExactly(0)
     }
 
     private fun withdraw(f: Fixture, expected: Int) {

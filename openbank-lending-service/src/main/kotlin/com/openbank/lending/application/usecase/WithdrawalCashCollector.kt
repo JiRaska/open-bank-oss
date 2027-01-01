@@ -15,6 +15,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.time.OffsetDateTime
+import java.util.UUID
 
 /**
  * Takes back the cash of a statutory withdrawal: the outstanding principal and the day interest of the
@@ -46,7 +47,7 @@ class WithdrawalCashCollector(
     }
 
     private fun send(loan: Loan, exit: LoanExit, debit: CashDebit): Uni<Unit> = credit.debitOn(
-        reference(loan, debit.attempt),
+        reference(loan, debit.nonce),
         debit.accountId,
         exit.principal.amount + exit.charge.amount,
         BorrowerCreditPort.DISBURSEMENT_UNWIND,
@@ -56,7 +57,7 @@ class WithdrawalCashCollector(
             BorrowerDebitOutcome.CONFIRMED -> Uni.createFrom().item(Unit)
             BorrowerDebitOutcome.REFUSED -> repayments.refuseCashDebit(
                 loan.id,
-                debit.attempt,
+                debit.nonce,
                 OffsetDateTime.now(clock).plus(LoanRepaymentRepository.REFUSED_DEBIT_DELAY),
             ).map { error("The borrower's account was not debited") }
             // Nothing was stored for this request, so the same reference is sent again.
@@ -64,8 +65,6 @@ class WithdrawalCashCollector(
         }
     }
 
-    private fun reference(loan: Loan, attempt: Int): String {
-        val first = "withdraw-cash-${loan.id.value}"
-        return if (attempt == 0) first else "$first-$attempt"
-    }
+    // Not derivable from the loan: a key someone else already used would be answered as this debit.
+    private fun reference(loan: Loan, nonce: UUID) = "withdraw-cash-${loan.id.value}-$nonce"
 }
