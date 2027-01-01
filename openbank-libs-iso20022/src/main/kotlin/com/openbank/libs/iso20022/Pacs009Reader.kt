@@ -4,8 +4,8 @@
 
 package com.openbank.libs.iso20022
 
+import org.xml.sax.SAXException
 import java.math.BigDecimal
-import javax.xml.stream.XMLStreamException
 
 /** The fields of an inbound `pacs.009` that the scheme simulator needs to decide and answer. */
 data class ReceivedInstitutionCreditTransfer(
@@ -43,8 +43,8 @@ class Pacs009Reader {
     fun read(xml: String): ReceivedInstitutionCreditTransfer {
         val fields = Pacs009Fields()
         try {
-            fields.parse(xml.toByteArray(Charsets.UTF_8))
-        } catch (e: XMLStreamException) {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
             throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
         }
         if (!fields.settlement.found) missing("SttlmInf")

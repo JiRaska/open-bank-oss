@@ -4,8 +4,8 @@
 
 package com.openbank.libs.iso20022
 
+import org.xml.sax.SAXException
 import java.math.BigDecimal
-import javax.xml.stream.XMLStreamException
 
 /** The fields of an inbound `pacs.008` that the scheme simulator needs to decide and to notify. */
 data class ReceivedCreditTransfer(
@@ -85,7 +85,7 @@ class Pacs008ParseException(message: String, cause: Throwable? = null) : Runtime
 /**
  * Reads the key fields out of an inbound `pacs.008.001.08` XML document (ADR-0104 D2).
  *
- * [validateAndRead] maps hardened, schema-validated SAX events. [read] uses StAX without XSD.
+ * [validateAndRead] maps hardened, schema-validated SAX events. [read] maps SAX events without XSD.
  * Both paths check transaction count and amount. Instances can be shared across threads.
  */
 class Pacs008Reader {
@@ -101,8 +101,8 @@ class Pacs008Reader {
     fun read(xml: String): ReceivedCreditTransfer {
         val fields = Pacs008Fields()
         try {
-            fields.parse(xml.toByteArray(Charsets.UTF_8))
-        } catch (e: XMLStreamException) {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
             throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
         }
         fields.checkTransaction(::fail)

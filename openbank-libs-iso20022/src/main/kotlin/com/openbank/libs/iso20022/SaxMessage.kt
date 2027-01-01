@@ -5,10 +5,14 @@
 package com.openbank.libs.iso20022
 
 import com.openbank.libs.xml.SecureXml
+import com.openbank.libs.xml.saxReader
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.XMLReader
+import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayInputStream
-import javax.xml.stream.XMLStreamConstants
-import javax.xml.stream.XMLStreamException
-import javax.xml.stream.XMLStreamReader
+import java.io.IOException
 
 /** One slot per requested field or section. A closed first match never reopens. */
 internal open class Section {
@@ -30,7 +34,7 @@ internal class Leaf : Section() {
  * the enclosing leaf's text even if it is in another namespace. Always consume the tail
  * before checking business rules, so malformed XML takes precedence.
  */
-internal abstract class StaxMessage {
+internal abstract class SaxMessage : DefaultHandler() {
     private var current: Section? = null
     private var capturing = 0
     private val text = StringBuilder()
@@ -71,48 +75,52 @@ internal abstract class StaxMessage {
 
     protected open fun finished(field: Section) = Unit
 
-    protected abstract fun start(reader: XMLStreamReader)
+    protected abstract fun start(uri: String, name: String, reader: Attributes)
 
-    fun parse(xml: ByteArray) {
-        val reader = factories.get().createXMLStreamReader(ByteArrayInputStream(xml))
-        try {
-            while (reader.hasNext()) {
-                event(reader)
-            }
-        } finally {
-            reader.close()
-        }
+    final override fun startElement(uri: String, localName: String, qName: String?, attributes: Attributes) {
+        depth++
+        if (depth > 1) start(uri, localName, attributes)
     }
 
-    private fun event(reader: XMLStreamReader) {
-        when (reader.next()) {
-            XMLStreamConstants.DTD -> throw XMLStreamException("DOCTYPE is disallowed")
-            XMLStreamConstants.START_ELEMENT -> {
-                depth++
-                if (depth > 1) start(reader)
-            }
-            XMLStreamConstants.END_ELEMENT -> close()
-            XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE ->
-                if (capturing > 0) text.append(reader.textCharacters, reader.textStart, reader.textLength)
-        }
+    final override fun endElement(uri: String, localName: String, qName: String?) = close()
+
+    final override fun characters(ch: CharArray, start: Int, length: Int) {
+        if (capturing > 0) text.append(ch, start, length)
     }
 
-    private companion object {
-        val factories = ThreadLocal.withInitial { SecureXml.xmlInputFactory() }
+    final override fun ignorableWhitespace(ch: CharArray, start: Int, length: Int) = characters(ch, start, length)
+}
+
+/** Unvalidated parsers have no schema or message-specific state between calls. */
+internal object StandaloneXml {
+    private val pool = ParserPool<XMLReader> {
+        SecureXml.saxReader().apply { errorHandler = RejectInvalid }
+    }
+
+    fun parse(xml: ByteArray, fields: SaxMessage) {
+        pool.use { parser ->
+            parser.contentHandler = fields
+            try {
+                parser.parse(InputSource(ByteArrayInputStream(xml)))
+            } catch (failure: IOException) {
+                throw SAXException(failure.message, failure)
+            } finally {
+                parser.contentHandler = null
+            }
+        }
     }
 }
 
-internal abstract class PacsFields(private val namespace: String, private val transaction: String) : StaxMessage() {
+internal abstract class PacsFields(private val namespace: String, private val transaction: String) : SaxMessage() {
     protected val tx = Section()
     val header = Section()
     private val declared = Leaf()
     private var count = 0
 
-    final override fun start(reader: XMLStreamReader) {
-        val name = reader.localName
+    final override fun start(uri: String, name: String, reader: Attributes) {
         // Count look-alikes at every depth, including foreign namespaces.
         if (name == transaction) count++
-        if (reader.namespaceURI != namespace) return
+        if (uri != namespace) return
         when (name) {
             transaction -> tx.open()
             "GrpHdr" -> header.open()
@@ -121,7 +129,7 @@ internal abstract class PacsFields(private val namespace: String, private val tr
         }
     }
 
-    protected abstract fun field(name: String, reader: XMLStreamReader)
+    protected abstract fun field(name: String, reader: Attributes)
 
     fun checkTransaction(fail: (String) -> Nothing) {
         if (!tx.found) fail("missing required element: $transaction")
@@ -136,7 +144,7 @@ internal abstract class TransferFields(namespace: String) : PacsFields(namespace
     val amount = Leaf()
     var currency = ""
 
-    final override fun field(name: String, reader: XMLStreamReader) {
+    final override fun field(name: String, reader: Attributes) {
         if (name == "MsgId") messageId.open()
         documentField(name)
         if (!tx.active) return
@@ -144,7 +152,7 @@ internal abstract class TransferFields(namespace: String) : PacsFields(namespace
             "EndToEndId" -> endToEnd.open()
             "TxId" -> transactionId.open()
             "IntrBkSttlmAmt" -> if (!amount.found) {
-                currency = reader.getAttributeValue("", "Ccy").orEmpty()
+                currency = reader.getValue("", "Ccy").orEmpty()
                 amount.open()
             }
             else -> transactionField(name)

@@ -4,9 +4,9 @@
 
 package com.openbank.libs.iso20022
 
+import org.xml.sax.Attributes
+import org.xml.sax.SAXException
 import java.time.OffsetDateTime
-import javax.xml.stream.XMLStreamException
-import javax.xml.stream.XMLStreamReader
 
 /** Thrown when a `pacs.004` cannot be parsed into a [PaymentReturn]. */
 class Pacs004ParseException(message: String) : RuntimeException(message)
@@ -31,8 +31,8 @@ class Pacs004Reader {
     fun read(xml: String): PaymentReturn {
         val fields = Pacs004Fields()
         try {
-            fields.parse(xml.toByteArray(Charsets.UTF_8))
-        } catch (e: XMLStreamException) {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
             fail("malformed XML: ${e.message}")
         }
         if (!fields.header.found) fail("missing GrpHdr")
@@ -77,7 +77,7 @@ private class Pacs004Fields : PacsFields(Pacs004Builder.NAMESPACE, "TxInf") {
     val reasonChoice = Section()
     var currency = ""
 
-    override fun field(name: String, reader: XMLStreamReader) {
+    override fun field(name: String, reader: Attributes) {
         when (name) {
             "MsgId" -> if (header.active) messageId.open()
             "CreDtTm" -> if (header.active) created.open()
@@ -87,10 +87,10 @@ private class Pacs004Fields : PacsFields(Pacs004Builder.NAMESPACE, "TxInf") {
         }
     }
 
-    private fun transactionField(name: String, reader: XMLStreamReader) {
+    private fun transactionField(name: String, reader: Attributes) {
         when (name) {
             "RtrdIntrBkSttlmAmt" -> if (!amount.found) {
-                currency = reader.getAttributeValue("", "Ccy").orEmpty().trim()
+                currency = reader.getValue("", "Ccy").orEmpty().trim()
                 amount.open()
             }
             "RtrRsnInf" -> reasonInfo.open()

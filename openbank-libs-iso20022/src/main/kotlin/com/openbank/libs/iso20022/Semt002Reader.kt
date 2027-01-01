@@ -5,13 +5,13 @@
 package com.openbank.libs.iso20022
 
 import com.openbank.libs.domain.portfolio.PortfolioQuantityBasis
+import org.xml.sax.Attributes
+import org.xml.sax.SAXException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
-import javax.xml.stream.XMLStreamException
-import javax.xml.stream.XMLStreamReader
 
 /** semt.002 `FinancialInstrumentQuantity33Choice`, mapped explicitly to the shared quantity dimension. */
 typealias HoldingQuantityType = PortfolioQuantityBasis
@@ -57,7 +57,7 @@ class Semt002ParseException(message: String, cause: Throwable? = null) : Illegal
  * - a balance without an ISIN — the return reports per ISIN, and a description is not an identity;
  * - the same ISIN twice — two lines for one instrument cannot both be the holding.
  *
- * XXE-hardened through [StaxMessage] (the input is an upload). Safe to share across threads.
+ * XXE-hardened through [SaxMessage] (the input is an upload). Safe to share across threads.
  */
 class Semt002Reader {
     private val validated by lazy { ValidatedXml(SCHEMA) }
@@ -78,9 +78,9 @@ class Semt002Reader {
 
     fun read(xml: ByteArray): SecuritiesHoldingsStatement = try {
         val fields = StatementFields()
-        fields.parse(xml)
+        StandaloneXml.parse(xml, fields)
         convert { fields.result() }
-    } catch (e: XMLStreamException) {
+    } catch (e: SAXException) {
         throw Semt002ParseException("semt.002 is not well-formed XML: ${e.message}", e)
     }
 
@@ -155,7 +155,7 @@ private fun String.xmlBoolean(field: String): Boolean = when (this) {
 }
 
 /** Standalone statements accept multiple revisions, but only direct children on the selected paths. */
-private class StatementFields : StaxMessage() {
+private class StatementFields : SaxMessage() {
     private val report = Section()
     private val pagination = Section()
     private val page = Leaf()
@@ -185,8 +185,7 @@ private class StatementFields : StaxMessage() {
         position.reset()
     }
 
-    override fun start(reader: XMLStreamReader) {
-        val name = reader.localName
+    override fun start(uri: String, name: String, reader: Attributes) {
         when {
             depth == 2 && name == "SctiesBalCtdyRpt" -> report.open()
             report.direct() -> when (name) {
@@ -258,7 +257,7 @@ private class StatementFields : StaxMessage() {
         private val sign = Leaf().slot()
         private var currency: String? = null
 
-        fun field(name: String, reader: XMLStreamReader) {
+        fun field(name: String, reader: Attributes) {
             when (name) {
                 "FinInstrmId" -> instrument.childOf(this)
                 "ISIN" -> isin.childOf(instrument)
@@ -269,7 +268,7 @@ private class StatementFields : StaxMessage() {
                 "HldgVal" -> value.childOf(amounts)
                 "Sgn" -> sign.childOf(value)
                 "Amt" -> if (value.direct() && !amount.found) {
-                    currency = reader.getAttributeValue("", "Ccy")
+                    currency = reader.getValue("", "Ccy")
                     amount.open()
                 }
                 else -> quantityField(name)

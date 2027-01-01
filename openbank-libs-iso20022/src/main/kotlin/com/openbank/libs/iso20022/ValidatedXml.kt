@@ -11,13 +11,12 @@ import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicReference
 import javax.xml.validation.Schema
 
-/** A schema-bound reader. Only successful parses return a pipeline to the single idle slot. */
+/** A schema-bound reader. Only successful parses return a pipeline to the bounded pool. */
 internal class ValidatedXml(resource: String) {
     private val schema = Iso20022Validator.loadSchema(resource)
-    private val idle = AtomicReference<Pipeline?>()
+    private val pool = ParserPool { Pipeline(schema) }
 
     // Both JAXP objects are mutable. A concurrent call gets its own pair and its own handler.
     private class Pipeline(schema: Schema) {
@@ -28,24 +27,24 @@ internal class ValidatedXml(resource: String) {
         }
     }
 
-    private object RejectInvalid : DefaultHandler() {
-        override fun error(e: SAXParseException): Nothing = throw e
-
-        override fun fatalError(e: SAXParseException): Nothing = throw e
-    }
-
     fun parse(xml: String, handler: ValidatedHandler, fail: (String) -> Nothing) {
-        val pipeline = idle.getAndSet(null) ?: Pipeline(schema)
-        pipeline.validator.contentHandler = handler
-        try {
-            pipeline.reader.parse(InputSource(xml.byteInputStream()))
-        } catch (_: SAXException) {
-            fail("malformed or non-conforming XML")
-        } catch (_: IOException) {
-            fail("unreadable XML")
+        pool.use { pipeline ->
+            pipeline.validator.contentHandler = handler
+            try {
+                pipeline.reader.parse(InputSource(xml.byteInputStream()))
+            } catch (_: SAXException) {
+                fail("malformed or non-conforming XML")
+            } catch (_: IOException) {
+                fail("unreadable XML")
+            } finally {
+                pipeline.validator.contentHandler = null
+            }
         }
-        // Never expose partial data, including when a complete transaction has an invalid tail.
-        pipeline.validator.contentHandler = null
-        idle.compareAndSet(null, pipeline)
     }
+}
+
+internal object RejectInvalid : DefaultHandler() {
+    override fun error(e: SAXParseException): Nothing = throw e
+
+    override fun fatalError(e: SAXParseException): Nothing = throw e
 }

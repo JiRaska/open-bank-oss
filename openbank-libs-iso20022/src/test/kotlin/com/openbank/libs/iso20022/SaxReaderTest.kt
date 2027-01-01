@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-class StaxReaderTest {
+class SaxReaderTest {
     private val reader = Pacs008Reader()
     private val xml = requireNotNull(javaClass.getResource("/iso20022/golden/pacs008-sct-inst.xml")).readText()
 
@@ -104,5 +104,18 @@ class StaxReaderTest {
             .replace("</SvcLvl>", "<Cd>Y</Cd><Cd>Z</Cd></SvcLvl>")
             .replace("</PmtTpInf>", "</PmtTpInf><PmtTpInf><SvcLvl><Cd>W</Cd></SvcLvl></PmtTpInf>")
         assertThat(reader.read(modified).serviceLevelCodes).containsExactly("Y", "SEPA")
+    }
+
+    @Test
+    fun `standalone parser reuse across readers never inherits schema checks or partial data`() {
+        val extra = xml.replace("</Document>", "<Extra/></Document>")
+        val expected = reader.read(xml)
+        val invalid = xml.replace("<Document", "<!DOCTYPE Document><Document")
+        repeat(12) {
+            assertThatThrownBy { Pacs008Reader().read(invalid) }.isInstanceOf(Pacs008ParseException::class.java)
+            assertThatThrownBy { reader.validateAndRead(extra) }.isInstanceOf(Pacs008ParseException::class.java)
+            assertThat(Pacs008Reader().read(extra)).isEqualTo(expected)
+            assertThat(reader.validateAndRead(xml)).isEqualTo(expected)
+        }
     }
 }

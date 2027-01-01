@@ -4,8 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import javax.xml.stream.XMLStreamException
-import javax.xml.stream.XMLStreamReader
+import org.xml.sax.Attributes
+import org.xml.sax.SAXException
 
 /** The status a rail needs from an inbound `pacs.002`: the verdict and (on reject) why. */
 data class ReceivedStatusReport(
@@ -46,8 +46,8 @@ class Pacs002Reader {
     fun read(xml: String): ReceivedStatusReport {
         val fields = Pacs002Fields()
         try {
-            fields.parse(xml.toByteArray(Charsets.UTF_8))
-        } catch (e: XMLStreamException) {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
             fail("malformed XML: ${e.message}")
         }
         fields.checkTransaction(::fail)
@@ -74,7 +74,7 @@ private class Pacs002Fields : PacsFields(Pacs002Builder.NAMESPACE, "TxInfAndSts"
     val uetr = Leaf()
     val reasonInfo = Section()
 
-    override fun field(name: String, reader: XMLStreamReader) {
+    override fun field(name: String, reader: Attributes) {
         if (!tx.active) return
         when (name) {
             "TxSts" -> status.open()
