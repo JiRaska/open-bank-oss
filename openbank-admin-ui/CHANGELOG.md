@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.18.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.17.0...admin-ui-v6.18.0) (2026-12-31)
+
+
+### Features
+
+* **infra:** declare the key and identity that seal the party tax id ([#20335](https://github.com/JiRaska/open-bank-oss/issues/20335)) ([4f500b1](https://github.com/JiRaska/open-bank-oss/commit/4f500b11993d5c3983c75a9bc4f70ea59fde245f))
+* **infra:** run MobSF for the app's release binary scan ([#20881](https://github.com/JiRaska/open-bank-oss/issues/20881)) ([16e1cb5](https://github.com/JiRaska/open-bank-oss/commit/16e1cb52d43ce9b66b81968f28d3e1c982eb8790))
+
 ## [6.17.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.16.0...admin-ui-v6.17.0) (2026-12-31)
 
 

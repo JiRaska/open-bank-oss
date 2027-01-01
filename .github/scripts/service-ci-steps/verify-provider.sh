@@ -36,9 +36,12 @@ gradle.projectsEvaluated {
     // Resolving the classpath inside projectsEvaluated holds no project lock,
     // which Gradle 9 rejects (IllegalResolutionException). Check the jars at
     // execution time instead, before any interaction is verified.
+    // The allowed version is the one TransactionPactConsumerSelectorTest proved
+    // against a broker holding two consumers. A Pact JVM bump must pass that test
+    // before the version here moves; the CI unit test fails while they differ.
     task.doFirst {
         def pactJars = task.classpath.files.findAll { it.name ==~ /(?:provider|pactbroker)-[0-9].*\.jar/ }
-        if (pactJars*.name.sort() != ["pactbroker-4.7.3.jar", "provider-4.7.3.jar"]) {
+        if (pactJars*.name.sort() != ["pactbroker-4.7.7.jar", "provider-4.7.7.jar"]) {
             throw new GradleException("Pact JVM selector support is unverified; refusing scoped replay.")
         }
     }

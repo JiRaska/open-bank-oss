@@ -20,5 +20,7 @@ describe('day-end controls expose workflow state', () => {
     expect(source).toContain('onEscapeKeyDown={event => { if (busy) event.preventDefault() }}')
     expect(source).not.toContain('trapDialogFocus')
     expect(source).toContain('<Play size={13} aria-hidden="true"')
+    expect(source).toContain("item.key === 'regulatory'")
+    expect(source).toContain('ROLES.DEMO')
   })
 })

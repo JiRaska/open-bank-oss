@@ -1714,6 +1714,12 @@ network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountT
 
 ## 2026-12-27 — Payment limit reservations (ADR-0374 D5, #15724)
 
+The SEPA Instant deployment supplies ACCOUNT_SERVICE_URL for the new reservation calls.
+When payment limits are enabled, only the winning dispatch claimant sends the stored account,
+payment ID, currency and amount using the SEPA Instant machine identity. On a timeout or
+incomplete reservation response the rail stops before dispatch. If settlement is uncertain,
+reconcile the reservation against scheme records before releasing capacity.
+
 Three new write operations let a payment rail reserve, confirm and release a payment's part of the
 account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
 instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can
@@ -1739,3 +1745,32 @@ three rails). The start date of that period for this table is not defined and no
 both are to be settled before any rail is switched on. `PARTY_ERASED` leaves the rows unchanged; the
 account they refer to is kept with its name and free-text fields cleared. Database backups keep the rows
 for the backup retention (30 days).
+
+## 2026-12-31 — Protected-account steps compare the token subject (#18908)
+
+**S/E:** the protected-account rules that need different people (notice recorder, proposer, approver;
+withdrawal requester and confirmer; re-designation caller, recorder and confirmer) compare the verified
+token `sub` as well as the username. Either match means the same person, so a username change does not make
+one person two, and the next holder of a former username is refused too. Resuming an interrupted opening
+grants, so there only the `sub` counts. A token without a `sub` changes nothing (403).
+**T:** V50 stores the `sub` next to each username; its CHECKs refuse equal subjects on both sides, and a
+trigger clears a `sub` when only the username beside it changed (an older replica during the rollout).
+**R:** a step recorded before V50 has no `sub` and is not backfilled. A decision that rests on it is refused;
+rejecting, declining or recording the same facts again leads on. Recording the same
+facts again may name a second person; the first one is kept and stays excluded by username (domain and CHECK). An interrupted
+opening whose approver has no `sub` is rejected back to READY, proposed and approved afresh; an account
+it already opened stays with the request, which then cannot be withdrawn. During a rolling update, and after a rollback, a replica on the earlier version still compares
+usernames only. **I:** the `sub` is in no API response,
+event or log. Refusals keep their codes; no new endpoint, role or network edge.
+**Voided steps:** a rejected proposal or designation and a declined withdrawal are cleared, with or without a
+`sub`; the system copies nothing into the new step. A colleague may record the same values again and then
+answers for them, so the earlier person may review that step. An account opened before a
+rejected interrupted opening stays, and still needs a new proposal and approval by two people. The filer
+(`requested_by`, V45) is not one of the three identities, as before, unless they file together with the
+notice, which makes them its recorder.
+**Residual:** two staff accounts of one human have two subjects and count as two people; issuing one account
+per person stays an identity-administration control; the verified `person_id` claim is not compared here.
+A person excluded by username only, because their step was recorded without a `sub`,
+is not recognised after a rename.
+Evidence: `ProtectedAccountRequestTest`,
+`ProtectedAccountRedesignationTest`, `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationIT`.

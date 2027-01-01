@@ -139,7 +139,7 @@ Incoming external credits are not taken in by this service today. A future intak
 
 - The caller supplies `idempotencyKey` in the initiate request. A replay returns the **existing** transaction (`findByIdempotencyKey`) — no duplicate booking.
 - Enforced at the DB by `uq_transactions_idempotency (idempotency_key, booking_date)` and `uq_payment_sagas_idempotency (idempotency_key)`.
-- The downstream ledger post is itself idempotent (key `saga-{id}-ledger`); compensation refunds are tagged `compensation-{txId}`.
+- The downstream ledger post is itself idempotent (key `workflow-{id}-ledger` for an ordinary payment, `payment:{id}` for a branch payment).
 
 ## Error model
 

@@ -27,7 +27,7 @@ class SepaPaymentWorkflowImpl : SepaPaymentWorkflow {
         .build()
 
     companion object {
-        private const val MAX_ATTEMPTS = 3
+        internal const val MAX_ATTEMPTS = 3
         private const val INITIAL_INTERVAL_SECONDS = 2L
         private const val BACKOFF_COEFFICIENT = 2.0
         private const val SCHEDULE_TO_CLOSE_MINUTES = 10L

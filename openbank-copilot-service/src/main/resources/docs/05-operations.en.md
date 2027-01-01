@@ -84,3 +84,9 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Balance read contract
+
+The balance tools read `GET /customer/v1/balances/{accountId}`, which answers `{"balances": [...]}`. The shape is
+pinned by `pacts/openbank-copilot-service-openbank-customer-edge.json`. A body without `balances` is an error; it
+is never reported to the customer as an account without balances.

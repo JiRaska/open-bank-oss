@@ -13,6 +13,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { serverSvcUrl } from '@/lib/services/bff'
 import { hasIbanShape, isValidIban, normalizeIban } from '@/lib/validation/iban'
 
@@ -80,6 +81,10 @@ export async function GET(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+  }
+  const roles = session.user.roles ?? []
+  if (roles.includes('ROLE_DEMO') || !hasPermission(roles, 'parties:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const q = (req.nextUrl.searchParams.get('q') ?? '').trim()
   if (q.length < MIN_TERM) {

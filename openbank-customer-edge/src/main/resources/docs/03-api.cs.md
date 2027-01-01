@@ -332,6 +332,12 @@ relaci a právě jednu hlavičku `X-Acting-For` s UUID firmy. U obou dotazů edg
 aktuální oprávnění k zastupování. Identitu člověka a firmy předá dál na základě
 ověřené relace a oprávnění.
 
+Přístup uděluje banka v `FACTORING_READ_GRANTS`. Je to čárkami oddělený seznam dvojic
+UUID `člověk:firma`, uložený v Secretu, protože identifikuje zákazníky. S prázdným
+seznamem zůstávají cesty zavřené a vracejí 403. Totéž platí, když chybí
+`FACTORING_SERVICE_URL`. Factoring-service má vlastní oprávnění a firmu znovu ověří
+v KYB. Po změně seznamu restartujte pody.
+
 - `GET /customer/v1/business/factoring/receivables` vrátí až 20 faktur seřazených
   podle splatnosti a poté podle ID. Začněte od nuly. Dokud je `hasMore` rovno
   `true`, přičtěte k parametru `offset` pro další stránku 20. Nejvyšší povolená

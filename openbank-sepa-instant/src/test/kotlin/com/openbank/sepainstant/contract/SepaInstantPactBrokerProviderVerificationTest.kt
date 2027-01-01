@@ -15,6 +15,7 @@ import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -59,6 +60,9 @@ class SepaInstantPactBrokerProviderVerificationTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
+
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
         context?.target = HttpTestTarget("localhost", testPort.toInt())
@@ -68,6 +72,9 @@ class SepaInstantPactBrokerProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
+        if (context?.interaction?.providerStates?.any { it.name in Psd2PaymentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2PaymentPactFixture.identity)
+        }
         context?.verifyInteraction()
     }
 
@@ -81,4 +88,11 @@ class SepaInstantPactBrokerProviderVerificationTest {
         val missingId = UUID.fromString("abababab-abab-4aba-8aba-babababababa")
         io.restassured.RestAssured.given().get("/api/v1/sepa-instant/$missingId").then().statusCode(404)
     }
+
+    /** #15016: psd2-service's payments; see [Psd2PaymentPactFixture]. */
+    @State(Psd2PaymentPactFixture.CREATE_STATE)
+    fun statePsd2MayInitiate() = Unit
+
+    @State(Psd2PaymentPactFixture.READ_STATE)
+    fun statePsd2PaymentExists() = Psd2PaymentPactFixture.seedPayment(dataSource)
 }

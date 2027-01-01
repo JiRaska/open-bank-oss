@@ -15,6 +15,7 @@ stateDiagram-v2
     READY --> PENDING_APPROVAL: "officer proposes opening"
     PENDING_APPROVAL --> READY: "approver rejects (reason)"
     PENDING_APPROVAL --> OPENING: "different approver approves"
+    OPENING --> READY: "approver rejects an opening whose approver has no recorded sub"
     OPENING --> ESTABLISHED: "new account opened and recorded"
     AWAITING_COURT_NOTICE --> WITHDRAWN: "withdrawal confirmed by a second identity"
     READY --> WITHDRAWN: "withdrawal confirmed by a second identity"
@@ -57,6 +58,33 @@ answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. So does an offering that does not exp
 overdraft. An approval interrupted after the account was opened resumes on that account and its
 original pin without asking the catalog again. Until the CZ jurisdiction pack leaves `design` and a
 checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
+
+## How two people are told apart
+
+Every step stores the username, which the API and events show, and the token `sub`, which stays the
+same when an account is renamed and is never shown. Two steps are by the same person when **either**
+matches: a renamed account is still recognised, and someone who received a former username is
+refused as well. A token without a `sub` cannot change a request (403).
+
+A step recorded before migration V50 has no `sub`. A decision that rests on it is refused with 403
+`FOUR_EYES_SAME_IDENTITY` until the step is taken again:
+
+| Stored without a `sub` | Way on |
+|---|---|
+| Proposal | An approver rejects it; an officer proposes again. |
+| Court notice | In READY, intake or counsel records the same notice again; every fact must be equal. The verification is checked anew. |
+| Withdrawal | An approver declines it; it is recorded again. |
+| Designation | An approver rejects it; it is recorded again. |
+| Re-designation call | In REQUESTED, an officer sends the same letter reference and date again; the deadline stays. In DESIGNATED, an approver rejects the designation first. |
+| Approval of an interrupted opening | An approver rejects it. The request returns to READY; the notice is recorded again if its recorder has no `sub`, then a new proposal and approval follow. An account already opened for the request is kept: the new approval completes on it, and the request cannot be withdrawn. |
+| Approval of a completed opening | Nothing to do: the account stays established. Only repeating the approval call answers 422. |
+
+Whoever recorded the notice or issued the call first stays excluded, by username, from proposing,
+approving, withdrawing or confirming.
+
+The same applies to an officer whose username changed since the previous re-designation cycle: the
+first call of the next cycle is stored without a `sub`. Send the same call once more before the
+designation is recorded.
 
 ## Re-designation of the enforced account (§304c(4))
 
