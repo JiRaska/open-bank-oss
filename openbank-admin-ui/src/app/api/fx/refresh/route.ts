@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 })
-  if (!hasPermission(session.user.roles ?? [], 'payments:view')) {
+  if (!hasPermission(session.user.roles ?? [], 'payments:view')
+    || (session.user.roles ?? []).includes('ROLE_DEMO')) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

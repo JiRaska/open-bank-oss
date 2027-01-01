@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# Ingress allow-list for the litellm-db CNPG instance pods. Hand-kept: gen-network-policies.py
+# does not select CNPG pods (no Deployment to derive edges from).
+#
+# Once any policy selects these pods, everything not listed here is dropped, so it has to carry
+# the operator and Prometheus ports as well as the SQL clients. Leaving out 9187 makes a healthy
+# database read as down.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-spend-from-developer-memory
+  namespace: ai-platform
+  labels:
+    app.kubernetes.io/part-of: ai-platform
+    open-bank.tech/derived: gitops-manual
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: litellm-db
+  policyTypes:
+    - Ingress
+  ingress:
+    # SQL: the gateway itself, developer-memory (reads spend), and the cluster's own instances
+    # (replication, joins).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: developer-memory
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: developer-memory
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: litellm-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    # CloudNativePG operator polling the instance manager.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 8000
+    # Prometheus scrape of the CNPG exporter (PodMonitor litellm-db-metrics).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - protocol: TCP
+          port: 9187

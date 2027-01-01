@@ -17,6 +17,7 @@ import java.util.UUID
  * - [CUTOFF]   — the day's business is done and the tie-out is running. New postings *for this
  *                day* are refused; postings for the next day are accepted.
  * - [TIED_OUT] — reconciliation passed; the day's figures have been published downstream.
+ * - [ADJUSTED] — terminal synthetic close with forward evidence and a preserved historical break.
  * - [LOCKED]   — the day is evidence. Nothing may be written to it by any path.
  *
  * There is deliberately no reopen transition. A day that must be corrected after [CUTOFF] is
@@ -30,16 +31,23 @@ enum class AccountingDayStatus {
     CUTOFF,
     TIED_OUT,
     LOCKED,
+    ADJUSTED,
     ;
 
     /** Only an [OPEN] day accepts new postings dated into it. */
     val acceptsPostings: Boolean get() = this == OPEN
 
-    /** Monotonic single-step forward progression; anything else is rejected. */
-    fun canTransitionTo(next: AccountingDayStatus): Boolean = next.ordinal == ordinal + 1
+    /** The sandbox branch is terminal. Database admission requires independently reviewed evidence. */
+    fun canTransitionTo(target: AccountingDayStatus): Boolean = target == next || (this == CUTOFF && target == ADJUSTED)
 
-    /** The only status this day may move to next, or null when [LOCKED] (terminal). */
-    val next: AccountingDayStatus? get() = entries.getOrNull(ordinal + 1)
+    /** Only the ordinary path is eligible for automatic progression. */
+    val next: AccountingDayStatus?
+        get() = when (this) {
+            OPEN -> CUTOFF
+            CUTOFF -> TIED_OUT
+            TIED_OUT -> LOCKED
+            LOCKED, ADJUSTED -> null
+        }
 }
 
 /**
@@ -75,7 +83,7 @@ data class AccountingDayRecord(
      */
     fun transitionTo(to: AccountingDayStatus, by: String, at: Instant): AccountingDayRecord {
         checkConflict(status.canTransitionTo(to)) {
-            "Accounting day $businessDate cannot move $status → $to; the only legal next state is " +
+            "Accounting day $businessDate cannot move $status → $to; the ordinary next state is " +
                 (status.next?.name ?: "none ($status is terminal)")
         }
         requireValid(by.isNotBlank()) { "Accounting day transition requires an actor" }

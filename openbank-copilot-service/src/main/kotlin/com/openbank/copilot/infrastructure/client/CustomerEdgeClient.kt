@@ -45,7 +45,7 @@ interface CustomerEdgeRestClient {
 
     @GET
     @Path("/customer/v1/balances/{accountId}")
-    fun getBalances(@PathParam("accountId") accountId: UUID): Uni<List<BalanceDto>>
+    fun getBalances(@PathParam("accountId") accountId: UUID): Uni<BalancesEnvelope>
 
     @GET
     @Path("/customer/v1/transactions")
@@ -118,6 +118,12 @@ data class CreditJourneyDto(
     val awaitingCustomer: List<String> = emptyList(),
     val outcomeReasonCode: String? = null,
 )
+
+/**
+ * balance-service answers `{"balances": [...]}` and the edge passes it through. `balances` has no
+ * default on purpose: a body without it must fail, not read as an account without balances.
+ */
+data class BalancesEnvelope(val balances: List<BalanceDto>)
 
 data class BalanceDto(
     val currency: String = "",

@@ -190,6 +190,9 @@ class PartyPactFolderProviderVerificationTest {
         // service-account-openbank-tax-reporting identity, so the replay must present exactly that
         // (JWT with azp bound to the service-account username, ROLE_API) instead of the class-level
         // pact-verifier identity.
+        if (context.interaction.providerStates.any { it.name == PSD2_PAYER_STATE }) {
+            testIdentityAssociation.setTestIdentity(verifiedApiIdentity("openbank-psd2"))
+        }
         if (context.interaction.providerStates.any { it.name == TAX_FACTS_STATE }) {
             testIdentityAssociation.setTestIdentity(verifiedApiIdentity("openbank-tax-reporting"))
         } else if (context.interaction.providerStates.any { it.name == DOCUMENT_PARTY_STATE }) {
@@ -227,6 +230,11 @@ class PartyPactFolderProviderVerificationTest {
     @State(StatutoryRepresentationPactFixture.STATE)
     fun companyHasVerifiedStatutoryMandates() = runOnVertxContext {
         StatutoryRepresentationPactFixture.seed(partyUseCase, ::seedMandateParty)
+    }
+
+    @State(PSD2_PAYER_STATE)
+    fun activeIndividualCanPay() = runOnVertxContext {
+        seedMandateParty(PSD2_PAYER_ID, PartyType.INDIVIDUAL, "Synthetic Payer")
     }
 
     private suspend fun seedMandateParty(id: UUID, type: PartyType, name: String) {
@@ -529,6 +537,12 @@ class PartyPactFolderProviderVerificationTest {
 
     companion object {
         private val FIXED_PARTY_ID = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+        /** psd2-service reads the payer name of an active individual (#15016); only its own principal may. */
+        private const val PSD2_PAYER_STATE = "an active individual can pay through psd2-service"
+
+        /** Must equal `PaymentPactConsumerTest.PAYER` (openbank-psd2-service). */
+        private val PSD2_PAYER_ID = UUID.fromString("c5016003-0000-4000-8000-000000000001")
 
         /** Must equal `PartyNameLookupPactConsumerTest.PACT_PARTY_ID` (openbank-vop-service). */
         private val VOP_NAME_PARTY_ID = UUID.fromString("b1b1b1b1-c2c2-4d4d-8e8e-f9f9f9f9f9f9")

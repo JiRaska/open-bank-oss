@@ -20,10 +20,14 @@ import com.openbank.sepa.application.port.`in`.HandlePaymentReturnCommand
 import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.PaymentConfirmationUseCase
 import com.openbank.sepa.application.port.`in`.SepaPaymentUseCase
+import com.openbank.sepa.application.usecase.SepaPaymentNotFoundException
 import com.openbank.sepa.domain.model.InitiationOrigin
+import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
+import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.infrastructure.rest.dto.CreateSepaPaymentRequest
 import com.openbank.sepa.infrastructure.rest.dto.InitiationOriginRequest
+import com.openbank.sepa.infrastructure.rest.dto.SepaPaymentResponse
 import com.openbank.sepa.infrastructure.rest.dto.TransitionSepaPaymentStatusRequest
 import com.openbank.sepa.infrastructure.rest.dto.toResponse
 import io.quarkus.security.identity.SecurityIdentity
@@ -58,6 +62,8 @@ private const val IDEMPOTENCY_SERVICE = "sepa-payment"
 
 /** The verified customer-edge workload, the only principal that may assert an initiation origin. */
 private const val CUSTOMER_EDGE = "service-account-openbank-edge"
+
+private val READ_ROLES = listOf("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
 private val log = Logger.getLogger(SepaPaymentResource::class.java)
 
 @Path("/api/v1/sepa-payments")
@@ -88,6 +94,7 @@ class SepaPaymentResource(
         // #3104 — an ABSENT header injected null, so `null.isNotBlank()` threw NPE and this guard
         // answered 500 in exactly the case it was written for. A blank header was always a 400.
         require(!idempotencyKey.isNullOrBlank()) { "Idempotency-Key header is required" }
+        ThirdPartyInitiator.requireOwnKey(identity, idempotencyKey)
 
         // #10916: the key is bound to this request's fingerprint and claimed ATOMICALLY before any
         // side effect runs — a different body under the same key answers 409 IDEMPOTENCY_KEY_REUSED,
@@ -102,7 +109,8 @@ class SepaPaymentResource(
         // ADR-0400 D7: only the verified customer-edge workload may say a payment came from an MCP
         // proposal; anyone else naming an origin is refused (403) before the key is reserved.
         val origin = request.initiationOrigin?.let(::edgeAssertedOrigin)
-        val command = request.toCommand(idempotencyKey, requestHash).copy(initiationOrigin = origin)
+        val command = request.toCommand(idempotencyKey, requestHash)
+            .copy(initiationOrigin = origin, initiator = identity.initiator())
         when (
             val reservation = idempotencyStore.reserve(
                 scope,
@@ -138,7 +146,7 @@ class SepaPaymentResource(
                 }
             }
         }
-        val responseBody = payment.toResponse()
+        val responseBody = payment.forCaller(identity)
         idempotencyStore.save(
             scope,
             idempotencyKey,
@@ -163,11 +171,19 @@ class SepaPaymentResource(
 
     @GET
     @Path("/{paymentId}")
-    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    // ROLE_API is admitted for psd2-service only, and only to payments it initiated (#15016).
+    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
     @Authorize(action = "sepaPayment.read", resource = "#paymentId")
     @Operation(summary = "Get a SEPA payment by ID")
-    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response =
-        Response.ok(paymentUseCase.getPayment(paymentId).toResponse()).build()
+    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response {
+        ThirdPartyInitiator.requireStaffRoleOrCaller(identity, READ_ROLES)
+        val payment = paymentUseCase.getPayment(paymentId)
+        // Answered as absent, so another customer's payment is not even confirmed to exist.
+        if (ThirdPartyInitiator.isCaller(identity) && !ThirdPartyInitiator.owns(payment.idempotencyKey)) {
+            throw SepaPaymentNotFoundException(paymentId)
+        }
+        return Response.ok(payment.forCaller(identity)).build()
+    }
 
     @GET
     @Path("/{paymentId}/confirmation")
@@ -206,7 +222,7 @@ class SepaPaymentResource(
                 offset = offset,
             ),
         )
-        return Response.ok(payments.map { it.toResponse() }).build()
+        return Response.ok(payments.map { it.forCaller(identity) }).build()
     }
 
     @PATCH
@@ -253,4 +269,18 @@ class SepaPaymentResource(
         )
         return Response.ok(payment.toResponse()).build()
     }
+}
+
+/**
+ * The payment as this caller may see it. The customer edge serves the customer: a withheld reason reads as
+ * DECLINED, and the detail is always left out because it can carry the scheme's own code. A third party learns
+ * that a payment was rejected, not which control or finding rejected it. Every other caller reads the recorded
+ * reason and detail.
+ */
+internal fun SepaPayment.forCaller(identity: SecurityIdentity): SepaPaymentResponse {
+    val recorded = toResponse()
+    if (ThirdPartyInitiator.isCaller(identity)) return recorded.copy(rejectReason = null, rejectDetail = null)
+    if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) return recorded
+    val shown = rejectReason?.let { if (it.withheldFromCustomer) SepaRejectReason.DECLINED else it }
+    return recorded.copy(rejectReason = shown, rejectDetail = null)
 }

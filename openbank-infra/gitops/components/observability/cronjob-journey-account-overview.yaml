@@ -136,9 +136,13 @@ data:
     // balance-service answers {balances: [...]}, one row per currency (bare array is the legacy
     // shape): unwrap, then pick the fixture currency's row. No match leaves the result null,
     // which fails the 'served' check below by name.
-    function fixtureBalanceRow(res) {
+    function balanceRows(res) {
       const body = res && res.status === 200 ? json(res) : null;
-      const rows = Array.isArray(body) ? body : (body && Array.isArray(body.balances) ? body.balances : null);
+      return Array.isArray(body) ? body : (body && Array.isArray(body.balances) ? body.balances : null);
+    }
+
+    function fixtureBalanceRow(res) {
+      const rows = balanceRows(res);
       return Array.isArray(rows) ? (rows.find((r) => r && r.currency === FIXTURE_CURRENCY) || null) : null;
     }
 
@@ -177,14 +181,14 @@ data:
       // noise, an extra account with a non-zero booked balance is funded drift a human must
       // resolve. Fixture ownership is a deliberate human act, drift is not (#14173). A listed
       // known extra may hold money, but its balance read must still succeed with a finite figure.
+      // Every currency row counts: money in EUR next to a zero CZK row is funded drift too.
       const fundedExtras = [];
       for (const extra of extraActive) {
         const eb = http.get(`${CUSTOMER_BASE}/customer/v1/balances/${extra.id}`, params('balance-extra'));
-        const row = fixtureBalanceRow(eb);
-        const extraBooked = row ? num(booked(row)) : NaN;
+        const amounts = (balanceRows(eb) || []).map((r) => (r ? num(booked(r)) : NaN));
         const mayHoldMoney = KNOWN_EXTRA_ACCOUNT_IDS.has(extra.id);
-        if (eb.status !== 200 || !Number.isFinite(extraBooked)
-          || (!mayHoldMoney && Math.abs(extraBooked) > 0.005)) {
+        if (eb.status !== 200 || !fixtureBalanceRow(eb) || !amounts.every(Number.isFinite)
+          || (!mayHoldMoney && amounts.some((amount) => Math.abs(amount) > 0.005))) {
           fundedExtras.push(extra.id);
         }
       }
@@ -302,8 +306,12 @@ spec:
                 #   01a2a84e-7261-7422-af37-7648dc121042: the canary party's SAVINGS account (CZK)
                 #   used by the product-as-code interest proof. Interest changes its amount, so
                 #   the amount is not asserted.
+                #   01a2cb38-2558-7320-aee4-add415becec6: the canary party's SAVINGS account (CZK)
+                #   for the sandbox billing cycle (BILLING_SCHEDULER_ACCOUNT_IDS in
+                #   billing-service.yaml). Interest and the fee, first due on 1 January, change its amount, so the
+                #   amount is not asserted.
                 - name: KNOWN_EXTRA_ACCOUNT_IDS
-                  value: "01a2a84e-7261-7422-af37-7648dc121042"
+                  value: "01a2a84e-7261-7422-af37-7648dc121042,01a2cb38-2558-7320-aee4-add415becec6"
                 # Runtime perf evidence for the test-intelligence matrix (mirrors
                 # cronjob-journey-public-edge.yaml). A remote-write failure does NOT fail
                 # the run — k6 still exits 0 — so the kube-state-metrics Job verdict stays
