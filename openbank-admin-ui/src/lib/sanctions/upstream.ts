@@ -24,6 +24,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { ROLES } from '@/lib/auth/roles'
 import { serverSvcUrl } from '@/lib/services/bff'
 
 /**
@@ -59,9 +60,13 @@ export async function forwardToSanctionsService(
   timeoutMs = 10_000,
   extraHeaders?: Record<string, string>,
 ): Promise<NextResponse> {
-  const accessToken = (await auth())?.user?.accessToken
+  const session = await auth()
+  const accessToken = session?.user?.accessToken
   if (!accessToken) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  }
+  if ((session.user.roles ?? []).includes(ROLES.DEMO)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
 
   try {

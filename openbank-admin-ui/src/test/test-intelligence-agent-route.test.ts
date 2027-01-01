@@ -43,6 +43,15 @@ describe('Test Intelligence agent BFF', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('does not let a docker demo session spend the AI analysis budget even with ADMIN', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/test-intelligence/agents/route')
+    expect((await POST()).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('sends only the bounded evidence projection for operator-triggered AI analysis', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'test-intelligence-agent-'))
     const file = path.join(dir, 'report.json')

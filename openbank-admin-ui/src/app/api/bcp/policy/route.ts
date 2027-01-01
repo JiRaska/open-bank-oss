@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { parseBcpPolicy } from '@/lib/bcp/continuityModel'
 import { resolveAdminUiContent } from '@/lib/evidence/contentSource'
 
@@ -44,6 +45,10 @@ async function loadPolicy() {
 }
 
 export async function GET() {
+  const access = await requireApiPermission('compliance:view')
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
   const now = Date.now()
   if (!cachedPolicy || (cachedPolicy.expiresAtMs !== Number.POSITIVE_INFINITY && now >= cachedPolicy.expiresAtMs)) {
     const entry: CachedPolicy = {

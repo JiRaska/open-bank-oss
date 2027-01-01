@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.effect
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.StaffPerson
 import com.openbank.legalprocess.case.EFFECTIVE_CASE_RESTRICTED
 import com.openbank.legalprocess.case.LegalCaseActor
 import com.openbank.legalprocess.case.LegalInstrumentKind
@@ -52,10 +53,12 @@ internal data class OutboxDelivery(
  * Four-eyes restriction effects (ADR-0397 D2/D5). The maker proposes complete terms; a DIFFERENT
  * human confirms the same content digest; the confirming transaction writes both outbox rows. A
  * machine identity can never confirm: the domain refuses `service-account-*` and the table CHECKs.
+ * "Different" means by username AND by token `sub` ([StaffPerson]). A proposal recorded without a
+ * `sub` can never be confirmed; the next revision may be proposed over it instead.
  */
-@ApplicationScoped
 // Same shape as PostgresLegalCaseStore: SQL column indexes, one rollback for every failure, and the
 // four-eyes refusals as distinct, explicit throws in one transaction.
+@ApplicationScoped
 @Suppress("TooManyFunctions", "MagicNumber", "ThrowsCount", "LongMethod", "TooGenericExceptionCaught")
 internal class PostgresRestrictionEffectStore(private val dataSource: DataSource) {
     fun propose(actor: LegalCaseActor, command: ProposeRestriction): RestrictionEffectView {
@@ -85,9 +88,7 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                 ) {
                     throw RestrictionEffectConflict("stale revision")
                 }
-                if (existing.confirmedRevision != existing.currentRevision) {
-                    throw RestrictionEffectConflict("the previous revision is not confirmed yet")
-                }
+                requireSettledRevision(db, existing, command.disposition)
                 if (existing.released) throw RestrictionEffectConflict("a released restriction is final")
                 require(command.scope == null || command.scope == existing.scope) { "Scope never changes" }
                 require(existing.instrumentId == command.instrumentId) { "Instrument never changes" }
@@ -114,9 +115,25 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                     is EffectExtent.Limited -> "LIMITED"
                 },
                 limited?.value, limited?.currency?.code, terms.contentSha256, actor.subject,
+                actor.personSub,
             )
             audit(db, terms.caseId, actor, "PROPOSE_RESTRICTION", terms.revision)
             view(db, terms.restrictionId)
+        }
+    }
+
+    /**
+     * The next revision waits for the confirmation of the current one, unless that proposal has no
+     * proposer `sub`: it can never be confirmed, so it is proposed over. Never by a first release.
+     */
+    private fun requireSettledRevision(db: Connection, state: RestrictionRow, next: RestrictionDisposition) {
+        if (state.confirmedRevision != state.currentRevision &&
+            terms(db, state, state.currentRevision).second.identified
+        ) {
+            throw RestrictionEffectConflict("the previous revision is not confirmed yet")
+        }
+        require(state.confirmedRevision != null || next == RestrictionDisposition.HOLD) {
+            "Only a confirmed restriction can be released"
         }
     }
 
@@ -142,7 +159,10 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             }
             val proposed = terms(db, state, revision)
             if (proposed.first.contentSha256 != contentSha256) throw RestrictionEffectConflict("digest differs")
-            if (proposed.second == actor.subject) throw FourEyesViolation()
+            val proposer = proposed.second
+            if (!proposer.identified || proposer.matches(actor.person) || proposedBefore(db, state, actor)) {
+                throw FourEyesViolation()
+            }
             val instrument = currentInstrument(db, caseId, state.instrumentId)
             if (instrument.revision != proposed.first.instrumentRevision) {
                 throw RestrictionEffectConflict("the instrument was revised after the proposal")
@@ -152,7 +172,7 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             if (RevisionGuard.evaluate(previous, incoming) != RevisionOutcome.APPLY) {
                 throw RestrictionEffectConflict("revision guard refused")
             }
-            db.update(CONFIRM_REVISION, actor.subject, restrictionId, revision)
+            db.update(CONFIRM_REVISION, actor.subject, actor.personSub, restrictionId, revision)
             db.update(UPDATE_CONFIRMED, revision, restrictionId)
             db.update(
                 INSERT_OUTBOX,
@@ -349,27 +369,40 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
     }
 
     /** Rebuild the stored terms of one revision; returns them with their proposer. */
-    private fun terms(db: Connection, state: RestrictionRow, revision: Long): Pair<RestrictionTerms, String> = db.query(
-        "SELECT * FROM legal_restriction_revision v JOIN legal_restriction r USING (restriction_id) " +
-            "WHERE v.restriction_id = ? AND v.revision = ?",
-        state.restrictionId,
-        revision,
-    ) {
-        check(next())
-        val extent = when (getString("extent_type")) {
-            null -> null
-            "FULL" -> EffectExtent.Full
-            else -> EffectExtent.Limited(
-                getBigDecimal("extent_value"),
-                CurrencyCode.of(getString("extent_currency")),
-            )
+    private fun terms(db: Connection, state: RestrictionRow, revision: Long): Pair<RestrictionTerms, StaffPerson> =
+        db.query(
+            "SELECT * FROM legal_restriction_revision v JOIN legal_restriction r USING (restriction_id) " +
+                "WHERE v.restriction_id = ? AND v.revision = ?",
+            state.restrictionId,
+            revision,
+        ) {
+            check(next())
+            val extent = when (getString("extent_type")) {
+                null -> null
+
+                "FULL" -> EffectExtent.Full
+
+                else -> EffectExtent.Limited(
+                    getBigDecimal("extent_value"),
+                    CurrencyCode.of(getString("extent_currency")),
+                )
+            }
+            RestrictionTerms(
+                state.restrictionId, revision, state.legalKind, state.scope,
+                RestrictionDisposition.valueOf(getString("disposition")), extent, state.tippingOff,
+                getObject("case_id", UUID::class.java), state.instrumentId, getInt("instrument_revision"),
+            ) to StaffPerson(getString("proposed_by"), getString("proposed_by_sub"))
         }
-        RestrictionTerms(
-            state.restrictionId, revision, state.legalKind, state.scope,
-            RestrictionDisposition.valueOf(getString("disposition")), extent, state.tippingOff,
-            getObject("case_id", UUID::class.java), state.instrumentId, getInt("instrument_revision"),
-        ) to getString("proposed_by")
-    }
+
+    /** Whether [actor] proposed, by username, an unconfirmed revision that the current one replaced. */
+    private fun proposedBefore(db: Connection, state: RestrictionRow, actor: LegalCaseActor): Boolean = db.query(
+        "SELECT 1 FROM legal_restriction_revision " +
+            "WHERE restriction_id = ? AND revision > ? AND revision < ? AND proposed_by = ?",
+        state.restrictionId,
+        state.confirmedRevision ?: 0L,
+        state.currentRevision,
+        actor.subject,
+    ) { next() }
 
     private fun audit(db: Connection, caseId: UUID, actor: LegalCaseActor, action: String, revision: Long?) = db.update(
         "INSERT INTO legal_case_audit (case_id, actor_subject, action, object_revision) VALUES (?, ?, ?, ?)",
@@ -381,7 +414,7 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
 
     private fun requireHuman(actor: LegalCaseActor) {
         require(actor.subject.isNotBlank() && actor.subject.length <= MAX_ACTOR) { "Invalid actor" }
-        if (actor.subject.startsWith(SERVICE_ACCOUNT_PREFIX)) throw FourEyesViolation()
+        if (actor.subject.startsWith(SERVICE_ACCOUNT_PREFIX) || !actor.person.identified) throw FourEyesViolation()
     }
 
     private fun json(value: Map<String, Any?>): PGobject = PGobject().apply {
@@ -421,11 +454,12 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
         const val UPDATE_CONFIRMED = "UPDATE legal_restriction SET confirmed_revision = ? WHERE restriction_id = ?"
         const val INSERT_REVISION = """
             INSERT INTO legal_restriction_revision (restriction_id, revision, instrument_revision, disposition,
-                extent_type, extent_value, extent_currency, content_sha256, proposed_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                extent_type, extent_value, extent_currency, content_sha256, proposed_by, proposed_by_sub)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
         const val CONFIRM_REVISION = """
-            UPDATE legal_restriction_revision SET confirmed_by = ?, confirmed_at = clock_timestamp()
+            UPDATE legal_restriction_revision SET confirmed_by = ?, confirmed_by_sub = ?,
+                confirmed_at = clock_timestamp()
             WHERE restriction_id = ? AND revision = ? AND confirmed_by IS NULL
         """
         const val INSERT_OUTBOX =

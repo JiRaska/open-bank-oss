@@ -273,6 +273,50 @@ v půlce, spusťte stejný požadavek znovu, nebo navrhněte nové storno, pokud
 plán změnil. Pokud už některý jiný úvěr stornovat nelze, nový plán obsahuje jen označené úvěry. Do té doby
 se vykazují také jako úvěry bez opravné položky.
 
+## Nedokončená vypořádání a odstoupení
+
+Vypořádání nebo odstoupení uloží částky a reference do `loan_exit` před prvním zápisem do hlavní knihy. Když
+selže zápis nebo závěrečné uložení, řádek zůstane otevřený (`completed_at IS NULL`) a úvěr odmítá úhrady,
+odpis, změnu splátkového kalendáře, storno zpětného zaúčtování i každý další krok ukončení. Časové rozlišení
+úroku na něm nezačne; tvorba opravných položek pokračuje, protože úvěr je stále v knize. Do dokončení si úvěr
+ponechá předchozí stav. Každé opakování zaúčtuje uložené částky pod uloženými referencemi; nebrání mu ani
+vypršelé vyčíslení, ani uplynulá lhůta pro odstoupení.
+
+Úloha `lending-repayment-recovery` je opakuje ve stejném průchodu a stejným tempem jako úhrady, také nejvýše
+20 najednou. Volající může kdykoli zopakovat původní požadavek.
+
+| Metrika (štítek `service="lending"`) | Význam |
+|---|---|
+| `openbank_lending_exit_open` | Počet nedokončených vypořádání a odstoupení |
+| `openbank_lending_exit_open_oldest_age_seconds` | Stáří nejstaršího z nich, 0 když žádné není |
+| `openbank_lending_exit_earlier_journal_total` | Hlavní kniha už pod referencí zápis měla. Štítek `amount` je `same`, `different` nebo `unknown` |
+
+`LendingExitOpenTooLong` se spustí, když je nejstarší z nich starší než 30 minut po dobu pěti minut. Řádky
+najdete dotazem
+`SELECT loan_id, kind, requested_at, principal_reference, charge_reference FROM loan_exit WHERE completed_at IS NULL`;
+důvod odmítnutí je v logu lendingu. Ověřte, co pod oběma referencemi eviduje hlavní kniha. Trvalé odmítnutí
+obvykle způsobuje nastavení samotné hlavní knihy, například neaktivní účet. Opravte ho tam; další opakování
+ukončení dokončí. Endpoint pro zrušení neexistuje, protože část už může být zaúčtovaná. Řádek neupravujte.
+
+Odstoupení i vypořádání nejdřív dokončí časová rozlišení úroku, která na úvěru už začala. Dokud některé z nich
+hlavní kniha odmítá, volající dostává `WITHDRAWAL_INCOMPLETE` nebo `SETTLEMENT_INCOMPLETE`, žádost zůstává
+zaznamenaná a pod `withdraw-<loan>` ani pod referencemi vypořádání hlavní kniha zatím nic neeviduje. Log lendingu
+pak u ukončení uvádí odmítnutí tohoto rozlišení. Najdete ho dotazem
+`SELECT installment_id, reference, requested_date FROM lending_accrual_progress WHERE loan_id = '<loan>' AND completed_at IS NULL`;
+opravte to, co hlavní kniha odmítá. Uzavřený účetní den nic nevyžaduje, rozlišení se samo přesune do otevřeného
+dne. U chyby `Persisted accrual request schema changed` postupujte podle pravidel pro časové rozlišení výše. Další
+opakování dokončí rozlišení a potom i odstoupení nebo vypořádání.
+
+Verze před `loan_exit` si o neúspěšném pokusu nic neuložila. Než zopakujete vypořádání nebo odstoupení, které
+selhalo na té verzi, porovnejte, co hlavní kniha eviduje pod `settle-<quote>-principal`,
+`settle-<quote>-compensation`, `withdraw-<loan>` a `withdraw-interest-<loan>`, s tím, co se dluží teď.
+
+Když se takový pokus zopakuje bez kontroly, hlavní kniha odpoví starým zápisem a ukončení se přesto dokončí.
+Pak vzroste `openbank_lending_exit_earlier_journal_total{amount="different"}`, spustí se
+`LendingExitAmountDiffers` a log lendingu uvede referenci a úvěr: rozdíl opravte v hlavní knize. Upozornění
+po šesti hodinách samo skončí. `same` a `unknown` se počítají jen při prvním pokusu. Obvykle jsou
+neškodné, protože `same` způsobí i ztracená odpověď nebo druhý pod, a proto na ně není upozornění.
+
 ## Stínové porovnání s produktovou IR (ADR-0352 fáze 3)
 
 O rozdělení každé úhrady rozhoduje lending sám. Každé rozhodnutí se navíc zapíše do

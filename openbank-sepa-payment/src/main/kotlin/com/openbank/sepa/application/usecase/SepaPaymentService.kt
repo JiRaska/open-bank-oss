@@ -110,6 +110,7 @@ class SepaPaymentService(
             idempotencyKey = command.idempotencyKey,
             requestHash = command.requestHash,
             initiationOrigin = command.initiationOrigin,
+            initiator = command.initiator,
             type = command.type,
             status = SepaPaymentStatus.RECEIVED,
             debtorAccountId = command.debtorAccountId,

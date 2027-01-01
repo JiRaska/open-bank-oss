@@ -5,6 +5,7 @@
 package com.openbank.lending.infrastructure.rest
 
 import com.openbank.lending.application.port.`in`.RepayLoanUseCase
+import com.openbank.lending.application.usecase.LoanExitIncompleteException
 import com.openbank.lending.application.usecase.LoanRepaymentIncompleteException
 import com.openbank.lending.application.usecase.LoanRepaymentRefusedException
 import com.openbank.lending.domain.model.LoanRepayment
@@ -105,4 +106,22 @@ internal fun repaymentIncomplete(): Response = repaymentRefusal(
     Response.Status.SERVICE_UNAVAILABLE,
     LoanRepaymentIncompleteException.CODE,
     LoanRepaymentIncompleteException.MESSAGE,
+)
+
+private const val HTTP_UNPROCESSABLE_ENTITY = 422
+
+/**
+ * The refusal of a termination step (ADR-0215). An open settlement or withdrawal is a conflict the caller
+ * ends by finishing it, and an unfinished one may be partly posted; every other refusal stays a 422.
+ */
+internal fun terminationRefusal(e: Throwable): Response = when {
+    e is LoanExitIncompleteException -> repaymentRefusal(Response.Status.SERVICE_UNAVAILABLE, e.code, e.message)
+    e is LoanRepaymentRefusedException && e.code in OPEN_EXIT ->
+        repaymentRefusal(Response.Status.CONFLICT, e.code, e.message)
+    else -> Response.status(HTTP_UNPROCESSABLE_ENTITY).entity(mapOf("error" to e.message)).build()
+}
+
+private val OPEN_EXIT = setOf(
+    LoanRepaymentRefusedException.SETTLEMENT_IN_PROGRESS,
+    LoanRepaymentRefusedException.WITHDRAWAL_IN_PROGRESS,
 )
