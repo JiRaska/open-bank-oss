@@ -25,4 +25,4 @@ lineage:
       description: reads GL data for FINREP/COREP templates via LedgerClient
     - serviceName: lending-service
       relationType: api
-      description: reads the loan book's recorded credit quality for F 18.00 and F 19.00 via LendingExposureQualityRestClient
+      description: reads the loan book's recorded credit quality for F 18.00 and F 19.00 via LendingExposureQualityRestClient and its allowance movements for F 12.01 and F 12.02 via LendingAllowanceMovementRestClient

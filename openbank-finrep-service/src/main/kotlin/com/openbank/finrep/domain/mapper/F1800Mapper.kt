@@ -6,6 +6,7 @@ package com.openbank.finrep.domain.mapper
 
 import com.openbank.finrep.application.port.out.ExposureQualityLine
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
+import com.openbank.finrep.application.port.out.LoanStage
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
 import com.openbank.finrep.domain.mapper.LoanQualityTemplate.cell
 import com.openbank.finrep.domain.mapper.LoanQualityTemplate.collateral
@@ -57,8 +58,8 @@ object F1800Mapper {
     private fun cells(lines: List<ExposureQualityLine>, asOf: LocalDate): List<FinrepCell> {
         val bands = nonPerformingBands(asOf)
         val (nonPerforming, performing) = lines.partition { it.nonPerforming }
-        val stage1 = performing.filter { it.stage == "STAGE_1" }
-        val stage2 = performing.filter { it.stage == "STAGE_2" }
+        val stage1 = performing.filter { it.stage == LoanStage.STAGE_1 }
+        val stage2 = performing.filter { it.stage == LoanStage.STAGE_2 }
         val pastDueOver30 = performing.filter { it.daysPastDue in DAYS_30 + 1..DAYS_90 }
         fun inBand(band: Band) = nonPerforming.filter { it.daysPastDue in band.days }
         return listOf(
