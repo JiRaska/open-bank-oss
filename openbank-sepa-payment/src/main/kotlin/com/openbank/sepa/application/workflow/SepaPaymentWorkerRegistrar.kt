@@ -20,6 +20,7 @@ class SepaPaymentWorkerRegistrar(
     private val taskQueue: String,
     private val workflowClient: WorkflowClient,
     private val activities: SepaPaymentActivitiesImpl,
+    private val noticeActivities: SepaCustomerNoticeActivitiesImpl,
 ) {
 
     private val log = Logger.getLogger(SepaPaymentWorkerRegistrar::class.java)
@@ -40,6 +41,9 @@ class SepaPaymentWorkerRegistrar(
         val worker = factory.newWorker(taskQueue)
         worker.registerWorkflowImplementationTypes(SepaPaymentWorkflowImpl::class.java)
         worker.registerActivitiesImplementations(activities)
+        val notices = factory.newWorker(SepaCustomerNoticeRun.queue(taskQueue))
+        notices.registerWorkflowImplementationTypes(SepaCustomerNoticeWorkflowImpl::class.java)
+        notices.registerActivitiesImplementations(noticeActivities)
         factory.start()
         log.infof("Temporal worker started on task queue '%s'", taskQueue)
     }

@@ -13,6 +13,7 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreOutcome
 import com.openbank.sepa.application.port.out.FraudScoringPort
+import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -279,7 +280,8 @@ class SepaPaymentWorkflowHistoryRecorder {
             override suspend fun pendingBookingDueAt(paymentId: UUID): Instant? = null
         }
         return RecordingActivities(
-            repository, bookingWrites, bookingQuery, screening, aml, fraud, gateway, dispatch, settlement,
+            repository, bookingWrites, bookingQuery, screening, aml, fraud, gateway, dispatch,
+            fixedStanding(mayDebit = true), {}, settlement,
             Clock.systemUTC(), mockk<DomainMetrics>(relaxed = true), s.schemeEnabled,
         )
     }
@@ -296,13 +298,16 @@ private class RecordingActivities(
     fraudScoringPort: FraudScoringPort,
     schemeGatewayPort: SchemeGatewayPort,
     schemeDispatch: InMemorySchemeDispatch,
+    debtorStanding: DebtorStandingCheck,
+    rejectedNotice: PaymentRejectedNoticePort,
     settlementPort: SettlementPort,
     clock: Clock,
     metrics: DomainMetrics,
     schemeSubmissionEnabled: Boolean,
 ) : SepaPaymentActivitiesImpl(
     paymentRepository, bookingWrites, bookingQuery, screeningPort, amlCasePort, fraudScoringPort,
-    schemeGatewayPort, schemeDispatch, settlementPort, clock, metrics, schemeSubmissionEnabled,
+    schemeGatewayPort, schemeDispatch, debtorStanding, rejectedNotice, settlementPort, clock, metrics,
+    schemeSubmissionEnabled,
 ) {
     override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
 }

@@ -226,6 +226,10 @@ class SepaPaymentService(
     )
 
     override suspend fun transitionStatus(command: TransitionSepaPaymentStatusCommand): SepaPayment {
+        // The customer reads this reason, so only the scheme's own answer may set it.
+        require(command.rejectReason != SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED) {
+            "BENEFICIARY_ACCOUNT_CLOSED is set only by the scheme's answer"
+        }
         val payment = paymentRepository.findById(command.paymentId)
             ?: throw SepaPaymentNotFoundException(command.paymentId)
 
