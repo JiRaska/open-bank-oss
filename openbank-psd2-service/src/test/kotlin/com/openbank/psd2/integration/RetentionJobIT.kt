@@ -4,6 +4,8 @@
 package com.openbank.psd2.integration
 
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import com.openbank.psd2.infrastructure.persistence.PgRetention
+import com.openbank.psd2.infrastructure.persistence.RetainedRecord
 import com.openbank.psd2.infrastructure.persistence.RetainedRecord.ACCOUNT_ACCESS
 import com.openbank.psd2.infrastructure.persistence.RetainedRecord.APPROVAL_REQUEST
 import com.openbank.psd2.infrastructure.persistence.RetainedRecord.PAYMENT_ORDER
@@ -40,7 +42,8 @@ abstract class RetentionJobScenario {
         listOf(ORDERS, ACCESSES, REQUESTS).forEach { change("DELETE FROM $it") }
     }
 
-    protected fun order(state: String, age: String): UUID = UUID.randomUUID().also {
+    /** [age] is the time since the last step, [created] the time since the order came in. */
+    protected fun order(state: String, age: String, created: String = "9 years"): UUID = UUID.randomUUID().also {
         val rail = if (state == "SUBMITTED") "gen_random_uuid()" else "NULL"
         val approved = if (state == "APPROVED") "clock_timestamp() - interval '$age'" else "NULL"
         change(
@@ -49,7 +52,7 @@ abstract class RetentionJobScenario {
                                  payer_party_id, payer_name, state, rail_payment_id, approved_at, touched_at, created_at)
             VALUES ('$it', 'PSDCZ-CNB-SYNTHETIC', 'DOMESTIC_CZ', '$it', '{}', repeat('0', 64), gen_random_uuid(),
                     'party', 'Synthetic Payer', '$state', $rail, $approved,
-                    clock_timestamp() - interval '$age', clock_timestamp() - interval '9 years')
+                    clock_timestamp() - interval '$age', clock_timestamp() - interval '$created')
             """,
         )
     }
@@ -85,6 +88,7 @@ abstract class RetentionJobScenario {
 
     protected companion object {
         const val PAST = "5 years 1 day"
+        const val JUST_NOW = "0 days"
         const val WITHIN = "4 years 364 days"
 
         /** Literals only: a profile is loaded by another classloader. */
@@ -112,7 +116,9 @@ class RetentionDeletesIT : RetentionJobScenario() {
 
     @Test
     fun `what is past its period goes, what is not final or not past it stays`() {
-        val open = listOf(order("AWAITING_PSU", PAST), order("APPROVED", PAST))
+        // The sweep touches open orders again and again, so a stuck one has an old start and a fresh last step.
+        val stuck = listOf(order("AWAITING_PSU", JUST_NOW), order("APPROVED", JUST_NOW))
+        val open = stuck + order("APPROVED", JUST_NOW, created = WITHIN)
         val recent = listOf(order("SUBMITTED", WITHIN), order("REJECTED", WITHIN))
         val recentAccess = access(WITHIN)
         val recentRequest = request(WITHIN)
@@ -127,7 +133,7 @@ class RetentionDeletesIT : RetentionJobScenario() {
         }
 
         assertThat(gone).describedAs("the scheduler deletes everything past its period").isTrue()
-        assertThat(await { job.unfinished(PAYMENT_ORDER) == 2L }).describedAs("open orders are reported").isTrue()
+        assertThat(await { job.unfinished(PAYMENT_ORDER) == 2L }).describedAs("stuck orders are reported").isTrue()
         // Later runs had their turn as well, and these are still here.
         assertThat(ids(ORDERS)).containsExactlyInAnyOrderElementsOf(open + recent)
         assertThat(ids(ACCESSES)).containsExactly(recentAccess)
@@ -207,6 +213,33 @@ class RetentionOffIT : RetentionJobScenario() {
         assertThat(ids(ACCESSES)).containsExactly(oldAccess)
         assertThat(job.due(PAYMENT_ORDER)).isNull()
     }
+
+    @Test
+    fun `every query searches an index by time`() {
+        // Sequential scans off: what remains shows whether the index can be used, not whether it pays off.
+        val plans = dataSource.connection.use { connection ->
+            val statement = connection.createStatement()
+            statement.execute("SET enable_seqscan = off")
+            try {
+                queries().associateWith { query ->
+                    val rows = statement.executeQuery("EXPLAIN " + query.replace("$1", "5").replace("$2", "500"))
+                    buildList { while (rows.next()) add(rows.getString(1).trim()) }
+                }
+            } finally {
+                statement.execute("RESET enable_seqscan") // the connection goes back to the pool
+            }
+        }
+
+        plans.forEach { (query, plan) ->
+            println("PLAN of ${query.trim()}\n" + plan.joinToString("\n"))
+            assertThat(plan).describedAs(query).anyMatch { it.startsWith("Index Cond") && "now()" in it }
+            assertThat(plan).describedAs(query).noneMatch { it.startsWith("Filter") && "now()" in it }
+        }
+    }
+
+    private fun queries(): List<String> = RetainedRecord.entries.flatMap {
+        listOf(PgRetention.dueQuery(it), PgRetention.deleteQuery(it))
+    } + PgRetention.unfinishedQuery(PAYMENT_ORDER)
 
     private companion object {
         const val SEVERAL_RUNS_MS = 4_000L
