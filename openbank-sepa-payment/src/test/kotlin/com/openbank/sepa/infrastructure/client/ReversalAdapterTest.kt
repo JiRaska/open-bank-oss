@@ -88,9 +88,12 @@ class ReversalAdapterTest {
     @Test
     fun `a 202 does not prove a reversal even if the body says COMPLETED`() {
         answer(202, txStatus = "COMPLETED")
-        assertThat(reverseFails()).isExactlyInstanceOf(ReversalUnavailableException::class.java)
+        val failure = reverseFails()
+        assertThat(failure).isExactlyInstanceOf(ReversalUnavailableException::class.java)
             .hasMessageContaining("Unexpected HTTP 202")
-            .hasNoCause()
+            .hasMessageContaining("independent approval pending")
+            .hasCauseExactlyInstanceOf(TransactionCompletionUncertainException::class.java)
+        assertThat((failure.cause as TransactionCompletionUncertainException).status).isEqualTo(202)
         verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
     }
 }
