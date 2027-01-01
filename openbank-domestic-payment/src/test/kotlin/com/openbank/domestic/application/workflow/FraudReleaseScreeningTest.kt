@@ -13,12 +13,16 @@ import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentLimitAnswer
+import com.openbank.domestic.application.port.out.PaymentLimitPort
+import com.openbank.domestic.application.port.out.PaymentLimitSettlement
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
 import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementPort
+import com.openbank.domestic.application.usecase.PaymentLimitGuard
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -95,6 +99,12 @@ class FraudReleaseScreeningTest {
         coEvery { submit(any()) } returns SchemeSubmissionOutcome(accepted = false, reasonCode = "AM04")
     }
     private val settlement: SettlementPort = mockk()
+
+    /** The payment limits are on. Nothing is reserved yet when a payment is rejected after its release. */
+    private val limits: PaymentLimitPort = mockk {
+        coEvery { reserve(any()) } returns PaymentLimitAnswer.RESERVED
+        coEvery { release(any()) } returns PaymentLimitSettlement.NONE
+    }
     private val json: ObjectMapper = jacksonObjectMapper().findAndRegisterModules()
 
     private val rail = object : DomesticPaymentActivitiesImpl(
@@ -115,6 +125,7 @@ class FraudReleaseScreeningTest {
         fraudEnforcementEnabled = true,
         debtorStanding = debtorStandingCheck(),
         noticeRetry = mockk(relaxed = true),
+        paymentLimits = PaymentLimitGuard(limits, mockk(relaxed = true), enabled = true),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }
@@ -127,7 +138,10 @@ class FraudReleaseScreeningTest {
         assertThat(keys.take(2)).containsExactly("${row.id}:debtor", "${row.id}:creditor")
         assertThat(keys.drop(2)).allMatch { it.startsWith("${row.id}:") && it.length <= KEY_COLUMN }
         assertThat(keys.drop(2).map { it.substringAfterLast(':') }).containsExactly("debtor", "creditor")
-        coVerify(exactly = 1) { scheme.submit(any()) }
+        coVerify(exactly = 1) {
+            limits.reserve(any())
+            scheme.submit(any())
+        }
     }
 
     @Test
@@ -248,6 +262,7 @@ class FraudReleaseScreeningTest {
 
     private fun assertNothingMoved() {
         coVerify(exactly = 0) {
+            limits.reserve(any())
             repository.claimSchemeDispatch(any(), any())
             scheme.submit(any())
             bookingWrites.acceptForBooking(any(), any())
