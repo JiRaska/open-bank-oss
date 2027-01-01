@@ -65,7 +65,7 @@ class ProductShadowScheduler(
     }
 
     /**
-     * `decision-mode: ir`: verify and preflight every pinned revision off the posting path, so the accrual
+     * `decision-mode: ir`: verify and preflight every pinned or open revision off the posting path, so the accrual
      * and capitalisation transactions only ever read an already verified IR (ADR-0352 §4, §9). Its own tick,
      * apart from [tick]: a preload failure can never stop shadow intake or its liveness, and an `every`
      * trigger fires as soon as the scheduler starts, so the first accrual after a deploy finds the revisions

@@ -45,7 +45,7 @@ spec:
               day. Repair the catalog cache (or the missing pin) and re-run the accrual for the same
               business date; it is idempotent per account and day.
         # ADR-0352 §9 `decision-mode: ir`: the product IR refused a pinned accrual or capitalisation, or
-        # the preload found a pinned revision the IR cannot decide. Nothing was posted for those accounts
+        # the preload found a revision the IR cannot decide. Nothing was posted for those accounts
         # and the ledger holds the day (PRODUCT_IR_REFUSED). The gauge arm fires before the first refused run: a
         # refusal counter is created at 1, so increase() never sees the first one (#21147). Remediation is operator action, not a retry, so this alert carries it. Zero in `shadow` mode: the decision service is not wired there.
         - alert: InterestProductIrRefused

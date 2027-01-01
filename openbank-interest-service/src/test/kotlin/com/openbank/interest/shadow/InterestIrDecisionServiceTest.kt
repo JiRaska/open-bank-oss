@@ -401,6 +401,34 @@ class InterestIrDecisionServiceTest {
         }
 
     @Test
+    fun `a pinned revision whose rate has ended is still reported, although it is listed as ended too`(): Unit =
+        runBlocking {
+            val pins = pinned()
+            pins.firstUse = listOf(pins.ref!!.copy(use = RevisionUse.ENDED))
+            val svc = service(pins) { signed(it, ShadowFixtures.withConditionalAccrue()) }
+            svc.preload(request.accrualDate)
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
+            assertThat(preloadRefusals("PRODUCT_IR_RULE_UNMAPPED:conditional-accrue")).isEqualTo(1.0)
+        }
+
+    @Test
+    fun `an open revision that fails to load, or a cut-off page of them, holds the completion back`(): Unit =
+        runBlocking {
+            val open = unused(RevisionUse.OPEN)
+            val pins = Pins(null).apply { firstUse = listOf(open) }
+            var reachable = false
+            val svc = service(pins) { if (reachable) signed(it) else error("catalog exploded") }
+            svc.preload(request.accrualDate)
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
+            assertThat(preloadRefusals(InterestIrDecisionService.PRELOAD_ERROR)).isEqualTo(1.0)
+            reachable = true
+            svc.preload(request.accrualDate, limit = 1)
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
+            svc.preload(request.accrualDate)
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isPositive()
+        }
+
+    @Test
     fun `an unused revision of another product under the same product code does not block pinned accounts`(): Unit =
         runBlocking {
             val other = unused(RevisionUse.OPEN, product = "current-account")
