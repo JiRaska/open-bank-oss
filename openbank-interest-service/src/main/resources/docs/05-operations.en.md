@@ -24,6 +24,11 @@ A failed tax profile read falls back to the CZ-resident-individual profile and i
 reads `0` on a cold pod. The `InterestTaxProfileFailSafe` alert fires on any increase; see the runbook
 `docs/runbooks/interest-tax-profile-fail-safe.md`.
 
+An error status or a timeout from account-service or party-service arrives off the request's Vert.x
+context. The tax-profile, account-directory and ledger-posting calls resume on the caller's context
+(`resumeOnCallerContext`), so capitalization continues with the fail-safe profile instead of failing
+with `HR000068`. A new outbound call that is followed by a database step needs the same.
+
 ## Endpoints & ports
 
 | Path | Port | Purpose |

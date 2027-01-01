@@ -24,6 +24,11 @@ Selhané čtení daňového profilu spadne na profil CZ rezidenta fyzické osoby
 čerstvém podu má hodnotu `0`. Alert `InterestTaxProfileFailSafe` zazní při jakémkoli přírůstku; viz
 runbook `docs/runbooks/interest-tax-profile-fail-safe.md`.
 
+Chybový status nebo timeout z account-service či party-service přijde mimo Vert.x context požadavku.
+Volání pro daňový profil, adresář účtů a zaúčtování do ledgeru se vracejí na context volajícího
+(`resumeOnCallerContext`), takže kapitalizace pokračuje s fail-safe profilem a neselže na
+`HR000068`. Nové odchozí volání, po kterém následuje krok v databázi, potřebuje totéž.
+
 ## Endpointy & porty
 
 | Cesta | Port | Účel |
