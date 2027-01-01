@@ -6,17 +6,20 @@ package com.openbank.transaction.infrastructure.rest
 
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.approval.web.ApprovalResponse
 import com.openbank.libs.approval.web.DecideApprovalRequest
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.ws.rs.NotFoundException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.security.Principal
 import java.time.OffsetDateTime
@@ -26,12 +29,16 @@ import java.time.OffsetDateTime
 class ApprovalResourceTest {
 
     private fun resourceWith(store: ApprovalStore, principalName: String?): ApprovalResource {
+        val principal = principalName?.let {
+            mockk<Principal>().also { p -> every { p.name } returns it }
+        }
+        return withPrincipal(store, principal)
+    }
+
+    private fun withPrincipal(store: ApprovalStore, principal: Principal?): ApprovalResource {
         val resource = ApprovalResource(store)
         val identity = mockk<SecurityIdentity>()
-        val principal = principalName?.let {
-            mockk<Principal>().also { p -> io.mockk.every { p.name } returns it }
-        }
-        io.mockk.every { identity.principal } returns principal
+        every { identity.principal } returns principal
         resource.identity = identity
         return resource
     }
@@ -74,26 +81,40 @@ class ApprovalResourceTest {
     fun `decide resolves the checker id from the security identity and returns the mapped response`(): Unit =
         runBlocking {
             val decidedAt = OffsetDateTime.parse("2026-07-12T00:00:00Z")
-            val approval = PendingApproval(
+            val pending = PendingApproval(
                 id = "appr-1",
                 action = "transaction.reverse",
                 resourceId = "txn-1",
                 makerId = "maker",
-                status = ApprovalStatus.APPROVED,
+                status = ApprovalStatus.PENDING,
                 createdAt = decidedAt.minusHours(1),
-                decidedBy = "checker",
-                decidedAt = decidedAt,
+                makerActorKind = MakerActorKind.HUMAN,
+                makerPersonId = "maker-person",
+                requestFingerprint = "a".repeat(64),
+                summary = "action=transaction.reverse endpoint=POST resource=txn-1 args={}",
             )
+            val approval = pending.copy(status = ApprovalStatus.APPROVED, decidedBy = "checker", decidedAt = decidedAt)
             val store = mockk<ApprovalStore>()
-            coEvery { store.find("appr-1") } returns approval
-            coEvery { store.decide("appr-1", "checker", true) } returns approval
+            val checker = mockk<JsonWebToken>(relaxed = true) {
+                every { name } returns "checker"
+                every { subject } returns "checker-subject"
+                every { getClaim<Any?>("preferred_username") } returns "checker"
+                every { getClaim<Any?>("azp") } returns "openbank-admin-ui"
+                every { getClaim<Any?>("person_id") } returns "checker-person"
+                every { getClaim<Any?>("amr") } returns listOf("otp")
+                every { getClaim<Any?>("client_id") } returns null
+                every { getClaim<Any?>("clientId") } returns null
+            }
+            coEvery { store.find("appr-1") } returns pending
+            coEvery { store.decideByPerson("appr-1", "checker", "checker-person", true) } returns approval
 
-            val response = resourceWith(store, "checker").decide("appr-1", DecideApprovalRequest(approve = true))
+            val response = withPrincipal(store, checker).decide("appr-1", DecideApprovalRequest(approve = true))
 
             assertThat(response.status).isEqualTo(200)
             val body = response.entity as ApprovalResponse
             assertThat(body.id).isEqualTo("appr-1")
             assertThat(body.status).isEqualTo("APPROVED")
+            assertThat(body.decidedBy).isEqualTo("checker")
         }
 
     @Test
