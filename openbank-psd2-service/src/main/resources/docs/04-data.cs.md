@@ -53,9 +53,9 @@ Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční ou
 ## Retence
 
 - **Governance retenční politika:** 5 let (`retentionPolicy: 5 years`), odráží PSD2/AML důkazní horizont pro události, které tato fasáda emituje.
-- **Žádosti o schválení** (`consent_authorisation`): rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o tom, kdo koho žádal, a platí pro ně 5 let uvedených výše. Automatické mazání zatím není.
+- **Žádosti o schválení** (`consent_authorisation`): rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o tom, kdo koho žádal, a platí pro ně 5 let uvedených výše; maže je [úloha retence](./05-operations.md#úloha-retence), která je ve výchozím stavu vypnutá.
 - **Limity dotazů na prostředky** (`funds_check_window`): po 24 hodinách, které pokrývají, je smaže hodinová úloha, částka se tedy uchovává nejdéle asi 25 hodin.
-- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu a platí pro ně 5 let uvedených výše. Automatické mazání po této době zatím není. Prošlé kurzory se mažou po malých dávkách, kdykoli seznam transakcí pokračuje, pro všechny souhlasy.
+- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu a platí pro ně 5 let uvedených výše; maže je [úloha retence](./05-operations.md#úloha-retence), která je ve výchozím stavu vypnutá. Prošlé kurzory se mažou po malých dávkách, kdykoli seznam transakcí pokračuje, pro všechny souhlasy.
 
 ## Zpracování PII
 
@@ -70,4 +70,4 @@ Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční ou
 
 ## Poznámka ke GDPR
 
-Žádosti subjektů údajů k účtům a souhlasům obsluhují **vlastnící** služby (`account-service`, `consent-service`, `party-service`). Příkaz k platbě třetí strany uložený zde se řídí pětiletou retencí; automatické mazání zatím není a do jeho zavedení zůstává iniciace plateb vypnutá. Viz [06 — Compliance](./06-compliance.md).
+Žádosti subjektů údajů k účtům a souhlasům obsluhují **vlastnící** služby (`account-service`, `consent-service`, `party-service`). Příkaz k platbě třetí strany uložený zde se řídí pětiletou retencí počítanou od jeho posledního kroku; maže ho [úloha retence](./05-operations.md#úloha-retence), která je ve výchozím stavu vypnutá. Dokud úloha nemaže, zůstává iniciace plateb vypnutá. Mažou se jen příkazy v konečném stavu. Auditní stopa (`payment_initiation_audit`) zůstává: obsahuje identifikátory, ne jména, účty ani částky. Viz [06 — Compliance](./06-compliance.md).

@@ -55,7 +55,7 @@ For the PSD2 access channel OpenBank is the **controller** of the underlying dat
 
 ### Stored payment orders
 
-`payment_initiation` keeps the payer's name, party id and account, the payee's name and IBAN, the amount and the message of each third-party payment for 5 years, as evidence of what the PSU approved. Two things are missing: orders are not deleted automatically after that time, and this service has no interface for data-subject requests about them.
+`payment_initiation` keeps the payer's name, party id and account, the payee's name and IBAN, the amount and the message of each third-party payment for 5 years, as evidence of what the PSU approved. The [retention job](./05-operations.md#retention-job) deletes final orders after that time; it is off by default. This service has no interface for data-subject requests about stored orders yet.
 
 **Both are preconditions for switching payment initiation on: automated deletion after the retention period, and a way to answer access and erasure requests about stored orders** (`OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, off by default). While the switch is off, no new order is stored.
 

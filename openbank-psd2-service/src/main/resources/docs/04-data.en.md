@@ -48,14 +48,14 @@ erDiagram
 
 ## Migrations
 
-Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two AIS tables, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors in place of the one by consent, and `V8__consent_authorisation.sql` the third table, and `V9__payment_initiation.sql` the payment tables with their audit trail and outbox. `V10__funds_check_window.sql` adds the limits on questions about funds. Rollback is in the script header.
+Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two AIS tables, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors in place of the one by consent, and `V8__consent_authorisation.sql` the third table, and `V9__payment_initiation.sql` the payment tables with their audit trail and outbox. `V10__funds_check_window.sql` adds the limits on questions about funds, `V11__retention_indexes.sql` the indexes of the retention job. Rollback is in the script header.
 
 ## Retention
 
 - **Governance retention policy:** 5 years (`retentionPolicy: 5 years`), reflecting the PSD2/AML evidentiary horizon for the events this facade emits.
-- **Requests to the PSU** (`consent_authorisation`): only the last 24 hours decide anything; older rows are evidence of who asked whom and fall under the 5 years above. There is no automated deletion yet.
+- **Requests to the PSU** (`consent_authorisation`): only the last 24 hours decide anything; older rows are evidence of who asked whom and fall under the 5 years above and are deleted by the [retention job](./05-operations.md#retention-job), which is off by default.
 - **Limits on questions about funds** (`funds_check_window`): deleted by an hourly job after the 24 hours they cover, so an amount is kept for about 25 hours at most.
-- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access and fall under the 5 years above. There is no automated deletion after that period yet. Expired cursors are deleted in small batches whenever a transaction list continues, for all consents.
+- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access and fall under the 5 years above and are deleted by the [retention job](./05-operations.md#retention-job), which is off by default. Expired cursors are deleted in small batches whenever a transaction list continues, for all consents.
 
 ## PII handling
 
@@ -70,4 +70,4 @@ Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbo
 
 ## GDPR note
 
-Data-subject requests about accounts and consents are served by the **owning** services (`account-service`, `consent-service`, `party-service`). A third-party payment order kept here follows the 5-year retention; there is no automated purge yet, and payment initiation stays off until there is one. See [06 — Compliance](./06-compliance.md).
+Data-subject requests about accounts and consents are served by the **owning** services (`account-service`, `consent-service`, `party-service`). A third-party payment order kept here follows the 5-year retention, counted from its last step, and is deleted by the [retention job](./05-operations.md#retention-job), which is off by default; payment initiation stays off until the job deletes. Only final orders are deleted. The audit trail (`payment_initiation_audit`) stays: it holds ids, no names, accounts or amounts. See [06 — Compliance](./06-compliance.md).
