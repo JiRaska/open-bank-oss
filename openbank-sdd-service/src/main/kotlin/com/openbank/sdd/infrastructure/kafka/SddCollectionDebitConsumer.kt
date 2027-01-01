@@ -80,7 +80,7 @@ class SddCollectionDebitConsumer(
                 // as "FAILED to debit".
                 // Remove provider payloads retained by binding errors before EventRetry logs them.
                 // Only completion uncertainty is translated; cancellation and other failures pass through.
-                val outcome = transactions.initiateRefusingReusedKey(request)
+                val outcome = transactions.initiate(request)
                     .onFailure(TransactionCompletionUncertainException::class.java).transform { failure ->
                         TransactionCompletionUncertainException(
                             (failure as TransactionCompletionUncertainException).status,
@@ -96,10 +96,10 @@ class SddCollectionDebitConsumer(
                         outcome.body?.id,
                     )
 
-                    TransactionCallOutcome.Conflict -> log.infof(
-                        "[sdd-collection-debit] mandate=%s umr=%s already booked (409) — idempotent success",
-                        mandateId,
-                        umr,
+                    // A replay of this debit answers 2xx, so a 409 is never proof that it was booked.
+                    TransactionCallOutcome.Conflict -> throw SddDebitFailedException(
+                        "[sdd-collection-debit] mandate=$mandateId umr=$umr REFUSED by transaction-service " +
+                            "(HTTP 409) — an authorised collection did not move money",
                     )
 
                     // The rail refused an AUTHORISED collection (400/422). Throwing rather than logging is the

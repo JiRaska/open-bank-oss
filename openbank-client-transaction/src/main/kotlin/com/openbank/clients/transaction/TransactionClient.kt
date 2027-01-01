@@ -32,8 +32,7 @@ import java.util.concurrent.atomic.AtomicLong
  *    The provider can return FAILED or an in-progress idempotent replay with the same 2xx status.
  *    Missing, unreadable or any other state is uncertain, never proof of a booked transaction;
  *  - [list] is a read: its HTTP success says nothing about the business state of its entries;
- *  - 409 -> [TransactionCallOutcome.Conflict] (but see [initiateRefusingReusedKey]); 400 and 422 ->
- *    [TransactionCallOutcome.Rejected];
+ *  - 409 -> [TransactionCallOutcome.Conflict]; 400 and 422 -> [TransactionCallOutcome.Rejected];
  *  - every other status (3xx, 401, 403, 404, 5xx) is thrown as ONE type, [TransactionHttpException], whether
  *    the client handed back a [Response] or threw a [WebApplicationException] (that one is its `cause`); and
  *    every failure that carries no status (refused or reset connection, timeout) is thrown unchanged. The
@@ -51,17 +50,6 @@ class TransactionClient(private val api: TransactionsApi) {
 
     fun initiate(request: InitiateTransactionRequest): Uni<TransactionCallOutcome<TransactionResponse>> =
         classify(api.initiateTransaction(request), TransactionResponse::class.java)
-            .onItem().transform { requireCompleted(it) }
-
-    /**
-     * [initiate] for a caller that reads [TransactionCallOutcome.Conflict] as "already booked". A 409 saying the
-     * key holds a different request (`IDEMPOTENCY_KEY_REUSED`) proves this request booked nothing, so it is
-     * answered as [TransactionCallOutcome.Rejected] instead.
-     */
-    fun initiateRefusingReusedKey(
-        request: InitiateTransactionRequest,
-    ): Uni<TransactionCallOutcome<TransactionResponse>> =
-        classify(api.initiateTransaction(request), TransactionResponse::class.java, refuseReusedKey = true)
             .onItem().transform { requireCompleted(it) }
 
     fun reverse(
@@ -131,18 +119,12 @@ class TransactionClient(private val api: TransactionsApi) {
         private const val HTTP_CONFLICT = 409
         private const val HTTP_UNPROCESSABLE = 422
 
-        private val REUSED_KEY = Regex(""""code"\s*:\s*"IDEMPOTENCY_KEY_REUSED"""")
-
-        fun <T> classify(
-            call: Uni<Response>,
-            type: Class<T>,
-            refuseReusedKey: Boolean = false,
-        ): Uni<TransactionCallOutcome<T>> = call
-            .onItem().transform { response -> fromResponse(response, type, refuseReusedKey) }
+        fun <T> classify(call: Uni<Response>, type: Class<T>): Uni<TransactionCallOutcome<T>> = call
+            .onItem().transform { response -> fromResponse(response, type) }
             .onFailure(WebApplicationException::class.java).recoverWithUni { failure ->
                 // Uni (not Item): rethrowing from a recover-with-item function would wrap the original
                 // exception in a CompositeException and hide its status from the caller.
-                fromError<T>(failure as WebApplicationException, refuseReusedKey)
+                fromError<T>(failure as WebApplicationException)
             }
 
         /**
@@ -170,14 +152,10 @@ class TransactionClient(private val api: TransactionsApi) {
             }
         }
 
-        private fun <T> fromResponse(
-            response: Response,
-            type: Class<T>,
-            refuseReusedKey: Boolean,
-        ): TransactionCallOutcome<T> = try {
+        private fun <T> fromResponse(response: Response, type: Class<T>): TransactionCallOutcome<T> = try {
             when (val status = response.status) {
                 in HTTP_OK until HTTP_MULTIPLE_CHOICES -> httpSuccess(response, status, type)
-                HTTP_CONFLICT -> conflict(response, refuseReusedKey)
+                HTTP_CONFLICT -> TransactionCallOutcome.Conflict
                 HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE -> rejected(response, status)
                 else -> throw TransactionHttpException(status)
             }
@@ -185,16 +163,13 @@ class TransactionClient(private val api: TransactionsApi) {
             closeQuietly(response)
         }
 
-        private fun <T> fromError(
-            failure: WebApplicationException,
-            refuseReusedKey: Boolean,
-        ): Uni<TransactionCallOutcome<T>> {
+        private fun <T> fromError(failure: WebApplicationException): Uni<TransactionCallOutcome<T>> {
             val response = failure.response
             return try {
                 when (val status = response.status) {
                     in HTTP_OK until HTTP_MULTIPLE_CHOICES ->
                         Uni.createFrom().item(TransactionCallOutcome.HttpSuccess(status, null, failure))
-                    HTTP_CONFLICT -> Uni.createFrom().item(conflict<T>(response, refuseReusedKey))
+                    HTTP_CONFLICT -> Uni.createFrom().item(TransactionCallOutcome.Conflict)
                     HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE -> Uni.createFrom().item(rejected(response, status))
                     else -> Uni.createFrom().failure(TransactionHttpException(status, failure))
                 }
@@ -215,14 +190,6 @@ class TransactionClient(private val api: TransactionsApi) {
             response.readEntity(InputStream::class.java).use { it.readNBytes(PROBLEM_MAX_BYTES) }
                 .toString(Charsets.UTF_8)
                 .take(PROBLEM_MAX_CHARS)
-
-        /** An unreadable 409 body stays a plain conflict: it proves nothing either way. */
-        private fun <T> conflict(response: Response, refuseReusedKey: Boolean): TransactionCallOutcome<T> {
-            if (!refuseReusedKey) return TransactionCallOutcome.Conflict
-            val problem = rejected(response, HTTP_CONFLICT)
-            val reused = problem.problem?.let(REUSED_KEY::containsMatchIn) == true
-            return if (reused) problem else TransactionCallOutcome.Conflict
-        }
 
         @Suppress("TooGenericExceptionCaught")
         private fun rejected(response: Response, status: Int): TransactionCallOutcome.Rejected = try {

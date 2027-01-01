@@ -145,37 +145,16 @@ class WithholdingRemittanceSettlementConsumerTest {
         verify(exactly = 1) { remitUseCase.settle(remittanceId) }
     }
 
-    /** What transaction-service answers when the key already holds a different request. */
-    private fun keyReused(): Response {
-        val response = mockk<Response>(relaxed = true)
-        every { response.status } returns 409
-        every { response.hasEntity() } returns true
-        every { response.readEntity(java.io.InputStream::class.java) } answers {
-            """{"traceId":"t","status":409,"code":"IDEMPOTENCY_KEY_REUSED","message":"m"}""".byteInputStream()
-        }
-        return response
-    }
-
     @Test
-    fun `a key holding a different request does not settle the batch`(): Unit = runBlocking {
-        every { transactionClient.initiateTransaction(any()) } returns Uni.createFrom().item(keyReused())
+    fun `a 409 does not settle the batch`(): Unit = runBlocking {
+        every { transactionClient.initiateTransaction(any()) } returns
+            Uni.createFrom().failure(WebApplicationException(409))
         every { remitUseCase.settle(remittanceId) } returns Uni.createFrom().item(Unit)
 
         assertThatThrownBy { runBlocking { consumer.consume(record()) } }
             .isInstanceOf(WithholdingRemittanceBookingFailedException::class.java)
 
         verify(exactly = 0) { remitUseCase.settle(any()) }
-    }
-
-    @Test
-    fun `a 409 from transaction-service still settles the batch (idempotent success)`(): Unit = runBlocking {
-        every { transactionClient.initiateTransaction(any()) } returns
-            Uni.createFrom().failure(WebApplicationException(409))
-        every { remitUseCase.settle(remittanceId) } returns Uni.createFrom().item(Unit)
-
-        consumer.consume(record())
-
-        verify(exactly = 1) { remitUseCase.settle(remittanceId) }
     }
 
     /**

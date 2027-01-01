@@ -193,7 +193,7 @@ class WithholdingRemittanceSettlementConsumer(
         )
 
     /**
-     * Books the debit and advances the batch to SETTLED; a 409 is an idempotent success (#999).
+     * Books the debit and advances the batch to SETTLED. A replay answers 2xx; a 409 is a refusal.
      *
      * Only a COMPLETED transaction settles the batch: [TransactionClient.initiate] returns
      * [TransactionCallOutcome.HttpSuccess] only for a readable COMPLETED body, and throws
@@ -204,7 +204,7 @@ class WithholdingRemittanceSettlementConsumer(
     private suspend fun bookAndSettle(remittanceId: UUID, request: InitiateTransactionRequest) {
         // Binding failures can retain provider payloads in their cause. Keep only the controlled
         // uncertainty status before EventRetry logs the exception; cancellation and other failures pass through.
-        val outcome = transactions.initiateRefusingReusedKey(request)
+        val outcome = transactions.initiate(request)
             .onFailure(TransactionCompletionUncertainException::class.java).transform { failure ->
                 TransactionCompletionUncertainException((failure as TransactionCompletionUncertainException).status)
             }
@@ -220,13 +220,11 @@ class WithholdingRemittanceSettlementConsumer(
                 )
             }
 
-            TransactionCallOutcome.Conflict -> {
-                remitUseCase.settle(remittanceId).awaitSuspending()
-                log.infof(
-                    "[withholding-remittance] batch %s already booked (409) — idempotent settle",
-                    remittanceId,
-                )
-            }
+            // A replay of this debit answers 2xx, so a 409 is never proof that it was booked.
+            TransactionCallOutcome.Conflict -> throw WithholdingRemittanceBookingFailedException(
+                "[withholding-remittance] batch $remittanceId REFUSED by transaction-service " +
+                    "(HTTP $HTTP_CONFLICT) — a due tax remittance did not move money",
+            )
 
             // transaction-service refused the debit itself (400/422): retrying the same bytes cannot help.
             // This branch used to log and RETURN, which ACKED the event: the tax was never paid and the

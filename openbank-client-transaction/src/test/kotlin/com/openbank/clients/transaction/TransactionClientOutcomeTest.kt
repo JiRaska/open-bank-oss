@@ -78,24 +78,6 @@ class TransactionClientOutcomeTest {
 
     private fun outcome() = TransactionClient.classify(post(), TransactionResponse::class.java).await().indefinitely()
 
-    private fun refusingOutcome() = TransactionClient
-        .classify(post(), TransactionResponse::class.java, refuseReusedKey = true).await().indefinitely()
-
-    @Test
-    fun `only a reused-key 409 becomes a refusal, and only for a caller that asks`() {
-        status = 409
-        body = """{"traceId":"t","status":409,"code":"IDEMPOTENCY_KEY_REUSED","message":"m"}"""
-        assertThat(refusingOutcome()).isInstanceOfSatisfying(TransactionCallOutcome.Rejected::class.java) {
-            assertThat(it.status).isEqualTo(409)
-        }
-        assertThat(outcome()).isEqualTo(TransactionCallOutcome.Conflict)
-
-        listOf("""{"status":409,"code":"CONFLICT"}""", "not json", null).forEach {
-            body = it
-            assertThat(refusingOutcome()).isEqualTo(TransactionCallOutcome.Conflict)
-        }
-    }
-
     @Test
     fun `201 with a readable body is HttpSuccess with the body`() {
         val id = UUID.randomUUID()

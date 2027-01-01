@@ -99,34 +99,13 @@ class SddCollectionDebitConsumerTest {
         }
 
     @Test
-    fun `a 409 from transaction-service is treated as an idempotent success, no error logged`(): Unit = runBlocking {
+    fun `a 409 is not a debit - it is thrown for the dead letter queue`(): Unit = runBlocking {
         every { transactionClient.initiateTransaction(any()) } returns
             Uni.createFrom().failure(WebApplicationException(409))
 
-        // Must not throw — the poison-pill boundary swallows nothing here because 409 is a
-        // recognized, non-exceptional outcome.
-        consumer.consume(collectionAuthorisedEvent())
-
-        verify(exactly = 1) { transactionClient.initiateTransaction(any()) }
-    }
-
-    /** What transaction-service answers when the key already holds a different request. */
-    private fun keyReused(): Response {
-        val response = mockk<Response>(relaxed = true)
-        every { response.status } returns 409
-        every { response.hasEntity() } returns true
-        every { response.readEntity(java.io.InputStream::class.java) } answers {
-            """{"traceId":"t","status":409,"code":"IDEMPOTENCY_KEY_REUSED","message":"m"}""".byteInputStream()
-        }
-        return response
-    }
-
-    @Test
-    fun `a key holding a different request is not a debit - thrown for the dead letter queue`(): Unit = runBlocking {
-        every { transactionClient.initiateTransaction(any()) } returns Uni.createFrom().item(keyReused())
-
         assertThatThrownBy { runBlocking { consumer.consume(collectionAuthorisedEvent()) } }
             .isInstanceOf(SddDebitFailedException::class.java)
+            .hasMessageContaining("did not move money")
     }
 
     @Test
