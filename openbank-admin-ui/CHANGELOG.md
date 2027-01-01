@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.20.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.19.0...admin-ui-v6.20.0) (2027-01-01)
+
+
+### Features
+
+* **infra:** sign people into the MobSF web UI through Keycloak ([#20969](https://github.com/JiRaska/open-bank-oss/issues/20969)) ([cc6be4b](https://github.com/JiRaska/open-bank-oss/commit/cc6be4b6daa01a8f16a7854b41b9bcf945869bf9))
+
 ## [6.19.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.18.0...admin-ui-v6.19.0) (2027-01-01)
 
 
