@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-edeba10a@sha256:96c6d868c41f41a9a34a4391454c0fb0fbed7f12f3f6b741d5a6dbb9383154c8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-5ecc89a5@sha256:8712b14ff2204cf5418198a4119bd780c9cac30442db0d43fa670a00a5f5a6cb
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -486,7 +486,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-16e1cb52@sha256:529d2dd6c426bed1236058d98eec8fa707c76fbdc4dca1fe924e097d725aa66e
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-42497b80@sha256:9e61bc6e355f3d54293afc0c18d9989912d5e5a91b47c63c7a4871df1e5c9aea
 
           imagePullPolicy: IfNotPresent
           ports:
