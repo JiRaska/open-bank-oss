@@ -56,6 +56,18 @@ internal object AllowanceMovementTemplate {
         )
     }
 
+    /** Each template treats a loan without an assessment for the report date differently, so it says how. */
+    fun unassessedGap(templateId: String, movements: AllowanceMovements, treatment: String): FinrepDataGap? =
+        if (movements.unassessedLoans == 0L) {
+            null
+        } else {
+            FinrepDataGap(
+                "LOANS_WITHOUT_ASSESSMENT",
+                templateId,
+                "${movements.unassessedLoans} loan(s) on the book have no assessment for the report date. $treatment",
+            )
+        }
+
     private fun sourceGaps(templateId: String, movements: AllowanceMovements): List<FinrepDataGap> = buildList {
         fun gap(code: String, reason: String) = add(FinrepDataGap(code, templateId, reason))
 
@@ -64,13 +76,6 @@ internal object AllowanceMovementTemplate {
                 "PROVISIONING_CYCLE_NOT_COMPLETE",
                 "Lending's provisioning cycle for the report date is ${movements.cycleStatus ?: "not recorded"}, so " +
                     "the recorded assessments may not cover the whole book.",
-            )
-        }
-        if (movements.unassessedLoans > 0) {
-            gap(
-                "LOANS_WITHOUT_ASSESSMENT",
-                "${movements.unassessedLoans} loan(s) on the book have no assessment for the report date. Their " +
-                    "latest earlier allowance is used, and a loan never assessed is not in the figures.",
             )
         }
         if (movements.loansOnDemonstrationModel > 0) {

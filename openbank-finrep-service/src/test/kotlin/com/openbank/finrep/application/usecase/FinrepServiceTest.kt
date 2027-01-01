@@ -433,11 +433,43 @@ class FinrepServiceTest {
         }
 
     @Test
+    fun `F12_01 within a month does not compare the month-end balance with lending`(): Unit = runBlocking {
+        val midMonth = LocalDate.of(2026, 6, 15)
+        coEvery { ledgerPort.getLiveTrialBalance(midMonth) } returns allowance(-170)
+        coEvery { ledgerPort.getLiveYearToDateMovements(midMonth) } returns allowance(-30)
+        coEvery { allowances.allowanceMovements(any(), midMonth) } returns recorded(midMonth)
+        val service = FinrepService(ledgerPort, exposures, allowances, FinrepMetricsAdapter(registry))
+
+        val preview = service.getTemplate(
+            GetFinrepTemplateQuery("F12.01", midMonth, TrialBalanceEvidence.LIVE_PREVIEW),
+        )
+
+        assertThat(preview.dataGaps.map { it.code }).contains("ALLOWANCE_CLOSING_NOT_COMPARED_WITHIN_MONTH")
+            .noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
+    }
+
+    @Test
+    fun `with the movement read off F12_01 renders without asking for the year to date`(): Unit = runBlocking {
+        val asOf = LocalDate.of(2026, 6, 30)
+        coEvery { ledgerPort.getTrialBalance(asOf) } returns allowance(-130)
+        coEvery { ledgerPort.getYearToDateMovements(asOf) } throws IllegalStateException("May is not attested")
+        coEvery { allowances.allowanceMovements(any(), asOf) } returns AllowanceMovementLookup.unavailable("off")
+        val service = FinrepService(ledgerPort, exposures, allowances, FinrepMetricsAdapter(registry))
+
+        val template = service.getTemplate(GetFinrepTemplateQuery("F12.01", asOf))
+
+        assertThat(template.cells).isEmpty()
+        assertThat(template.dataGaps.map { it.code }).containsExactly("ALLOWANCE_MOVEMENTS_UNAVAILABLE")
+        coVerify(exactly = 0) { ledgerPort.getYearToDateMovements(any()) }
+    }
+
+    @Test
     fun `a failed movement read fails F12 and is counted under the service that failed`(): Unit = runBlocking {
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } returns allowance(-130)
         coEvery { ledgerPort.getYearToDateMovements(asOf) } throws IllegalStateException("ledger down")
-        coEvery { allowances.allowanceMovements(any(), asOf) } throws IllegalStateException("lending down")
+        coEvery { allowances.allowanceMovements(any(), asOf) } returns recorded(asOf) andThenThrows
+            IllegalStateException("lending down")
         val service = FinrepService(ledgerPort, exposures, allowances, FinrepMetricsAdapter(registry))
 
         for ((id, message, reason) in listOf(

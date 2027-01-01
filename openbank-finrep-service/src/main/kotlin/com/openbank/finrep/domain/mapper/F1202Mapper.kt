@@ -21,7 +21,8 @@ import java.time.LocalDate
 /**
  * FINREP F 12.02, transfers between impairment stages (#9889), row r0070 "Loans and advances". Each
  * loan is counted once, by its stage at the start of the period (or when first assessed) and its stage
- * at the end. The amounts are gross and positive.
+ * at the end. The amounts are gross and positive. Lending lists only loans assessed on the report date,
+ * so without a provisioning cycle for it an empty answer is unknown, not zero, and no cell is stated.
  */
 object F1202Mapper {
     private const val TEMPLATE = "F12.02"
@@ -37,14 +38,31 @@ object F1202Mapper {
     )
 
     fun map(closing: TrialBalanceSnapshot, movements: AllowanceMovementLookup, asOf: LocalDate): FinrepTemplate =
-        AllowanceMovementTemplate.render(TEMPLATE, listOf(closing), movements, asOf, ::cells) { GAPS }
+        AllowanceMovementTemplate.render(TEMPLATE, listOf(closing), movements, asOf, ::cells, ::gaps)
 
-    private fun cells(movements: AllowanceMovements): List<FinrepCell> = COLUMNS.map { (column, stages) ->
-        val (from, to) = stages
-        val moved = movements.transfers.filter { it.currency == CZK && it.fromStage == from && it.toStage == to }
-        val principal = moved.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.outstandingPrincipal) }
-        FinrepCell(rowRef = ROW, colRef = column, value = principal)
+    private fun cells(movements: AllowanceMovements): List<FinrepCell> {
+        if (movements.cycleStatus == null) return emptyList()
+        return COLUMNS.map { (column, stages) ->
+            val (from, to) = stages
+            val moved = movements.transfers.filter { it.currency == CZK && it.fromStage == from && it.toStage == to }
+            val principal = moved.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.outstandingPrincipal) }
+            FinrepCell(rowRef = ROW, colRef = column, value = principal)
+        }
     }
+
+    private fun gaps(movements: AllowanceMovements): List<FinrepDataGap> = listOfNotNull(
+        FinrepDataGap(
+            "STAGE_TRANSFERS_NOT_KNOWN",
+            "$TEMPLATE/$ROW",
+            "Lending recorded no provisioning cycle for the report date, so no transfer is known and no amount is " +
+                "stated.",
+        ).takeIf { movements.cycleStatus == null },
+        AllowanceMovementTemplate.unassessedGap(
+            TEMPLATE,
+            movements,
+            "They are not in the figures, even if they changed stage in the period.",
+        ),
+    ) + GAPS
 
     private val GAPS = listOf(
         FinrepDataGap(

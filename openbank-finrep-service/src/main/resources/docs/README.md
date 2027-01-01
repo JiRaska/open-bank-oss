@@ -75,7 +75,7 @@ The amounts come from `GET /api/v1/lending/reporting/exposure-quality` for the r
 
 | Setting | Default | Effect |
 |---|---|---|
-| `OPENBANK_FINREP_LENDING_ENABLED` | `false` | While off, both templates render with no cells and the data gap `EXPOSURE_QUALITY_UNAVAILABLE`; F12.01 and F12.02 do the same with `ALLOWANCE_MOVEMENTS_UNAVAILABLE`. |
+| `OPENBANK_FINREP_LENDING_ENABLED` | `false` | While off, both templates render with no cells and the data gap `EXPOSURE_QUALITY_UNAVAILABLE`; F12.01 and F12.02 do the same with `ALLOWANCE_MOVEMENTS_UNAVAILABLE`. The ledger balance is still read, so a closing month that is not attested returns 409 for all four. |
 | `LENDING_SERVICE_URL` | `http://localhost:8126` | Deployed environments use lending's mTLS listener with the finrep client certificate. |
 
 Switch the read on only after the running lending image serves the route. With the read on, a failed call or a missing required field never produces figures. The request fails as described under [Failed reads](#failed-reads) and is counted with the reason `LENDING_UNAVAILABLE`.

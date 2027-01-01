@@ -81,6 +81,7 @@ class AllowanceMovementMappersTest {
         "RECOVERIES_AND_DIRECT_WRITE_OFFS_NOT_RECORDED",
         "COUNTERPARTY_SECTOR_NOT_HELD",
         "ASSESSMENT_METHOD_NOT_HELD",
+        "ALLOWANCE_STAGES_NOT_COMPARABLE_WITH_LEDGER",
     )
 
     @Test
@@ -181,12 +182,69 @@ class AllowanceMovementMappersTest {
         )
     }
 
+    private fun FinrepTemplate.reason(code: String) = dataGaps.single { it.code == code }.reason
+
+    @Test
+    fun `each template says what it does with loans that have no assessment`() {
+        val weak = movements(*book, unassessed = 2)
+
+        val allowance = F1201Mapper.map(ledger(allowance(-closing)), ledger(allowance(-net)), weak, asOf)
+        val transfers = F1202Mapper.map(noAllowance, weak, asOf)
+
+        assertThat(allowance.reason("LOANS_WITHOUT_ASSESSMENT"))
+            .startsWith("2 loan(s)").contains("latest earlier allowance is used")
+        assertThat(transfers.reason("LOANS_WITHOUT_ASSESSMENT"))
+            .startsWith("2 loan(s)").contains("They are not in the figures").doesNotContain("is used")
+        assertThat(transfers.cells).hasSize(6)
+    }
+
+    @Test
+    fun `without a cycle for the date no transfer is stated, not even as zero`() {
+        val unknown = F1202Mapper.map(noAllowance, movements(status = null, unassessed = 2), asOf)
+        val failed = F1202Mapper.map(noAllowance, movements(status = "FAILED"), asOf)
+
+        assertThat(unknown.cells).isEmpty()
+        assertThat(unknown.reason("STAGE_TRANSFERS_NOT_KNOWN")).contains("no amount is stated")
+        assertThat(unknown.reason("PROVISIONING_CYCLE_NOT_COMPLETE")).contains("not recorded")
+        assertThat(failed.cells).hasSize(6)
+        assertThat(failed.gapCodes()).contains("PROVISIONING_CYCLE_NOT_COMPLETE")
+            .doesNotContain("STAGE_TRANSFERS_NOT_KNOWN")
+    }
+
+    @Test
+    fun `within a month only the net movement is compared`() {
+        val midMonth = LocalDate.of(2026, 9, 15)
+        val laterPostings = ledger(allowance(-closing - 7))
+
+        val tied = F1201Mapper.map(laterPostings, ledger(allowance(-net)), movements(*book), midMonth)
+        val untied = F1201Mapper.map(laterPostings, ledger(allowance(-net - 4)), movements(*book), midMonth)
+        val monthEnd = F1201Mapper.map(laterPostings, ledger(allowance(-net)), movements(*book), asOf)
+
+        assertThat(tied.gapCodes()).contains("ALLOWANCE_CLOSING_NOT_COMPARED_WITHIN_MONTH")
+            .noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
+        assertThat(tied.reason("ALLOWANCE_CLOSING_NOT_COMPARED_WITHIN_MONTH"))
+            .contains("month end only", "2026-09-15", "was not compared")
+        assertThat(untied.gapCodes()).contains("ALLOWANCE_MOVEMENT_NOT_TIED_TO_LEDGER")
+            .doesNotContain("ALLOWANCE_CLOSING_NOT_TIED_TO_LEDGER")
+        assertThat(monthEnd.gapCodes()).contains("ALLOWANCE_CLOSING_NOT_TIED_TO_LEDGER")
+            .doesNotContain("ALLOWANCE_CLOSING_NOT_COMPARED_WITHIN_MONTH")
+    }
+
+    @Test
+    fun `errors that offset each other between stages are declared as invisible`() {
+        val shifted = arrayOf(line(STAGE_1, 100, 20, 3, -40, -5, 10), line(STAGE_2, 50, 7, 0, 30, -6, -10), book[2])
+        val template = F1201Mapper.map(ledger(allowance(-closing)), ledger(allowance(-net)), movements(*shifted), asOf)
+
+        assertThat(template.gapCodes()).noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
+        assertThat(template.reason("ALLOWANCE_STAGES_NOT_COMPARABLE_WITH_LEDGER")).contains("not visible")
+    }
+
     @Test
     fun `an unavailable source gives no cells and one reason, never zeros`() {
         val off = AllowanceMovementLookup.unavailable("switched off")
         val balance = ledger(allowance(-closing))
 
-        for (template in listOf(F1201Mapper.map(balance, balance, off, asOf), F1202Mapper.map(balance, off, asOf))) {
+        for (template in listOf(F1201Mapper.map(balance, null, off, asOf), F1202Mapper.map(balance, off, asOf))) {
             assertThat(template.cells).isEmpty()
             assertThat(template.dataGaps.single().code).isEqualTo("ALLOWANCE_MOVEMENTS_UNAVAILABLE")
             assertThat(template.dataGaps.single().reason).isEqualTo("switched off")

@@ -23,7 +23,7 @@ F18.00 and F19.00 read aggregated credit quality from lending-service over mTLS,
 F12.01 and F12.02 read aggregated allowance movements over the same client identity, switch and lending action as the credit quality read. No new network edge or grant is needed.
 
 - **A wrong or partial source read as a full return.** An answer for another period, an unknown stage, a missing count or amount, and movements that do not sum to the closing balance fail the render. No cell is filled from such an answer.
-- **A difference from the books hidden in a net figure.** Closing balance and net movement are compared with GL 1400 to 1403 per currency. Each difference is a data gap with both amounts, and a data gap blocks packaging. The cells keep what lending recorded.
+- **A difference from the books hidden in a net figure.** Net movement and, at month end, closing balance are compared with GL 1400 to 1403 per currency. The ledger keeps no stage, so errors that offset each other between stages are declared as not visible. Each difference is a data gap with both amounts, and a data gap blocks packaging. The cells keep what lending recorded.
 - **Accepted limitation.** Modification and method effects, recoveries, direct write-offs, sectors and the assessment method are not recorded in lending, so both templates always carry data gaps and cannot be packaged yet.
 
 ## Submission lifecycle

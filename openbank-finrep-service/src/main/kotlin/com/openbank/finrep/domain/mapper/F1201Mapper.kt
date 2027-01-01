@@ -15,6 +15,7 @@ import com.openbank.finrep.domain.model.FinrepDataGap
 import com.openbank.finrep.domain.model.FinrepTemplate
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * FINREP F 12.01 (table F_12.01.a), movements in the allowance for credit losses (#9889): the "Loans
@@ -22,7 +23,8 @@ import java.time.LocalDate
  * every cell is the recorded amount with its sign turned: an increase is negative, a release positive.
  *
  * Closing balance and net movement are compared with the ledger's allowance accounts in every
- * currency. A difference is a data gap with both amounts; the cells keep what lending recorded.
+ * currency. A difference is a data gap with both amounts; the cells keep what lending recorded. The
+ * ledger states balances at month end only, so on any other date just the net movement is compared.
  */
 object F1201Mapper {
     private const val TEMPLATE = "F12.01"
@@ -42,19 +44,22 @@ object F1201Mapper {
     /** Loan loss allowance, one GL account per currency. */
     private val ALLOWANCE_ACCOUNTS = mapOf("CZK" to "1400", "EUR" to "1401", "USD" to "1402", "GBP" to "1403")
 
-    /** [closing] is the ledger balance at [asOf]; [yearToDate] its movements from 1 January to [asOf]. */
+    /**
+     * [closing] is the ledger balance at the end of the month of [asOf]; [yearToDate] its movements from
+     * 1 January to [asOf], needed only when there are [movements] to compare them with.
+     */
     fun map(
         closing: TrialBalanceSnapshot,
-        yearToDate: TrialBalanceSnapshot,
+        yearToDate: TrialBalanceSnapshot?,
         movements: AllowanceMovementLookup,
         asOf: LocalDate,
     ): FinrepTemplate = AllowanceMovementTemplate.render(
         TEMPLATE,
-        listOf(closing, yearToDate),
+        listOfNotNull(closing, yearToDate),
         movements,
         asOf,
         ::cells,
-    ) { notHeldGaps(it) + ledgerGaps(it, closing, yearToDate) }
+    ) { notHeldGaps(it) + comparisonGaps(it, asOf) + ledgerGaps(it, closing, requireNotNull(yearToDate), asOf) }
 
     private fun cells(movements: AllowanceMovements): List<FinrepCell> = ROWS.flatMap { (stage, row) ->
         val lines = movements.lines.filter { it.currency == CZK && it.stage == stage }
@@ -113,10 +118,34 @@ object F1201Mapper {
         }
     }
 
+    private fun LocalDate.isMonthEnd() = this == YearMonth.from(this).atEndOfMonth()
+
+    /** What the comparison with the ledger cannot show. */
+    private fun comparisonGaps(movements: AllowanceMovements, asOf: LocalDate): List<FinrepDataGap> = listOfNotNull(
+        AllowanceMovementTemplate.unassessedGap(
+            TEMPLATE,
+            movements,
+            "Their latest earlier allowance is used, and a loan never assessed is not in the figures.",
+        ),
+        FinrepDataGap(
+            "ALLOWANCE_STAGES_NOT_COMPARABLE_WITH_LEDGER",
+            "$TEMPLATE: r0080, r0250, r0430",
+            "The ledger keeps no impairment stage, so it is compared with the sum of the stages. Errors that " +
+                "offset each other between stages of one currency are not visible.",
+        ),
+        FinrepDataGap(
+            "ALLOWANCE_CLOSING_NOT_COMPARED_WITHIN_MONTH",
+            "$TEMPLATE: c0100",
+            "The ledger states balances at month end only, and $asOf is not one. The closing allowance was not " +
+                "compared; the net movement since 1 January was.",
+        ).takeUnless { asOf.isMonthEnd() },
+    )
+
     private fun ledgerGaps(
         movements: AllowanceMovements,
         closing: TrialBalanceSnapshot,
         yearToDate: TrialBalanceSnapshot,
+        asOf: LocalDate,
     ): List<FinrepDataGap> {
         val currencies = (movements.lines.map { it.currency } + closing.allowance().keys + yearToDate.allowance().keys)
             .distinct().sorted()
@@ -129,7 +158,7 @@ object F1201Mapper {
                     currency,
                     recorded = lines.reported { it.closing },
                     booked = closing.allowance()[currency],
-                ),
+                ).takeIf { asOf.isMonthEnd() },
                 difference(
                     "ALLOWANCE_MOVEMENT_NOT_TIED_TO_LEDGER",
                     "net movement from ${movements.from} to ${movements.to}",

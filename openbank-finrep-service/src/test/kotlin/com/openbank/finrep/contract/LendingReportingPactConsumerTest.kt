@@ -6,6 +6,7 @@ package com.openbank.finrep.contract
 
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
+import au.com.dius.pact.consumer.dsl.LambdaDslObject
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt
 import au.com.dius.pact.consumer.junit5.PactTestFor
@@ -15,6 +16,7 @@ import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.finrep.application.port.out.AllowanceMovements
 import com.openbank.finrep.application.port.out.LoanStage
 import com.openbank.finrep.infrastructure.client.AllowanceMovementResponse
 import com.openbank.finrep.infrastructure.client.ExposureQualityResponse
@@ -181,6 +183,67 @@ class LendingReportingPactConsumerTest {
         )
         .toPact()
 
+    /**
+     * Type matching cannot see two swapped amounts. Here each release cause has its own amount and stage,
+     * and the amounts are matched exactly.
+     */
+    @Pact(consumer = "openbank-finrep-service", provider = "openbank-lending-service")
+    fun allowanceReleasesPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("one CZK loan was repaid and another written off in the first half of 2017")
+        .uponReceiving("GET the allowance released by a repayment and by a write-off")
+        .path("/api/v1/lending/reporting/allowance-movements")
+        .query("from=2017-01-01&to=2017-06-30")
+        .method("GET")
+        .willRespondWith()
+        .status(HTTP_OK)
+        .body(
+            newJsonBody { o ->
+                o.stringValue("from", RELEASED_FROM)
+                o.stringValue("to", RELEASED_TO)
+                o.stringValue("cycleStatus", "COMPLETE")
+                COUNTS.forEach { o.integerType(it, 0) }
+                o.array("lines") { lines ->
+                    lines.`object` { release(it, "STAGE_1", REPAID, derecognition = REPAID.negate()) }
+                    lines.`object` { release(it, "STAGE_3", WRITTEN_OFF, writeOff = WRITTEN_OFF.negate()) }
+                }
+                o.array("transfers") { }
+            }.build(),
+        )
+        .toPact()
+
+    private fun release(
+        line: LambdaDslObject,
+        stage: String,
+        opening: BigDecimal,
+        derecognition: BigDecimal? = null,
+        writeOff: BigDecimal? = null,
+    ) {
+        line.stringValue("currency", "CZK")
+        line.stringValue("stage", stage)
+        line.numberValue("opening", opening)
+        for (none in listOf("origination", "firstAssessment", "creditRiskChange", "closing")) {
+            line.numberType(none, NOTHING)
+        }
+        for ((name, amount) in mapOf("derecognition" to derecognition, "writeOff" to writeOff)) {
+            if (amount == null) line.numberType(name, NOTHING) else line.numberValue(name, amount)
+        }
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "allowanceReleasesPact")
+    fun `a repayment and a write-off are not confused`(server: MockServer) {
+        val answer = ask(server, RELEASED_FROM, RELEASED_TO)
+        assertThat(answer.statusCode).isEqualTo(HTTP_OK)
+
+        val movements = bind(answer, RELEASED_FROM, RELEASED_TO)
+
+        val (repaid, writtenOff) = movements.lines
+        assertThat(listOf(repaid.derecognition, repaid.writeOff).map { it.toDouble() })
+            .containsExactly(REPAID.negate().toDouble(), 0.0)
+        assertThat(listOf(writtenOff.derecognition, writtenOff.writeOff).map { it.toDouble() })
+            .containsExactly(0.0, WRITTEN_OFF.negate().toDouble())
+    }
+
     /** The negative half (ADR-0279): lending must refuse the read when nobody is identified. */
     @Pact(consumer = "openbank-finrep-service", provider = "openbank-lending-service")
     fun anonymousMovementsRefusedPact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -204,6 +267,15 @@ class LendingReportingPactConsumerTest {
     fun `the recorded movements bind into what the mappers read`(server: MockServer) {
         val answer = ask(server)
         assertThat(answer.statusCode).isEqualTo(HTTP_OK)
+        val movements = bind(answer, FROM, TO)
+
+        assertThat(movements.cycleStatus).isEqualTo("COMPLETE")
+        assertThat(movements.lines.map { it.stage }).containsExactly(LoanStage.STAGE_1, LoanStage.STAGE_2)
+        assertThat(movements.lines.last().closing).isEqualByComparingTo("120")
+        assertThat(movements.transfers.single().outstandingPrincipal).isEqualByComparingTo("1500")
+    }
+
+    private fun bind(answer: Response, from: String, to: String): AllowanceMovements {
         val response = json.readValue<AllowanceMovementResponse>(answer.asString())
         val adapter = LendingAllowanceMovementAdapter(
             object : LendingAllowanceMovementRestClient {
@@ -213,27 +285,25 @@ class LendingReportingPactConsumerTest {
             enabled = true,
         )
 
-        val movements = runBlocking {
-            adapter.allowanceMovements(LocalDate.parse(FROM), LocalDate.parse(TO))
-        }.result!!
-
-        assertThat(movements.cycleStatus).isEqualTo("COMPLETE")
-        assertThat(movements.lines.map { it.stage }).containsExactly(LoanStage.STAGE_1, LoanStage.STAGE_2)
-        assertThat(movements.lines.last().closing).isEqualByComparingTo("120")
-        assertThat(movements.transfers.single().outstandingPrincipal).isEqualByComparingTo("1500")
+        return runBlocking { adapter.allowanceMovements(LocalDate.parse(from), LocalDate.parse(to)) }.result!!
     }
 
-    private fun ask(server: MockServer): Response {
+    private fun ask(server: MockServer, periodFrom: String = FROM, periodTo: String = TO): Response {
         val client = LendingAllowanceMovementRestClient::class.java
         val (from, to) = client.declaredMethods.single().parameters
             .mapNotNull { it.getAnnotation(QueryParam::class.java)?.value }
-        return given().baseUri(server.getUrl()).queryParam(from, FROM).queryParam(to, TO)
+        return given().baseUri(server.getUrl()).queryParam(from, periodFrom).queryParam(to, periodTo)
             .get(client.getAnnotation(Path::class.java).value)
     }
 
     private companion object {
         const val FROM = "2019-01-01"
         const val TO = "2019-06-30"
+        const val RELEASED_FROM = "2017-01-01"
+        const val RELEASED_TO = "2017-06-30"
+        val NOTHING = BigDecimal("0.00")
+        val REPAID = BigDecimal("31.25")
+        val WRITTEN_OFF = BigDecimal("847.75")
         const val HTTP_OK = 200
         const val HTTP_UNAUTHORIZED = 401
         val COUNTS = listOf(

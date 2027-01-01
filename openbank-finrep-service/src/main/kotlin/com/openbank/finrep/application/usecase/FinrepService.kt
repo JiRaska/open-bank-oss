@@ -60,12 +60,7 @@ class FinrepService(
             "F01.02" -> F0102Mapper.map(snapshot, query.asOf)
             "F01.03" -> F0103Mapper.map(snapshot, query.asOf)
             "F02.00" -> F0200Mapper.map(snapshot, query.asOf)
-            "F12.01" -> F1201Mapper.map(
-                closing = snapshot,
-                yearToDate = ledger { yearToDate(query.asOf, query.evidence) },
-                movements = allowanceMovements(query.asOf),
-                asOf = query.asOf,
-            )
+            "F12.01" -> allowanceTemplate(snapshot, query)
             "F12.02" -> F1202Mapper.map(snapshot, allowanceMovements(query.asOf), query.asOf)
             "F18.00" -> F1800Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
             "F19.00" -> F1900Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
@@ -87,6 +82,16 @@ class FinrepService(
             ),
         )
         return template
+    }
+
+    /** Without movements there is nothing to compare, so the ledger's year to date is not asked for. */
+    private suspend fun allowanceTemplate(
+        closing: TrialBalanceSnapshot,
+        query: GetFinrepTemplateQuery,
+    ): FinrepTemplate {
+        val movements = allowanceMovements(query.asOf)
+        val yearToDate = movements.result?.let { ledger { yearToDate(query.asOf, query.evidence) } }
+        return F1201Mapper.map(closing, yearToDate, movements, query.asOf)
     }
 
     private suspend fun exposureQuality(asOf: LocalDate): ExposureQualityLookup =
