@@ -173,7 +173,7 @@ class SddCollectionDebitPactConsumerTest {
             // Reflected off the client, NOT retyped: this is the path the real client issues.
             .post(clientDerivedTransactionsPath())
             .then()
-            // The one thing the consumer branches on. A non-2xx throws SddDebitFailedException
+            // The one thing the consumer branches on. A non-2xx-non-409 throws SddDebitFailedException
             // and the collection reaches a human only via the DLQ — R-transaction generation is not
             // built (#1000), so nothing else recovers it.
             .statusCode(201)

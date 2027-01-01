@@ -200,7 +200,7 @@ lending outbox records paid installments, schedule replacement and final closure
 unwind in the local transaction that writes the corresponding source change. Disbursement facts
 carry the original booking time and a separate cash confirmation time. Lending emits them in the
 same outbox transaction as the legacy disbursement event, once the loan journal is posted and the
-borrower credit returns `COMPLETED`. The same completion check applies to an idempotent replay.
+borrower credit returns `COMPLETED`. The same completion check applies to an idempotent replay. The answer must also match the requested type, accounts, amount and currency; otherwise the outcome stays unknown and needs a person.
 A paid installment reports scheduled principal and interest applied and the remaining scheduled
 principal. Early settlement notices and acceleration can precede final closure.
 

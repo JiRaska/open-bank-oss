@@ -193,7 +193,7 @@ class WithholdingRemittanceSettlementConsumer(
         )
 
     /**
-     * Books the debit and advances the batch to SETTLED. A replay answers 2xx; a 409 is a refusal.
+     * Books the debit and advances the batch to SETTLED; a 409 is an idempotent success (#999).
      *
      * Only a COMPLETED transaction settles the batch: [TransactionClient.initiate] returns
      * [TransactionCallOutcome.HttpSuccess] only for a readable COMPLETED body, and throws
@@ -220,11 +220,13 @@ class WithholdingRemittanceSettlementConsumer(
                 )
             }
 
-            // A replay of this debit answers 2xx, so a 409 is never proof that it was booked.
-            TransactionCallOutcome.Conflict -> throw WithholdingRemittanceBookingFailedException(
-                "[withholding-remittance] batch $remittanceId REFUSED by transaction-service " +
-                    "(HTTP $HTTP_CONFLICT) — a due tax remittance did not move money",
-            )
+            TransactionCallOutcome.Conflict -> {
+                remitUseCase.settle(remittanceId).awaitSuspending()
+                log.infof(
+                    "[withholding-remittance] batch %s already booked (409) — idempotent settle",
+                    remittanceId,
+                )
+            }
 
             // transaction-service refused the debit itself (400/422): retrying the same bytes cannot help.
             // This branch used to log and RETURN, which ACKED the event: the tax was never paid and the

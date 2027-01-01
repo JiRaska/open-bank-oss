@@ -194,7 +194,7 @@ a samostatný čas potvrzení převodu prostředků. Lending ji uloží ve stejn
 původní událost o čerpání, jakmile je zaúčtován úvěrový zápis a převod prostředků klientovi vrátí
 stav `COMPLETED`. Stejná kontrola platí při opakování požadavku se stejným klíčem. Zaplacená splátka obsahuje
 uhrazenou jistinu a úrok podle kalendáře a zbývající jistinu podle kalendáře. Oznámení o ukončení
-a zesplatnění mohou předcházet konečnému splacení.
+a zesplatnění mohou předcházet konečnému splacení. Odpověď musí zároveň odpovídat požadovanému typu, účtům, částce a měně; jinak výsledek zůstává neznámý a musí ho vyřešit člověk.
 
 AnaCredit ukládá tyto údaje odděleně. Pro kontrolu úvěrů vzniklých dříve jsou potřeba samostatně
 ověřené historické podklady. Chybějící vstupy pro výkaz eviduje #9890.

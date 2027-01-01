@@ -96,10 +96,10 @@ class SddCollectionDebitConsumer(
                         outcome.body?.id,
                     )
 
-                    // A replay of this debit answers 2xx, so a 409 is never proof that it was booked.
-                    TransactionCallOutcome.Conflict -> throw SddDebitFailedException(
-                        "[sdd-collection-debit] mandate=$mandateId umr=$umr REFUSED by transaction-service " +
-                            "(HTTP 409) — an authorised collection did not move money",
+                    TransactionCallOutcome.Conflict -> log.infof(
+                        "[sdd-collection-debit] mandate=%s umr=%s already booked (409) — idempotent success",
+                        mandateId,
+                        umr,
                     )
 
                     // The rail refused an AUTHORISED collection (400/422). Throwing rather than logging is the

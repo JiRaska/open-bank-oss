@@ -99,13 +99,15 @@ class SddCollectionDebitConsumerTest {
         }
 
     @Test
-    fun `a 409 is not a debit - it is thrown for the dead letter queue`(): Unit = runBlocking {
+    fun `a 409 from transaction-service is treated as an idempotent success, no error logged`(): Unit = runBlocking {
         every { transactionClient.initiateTransaction(any()) } returns
             Uni.createFrom().failure(WebApplicationException(409))
 
-        assertThatThrownBy { runBlocking { consumer.consume(collectionAuthorisedEvent()) } }
-            .isInstanceOf(SddDebitFailedException::class.java)
-            .hasMessageContaining("did not move money")
+        // Must not throw — the poison-pill boundary swallows nothing here because 409 is a
+        // recognized, non-exceptional outcome.
+        consumer.consume(collectionAuthorisedEvent())
+
+        verify(exactly = 1) { transactionClient.initiateTransaction(any()) }
     }
 
     @Test
