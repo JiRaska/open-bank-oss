@@ -49,7 +49,7 @@ value transfer — a primary fraud target; clears via batch/clearing rather than
 | Threat | Vector | Mitigation |
 |---|---|---|
 | **S**poofing | Forged initiation | OIDC + role; mTLS for service callers |
-| **S**poofing | Forged `pacs.002` ACSC from clearing-simulator (ADR-0104 D3) | clearing-simulator is cluster-internal only; OIDC CC verifies identity; `Pacs002Reader` validates XML schema before parsing; scheme accept moves payment to PROCESSING (money does not leave until settlement) |
+| **S**poofing | Forged `pacs.002` ACSC from clearing-simulator (ADR-0104 D3) | clearing-simulator is cluster-internal only; OIDC CC verifies identity; `Pacs002Reader.validateAndRead` checks the full XSD, a single status and the exact original pacs.008 message type in one hardened SAX pass before exposing a verdict; scheme accept moves payment to PROCESSING (money does not leave until settlement) |
 | **T**ampering | Alter amount/IBAN in flight | Server-validated, immutable once accepted; audit |
 | **T**ampering | Reuse an `Idempotency-Key` with a different payment body so the first payment's response is replayed for the second (#10916) | Key bound to a request fingerprint (method + path + canonical body, `RequestFingerprints`) and claimed atomically in Redis before the use case runs; mismatch refused 409 `IDEMPOTENCY_KEY_REUSED`, concurrent duplicate 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS`, nothing created. Durable second check: `sepa_payments.request_hash` (V12) refuses a reused key after the Redis record expired. Rows/records written before this change carry no fingerprint and still replay by key alone |
 | **R**epudiation | Deny initiating a transfer | AuditEvent + SCA evidence + correlation id |

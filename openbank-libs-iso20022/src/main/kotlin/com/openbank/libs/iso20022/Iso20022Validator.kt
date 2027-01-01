@@ -84,18 +84,19 @@ class Iso20022Validator(private val schema: Schema) {
          * @throws IllegalStateException if the schema resource is missing or not a valid XSD —
          *   both are build/packaging defects that must fail loudly at startup, never silently.
          */
-        fun forSchema(schemaResource: String): Iso20022Validator {
+        fun forSchema(schemaResource: String): Iso20022Validator = Iso20022Validator(loadSchema(schemaResource))
+
+        internal fun loadSchema(schemaResource: String): Schema {
             val path = "iso20022/schemas/$schemaResource"
             val url = Iso20022Validator::class.java.classLoader.getResource(path)
                 ?: error("ISO 20022 schema not found on classpath: $path")
             // No vendored schema uses xs:import/xs:include, so external resolution is never needed.
             val factory = SecureXml.schemaFactory()
-            val schema = try {
+            return try {
                 factory.newSchema(url)
             } catch (e: org.xml.sax.SAXException) {
                 throw IllegalStateException("Invalid ISO 20022 schema $path: ${e.message}", e)
             }
-            return Iso20022Validator(schema)
         }
     }
 }

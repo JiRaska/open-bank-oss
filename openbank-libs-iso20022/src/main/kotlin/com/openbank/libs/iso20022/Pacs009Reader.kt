@@ -31,8 +31,17 @@ class Pacs009ParseException(message: String, cause: Throwable? = null) : Runtime
  * input), and every malformed document surfaces as the typed [Pacs009ParseException].
  */
 class Pacs009Reader {
+    private val validated by lazy { ValidatedXml(Pacs009Builder.SCHEMA_RESOURCE, NS) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs009ParseException] on invalid input. */
+    fun validateAndRead(xml: String): ReceivedInstitutionCreditTransfer = readDocument(validated.parse(xml, ::fail))
+
     fun read(xml: String): ReceivedInstitutionCreditTransfer {
         val root = parseDocument(xml)
+        return readDocument(root)
+    }
+
+    private fun readDocument(root: StaxMessage.Field): ReceivedInstitutionCreditTransfer {
         val sttlmInf = root.requireChild("SttlmInf")
         val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
         val amountEl = tx.requireChild("IntrBkSttlmAmt")

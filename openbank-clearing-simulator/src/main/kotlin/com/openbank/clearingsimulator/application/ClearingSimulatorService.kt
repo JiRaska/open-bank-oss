@@ -18,10 +18,8 @@ import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.Pacs004Builder
-import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.Pacs008ParseException
 import com.openbank.libs.iso20022.Pacs008Reader
-import com.openbank.libs.iso20022.Pacs009Builder
 import com.openbank.libs.iso20022.Pacs009ParseException
 import com.openbank.libs.iso20022.Pacs009Reader
 import com.openbank.libs.iso20022.PaymentReturn
@@ -56,10 +54,8 @@ class ClearingSimulatorService {
 
     @Inject
     lateinit var clock: Clock
-    private val pacs008Validator = Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE)
     private val pacs002Validator = Iso20022Validator.forSchema(Pacs002Builder.SCHEMA_RESOURCE)
     private val camt054Validator = Iso20022Validator.forSchema(Camt054Builder.SCHEMA_RESOURCE)
-    private val pacs009Validator = Iso20022Validator.forSchema(Pacs009Builder.SCHEMA_RESOURCE)
     private val reader = Pacs008Reader()
     private val pacs009Reader = Pacs009Reader()
     private val pacs002Builder = Pacs002Builder()
@@ -105,7 +101,7 @@ class ClearingSimulatorService {
      * simulator always answers with a status report, exactly as a CSM does.
      */
     fun clear(pacs008Xml: String, now: Instant = Instant.now(clock)): ClearingResult {
-        val received = parseWith(pacs008Xml, pacs008Validator) { reader.read(it) }
+        val received = parseWith(pacs008Xml, reader::validateAndRead)
         // Max35Text admits whitespace, but the parsed message identity is trimmed before it is echoed.
         if (received == null || received.messageId.isBlank()) {
             return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
@@ -130,7 +126,7 @@ class ClearingSimulatorService {
         pacs009Xml: String,
         now: Instant = Instant.now(clock),
     ): ClearingResult {
-        val received = parseWith(pacs009Xml, pacs009Validator) { pacs009Reader.read(it) }
+        val received = parseWith(pacs009Xml, pacs009Reader::validateAndRead)
             ?: return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
         fun report(status: SchemeDecision, at: Instant): ClearingResult {
             val r = PaymentStatusReport(
@@ -182,8 +178,7 @@ class ClearingSimulatorService {
      * XSD-validates then reads an inbound message; `null` when either fails. The readers throw
      * only their typed parse exceptions, which is the one failure this swallows into a reject.
      */
-    private fun <T> parseWith(xml: String, validator: Iso20022Validator, read: (String) -> T): T? {
-        if (validator.validate(xml) !is Iso20022ValidationResult.Valid) return null
+    private fun <T> parseWith(xml: String, read: (String) -> T): T? {
         return try {
             read(xml)
         } catch (_: Pacs008ParseException) {

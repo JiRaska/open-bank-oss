@@ -172,6 +172,15 @@ class SchemeGatewayAdapterTest {
     }
 
     @Test
+    fun `a correlated ACSC with an invalid schema is held as possibly sent`() {
+        val invalid = pacs002(PaymentStatus.ACSC).replace("SIM-STS-1", "x".repeat(36))
+        every { client.submitCreditTransfer(any(), any()) } returns Uni.createFrom().item(invalid)
+
+        assertThat(failure().requestLeftThisProcess).isTrue()
+        verify(exactly = 1) { client.submitCreditTransfer(any(), any()) }
+    }
+
+    @Test
     fun `a report referring to the wrong original message type is held as possibly sent`() {
         every { client.submitCreditTransfer(any(), any()) } returns
             Uni.createFrom().item(pacs002(PaymentStatus.ACSC, originalMessageNameId = "pacs.009.001.08"))

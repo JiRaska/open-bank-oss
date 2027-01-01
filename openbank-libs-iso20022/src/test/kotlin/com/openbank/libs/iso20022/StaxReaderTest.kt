@@ -15,6 +15,37 @@ class StaxReaderTest {
     private val xml = requireNotNull(javaClass.getResource("/iso20022/golden/pacs008-sct-inst.xml")).readText()
 
     @Test
+    fun `validated read checks the whole document and recovers after failure`() {
+        val invalid = xml.replace("OB-MSG-0001", "x".repeat(36))
+        assertThat(reader.read(invalid).messageId).hasSize(36)
+        val badInputs = listOf(
+            invalid,
+            xml + "<extra/>",
+            xml.replace("<Document", "<!DOCTYPE Document><Document"),
+            xml.replace("12.34", "0.00"),
+            xml.replace("<NbOfTxs>1", "<NbOfTxs>2"),
+        )
+        for (bad in badInputs) {
+            assertThatThrownBy { reader.validateAndRead(bad) }.isInstanceOf(Pacs008ParseException::class.java)
+            assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+        }
+    }
+
+    @Test
+    fun `shared validated reader isolates callers and preserves split text`() {
+        val names = (1..32).map { "Čáp & Co $it" }
+        Executors.newFixedThreadPool(4).use { pool ->
+            val jobs = names.map { name ->
+                Callable {
+                    val split = xml.replace("Bob Creditor", "<![CDATA[$name]]><!--end-->")
+                    reader.validateAndRead(split).creditorName
+                }
+            }
+            assertThat(pool.invokeAll(jobs).map { it.get() }).containsExactlyElementsOf(names)
+        }
+    }
+
+    @Test
     fun `text survives comments CDATA escaped characters and adjacent fields`() {
         val split = xml.replace("Bob Creditor", "  Č<!--ignored--><![CDATA[áp]]> &amp; Co  ")
         assertThat(reader.read(split)).isEqualTo(reader.read(xml).copy(creditorName = "Čáp & Co"))

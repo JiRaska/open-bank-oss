@@ -56,13 +56,22 @@ class Semt002ParseException(message: String, cause: Throwable? = null) : Illegal
  * - a balance without an ISIN — the return reports per ISIN, and a description is not an identity;
  * - the same ISIN twice — two lines for one instrument cannot both be the holding.
  *
- * XXE-hardened through [StaxMessage] (the input is an upload). Stateless.
+ * XXE-hardened through [StaxMessage] (the input is an upload). Safe to share across threads.
  */
 class Semt002Reader {
+    private val validated by lazy { ValidatedXml(SCHEMA, null) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Semt002ParseException] on invalid input. */
+    fun validateAndRead(xml: String): SecuritiesHoldingsStatement = readDocument(validated.parse(xml, ::fail))
+
     fun read(xml: ByteArray): SecuritiesHoldingsStatement = try {
         readDocument(StaxMessage.parse(xml))
     } catch (e: XMLStreamException) {
         throw Semt002ParseException("semt.002 is not well-formed XML: ${e.message}", e)
+    }
+
+    private fun readDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement = try {
+        mapDocument(root)
     } catch (e: DateTimeParseException) {
         throw Semt002ParseException("semt.002 carries an invalid date: ${e.parsedString}", e)
     } catch (e: NumberFormatException) {
@@ -71,7 +80,7 @@ class Semt002Reader {
 
     fun read(xml: String): SecuritiesHoldingsStatement = read(xml.toByteArray(Charsets.UTF_8))
 
-    private fun readDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement {
+    private fun mapDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement {
         val report = root.child("SctiesBalCtdyRpt") ?: fail("missing SctiesBalCtdyRpt")
         report.child("Pgntn")?.let { pg ->
             val page = pg.child("PgNb")?.text()

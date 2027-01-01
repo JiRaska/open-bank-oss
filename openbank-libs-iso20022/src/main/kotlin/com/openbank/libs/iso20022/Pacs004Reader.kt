@@ -15,16 +15,24 @@ class Pacs004ParseException(message: String) : RuntimeException(message)
  *
  * Used by the SEPA payment return handler (ADR-0109) when a scheme gateway or counterparty
  * returns funds for a previously settled `pacs.008`. Namespace-aware and XXE-hardened (it
- * parses content from the wire). Mirrors [Pacs002Reader]. Stateless.
+ * parses content from the wire). Mirrors [Pacs002Reader]. Safe to share across threads.
  */
 class Pacs004Reader {
+    private val validated by lazy { ValidatedXml(Pacs004Builder.SCHEMA_RESOURCE, NS) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs004ParseException] on invalid input. */
+    fun validateAndRead(xml: String): PaymentReturn = readDocument(validated.parse(xml, ::fail))
+
     fun read(xml: String): PaymentReturn {
         val root = try {
             StaxMessage.parse(xml, NS)
         } catch (failure: XMLStreamException) {
             fail("malformed XML: ${failure.message}")
         }
+        return readDocument(root)
+    }
 
+    private fun readDocument(root: StaxMessage.Field): PaymentReturn {
         val grpHdr = root.firstByLocal("GrpHdr") ?: fail("missing GrpHdr")
         val txInf = root.singleTransaction("TxInf", ::fail)
 

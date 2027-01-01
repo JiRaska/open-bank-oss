@@ -29,6 +29,12 @@ class Pacs004ReaderTest {
     )
 
     @Test
+    fun `validated read preserves all fields`() {
+        val xml = builder.build(fullReturn())
+        assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+    }
+
+    @Test
     fun `round-trip with all fields set`() {
         val original = fullReturn()
         val xml = builder.build(original)

@@ -92,10 +92,18 @@ class Pacs008ParseException(message: String, cause: Throwable? = null) : Runtime
  * Stateless and thread-safe.
  */
 class Pacs008Reader {
+    private val validated by lazy { ValidatedXml(Pacs008Builder.SCHEMA_RESOURCE, NS) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs008ParseException] on invalid input. */
+    fun validateAndRead(xml: String): ReceivedCreditTransfer = readDocument(validated.parse(xml, ::fail))
+
     fun read(xml: String): ReceivedCreditTransfer {
         // Untrusted wire input: parsed only through the fleet-wide hardened factory (SecureXml).
         val root = parseDocument(xml)
+        return readDocument(root)
+    }
 
+    private fun readDocument(root: StaxMessage.Field): ReceivedCreditTransfer {
         val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
         val amountEl = tx.firstByLocal("IntrBkSttlmAmt") ?: missing("IntrBkSttlmAmt")
         // Scoped to this transaction's own PmtTpInf by direct-child steps, never a descendant

@@ -16,6 +16,12 @@ class Semt002ReaderTest {
     private val fixture = requireNotNull(javaClass.getResource("/semt002/pension-co-2026-12-31.xml")).readText()
 
     @Test
+    fun `validated read preserves all fields`() {
+        val xml = fixture
+        assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+    }
+
+    @Test
     fun `the fixture conforms to the vendored semt_002_001_11 schema`() {
         assertThat(validator.validate(fixture)).isEqualTo(Iso20022ValidationResult.Valid)
     }

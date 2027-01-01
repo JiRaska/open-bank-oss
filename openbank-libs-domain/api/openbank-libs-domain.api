@@ -6118,6 +6118,7 @@ public final class com/openbank/libs/xml/SecureXml {
 	public static final fun saxParse (Ljava/io/InputStream;Lorg/xml/sax/helpers/DefaultHandler;)V
 	public static final fun saxParse (Ljava/io/InputStream;Lorg/xml/sax/helpers/DefaultHandler;Z)V
 	public static synthetic fun saxParse$default (Ljava/io/InputStream;Lorg/xml/sax/helpers/DefaultHandler;ZILjava/lang/Object;)V
+	public static final fun saxReader ()Lorg/xml/sax/XMLReader;
 	public static final fun schemaFactory ()Ljavax/xml/validation/SchemaFactory;
 	public static final fun transformerFactory ()Ljavax/xml/transform/TransformerFactory;
 	public static final fun xmlInputFactory ()Ljavax/xml/stream/XMLInputFactory;
