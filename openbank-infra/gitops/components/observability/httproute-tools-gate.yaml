@@ -86,6 +86,13 @@ spec:
   extAuth:
     failOpen: false
     headersToExtAuth: [cookie]
+    # Grafana Viewer can POST arbitrary PromQL to /api/ds/query. The demo gate
+    # inspects that body and refuses security KPI / SOC series. HTTP extAuth
+    # receives the raw body only when this field is set. Match the route's 1Mi
+    # requestBuffer: a tighter cap would 413 every Grafana POST above 32KiB,
+    # including operator dashboard batches.
+    bodyToExtAuth:
+      maxRequestBytes: 1048576
     http:
       backendRefs:
         - name: admin-ui
@@ -130,6 +137,10 @@ spec:
   extAuth:
     failOpen: false
     headersToExtAuth: [cookie]
+    # Pyrra Query/QueryRange forwards browser PromQL. The demo gate inspects
+    # that body with the same series deny as Grafana. Match the route 1Mi buffer.
+    bodyToExtAuth:
+      maxRequestBytes: 1048576
     http:
       backendRefs:
         - name: admin-ui

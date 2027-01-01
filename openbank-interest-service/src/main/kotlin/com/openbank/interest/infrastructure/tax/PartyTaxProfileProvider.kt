@@ -78,7 +78,7 @@ class PartyTaxProfileProvider @Inject constructor(
                 accountId,
                 failure.message,
             )
-            registry.ifResolvable { it.counter(FAIL_SAFE_COUNTER).increment() }
+            registry.ifResolvable { it.counter(TaxProfileFailSafeMetrics.COUNTER).increment() }
             TaxProfile.FAIL_SAFE_DEFAULT
         }
 
@@ -133,10 +133,6 @@ class PartyTaxProfileProvider @Inject constructor(
     private companion object {
         const val RESOLVE_TIMEOUT_MS: Long = 5000
         const val DOMESTIC = "CZ"
-
-        /** One per fail-safe resolution — alert when it grows: party-service is down and every
-         *  account is being withheld at the conservative default. */
-        const val FAIL_SAFE_COUNTER = "openbank.interest.tax_profile_resolution.fail_safe.total"
 
         /** Mirrors party-service `PartyType`. Read as a string over the wire; a type not listed
          *  here (or an absent one) fails safe to withholding, never to LEGAL_ENTITY. */

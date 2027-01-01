@@ -226,6 +226,9 @@ spec:
                   statements:
                     - set(attributes["party_id"], attributes["client.id"]) where attributes["client.id"] != ""
                     - delete_key(attributes, "client.id")
+                    # Mirror the redacted mobile release for standard Tempo queries.
+                    # Both SDKs send the same release under both keys before redaction.
+                    - set(attributes["service.version"], attributes["app.version"]) where attributes["service.name"] == "openbank-app" and attributes["app.version"] != nil
                 - context: span
                   statements:
                     - truncate_all(attributes, 256)

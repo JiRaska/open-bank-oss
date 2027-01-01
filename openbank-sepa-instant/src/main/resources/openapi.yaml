@@ -56,6 +56,9 @@ paths:
       tags: [SCT Inst]
       summary: Submit a SEPA Instant payment
       operationId: submitSctInst
+      description: >-
+        ROLE_API is accepted from psd2-service only. It pays for a PSU from any account, but only under
+        keys `psd2-payment:<uuid>`, which no other caller may use (403).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -79,11 +82,37 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/sepa-instant/third-party/{initiationId}:
+    get:
+      tags: [SCT Inst]
+      summary: Find a third-party payment by its initiation
+      operationId: findThirdPartyPayment
+      description: >-
+        For psd2-service only, after a submission whose answer was lost. UNKNOWN means that no payment
+        exists for the initiation now; a submission still under way may yet create one.
+      parameters:
+        - name: initiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Whether the initiation became a payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThirdPartyPaymentLookup'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/sepa-instant/{paymentId}:
     get:
       tags: [SCT Inst]
       summary: Get SCT Inst payment by ID
       operationId: getSctInstPayment
+      description: psd2-service reads only payments created under its own key namespace; any other answers 404.
       parameters:
         - $ref: '#/components/parameters/paymentId'
       responses:
@@ -350,6 +379,17 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    ThirdPartyPaymentLookup:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [FOUND, UNKNOWN]
+        paymentId:
+          type: string
+          format: uuid
+          description: Present when the outcome is FOUND.
     SubmitSctInstRequest:
       # Field-for-field with SubmitSctInstRequest in SctInstDtos.kt. `idempotencyKey`,
       # `debtorIban` and `debtorName` are non-nullable there, so a body omitting any of them

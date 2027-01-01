@@ -5,7 +5,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
+import { canonicalUpstreamPath, stillPercentEncoded } from '@/lib/auth/canonicalPath'
 import { STYLE_OPERATOR_HEADER, operatorFingerprint, styleOperator } from '@/lib/auth/communicationOperator'
+import { demoBlockedRelay, demoBlockedRelayService, permissionForRelay, ROLES } from '@/lib/auth/roles'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -86,31 +89,6 @@ const FORWARD_HEADERS = [
 
 export const dynamic = 'force-dynamic'
 
-/** Strip matrix parameters, encoded separators, URL-dropped bytes and dot segments so a gated write cannot be renamed past the check. */
-function canonicalProxyPath(pathSegments: string[]): string {
-  const stack: string[] = []
-  for (const segment of pathSegments) {
-    let decoded = segment
-    try {
-      decoded = decodeURIComponent(segment)
-    } catch {
-      decoded = segment
-    }
-    decoded = decoded.replace(/[\u0000-\u001F]/g, '')
-    for (const part of decoded.replaceAll('\\', '/').split('/')) {
-      // Node URL drops `#` and `?` from the outbound path. Keep the gate on that same path.
-      const bare = part.split('#', 1)[0].split('?', 1)[0].split(';', 1)[0].replace(/ +$/g, '')
-      if (!bare || bare === '.') continue
-      if (bare === '..') {
-        stack.pop()
-        continue
-      }
-      stack.push(bare)
-    }
-  }
-  return '/' + stack.join('/')
-}
-
 async function proxy(
   req: NextRequest,
   service: string,
@@ -130,8 +108,37 @@ async function proxy(
     return NextResponse.json({ error: 'scaled_to_zero' }, { status: 503 })
   }
 
-  const upstreamPath = '/' + pathSegments.join('/')
-  const gatedPath = canonicalProxyPath(pathSegments)
+  // Decode, drop URL-stripped suffixes, and collapse first: Next leaves
+  // `%252e%252e` as `%2e%2e`, and fetch then normalizes that parent segment
+  // onto `/q/openbank/sbom`. A trailing NUL or space is dropped the same way.
+  const upstreamPath = canonicalUpstreamPath(pathSegments)
+  if (stillPercentEncoded(upstreamPath)) {
+    return NextResponse.json({ error: 'invalid_path' }, { status: 400 })
+  }
+  // Bind and fetch must see the same decode-until-stable path. A one-decode
+  // matcher let `%2573tyle-versions` skip the operator check and still mutate.
+  const gatedPath = upstreamPath
+  // Dedicated security and audit BFFs already deny ROLE_DEMO. This relay used to
+  // skip those gates and forward the session bearer to the same evidence APIs.
+  const relayPermission = permissionForRelay(upstreamPath)
+  if (relayPermission) {
+    const access = await requireApiPermission(relayPermission)
+    if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  }
+  if (demoBlockedRelay(upstreamPath) || demoBlockedRelayService(service, upstreamPath)) {
+    const session = await auth()
+    if ((session?.user?.roles ?? []).includes(ROLES.DEMO)) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
+  }
+  // Public demo is a read-only board. Docker/local demo also holds ADMIN, so a
+  // generic relay write would otherwise succeed against money-path services.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const session = await auth()
+    if ((session?.user?.roles ?? []).includes(ROLES.DEMO)) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
+  }
   const search = req.nextUrl.search
   const upstreamUrl = `${resolved.url}${upstreamPath}${search}`
 

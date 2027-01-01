@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { mintSvidHeaders } from '@/lib/agent/svidMint'
 import { canonicalToolDomains } from '@/lib/agent/toolDomains'
 
@@ -22,11 +23,18 @@ export async function POST(req: NextRequest) {
     // ADR-0031 D3: relay the operator's Keycloak access token so agent-service's @RolesAllowed
     // sees a real authenticated caller. Refuse if there is no operator session — the BFF must
     // never be an unauthenticated relay into the agent surface (ADR-0056).
-    const accessToken = (await auth())?.user?.accessToken
+    const session = await auth()
+    const accessToken = session?.user?.accessToken
     if (!accessToken) {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthenticated' } },
         { status: 401 },
+      )
+    }
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32003, message: 'forbidden' } },
+        { status: 403 },
       )
     }
     // ADR-0031 D3b: mint a per-run OpenBao cert (CN=ui-assistant) + proof-of-possession. When

@@ -12,7 +12,7 @@ Balance owns the protected amounts and allocation for CZK legal attachments. The
 
 ## Release safety
 
-A permitted debit that was not booked is not released automatically. `ROLE_LEGAL_SUPERVISOR` creates a void request and a different `ROLE_LEGAL_APPROVER` approves it. Both routes require an idempotency key equal to the transaction id. Approval releases the Balance hold only after the Ledger reports the permit as `REVOKED` or `NONE`; the expiry scheduler reports overdue permits but never releases money.
+A permitted debit that was not booked is not released automatically. `ROLE_LEGAL_SUPERVISOR` creates a void request and a different `ROLE_LEGAL_APPROVER` approves it. "Different" is decided by username and by the token `sub`: either match is the same person. A request stored before migration V20 has no `sub`; its approval answers 409 until a supervisor requests the release again. Both routes require an idempotency key equal to the transaction id. Approval releases the Balance hold only after the Ledger reports the permit as `REVOKED` or `NONE`; the expiry scheduler reports overdue permits but never releases money.
 
 Generic payment recovery and hold-expiry processing must not release `LEGAL_PROTECTED_WITHDRAWAL` or `LEGAL_REMITTANCE` holds. A legal hold expires only after its protected obligation has been booked and settled, or through the distinct human maker/checker legal release path above; a failed or abandoned generic payment attempt cannot remove that legal protection.
 

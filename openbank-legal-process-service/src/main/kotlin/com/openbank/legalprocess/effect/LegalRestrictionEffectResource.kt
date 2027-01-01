@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.case.LegalCaseActor
+import com.openbank.legalprocess.elevation.elevationSubject
 import com.openbank.legalprocess.elevation.restrictedCaseId
 import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.review.LEGAL_APPROVER
@@ -162,7 +163,12 @@ internal class LegalRestrictionEffectResource(
         }
         val subject = identity.principal.name
         if (subject.isBlank() || subject.length > MAX_SUBJECT) throw ForbiddenException()
-        return LegalCaseActor(subject, restrictedClearance(identity), restrictedCaseId = scope)
+        return LegalCaseActor(
+            subject,
+            restrictedClearance(identity),
+            restrictedCaseId = scope,
+            personSub = elevationSubject(identity),
+        )
     }
 
     private fun handle(block: () -> Response.ResponseBuilder): Response {
@@ -199,6 +205,8 @@ private fun EffectExtentRequest.toDomain(): EffectExtent = when (type) {
         require(value == null && currency == null) { "FULL carries no amount" }
         EffectExtent.Full
     }
+
     "LIMITED" -> EffectExtent.Limited(requireNotNull(value), CurrencyCode.of(requireNotNull(currency)))
+
     else -> throw IllegalArgumentException("extent.type must be FULL or LIMITED")
 }

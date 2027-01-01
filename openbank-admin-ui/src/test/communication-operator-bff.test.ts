@@ -95,6 +95,8 @@ it.each([
   { name: 'submit query suffix', path: [...submits.slice(0, -1), 'submit?'] },
   { name: 'save hash suffix', path: [...saves.slice(0, -1), 'style-versions#'] },
   { name: 'save query suffix', path: [...saves.slice(0, -1), 'style-versions?'] },
+  { name: 'save double-encoded style-versions', path: [...saves.slice(0, -1), '%2573tyle-versions'] },
+  { name: 'submit double-encoded submit', path: [...submits.slice(0, -1), '%2573ubmit'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()

@@ -19,6 +19,7 @@ import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.web.LifecycleDecision
 import com.openbank.libs.approval.web.LifecycleDraft
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.IndependentLifecycleReview
 import com.openbank.libs.idempotency.IdempotencyScope
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.ReserveResult
@@ -199,6 +200,8 @@ class AccountLifecycleProposalContractTest {
         assertThat(root).isEqualTo("/api/v1/accounts")
         val routes = resource.methods.filter { it.isAnnotationPresent(Path::class.java) }
         assertThat(routes).hasSize(8)
+        assertThat(routes.filter { it.isAnnotationPresent(IndependentLifecycleReview::class.java) }.map { it.name })
+            .containsExactlyInAnyOrder("proposeFreeze", "decideFreeze")
         val spec = File("src/main/resources/openapi.yaml").readText()
         for (method in routes) {
             val path = method.getAnnotation(Path::class.java).value

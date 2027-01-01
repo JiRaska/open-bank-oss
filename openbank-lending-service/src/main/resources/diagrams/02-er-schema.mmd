@@ -78,6 +78,15 @@ erDiagram
         TIMESTAMPTZ updated_at
     }
 
+    loan_allowance_release {
+        UUID provisioning_id PK
+        UUID loan_id UK
+        NUMERIC amount
+        CHAR_3 currency
+        DATE released_on
+        TIMESTAMPTZ recorded_at
+    }
+
     loan_exit {
         UUID loan_id PK
         VARCHAR kind "SETTLEMENT|WITHDRAWAL"
@@ -124,5 +133,6 @@ erDiagram
     loan ||--o{ lending_product_shadow_input : "loan_id"
     loan ||--o{ installment : "loan_id"
     loan ||--o| loan_exit : "loan_id"
+    loan ||--o| loan_allowance_release : "loan_id"
     loan ||--o{ collateral : "loan_id"
     loan ||--o{ lending_outbox : "aggregate_id"

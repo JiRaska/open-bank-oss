@@ -22,6 +22,7 @@ import com.openbank.libs.approval.web.LifecycleReview
 import com.openbank.libs.approval.web.LifecycleState
 import com.openbank.libs.approval.web.OperatorLifecycle
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.IndependentLifecycleReview
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
@@ -90,6 +91,7 @@ class AccountLifecycleProposalResource(
     @POST
     @Path("/{id}/lifecycle-proposals/freeze")
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
+    @IndependentLifecycleReview
     @Authorize(action = "account.freeze", resource = "#id")
     @Operation(summary = "Queue freeze for a distinct human (does not change status)")
     suspend fun proposeFreeze(
@@ -101,6 +103,7 @@ class AccountLifecycleProposalResource(
     @PATCH
     @Path("/{id}/lifecycle-proposals/freeze/{approvalId}")
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
+    @IndependentLifecycleReview
     @Authorize(action = "account.freeze", resource = "#id")
     @Operation(summary = "Decide and apply the exact reviewed freeze once")
     suspend fun decideFreeze(
