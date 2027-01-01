@@ -270,6 +270,27 @@ class SepaPaymentServiceTest {
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }
 
+    @Test
+    fun `transitionStatus neither sets nor ends a hold`() {
+        val received = payment(status = SepaPaymentStatus.RECEIVED)
+        val held = payment(status = SepaPaymentStatus.HELD)
+        coEvery { paymentRepository.findById(received.id) } returns received
+        coEvery { paymentRepository.findById(held.id) } returns held
+
+        val requests = SepaPaymentStatus.entries.map { held.id to it } + (received.id to SepaPaymentStatus.HELD)
+        for ((id, target) in requests) {
+            assertThatThrownBy {
+                runBlocking {
+                    service.transitionStatus(
+                        TransitionSepaPaymentStatusCommand(id, target, SepaRejectReason.TECHNICAL_ERROR),
+                    )
+                }
+            }.describedAs("$id -> $target").isInstanceOf(InvalidSepaPaymentStateTransitionException::class.java)
+        }
+
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
     // ---- pacs.004 return handling tests ----
 
     private val pacs004Builder = Pacs004Builder()
