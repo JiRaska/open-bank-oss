@@ -192,6 +192,8 @@ class LoanQualityMappersTest {
                 .noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
             assertThat(within.dataGaps.single { it.code == "LOAN_BALANCES_NOT_COMPARED_WITHIN_MONTH" }.reason)
                 .contains("month end only", "2026-11-16", "not compared")
+            assertThat(within.dataGaps.single { it.code == "ACCRUED_INTEREST_NOT_CLASSIFIED" }.reason)
+                .contains("3 CZK, the ledger balance at 2026-11-30")
             assertThat(within.cells).isEqualTo(monthEnd.cells)
             assertThat(monthEnd.gapCodes())
                 .contains("LOAN_BOOK_NOT_TIED_TO_LEDGER", "LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER")

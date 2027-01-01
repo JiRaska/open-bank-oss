@@ -37,7 +37,7 @@ internal object LoanLedgerGaps {
         lines: List<ExposureQualityLine>,
         asOf: LocalDate,
     ): List<FinrepDataGap> =
-        comparison(templateId, trialBalance, lines, asOf) + notInTheFigures(templateId, trialBalance)
+        comparison(templateId, trialBalance, lines, asOf) + notInTheFigures(templateId, trialBalance, asOf)
 
     private fun List<TrialBalanceLineDto>.czkNet(code: String): BigDecimal =
         filter { it.code == code && it.currency == CZK }.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.net) }
@@ -83,31 +83,34 @@ internal object LoanLedgerGaps {
         }
     }
 
-    private fun notInTheFigures(templateId: String, trialBalance: List<TrialBalanceLineDto>): List<FinrepDataGap> =
-        buildList {
-            val accruedInterest = trialBalance.czkNet(INTEREST_RECEIVABLE)
-            if (accruedInterest.signum() != 0) {
-                add(
-                    FinrepDataGap(
-                        "ACCRUED_INTEREST_NOT_CLASSIFIED",
-                        "$templateId/$ROW: gross carrying amount columns",
-                        "Accrued interest (GL $INTEREST_RECEIVABLE) belongs to the gross carrying amount, but the " +
-                            "assessment records principal only. ${accruedInterest.toPlainString()} CZK is " +
-                            "not in the figures.",
-                    ),
-                )
-            }
-            val outside = trialBalance.filter { it.code in OUTSIDE_LOAN_BOOK && it.net.signum() != 0 }
-                .map { it.code }.distinct().sorted()
-            if (outside.isNotEmpty()) {
-                add(
-                    FinrepDataGap(
-                        "TREASURY_EXPOSURES_NOT_ASSESSED",
-                        "$templateId: GL ${outside.joinToString()}",
-                        "Cash, treasury loans and securities have no recorded past-due or impairment assessment. " +
-                            "They are not in the figures and the totals r0180 and r0330 are not stated.",
-                    ),
-                )
-            }
+    private fun notInTheFigures(
+        templateId: String,
+        trialBalance: List<TrialBalanceLineDto>,
+        asOf: LocalDate,
+    ): List<FinrepDataGap> = buildList {
+        val accruedInterest = trialBalance.czkNet(INTEREST_RECEIVABLE)
+        if (accruedInterest.signum() != 0) {
+            add(
+                FinrepDataGap(
+                    "ACCRUED_INTEREST_NOT_CLASSIFIED",
+                    "$templateId/$ROW: gross carrying amount columns",
+                    "Accrued interest (GL $INTEREST_RECEIVABLE) belongs to the gross carrying amount, but the " +
+                        "assessment records principal only. ${accruedInterest.toPlainString()} CZK, the ledger " +
+                        "balance at ${asOf.monthEnd()}, is not in the figures.",
+                ),
+            )
         }
+        val outside = trialBalance.filter { it.code in OUTSIDE_LOAN_BOOK && it.net.signum() != 0 }
+            .map { it.code }.distinct().sorted()
+        if (outside.isNotEmpty()) {
+            add(
+                FinrepDataGap(
+                    "TREASURY_EXPOSURES_NOT_ASSESSED",
+                    "$templateId: GL ${outside.joinToString()}",
+                    "Cash, treasury loans and securities have no recorded past-due or impairment assessment. " +
+                        "They are not in the figures and the totals r0180 and r0330 are not stated.",
+                ),
+            )
+        }
+    }
 }
