@@ -25,6 +25,13 @@ class Pacs002BuilderTest {
         )
 
     @Test
+    fun `preserves the original DOM wire bytes`() {
+        val expected = requireNotNull(javaClass.getResource("/iso20022/golden/pacs002.xml")).readBytes()
+        val actual = builder.build(report(PaymentStatus.RJCT, "AC04", "closed account"))
+        assertThat(actual.toByteArray(Charsets.UTF_8)).isEqualTo(expected)
+    }
+
+    @Test
     fun `an ACSC settlement ack validates against the vendored XSD`() {
         val xml = builder.build(report(PaymentStatus.ACSC))
         assertThat(xml).contains("urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10")

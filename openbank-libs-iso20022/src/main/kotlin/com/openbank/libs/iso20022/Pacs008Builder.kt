@@ -4,7 +4,6 @@
 
 package com.openbank.libs.iso20022
 
-import org.w3c.dom.Element
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -146,7 +145,7 @@ enum class SettlementMethod { INDA, INGA, COVE, CLRG }
  * ADR-0104 D1: the rail builds the actual scheme message rather than emitting an event and
  * marking it settled. The produced XML is meant to be handed straight to [Iso20022Validator]
  * (which the rail does before submitting to the scheme gateway) and then to the
- * `SchemeGatewayPort`. Built with the JDK's DOM/JAXP only — no XML-binding dependency.
+ * `SchemeGatewayPort`. Built with the JDK's StAX writer only — no XML-binding dependency.
  *
  * The number of transactions (`NbOfTxs`) is fixed at `1` for the single-instruction pilot;
  * batching multiple `CdtTrfTxInf` under one `GrpHdr` is a later increment.
@@ -161,7 +160,7 @@ class Pacs008Builder {
         return doc.serialize()
     }
 
-    private fun buildGroupHeader(doc: XmlDoc, parent: Element, i: CreditTransferInstruction) {
+    private fun buildGroupHeader(doc: XmlDoc, parent: XmlDoc.Element, i: CreditTransferInstruction) {
         val grpHdr = doc.child(parent, "GrpHdr")
         doc.text(grpHdr, "MsgId", i.messageId)
         doc.text(grpHdr, "CreDtTm", i.creationDateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
@@ -170,12 +169,12 @@ class Pacs008Builder {
         doc.text(sttlmInf, "SttlmMtd", i.settlementMethod.name)
     }
 
-    private fun buildTransaction(doc: XmlDoc, parent: Element, i: CreditTransferInstruction) {
+    private fun buildTransaction(doc: XmlDoc, parent: XmlDoc.Element, i: CreditTransferInstruction) {
         val tx = doc.child(parent, "CdtTrfTxInf")
 
         buildIdentificationAndType(doc, tx, i)
 
-        doc.text(tx, "IntrBkSttlmAmt", i.amount.toPlainString()).setAttribute("Ccy", i.currency)
+        doc.text(tx, "IntrBkSttlmAmt", i.amount.toPlainString(), i.currency)
         doc.text(tx, "IntrBkSttlmDt", i.interbankSettlementDate.format(DateTimeFormatter.ISO_LOCAL_DATE))
         doc.text(tx, "ChrgBr", i.chargeBearer.name)
 
@@ -198,7 +197,7 @@ class Pacs008Builder {
         }
     }
 
-    private fun buildIdentificationAndType(doc: XmlDoc, tx: Element, i: CreditTransferInstruction) {
+    private fun buildIdentificationAndType(doc: XmlDoc, tx: XmlDoc.Element, i: CreditTransferInstruction) {
         val pmtId = doc.child(tx, "PmtId")
         doc.text(pmtId, "EndToEndId", i.endToEndId)
         i.transactionId?.let { doc.text(pmtId, "TxId", it) }
@@ -208,7 +207,7 @@ class Pacs008Builder {
         i.paymentTypeInformation?.let { buildPaymentTypeInformation(doc, tx, it) }
     }
 
-    private fun buildPaymentTypeInformation(doc: XmlDoc, tx: Element, pti: PaymentTypeInformation) {
+    private fun buildPaymentTypeInformation(doc: XmlDoc, tx: XmlDoc.Element, pti: PaymentTypeInformation) {
         val pmtTpInf = doc.child(tx, "PmtTpInf")
         doc.child(pmtTpInf, "SvcLvl").also { doc.text(it, "Cd", pti.serviceLevelCode) }
         pti.localInstrumentCode?.let { code ->

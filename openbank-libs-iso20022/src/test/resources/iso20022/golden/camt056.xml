@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.056.001.08">
+    <FIToFIPmtCxlReq>
+        <Assgnmt>
+            <Id>OB-CXL-0001</Id>
+            <CreDtTm>2026-06-22T10:21:00Z</CreDtTm>
+        </Assgnmt>
+        <Undrlyg>
+            <TxInf>
+                <CxlId>CXL-0001</CxlId>
+                <OrgnlEndToEndId>E2E-0001</OrgnlEndToEndId>
+                <OrgnlTxId>TX-0001</OrgnlTxId>
+                <CxlRsnInf>
+                    <Rsn>
+                        <Cd>DUPL</Cd>
+                    </Rsn>
+                    <AddtlInf>recall: DUPL</AddtlInf>
+                </CxlRsnInf>
+            </TxInf>
+        </Undrlyg>
+    </FIToFIPmtCxlReq>
+</Document>

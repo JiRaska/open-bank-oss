@@ -4,7 +4,6 @@
 
 package com.openbank.libs.iso20022
 
-import org.w3c.dom.Element
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -52,7 +51,7 @@ data class InstitutionCreditTransferInstruction(
 /**
  * Builds a namespace-qualified ISO 20022 `pacs.009.001.08` (FinancialInstitutionCreditTransfer,
  * CORE variant — no underlying customer credit transfer) from an
- * [InstitutionCreditTransferInstruction]. JDK DOM only, like [Pacs008Builder]; the caller
+ * [InstitutionCreditTransferInstruction]. JDK StAX only, like [Pacs008Builder]; the caller
  * validates the result against [SCHEMA_RESOURCE] before it leaves the rail (ADR-0104 D1).
  * One transaction per message (`NbOfTxs = 1`).
  */
@@ -66,7 +65,7 @@ class Pacs009Builder {
         return doc.serialize()
     }
 
-    private fun buildGroupHeader(doc: XmlDoc, parent: Element, i: InstitutionCreditTransferInstruction) {
+    private fun buildGroupHeader(doc: XmlDoc, parent: XmlDoc.Element, i: InstitutionCreditTransferInstruction) {
         val grpHdr = doc.child(parent, "GrpHdr")
         doc.text(grpHdr, "MsgId", i.messageId)
         doc.text(grpHdr, "CreDtTm", i.creationDateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
@@ -80,7 +79,7 @@ class Pacs009Builder {
         }
     }
 
-    private fun buildTransaction(doc: XmlDoc, parent: Element, i: InstitutionCreditTransferInstruction) {
+    private fun buildTransaction(doc: XmlDoc, parent: XmlDoc.Element, i: InstitutionCreditTransferInstruction) {
         val tx = doc.child(parent, "CdtTrfTxInf")
         val pmtId = doc.child(tx, "PmtId")
         i.instructionId?.let { doc.text(pmtId, "InstrId", it) }
@@ -88,7 +87,7 @@ class Pacs009Builder {
         i.transactionId?.let { doc.text(pmtId, "TxId", it) }
         i.uetr?.let { doc.text(pmtId, "UETR", it) }
 
-        doc.text(tx, "IntrBkSttlmAmt", i.amount.toPlainString()).setAttribute("Ccy", i.currency)
+        doc.text(tx, "IntrBkSttlmAmt", i.amount.toPlainString(), i.currency)
         doc.text(tx, "IntrBkSttlmDt", i.interbankSettlementDate.format(DateTimeFormatter.ISO_LOCAL_DATE))
 
         agent(doc, tx, "InstgAgt", i.instructingAgentBic, null)
@@ -101,13 +100,13 @@ class Pacs009Builder {
         i.remittanceInfo?.let { info -> doc.child(tx, "RmtInf").also { doc.text(it, "Ustrd", info) } }
     }
 
-    private fun agent(doc: XmlDoc, parent: Element, name: String, bic: String, institutionName: String?) {
+    private fun agent(doc: XmlDoc, parent: XmlDoc.Element, name: String, bic: String, institutionName: String?) {
         val finInstnId = doc.child(doc.child(parent, name), "FinInstnId")
         doc.text(finInstnId, "BICFI", bic)
         institutionName?.let { doc.text(finInstnId, "Nm", it) }
     }
 
-    private fun account(doc: XmlDoc, parent: Element, name: String, account: String) {
+    private fun account(doc: XmlDoc, parent: XmlDoc.Element, name: String, account: String) {
         val id = doc.child(doc.child(parent, name), "Id")
         if (IBAN.matches(account)) {
             doc.text(id, "IBAN", account)

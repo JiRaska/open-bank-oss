@@ -4,49 +4,134 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Document
-import org.w3c.dom.Element
 import java.io.StringWriter
-import javax.xml.transform.OutputKeys
-import javax.xml.transform.dom.DOMSource
-import javax.xml.transform.stream.StreamResult
+import javax.xml.stream.XMLOutputFactory
+import javax.xml.stream.XMLStreamWriter
+import javax.xml.transform.TransformerException
 
 /**
- * Tiny namespace-aware DOM builder shared by every ISO 20022 message builder
- * ([Pacs008Builder], [Pacs002Builder], [Camt054Builder]).
- *
- * Wraps a single [Document] bound to one ISO 20022 target namespace and offers the two
- * operations every builder needs — create a namespaced child, and create a namespaced child
- * with text — plus [serialize]. Built on the JDK's DOM/JAXP only, so the library carries no
- * XML-binding dependency. The parser is hardened against XXE (no DTD, no external entities);
- * input is trusted but the builders also parse rail-supplied content via [Iso20022Reader].
+ * Forward-only ISO 20022 output. A builder can append to the current element or any still-open
+ * ancestor. Delay a container's start until its first child so empty containers remain self-closing.
+ * Only the open path is retained. The XML declaration and whitespace match the JDK DOM serializer.
  */
-internal class XmlDoc private constructor(private val namespace: String, val document: Document) {
-    /** Creates the single top-level `Document` element in the namespace and returns it. */
-    fun root(name: String): Element = document.createElementNS(namespace, name).also { document.appendChild(it) }
+internal class XmlDoc private constructor(private val namespace: String) {
+    private val output = StringWriter(INITIAL_CAPACITY)
+    private val writer: XMLStreamWriter = factories.get().createXMLStreamWriter(output)
+    private var current: Element? = null
 
-    /** Creates a namespaced child element, appends it to [parent], and returns it. */
-    fun child(parent: Element, name: String): Element =
-        document.createElementNS(namespace, name).also { parent.appendChild(it) }
+    class Element(val name: String, val parent: Element?) {
+        val indent: String = parent?.let { it.indent + INDENT } ?: ""
+        var started = false
+    }
 
-    /** Creates a namespaced child element with [value] as text content; returns the element. */
-    fun text(parent: Element, name: String, value: String): Element =
-        child(parent, name).also { it.textContent = value }
+    fun root(name: String): Element {
+        output.write("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n")
+        return Element(name, null).also { current = it }
+    }
 
-    /** Serialises the document to indented, UTF-8 XML with an XML declaration. */
-    fun serialize(): String {
-        val transformer = SecureXml.transformerFactory().newTransformer().apply {
-            setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no")
-            setOutputProperty(OutputKeys.ENCODING, "UTF-8")
-            setOutputProperty(OutputKeys.INDENT, "yes")
+    fun child(parent: Element, name: String): Element {
+        prepare(parent)
+        return Element(name, parent).also { current = it }
+    }
+
+    fun text(parent: Element, name: String, value: String, currency: String? = null) {
+        prepare(parent)
+        writer.writeCharacters(parent.indent)
+        writer.writeCharacters(INDENT)
+        if (value.isEmpty()) writer.writeEmptyElement(name) else writer.writeStartElement(name)
+        if (currency != null) writeCurrency(currency)
+        if (value.isNotEmpty()) {
+            writeText(value)
+            writer.writeEndElement()
         }
-        val writer = StringWriter()
-        transformer.transform(DOMSource(document), StreamResult(writer))
-        return writer.toString()
+        writer.writeCharacters("\n")
+    }
+
+    private fun prepare(parent: Element) {
+        while (current !== parent) finish()
+        if (!parent.started) {
+            writer.writeCharacters(parent.indent)
+            writer.writeStartElement(parent.name)
+            if (parent.parent == null) writer.writeDefaultNamespace(namespace)
+            writer.writeCharacters("\n")
+            parent.started = true
+        }
+    }
+
+    private fun finish() {
+        val element = checkNotNull(current) { "Cannot append to a closed XML element" }
+        writer.writeCharacters(element.indent)
+        if (element.started) writer.writeEndElement() else writer.writeEmptyElement(element.name)
+        writer.writeCharacters("\n")
+        current = element.parent
+    }
+
+    fun serialize(): String {
+        while (current != null) finish()
+        writer.writeEndDocument()
+        writer.close()
+        return output.toString()
+    }
+
+    // StAX escapes markup. The previous serializer also used decimal references for CR,
+    // C1 controls and supplementary characters. Preserve those bytes without double escaping.
+    private fun writeText(value: String) {
+        var start = 0
+        var i = 0
+        while (i < value.length) {
+            val code = value.codePointAt(i)
+            checkSerializable(code)
+            val next = i + Character.charCount(code)
+            if (code == '\r'.code || code in C1 || Character.isSupplementaryCodePoint(code)) {
+                if (start < i) writer.writeCharacters(value.substring(start, i))
+                writer.writeEntityRef("#$code")
+                start = next
+            }
+            i = next
+        }
+        if (start < value.length) writer.writeCharacters(value.substring(start))
+    }
+
+    // XMLStreamWriter has no attribute equivalent of writeEntityRef. For non-standard currency
+    // values, preserve JAXP's numeric references in the escaped attribute only.
+    private fun writeCurrency(currency: String) {
+        val start = output.buffer.length
+        writer.writeAttribute("Ccy", currency)
+        if (currency.all { it in 'A'..'Z' }) return
+        writer.flush()
+        val buffer = output.buffer
+        val escaped = buffer.substring(start)
+        buffer.setLength(start)
+        var i = 0
+        while (i < escaped.length) {
+            val code = escaped.codePointAt(i)
+            checkSerializable(code)
+            if (code < ' '.code || Character.isSupplementaryCodePoint(code)) {
+                buffer.append("&#").append(code).append(';')
+            } else {
+                buffer.appendCodePoint(code)
+            }
+            i += Character.charCount(code)
+        }
+    }
+
+    // Match the transformer, including its pass-through of U+FFFE and U+FFFF.
+    // Well-formedness and schema validation remain the validator's responsibility.
+    private fun checkSerializable(code: Int) {
+        if (code >= ' '.code && code !in SURROGATES) return
+        if (code in WHITESPACE) return
+        throw TransformerException("Invalid XML character: 0x${code.toString(HEX_RADIX)}")
     }
 
     companion object {
-        fun create(namespace: String): XmlDoc = XmlDoc(namespace, SecureXml.newDocument())
+        private const val INDENT = "    "
+        private const val INITIAL_CAPACITY = 2048
+        private const val HEX_RADIX = 16
+        private val C1 = 0x7f..0x9f
+        private val SURROGATES = 0xd800..0xdfff
+        private val WHITESPACE = setOf('\t'.code, '\n'.code, '\r'.code)
+        private val factories = ThreadLocal.withInitial { XMLOutputFactory.newDefaultFactory() }
+
+        fun create(namespace: String): XmlDoc = XmlDoc(namespace)
     }
 }

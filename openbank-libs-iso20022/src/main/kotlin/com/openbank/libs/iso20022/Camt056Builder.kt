@@ -28,7 +28,7 @@ data class PaymentCancellationRequest(
  *
  * ADR-0104: the recall leg — a rail asks the scheme to cancel a previously sent `pacs.008` (the
  * scheme answers with a `camt.029` resolution, a later increment). The produced XML is validated
- * against the vendored XSD ([SCHEMA_RESOURCE]). JDK DOM only.
+ * against the vendored XSD ([SCHEMA_RESOURCE]). JDK StAX only.
  */
 class Camt056Builder {
     fun build(request: PaymentCancellationRequest): String {

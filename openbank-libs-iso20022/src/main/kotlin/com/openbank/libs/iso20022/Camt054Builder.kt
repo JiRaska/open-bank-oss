@@ -38,7 +38,7 @@ data class DebitCreditNotification(
  *
  * ADR-0104 D2: the scheme simulator emits this on the beneficiary side when a transfer settles,
  * driving the rail's reconciliation loop. The entry is always booked (`Sts/Cd = BOOK`). The
- * produced XML is validated against the vendored XSD ([SCHEMA_RESOURCE]). JDK DOM only.
+ * produced XML is validated against the vendored XSD ([SCHEMA_RESOURCE]). JDK StAX only.
  */
 class Camt054Builder {
     fun build(notification: DebitCreditNotification): String {
@@ -58,7 +58,7 @@ class Camt054Builder {
 
         val entry = doc.child(ntf, "Ntry")
         notification.entryReference?.let { doc.text(entry, "NtryRef", it) }
-        doc.text(entry, "Amt", notification.amount.toPlainString()).setAttribute("Ccy", notification.currency)
+        doc.text(entry, "Amt", notification.amount.toPlainString(), notification.currency)
         doc.text(entry, "CdtDbtInd", notification.direction.name)
         doc.child(entry, "Sts").also { doc.text(it, "Cd", ENTRY_STATUS_BOOKED) }
         doc.child(entry, "BookgDt").also {

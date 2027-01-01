@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.004.001.09">
+    <PmtRtr>
+        <GrpHdr>
+            <MsgId>OB-RTR-0001</MsgId>
+            <CreDtTm>2026-06-22T10:20:00Z</CreDtTm>
+            <NbOfTxs>1</NbOfTxs>
+            <SttlmInf>
+                <SttlmMtd>CLRG</SttlmMtd>
+            </SttlmInf>
+        </GrpHdr>
+        <TxInf>
+            <RtrId>RTR-0001</RtrId>
+            <OrgnlEndToEndId>E2E-0001</OrgnlEndToEndId>
+            <OrgnlTxId>TX-0001</OrgnlTxId>
+            <RtrdIntrBkSttlmAmt Ccy="EUR">12.34</RtrdIntrBkSttlmAmt>
+            <RtrRsnInf>
+                <Rsn>
+                    <Cd>AC04</Cd>
+                </Rsn>
+                <AddtlInf>returned: AC04</AddtlInf>
+            </RtrRsnInf>
+        </TxInf>
+    </PmtRtr>
+</Document>

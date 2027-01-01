@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.009.001.08">
+    <FICdtTrf>
+        <GrpHdr>
+            <MsgId>OB-FI-0001</MsgId>
+            <CreDtTm>2026-10-19T09:00:00Z</CreDtTm>
+            <NbOfTxs>1</NbOfTxs>
+            <SttlmInf>
+                <SttlmMtd>CLRG</SttlmMtd>
+                <ClrSys>
+                    <Cd>TGT</Cd>
+                </ClrSys>
+            </SttlmInf>
+        </GrpHdr>
+        <CdtTrfTxInf>
+            <PmtId>
+                <InstrId>INSTR-1</InstrId>
+                <EndToEndId>E2E-1</EndToEndId>
+                <TxId>TX-1</TxId>
+                <UETR>1b4e28ba-2fa1-4d2e-883f-0016d3cca427</UETR>
+            </PmtId>
+            <IntrBkSttlmAmt Ccy="EUR">1000000.00</IntrBkSttlmAmt>
+            <IntrBkSttlmDt>2026-10-19</IntrBkSttlmDt>
+            <InstgAgt>
+                <FinInstnId>
+                    <BICFI>OPENCZPPXXX</BICFI>
+                </FinInstnId>
+            </InstgAgt>
+            <InstdAgt>
+                <FinInstnId>
+                    <BICFI>BNPAFRPPXXX</BICFI>
+                </FinInstnId>
+            </InstdAgt>
+            <Dbtr>
+                <FinInstnId>
+                    <BICFI>OPENCZPPXXX</BICFI>
+                </FinInstnId>
+            </Dbtr>
+            <DbtrAcct>
+                <Id>
+                    <IBAN>DE89370400440532013000</IBAN>
+                </Id>
+            </DbtrAcct>
+            <Cdtr>
+                <FinInstnId>
+                    <BICFI>BNPAFRPPXXX</BICFI>
+                    <Nm>Counterparty Bank</Nm>
+                </FinInstnId>
+            </Cdtr>
+            <CdtrAcct>
+                <Id>
+                    <Othr>
+                        <Id>123456789/0800</Id>
+                    </Othr>
+                </Id>
+            </CdtrAcct>
+            <RmtInf>
+                <Ustrd>deal 42</Ustrd>
+            </RmtInf>
+        </CdtTrfTxInf>
+    </FICdtTrf>
+</Document>

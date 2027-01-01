@@ -30,6 +30,20 @@ class Camt054BuilderTest {
         )
 
     @Test
+    fun `preserves noncharacters for the validator to reject`() {
+        val xml = builder.build(notification().copy(messageId = "OB-\uFFFE\uFFFF"))
+        assertThat(xml).contains("<MsgId>OB-\uFFFE\uFFFF</MsgId>")
+        assertThat(validator.validate(xml)).isInstanceOf(Iso20022ValidationResult.Invalid::class.java)
+    }
+
+    @Test
+    fun `preserves the original DOM wire bytes`() {
+        val expected = requireNotNull(javaClass.getResource("/iso20022/golden/camt054.xml")).readBytes()
+        val actual = builder.build(notification())
+        assertThat(actual.toByteArray(Charsets.UTF_8)).isEqualTo(expected)
+    }
+
+    @Test
     fun `a booked credit notification validates against the vendored XSD`() {
         val xml = builder.build(notification())
         assertThat(xml).contains("urn:iso:std:iso:20022:tech:xsd:camt.054.001.08")
