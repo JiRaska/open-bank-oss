@@ -26,7 +26,7 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 
 | Právo | Aplikace |
 |---|---|
-| Přístup (čl. 15) | `GET /api/v1/parties/{id}/gdpr-export` vrací vlastní údaje subjektu, po oddílech podle výčtu povolených polí. Oprávnění pracovníci čtou úplný záznam na `/gdpr-export/full` s účelem, číslem případu a schválením druhého administrátora nebo DPO na `/full-record-approvals` (audit `PARTY_FULL_RECORD_EXPORTED`); oba pracovní účty musí mít v tokenu ověřenou osobu |
+| Přístup (čl. 15) | `GET /api/v1/parties/{id}/gdpr-export` vrací vlastní údaje subjektu, po oddílech podle výčtu povolených polí. Oprávnění pracovníci čtou úplný záznam na `/gdpr-export/full` s účelem, číslem případu a schválením druhého administrátora nebo DPO na `/full-record-approvals` (audit `PARTY_FULL_RECORD_EXPORTED`); oba pracovní účty musí mít v tokenu ověřenou osobu. Rozhodnutí ukládá osobu schvalovatele a roli, která k rozhodnutí opravňuje; čtení obojí vyžaduje, a to u jiné osoby, než je žadatel |
 | Oprava (čl. 16) | `PATCH /api/v1/parties/{id}` (auditováno přes event) |
 | Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — odmítne se, dokud je otevřený účet, úvěr, žádost o chráněný účet nebo právní blokace. Smaže přímé identifikátory, údaje KYC a AML ponechá jako `RETAINED_PENDING_DECISION`, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. Údaje, které pro vymazanou party přijdou později, se odmítnou s 409. Každá služba hlásí, co smazala nebo ponechala; `GET /api/v1/parties/{id}/erasure` ukazuje odpovědi a služby, které neodpověděly. Služby bez konzumenta jsou v `erasure-handling.yaml` jako `not-handled` (#15755) a odpověď je jmenuje v `notCovered` |
 | Omezení (čl. 18) | `status=SUSPENDED` |
