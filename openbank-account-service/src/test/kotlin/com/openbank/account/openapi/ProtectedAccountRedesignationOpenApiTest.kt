@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
+import com.openbank.account.infrastructure.rest.ProtectedAccountRequestResponse
 import com.openbank.account.infrastructure.rest.ProtectedAccountRequestSummary
 import com.openbank.account.infrastructure.rest.RedesignationResponse
 import org.assertj.core.api.Assertions.assertThat
@@ -42,6 +43,16 @@ class ProtectedAccountRedesignationOpenApiTest {
             .containsExactlyInAnyOrderElementsOf(fields(RedesignationResponse::class.java))
         assertThat(enumValues(schema.path("properties").path("status")))
             .containsExactlyInAnyOrderElementsOf(RedesignationStatus.entries.map { it.name })
+    }
+
+    @Test
+    fun `request detail matches the response DTO, and a missing filer is a documented null`() {
+        val schema = schemas.path("ProtectedAccountRequest")
+        assertThat(names(schema.path("properties")))
+            .containsExactlyInAnyOrderElementsOf(fields(ProtectedAccountRequestResponse::class.java))
+        val filer = schema.path("properties").path("requestedBy")
+        assertThat(filer.path("type").map { it.asText() }).containsExactlyInAnyOrder("string", "null")
+        assertThat(schema.path("required").map { it.asText() }).doesNotContain("requestedBy")
     }
 
     @Test
@@ -101,6 +112,6 @@ class ProtectedAccountRedesignationOpenApiTest {
         val summary = names(schemas.path("ProtectedAccountRequestSummary").path("properties"))
         // redesignationStatus / redesignationDueBy flatten detail.redesignation; overdue is computed.
         assertThat(summary - detail).containsExactlyInAnyOrder("redesignationStatus", "redesignationDueBy", "overdue")
-        assertThat(summary).doesNotContain("debtorLegalName", "courtNoticePayerAccount", "proposedBy", "approvedBy")
+        assertThat(summary).doesNotContain("debtorLegalName", "courtNoticePayerAccount", "requestedBy", "proposedBy", "approvedBy")
     }
 }

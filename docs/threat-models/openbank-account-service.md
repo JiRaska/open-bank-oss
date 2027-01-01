@@ -1774,3 +1774,17 @@ A person excluded by username only, because their step was recorded without a `s
 is not recognised after a rename.
 Evidence: `ProtectedAccountRequestTest`,
 `ProtectedAccountRedesignationTest`, `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationIT`.
+
+## 2027-01-01 — Protected-account detail names the filer (#18908)
+
+**R:** the request detail returns `requestedBy`, the username stored since V45, next to `enforcedAccountId`,
+which it already returned, so an approver can see who filed the request and which account was entered. Both
+are information for the approver: no rule compares them. Whoever filed a request without the court notice may
+still approve it (owner decision, 2026-12-31), to be decided again before anything acts on
+`enforcedAccountId`. Today nothing outside this service reads that value, and inside it only the ownership
+check and the re-designation rules do. **Missing filer:** a row filed before V45 answers null; the filer
+cannot be reconstructed and clients must show it as unknown.
+**I:** the field adds a staff username to a response that already names the other staff members of the request,
+for the same readers. The work list does not carry it. The token `sub` stays out of every response, event and
+log. No new endpoint, role, event field or network edge.
+Evidence: `ProtectedAccountStaffSubjectIT`, `ProtectedAccountRedesignationOpenApiTest`.

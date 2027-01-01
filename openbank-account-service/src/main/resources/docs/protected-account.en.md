@@ -26,6 +26,11 @@ Three different people act on every request: legal intake or counsel records the
 a legal officer proposes the opening, and a legal approver approves or rejects it. Withdrawal
 needs the debtor's signed document and is confirmed by a second identity.
 
+The request detail shows the approver who filed the request (`requestedBy`) and the account entered
+as the one under enforcement (`enforcedAccountId`). `requestedBy` is null, meaning unknown, on a
+request filed before migration V45. Whoever filed a request without the court notice may also
+approve it; the filer is shown, not compared.
+
 ## Front-line servicing
 
 `ROLE_OPERATOR` and `ROLE_SUPERVISOR` may read a request, file one for the debtor, and record
