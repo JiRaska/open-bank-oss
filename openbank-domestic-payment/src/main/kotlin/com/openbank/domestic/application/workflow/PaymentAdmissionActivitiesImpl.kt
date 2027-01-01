@@ -5,6 +5,7 @@
 package com.openbank.domestic.application.workflow
 
 import com.openbank.domestic.application.admission.DomesticAdmissionChain
+import com.openbank.domestic.application.admission.ScreeningEvidence
 import com.openbank.domestic.application.port.out.AccountBalancePort
 import com.openbank.domestic.application.port.out.AmlCasePort
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
@@ -64,33 +65,36 @@ open class PaymentAdmissionActivitiesImpl(
 
     protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
-    override fun admit(paymentId: UUID, lastAttempt: Boolean): AdmissionAction = vtx {
-        val payment = paymentRepository.findById(paymentId)
-            ?: error("Payment $paymentId not found during admission activity")
-        when (payment.status) {
-            // Whether a payment goes through admission was decided when its run was started, by the
-            // task queue it was started on. The activity does not ask again.
-            DomesticPaymentStatus.RECEIVED -> evaluate(payment, lastAttempt)
-            DomesticPaymentStatus.HELD ->
-                // Its case was requested: the hold is the case's to decide. Evaluating again could
-                // let a control that answers differently now release a payment a reviewer holds.
-                if (payment.holdCaseRequestedAt != null) {
-                    AdmissionAction.HELD_FOR_REVIEW
-                } else {
-                    evaluate(payment, lastAttempt)
-                }
-            DomesticPaymentStatus.VALIDATED,
-            DomesticPaymentStatus.SENT_TO_CLEARING,
-            DomesticPaymentStatus.SETTLED,
-            DomesticPaymentStatus.RETURNED,
-            -> AdmissionAction.ADMITTED
-            DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED -> AdmissionAction.REJECTED
+    override fun admit(paymentId: UUID, lastAttempt: Boolean): AdmissionAction {
+        val evaluation = AdmissionEvaluation.current()
+        return vtx {
+            val payment = paymentRepository.findById(paymentId)
+                ?: error("Payment $paymentId not found during admission activity")
+            when (payment.status) {
+                // Whether a payment goes through admission was decided when its run was started, by the
+                // task queue it was started on. The activity does not ask again.
+                DomesticPaymentStatus.RECEIVED -> evaluate(payment, lastAttempt, evaluation)
+                DomesticPaymentStatus.HELD ->
+                    // Its case was requested: the hold is the case's to decide. Evaluating again could
+                    // let a control that answers differently now release a payment a reviewer holds.
+                    if (payment.holdCaseRequestedAt != null) {
+                        AdmissionAction.HELD_FOR_REVIEW
+                    } else {
+                        evaluate(payment, lastAttempt, evaluation)
+                    }
+                DomesticPaymentStatus.VALIDATED,
+                DomesticPaymentStatus.SENT_TO_CLEARING,
+                DomesticPaymentStatus.SETTLED,
+                DomesticPaymentStatus.RETURNED,
+                -> AdmissionAction.ADMITTED
+                DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED -> AdmissionAction.REJECTED
+            }
         }
     }
 
-    private suspend fun evaluate(payment: DomesticPayment, lastAttempt: Boolean): AdmissionAction {
+    private suspend fun evaluate(payment: DomesticPayment, lastAttempt: Boolean, evaluation: String): AdmissionAction {
         var freshFraudScore: RecordedFraudScore? = null
-        val result = chain.admit(payment) { freshFraudScore = it }
+        val result = chain.admit(payment, evaluation) { freshFraudScore = it }
         // Kept before anything else is written, so an attempt that fails further down still does
         // not ask fraud-service about this payment a second time.
         freshFraudScore?.let { writes.rememberFraudScore(payment.id, it) }
@@ -178,30 +182,33 @@ open class PaymentAdmissionActivitiesImpl(
         return if (wantsReview) AdmissionAction.HELD_FOR_REVIEW else AdmissionAction.HELD_UNAVAILABLE
     }
 
-    override fun concludeHold(paymentId: UUID): HoldState = vtx {
-        val payment = paymentRepository.findById(paymentId)
-            ?: error("Payment $paymentId not found while concluding its hold")
-        when (payment.status) {
-            DomesticPaymentStatus.HELD -> {
-                val expiresAt = checkNotNull(payment.holdExpiresAt(PaymentHoldPolicy.EXPIRY))
-                when {
-                    // Expiry first, and from the row: a hold that has run its term is rejected
-                    // whatever its case decided, whenever that decision arrived and whichever run
-                    // gets here (ADR-0374 D3).
-                    !Instant.now(clock).isBefore(expiresAt) -> rejectHeld(payment, HoldRejectCause.EXPIRED)
-                    payment.holdDecision == null -> HoldState.WAITING
-                    payment.holdDecision == HoldDecision.REJECT ->
-                        rejectHeld(payment, HoldRejectCause.REVIEW_REJECTED)
-                    else -> release(payment)
+    override fun concludeHold(paymentId: UUID): HoldState {
+        val evaluation = AdmissionEvaluation.current()
+        return vtx {
+            val payment = paymentRepository.findById(paymentId)
+                ?: error("Payment $paymentId not found while concluding its hold")
+            when (payment.status) {
+                DomesticPaymentStatus.HELD -> {
+                    val expiresAt = checkNotNull(payment.holdExpiresAt(PaymentHoldPolicy.EXPIRY))
+                    when {
+                        // Expiry first, and from the row: a hold that has run its term is rejected
+                        // whatever its case decided, whenever that decision arrived and whichever run
+                        // gets here (ADR-0374 D3).
+                        !Instant.now(clock).isBefore(expiresAt) -> rejectHeld(payment, HoldRejectCause.EXPIRED)
+                        payment.holdDecision == null -> HoldState.WAITING
+                        payment.holdDecision == HoldDecision.REJECT ->
+                            rejectHeld(payment, HoldRejectCause.REVIEW_REJECTED)
+                        else -> release(payment, evaluation)
+                    }
                 }
+                DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED -> HoldState.REJECTED
+                DomesticPaymentStatus.RECEIVED -> error("Payment $paymentId is not held; it has no hold to conclude")
+                DomesticPaymentStatus.VALIDATED,
+                DomesticPaymentStatus.SENT_TO_CLEARING,
+                DomesticPaymentStatus.SETTLED,
+                DomesticPaymentStatus.RETURNED,
+                -> HoldState.RELEASED
             }
-            DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED -> HoldState.REJECTED
-            DomesticPaymentStatus.RECEIVED -> error("Payment $paymentId is not held; it has no hold to conclude")
-            DomesticPaymentStatus.VALIDATED,
-            DomesticPaymentStatus.SENT_TO_CLEARING,
-            DomesticPaymentStatus.SETTLED,
-            DomesticPaymentStatus.RETURNED,
-            -> HoldState.RELEASED
         }
     }
 
@@ -226,9 +233,9 @@ open class PaymentAdmissionActivitiesImpl(
      *  - every control allows, or asks for a review this case already decided: read available funds
      *    before VALIDATED. Insufficient funds rejects; an unavailable balance keeps the hold.
      */
-    private suspend fun release(payment: DomesticPayment): HoldState {
+    private suspend fun release(payment: DomesticPayment, evaluation: String): HoldState {
         var freshFraudScore: RecordedFraudScore? = null
-        val result = chain.admit(payment) { freshFraudScore = it }
+        val result = chain.admit(payment, evaluation) { freshFraudScore = it }
         freshFraudScore?.let { writes.rememberFraudScore(payment.id, it) }
         val unanswered = result.steps.filter { it.outcome is StepOutcome.Unavailable }
         val uncovered = result.reviewed().filter { it.covered() !in payment.holdCaseReasons }
@@ -389,12 +396,13 @@ private fun AdmissionResult.coveredByCase(): Set<String> = reviewed().map { it.c
 /**
  * A fingerprint of the evidence a control showed, from what the control itself returned, or null
  * when that evidence does not say WHAT was found. Canonical: the attributes sorted by key, so the
- * order a control lists things in neither fakes a change nor hides one.
+ * order a control lists things in neither fakes a change nor hides one, and each key and value with
+ * its length, so two different sets of attributes never give the same text.
  *
- *  - Sanctions: status, score and matched list entry of each screened role. A role that is not
- *    clear and names no matched entry has no identity: "something matched" cannot be told from
- *    "something else matched". The screening contract returns no entry id and no list version, so
- *    an entry changed in place under the same name and score is not told apart either.
+ *  - Sanctions: status and score of each screened role, and every list entry it matched with its
+ *    list, entry id, name and score. A role that is not clear and shows no entry has no identity:
+ *    "something matched" cannot be told from "something else matched". The screening contract
+ *    returns no list version, so other data of an entry that changed in place is not told apart.
  *  - Fraud: verdict, score and rule version.
  *  - Any other step has no identity until someone says here what its evidence is.
  */
@@ -404,14 +412,16 @@ fun evidenceIdentity(step: AdmissionStep, evidence: Map<String, String>): String
             statuses.isNotEmpty() &&
                 statuses.all { key ->
                     evidence[key] in SANCTIONS_CLEAR_STATUSES ||
-                        !evidence[key.removeSuffix("_status") + "_matched_entity"].isNullOrBlank()
+                        !evidence[ScreeningEvidence.entriesKey(key.removeSuffix("_status"), 1)].isNullOrBlank()
                 }
         }
         AdmissionStep.FRAUD -> FRAUD_IDENTITY.all { !evidence[it].isNullOrBlank() }
         else -> false
     }
     if (!identified) return null
-    val canonical = evidence.toSortedMap().entries.joinToString("\n") { "${it.key}=${it.value}" }
+    val canonical = evidence.toSortedMap().entries.joinToString("") { (key, value) ->
+        "${key.length}:$key${value.length}:$value"
+    }
     return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
         .take(FINGERPRINT_BYTES).joinToString("") { "%02x".format(it) }
 }

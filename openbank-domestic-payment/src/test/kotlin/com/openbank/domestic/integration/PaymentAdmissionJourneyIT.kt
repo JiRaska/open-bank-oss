@@ -17,6 +17,7 @@ import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
 import com.openbank.domestic.application.port.out.PaymentAdmissionMetricsPort
 import com.openbank.domestic.application.port.out.PaymentAdmissionWrites
@@ -1290,6 +1291,7 @@ class PaymentAdmissionJourneyIT {
             metrics = domainMetrics,
             fraudEnforcementEnabled = true,
             budget = Duration.ofMillis(300),
+            clock = Clock.systemUTC(),
         )
         return object : PaymentAdmissionActivitiesImpl(
             payments,
@@ -1615,7 +1617,11 @@ class FakeScreening(private val world: AdmissionWorld) : SanctionsScreeningPort 
             status == ScreeningMatchStatus.CLEAR || name in world.unnamedMatches -> null
             else -> world.matchedEntry[name] ?: "list entry ${Integer.toHexString(name.hashCode())}"
         }
-        return ScreenedName(ScreeningResult(name, role, status, score, matched))
+        return ScreenedName(
+            ScreeningResult(name, role, status, score, matched),
+            matches = listOfNotNull(matched?.let { ListMatch("UN", null, it, score) }),
+            checkedAt = Instant.now(),
+        )
     }
 }
 

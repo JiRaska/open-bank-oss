@@ -10,6 +10,7 @@ import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
@@ -33,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -70,6 +72,8 @@ class DomesticAdmissionChainTest {
             return ScreenedName(
                 ScreeningResult(name, role, status, if (matched == null) 0.0 else 0.8, matched),
                 truncated,
+                listOfNotNull(matched?.let { ListMatch("UN", "UN-7", it, 0.8) }),
+                Instant.now(),
             )
         }
     }
@@ -91,10 +95,11 @@ class DomesticAdmissionChainTest {
         mockk(relaxed = true),
         fraudEnforced,
         Duration.ofSeconds(30),
+        Clock.systemUTC(),
     )
 
     private fun admit(payment: DomesticPayment = payment(), fraudEnforced: Boolean = true) =
-        runBlocking { chain(fraudEnforced).admit(payment) { remembered += it } }
+        runBlocking { chain(fraudEnforced).admit(payment, "evaluation-1") { remembered += it } }
 
     @Test
     fun `good standing, a clear screen and a real fraud ALLOW admit the payment`() {
@@ -163,6 +168,7 @@ class DomesticAdmissionChainTest {
         val evidence = (review[AdmissionStep.SANCTIONS].outcome as StepOutcome.Decided).evidence.attributes
         assertThat(evidence).containsEntry("creditor_status", "POTENTIAL_HIT")
             .containsEntry("creditor_matched_entity", "Listed Entity 7")
+            .containsEntry("creditor_matches_01", "\"UN\" \"UN-7\" \"Listed Entity 7\" 0.8")
         assertThat(evidence.values).noneMatch { it.contains("Creditor Name") || it.contains("Debtor Name") }
 
         creditorStatus = ScreeningMatchStatus.HIT

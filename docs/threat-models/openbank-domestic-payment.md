@@ -296,9 +296,9 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     of that control's evidence, canonical and order-insensitive), and `release` validates only if
     every "review" in the fresh evaluation is among them. A review whose evidence does not say what
     was found (a potential match with no matched entry) is never covered: such a payment is never
-    released by a case and ends by its expiry. Residual: the screening contract returns no entry id
-    and no list version, so the fingerprint is of status, score and matched entry per role; an
-    entry changed in place under the same name and score is not told apart. Anything else keeps the payment HELD and requests a further review as
+    released by a case and ends by its expiry. The fingerprint covers status and score per role and
+    every matched list entry with its list, entry id, name and score. Residual: the screening
+    contract returns no list version, so a change to other data of an entry is not told apart. Anything else keeps the payment HELD and requests a further review as
     a case of its own (`hold_review`, key `payment-hold:domestic:<paymentId>:<n>`). **Trust
     boundary, aml decision to rail:** the case key arrives from another service and is never parsed
     to authorise. The rail computes the one canonical key of the review number on the row and
@@ -1525,3 +1525,24 @@ Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEv
 
 Tests: `PaymentLimitBeforeSubmissionTest`, `DomesticPaymentServiceTest`, `AccountStandingPactConsumerTest` with the
 provider replay in account-service. Rollback: turn the switch off; no data changes.
+
+## 2027-01-01 — Screening evidence of the admission chain (#15724, ADR-0374)
+
+Applies to the admission chain, which is off by default (`openbank.domestic.admission.enabled`).
+
+- **Tampering:** each evaluation of a payment asks sanctions-service under request keys of its own, so its result
+  comes from the lists as they are then. The keys are derived from the Temporal run and activity id, so a retried
+  attempt of an evaluation repeats them and creates no second screening. A screening that is 24 hours old does not
+  decide a payment: the name is screened again, once per 24 hours of the evaluation. An answer that does not say
+  when it was made gives the step no result.
+- **Elevation of privilege:** the case shows every list entry that matched, and the evidence fingerprint covers all
+  of them. A decision covers exactly the entries the case was shown, in any order. When the entries cannot all be
+  shown, the step has no result: the payment stays HELD and no decision covers it.
+- **Information disclosure:** `PAYMENT_HELD` carries the list, entry id, name and score of each matched entry. It
+  does not carry the debtor or creditor name. The topic, its readers and their grants stay the same, and the payment
+  API returns none of it.
+- **Residual risk:** a list change within 24 hours is not seen by a repeated attempt of the same evaluation.
+- No new caller, endpoint, credential or privilege.
+
+Tests: `AdmissionScreeningTest`, `ScreeningAgeTest`, `DomesticAdmissionChainTest`, `SanctionsScreeningAdapterTest`. Rollback: the
+previous image.
