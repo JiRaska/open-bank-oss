@@ -5628,6 +5628,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/**/*Payment*.kt"
       - "src/main/kotlin/**/*Pis*.kt"
       - "src/main/kotlin/**/*Consent*.kt"
     pii:

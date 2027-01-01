@@ -109,7 +109,7 @@ Tělo požadavku se liší dle produktu:
 |---|---|---|
 | SEPA / instant SEPA | `PaymentInitiation` | `debtorAccount.iban`, `creditorAccount.iban`, `creditorName`, `instructedAmount {currency, amount}`, `endToEndIdentification`, `remittanceInformationUnstructured` |
 | Tuzemská CZ | `DomesticCzPayment` | přidává `variableSymbol` / `specificSymbol` / `constantSymbol` (spojeny jako remittance) |
-| SIPO | `SipoPayment` | `sipoNumber`, `variableSymbol`; věřitel pevně na sběrný účet SIPO, částka řešena downstream |
+| SIPO | `SipoPayment` | odmítá se: nemá platební kanál |
 
 ```http
 201 Created
@@ -117,7 +117,13 @@ Tělo požadavku se liší dle produktu:
   "links": { "self": "...", "status": ".../status" } }
 ```
 
-Každá iniciace ověří souhlas (scope `PAYMENTS_INITIATE`, nebo `DOMESTIC_PAYMENT_INITIATE` / `SIPO_PAYMENT_INITIATE`) a poté přepošle do `transaction-service`. Chybějící IBAN plátce/příjemce ⇒ `InvalidPaymentProductException` → `400 PRODUCT_INVALID`.
+1. psd2 zkontroluje požadavek, účet plátce a plátce, uloží neměnnou platbu do `payment_initiation`, přes `sca-service` požádá klienta a odpoví `RCVD`. `Consent-ID` je nepovinné; uvedený souhlas musí platbu dovolit. Jedno id požadavku je jedna platba, i po ztrátě cache.
+2. Klient v aplikaci banky schválí přesnou částku a příjemce. Schválení se spotřebuje jednou.
+3. Čtení stavu nebo úloha každých 30 sekund odešle schválenou platbu do platební služby pod jedním idempotentním klíčem. `transactionStatus` pak pochází z této služby. Dokud výsledek není znám, odpověď je `503`, nikdy `ACSC`.
+
+Schválená platba se odesílá jednu hodinu od schválení. Potom se už jen dohledává: platba, kterou platební služba má, hlásí svůj skutečný stav, a ta, kterou nemá, skončí jako `RJCT`. `creditorAgent` se odmítá s `400 FORMAT_ERROR`. Produkty SEPA mají vlastní přepínač a ve vypnutém stavu vracejí `503`.
+
+Odmítnuté nebo prošlé schválení skončí jako `RJCT`. SIPO nemá platební kanál a vrací `400 PRODUCT_INVALID`.
 
 Pro `domestic-cz` přijímají obě PIS rozhraní (bespoke i Berlin) pouze CZK. Jiná měna vrátí `400 FORMAT_ERROR` ještě před rezervací `Idempotency-Key` / `X-Request-ID` a kontrolou souhlasu, takže opravený požadavek může použít stejný klíč. Chybějící identita TPP vrátí `401` před iniciací platby.
 
@@ -159,7 +165,7 @@ Chyby používají Open Banking / Berlin-Group obálku `tppMessages` (nikoli gen
 ## Verzování
 
 - **Verze API v cestě** — `/open-banking/v2/...`. OpenAPI `info.version` je `2.0.0`.
-- **Verze události v topicu** — `openbank.psd2.events` (aditivní evoluce; breaking změna ⇒ nový topic).
+- **Verze události v topicu** — `openbank.psd2.payment.events` (aditivní evoluce; breaking změna ⇒ nový topic).
 - Obě verzovací osy (release `version.txt` vs API `openapi.yaml:info.version`) jsou nezávislé (ADR-0048).
 
 ## Platební symboly (#16748)
