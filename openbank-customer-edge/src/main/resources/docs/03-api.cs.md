@@ -314,6 +314,15 @@ v odpověď „žádný příjemce pro toto číslo“.
 
 Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).
 
+## Zdroje čistého jmění
+
+`GET /customer/v1/net-worth` čte hotovost z account-service (prvních 50 účtů volajícího; je-li jich víc, větev
+nese `truncated`) a `bookedAmount` každé kapsy z balance-service. Hodnota, kterou nelze přečíst, označí svou
+větev jako `UNAVAILABLE`, nikdy se nepočítá jako nula.
+
+lending-service vrací úvěry bez zbývající dlužné částky, jen s částkou původně půjčenou. Zákazník s úvěrem proto
+dostane větev `LOANS` jako `UNAVAILABLE` a `totals.complete` jako `false`, dokud ji lending-service nezveřejní.
+
 ## Pohledávky firmy ve faktoringu
 
 Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
