@@ -838,8 +838,8 @@ components:
           description: >-
             Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
             BENEFICIARY_ACCOUNT_CLOSED is set only by the scheme's answer, so a status transition that names
-            it is refused with 400. DECLINED is never recorded, so a status transition that names it is
-            refused with 409.
+            it is refused with 400. DECLINED is a customer-facing projection, never a stored rejection code.
+            A status transition that names DECLINED is refused with 409.
         rejectDetail:
           type: string
           description: Optional explanation of the rejection. Omit for all other transitions.
