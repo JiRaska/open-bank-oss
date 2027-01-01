@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Offline cross-service contract for the Admin MCP vote-only four-eyes adapters (#20857).
+"""Offline cross-service contract for the Admin MCP independent vote and maker retry adapters (#20857).
 
 The typed queue literals supply actions, roles and route segments. Never run the
 application, a build, the cluster or a code generator to discover the inventory.
@@ -48,6 +48,52 @@ def literals(text, pattern):
     if len(set(values)) != len(values):
         raise AssertionError(f"Duplicate queue member in {text}")
     return set(values)
+
+
+class NativeMakerContractTest(unittest.TestCase):
+    def contract(self, service):
+        path = ROOT / f"openbank-{service}/src/main/resources/openapi.yaml"
+        return yaml.safe_load(read(path))
+
+    def test_status_payloads_use_the_native_rejection_fields(self):
+        for rail in ("domestic", "sepa"):
+            with self.subTest(rail=rail):
+                module = f"{rail}-payment"
+                api = self.contract(module)
+                patch = api["paths"][f"/api/v1/{rail}-payments/{{paymentId}}/status"]["patch"]
+                payload = patch["requestBody"]["content"]["application/json"]["schema"]
+                self.assertEqual(payload["$ref"], "#/components/schemas/TransitionStatusRequest")
+                schema = api["components"]["schemas"]["TransitionStatusRequest"]
+                self.assertEqual(schema["required"], ["targetStatus"])
+                fields = schema["properties"]
+                self.assertTrue(fields["reason"]["deprecated"])
+                self.assertEqual(fields["rejectDetail"]["type"], "string")
+                kotlin = ROOT / f"openbank-{module}/src/main/kotlin"
+                model = read(next(kotlin.rglob(f"{rail.title()}Payment.kt")))
+                reasons = model.split(f"enum class {rail.title()}RejectReason", 1)[1].split("}", 1)[0].split(";", 1)[0]
+                codes = re.findall(r"^    ([A-Z_]+),", reasons, re.M)
+                self.assertCountEqual(fields["rejectReason"]["enum"], codes)
+                if "DECLINED" in codes:
+                    self.assertIn("customer-facing projection", fields["rejectReason"]["description"])
+                dto = read(next(kotlin.rglob(f"{rail.title()}PaymentDtos.kt")))
+                native = dto.split(f"data class Transition{rail.title()}PaymentStatusRequest(", 1)[1].split(")", 1)[0]
+                self.assertEqual(re.findall(r"val (\w+):", native), ["targetStatus", "rejectReason", "rejectDetail"])
+
+    def test_consent_revoke_records_the_owner_and_rationale(self):
+        api = self.contract("consent-service")
+        revoke = api["paths"]["/api/v1/consents/{id}"]["delete"]
+        query = {field["name"]: field for field in revoke["parameters"] if field.get("in") == "query"}
+        self.assertEqual(query["partyId"]["schema"]["format"], "uuid")
+        self.assertTrue(query["partyId"]["x-required-at-runtime"])
+        self.assertFalse(query["granteeId"]["required"])
+        body = revoke["requestBody"]
+        self.assertTrue(body["x-required-at-runtime"])
+        self.assertEqual(body["content"]["application/json"]["schema"], {"$ref": "#/components/schemas/RevokeConsentRequest"})
+        request = api["components"]["schemas"]["RevokeConsentRequest"]
+        self.assertEqual(request["required"], ["reason"])
+        self.assertEqual(request["properties"]["reason"]["type"], "string")
+        self.assertIn("200", revoke["responses"])
+        self.assertIn("204", revoke["responses"])
 
 
 class NativeReviewContractTest(unittest.TestCase):
@@ -146,6 +192,38 @@ class NativeReviewContractTest(unittest.TestCase):
         self.assertCountEqual(fields["action"]["enum"], operations)
         self.assertEqual(spec.count("\n    ApprovalResponse:\n"), 1)
 
+    def test_delegation_review_enabled(self):
+        manifest = COMPONENTS / "delegation/delegation-service.yaml"
+        setting = "OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED"
+        rows = [entry for obj in yaml.safe_load_all(read(manifest))
+                if obj and obj.get("kind") in {"Deployment", "Rollout"}
+                for container in obj["spec"]["template"]["spec"]["containers"]
+                if container["name"] == "delegation-service"
+                for entry in container["env"] if entry["name"] == setting]
+        self.assertEqual(rows, [{"name": setting, "value": "true"}])
+        config = read(ROOT / "openbank-delegation-service/src/main/resources/application.yaml")
+        self.assertIn("mutations-enabled: ${" + setting + ":true}", config)
+
+    def assert_native_retry(self, spec, operations):
+        """The maker retains the original endpoint, authentication and payload after the vote."""
+        seen = []
+        for methods in yaml.safe_load(spec)["paths"].values():
+            for method, call in methods.items():
+                if not isinstance(call, dict) or "x-four-eyes-action" not in call:
+                    continue
+                seen.append(call["x-four-eyes-action"])
+                self.assertIn(method, {"post", "put", "patch", "delete"})
+                headers = [h for h in call["parameters"] if h.get("name") == "X-Approval-Id"]
+                self.assertEqual(len(headers), 1)
+                self.assertEqual(headers[0]["in"], "header")
+                self.assertIs(headers[0]["required"], False)
+                self.assertEqual(headers[0]["schema"]["type"], "string")
+                parked = call["responses"]["202"]["content"]["application/json"]["schema"]
+                self.assertEqual(set(parked["required"]), {"status", "approvalId"})
+                self.assertEqual(parked["properties"]["status"]["enum"], ["PENDING_APPROVAL"])
+                self.assertEqual(parked["properties"]["approvalId"]["type"], "string")
+        self.assertCountEqual(seen, operations)
+
     def test_native_review_contract(self):
         adapter = read(UI / "agent/actions/pendingDecisions.ts")
         inbox = read(UI / "approvals/pendingUpstream.ts")
@@ -156,6 +234,10 @@ class NativeReviewContractTest(unittest.TestCase):
         queues = QUEUE.findall(raw)
         self.assertCountEqual([q[1] for q in queues], DOMAINS)
         self.assertEqual(len({q[0] for q in queues}), len(DOMAINS))
+        policy = read(APPROVALS.parents[1] / "authz/NativeFourEyes.kt")
+        covered = policy.split("val actions = setOf(", 1)[1].split(")", 1)[0].strip()
+        required = literals(covered, r'"([\w.-]+)"')
+        inventory = set()
         native = {}
         for file in ROOT.glob("openbank-*/src/main/kotlin/com/openbank/*/infrastructure/rest/ApprovalResource.kt"):
             source = read(file)
@@ -174,9 +256,14 @@ class NativeReviewContractTest(unittest.TestCase):
                 self.assertIn(f'@Path("/api/v1/{collection}/approvals")', native[module])
                 self.assert_namespace(inbox, key, service, collection)
                 operations = literals(actions, r"'([\w.-]+)'")
+                inventory.update(operations)
+                self.assertIn("store: redis", read(config / "application.yaml"))
                 self.assert_resource(native[module], operations, literals(roles, r"ROLES\.([A-Z_]+)"))
                 spec = read(config / "openapi.yaml")
+                self.assert_native_retry(spec, operations)
                 self.assert_spec(spec, f"/api/v1/{collection}/approvals/{{id}}/review", operations)
+
+        self.assertEqual(inventory, required)
 
     def hosts(self, inbox):
         hosts = inbox.split("export const approvalHosts = {", 1)[1].split("} as const", 1)[0]
@@ -192,6 +279,15 @@ class NativeReviewContractTest(unittest.TestCase):
         group = "fx-service" if namespace == "fx" else namespace
         manifest = "payments-services" if namespace == "payments" else service
         source = read(COMPONENTS / group / f"{manifest}.yaml")
+        workloads = [s for s in source.split("\n---") if re.search(r"^kind: (?:Deployment|Rollout)$", s, re.M) and f"\n  name: {service}\n" in s]
+        self.assertEqual(len(workloads), 1)
+        deployment = yaml.safe_load(workloads[0])
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        primary = next(container for container in containers if container["name"] == service)
+        env = {entry["name"]: entry for entry in primary["env"]}
+        self.assertEqual(env["AUTHZ_ENFORCE"].get("value"), "true")
+        self.assertEqual(env["AUTHZ_FOUR_EYES_NATIVE"].get("value"), "true")
+        self.assertIn("QUARKUS_REDIS_HOSTS", env)
         services = [s for s in source.split("\n---") if "\nkind: Service\n" in s and f"\n  name: {service}\n" in s]
         self.assertEqual(len(services), 1)
         self.assertIn(f"\n  namespace: {namespace}\n", services[0])

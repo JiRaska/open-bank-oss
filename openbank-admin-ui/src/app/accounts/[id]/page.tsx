@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, RefreshCw, Lock, Unlock, XCircle, AlertCircle } from 'lucide-react'
-import { accountApi } from '@/lib/api'
+import { useSession } from 'next-auth/react'
+import { accountApi, type PausedFreeze } from '@/lib/api'
 import { EntityChip } from '@/components/entities/EntityChip'
 import { Can } from '@/components/auth/AuthGuard'
 import { ProtectedAccountBadge } from '@/components/legal/ProtectionStatus'
@@ -29,7 +30,13 @@ const STATUS_PILL: Record<string, string> = {
 
 export default function AccountDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const { data: session } = useSession()
+  return <AccountDetail key={JSON.stringify([id, session?.user?.id, session?.user?.authTime])} id={id} />
+}
+
+function AccountDetail({ id }: { id: string }) {
   const { t, language } = useLanguage()
+  const [paused, setPaused] = useState<PausedFreeze | null>(null)
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
   const [account, setAccount]   = useState<Account | null>(null)
   const [balance, setBalance]   = useState<AccountBalance | null>(null)
@@ -95,6 +102,7 @@ export default function AccountDetailPage() {
   }, [load])
 
   function requestAction(action: 'freeze' | 'unfreeze' | 'close') {
+    if (paused) return
     setActionIntent(action)
     setActionReason('')
     setActionError(null)
@@ -110,7 +118,14 @@ export default function AccountDetailPage() {
     actionInFlight.current = true
     setActing(true); setActionError(null)
     try {
-      if (action === 'freeze')   await accountApi.freeze(id, normalizedReason)
+      if (action === 'freeze') {
+        const receipt = paused ? await paused.resume() : await accountApi.freeze(id, normalizedReason)
+        if ('approvalId' in receipt) {
+          setPaused(receipt)
+          return
+        }
+        setPaused(null)
+      }
       if (action === 'unfreeze') await accountApi.unfreeze(id, normalizedReason)
       if (action === 'close')    await accountApi.close(id, normalizedReason)
       await load()
@@ -124,7 +139,9 @@ export default function AccountDetailPage() {
         unfreeze: t('Účet se nepodařilo odblokovat. Zkuste to prosím znovu.', 'The account could not be unfrozen. Please try again.'),
         close:    t('Účet se nepodařilo zrušit. Zkuste to prosím znovu.', 'The account could not be closed. Please try again.'),
       }
-      setActionError(human[action])
+      setActionError(action === 'freeze'
+        ? t('Výsledek není potvrzen. Před dalším pokusem ověřte stav účtu a návrhu.', 'Outcome unconfirmed. Verify account and proposal status before retrying.')
+        : human[action])
     } finally {
       actionInFlight.current = false
       setActing(false)
@@ -170,14 +187,14 @@ export default function AccountDetailPage() {
           <Link href="/accounts" className="btn btn-secondary"><ArrowLeft size={13} aria-hidden="true"/> {t('Zpět', 'Back')}</Link>
           {account.status === 'ACTIVE' && (
             <Can permission="accounts:freeze">
-              <button type="button" className="btn btn-secondary" onClick={() => requestAction('freeze')} disabled={acting} aria-busy={acting} aria-label={t('Zmrazit účet', 'Freeze account')}>
+              <button type="button" className="btn btn-secondary" onClick={() => requestAction('freeze')} disabled={acting || !!paused} aria-busy={acting} aria-label={t('Zmrazit účet', 'Freeze account')}>
                 <Lock size={13} aria-hidden="true"/> {t('Zmrazit', 'Freeze')}
               </button>
             </Can>
           )}
           {account.status === 'FROZEN' && (
             <Can permission="accounts:freeze">
-              <button type="button" className="btn btn-secondary" onClick={() => requestAction('unfreeze')} disabled={acting} aria-busy={acting} aria-label={t('Odmrazit účet', 'Unfreeze account')}>
+              <button type="button" className="btn btn-secondary" onClick={() => requestAction('unfreeze')} disabled={acting || !!paused} aria-busy={acting} aria-label={t('Odmrazit účet', 'Unfreeze account')}>
                 <Unlock size={13} aria-hidden="true"/> {t('Odzmrazit', 'Unfreeze')}
               </button>
             </Can>
@@ -188,7 +205,7 @@ export default function AccountDetailPage() {
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => requestAction('close')}
-                disabled={acting}
+                disabled={acting || !!paused}
                 aria-busy={acting}
                 aria-label={t('Zrušit účet', 'Close account')}
                 style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
@@ -219,6 +236,10 @@ export default function AccountDetailPage() {
           <p id="account-action-description" style={{ margin: '6px 0 12px', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
             {t('Uveďte důvod. Důvod se uloží do auditní stopy této změny.', 'Provide a reason. It will be recorded in this change’s audit trail.')}
           </p>
+          {paused && <p role="status">{t(
+            'Účet zatím není zmrazen. Požádejte jinou oprávněnou osobu o kontrolu návrhu v části Schvalování. Stejnou žádost odešlete až po ověření souhlasu. ID návrhu',
+            'Account freeze is pending. Ask another authorized person to review this item in Approvals. Resubmit only after verifying approval. Proposal ID',
+          )} <code>{paused.approvalId}</code></p>}
           <label htmlFor="account-action-reason" style={{ display: 'block', fontSize: '12px', fontWeight: 650, color: 'var(--text-primary)', marginBottom: '6px' }}>
             {t('Důvod změny', 'Reason for change')}
           </label>
@@ -228,15 +249,18 @@ export default function AccountDetailPage() {
             rows={3}
             autoFocus
             value={actionReason}
+            readOnly={!!paused || acting}
             onChange={event => setActionReason(event.target.value)}
             placeholder={t('Např. žádost klienta / podezření na zneužití…', 'E.g. customer request / suspected abuse…')}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
-            <button type="button" className="btn btn-secondary" onClick={() => { setActionIntent(null); setActionReason(''); setActionError(null) }} disabled={acting}>
+            <button type="button" className="btn btn-secondary" onClick={() => { setPaused(null); setActionIntent(null); setActionReason(''); setActionError(null) }} disabled={acting}>
               {t('Zrušit', 'Cancel')}
             </button>
             <button type="button" className="btn btn-primary" onClick={() => doAction(actionIntent, actionReason)} disabled={acting || !actionReason.trim()} aria-busy={acting}>
-              {acting ? t('Ukládám…', 'Saving…') : t('Potvrdit změnu', 'Confirm change')}
+              {acting ? t('Ukládám…', 'Saving…') : paused
+                ? t('Po schválení znovu odeslat stejnou žádost', 'Resubmit the same request after approval')
+                : t('Potvrdit změnu', 'Confirm change')}
             </button>
           </div>
         </section>

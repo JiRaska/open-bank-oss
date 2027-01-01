@@ -59,7 +59,7 @@ class TransactionClient(private val api: TransactionsApi) {
 
     /**
      * Submit once under the original identity. Only the maker can supply an approved id
-     * for the identical request.
+     * for the identical request. Do not automatically replay a parked reversal (HTTP 202).
      */
     fun reverse(
         transactionId: UUID,
@@ -69,7 +69,13 @@ class TransactionClient(private val api: TransactionsApi) {
         api.reverseTransaction(transactionId, request, xApprovalId = xApprovalId),
         TransactionResponse::class.java,
     )
-        .onItem().transform { requireCompleted(it) }
+        .onItem().transform {
+            // A checker vote is outstanding. A body cannot upgrade an HTTP 202 to execution.
+            if (it is TransactionCallOutcome.HttpSuccess && it.status == HTTP_ACCEPTED) {
+                throw TransactionCompletionUncertainException(it.status)
+            }
+            requireCompleted(it)
+        }
 
     fun list(accountId: UUID, limit: Int, cursor: String?): Uni<TransactionCallOutcome<TransactionPage>> =
         classify(api.listTransactions(accountId, limit, cursor), TransactionPage::class.java)
@@ -126,6 +132,7 @@ class TransactionClient(private val api: TransactionsApi) {
         private const val PROBLEM_MAX_BYTES = 4096
         private const val PROBLEM_MAX_CHARS = 300
         private const val HTTP_OK = 200
+        private const val HTTP_ACCEPTED = 202
         private const val HTTP_MULTIPLE_CHOICES = 300
         private const val HTTP_BAD_REQUEST = 400
         private const val HTTP_CONFLICT = 409
@@ -222,7 +229,7 @@ class TransactionHttpException(val status: Int, cause: Throwable? = null) :
     RuntimeException("transaction-service answered HTTP $status", cause)
 
 /**
- * The write answered successfully, but its transaction completion is unproven. Reconcile or retry
+ * An HTTP 202 reversal awaits independent approval. For other uncertain writes, reconcile or retry
  * with the SAME idempotency key; never confirm the operation or submit it under a new key.
  * A returned FAILED state is not interpreted as proof that no ledger effect ever happened.
  */

@@ -87,6 +87,21 @@ class TransactionCompletionTest {
     }
 
     @Test
+    fun `a pending vote never executes or retries even if the body claims completion`() {
+        for (state in listOf("PENDING_APPROVAL", "COMPLETED")) {
+            val response = response(state, 202)
+            every { api.reverseTransaction(id, reversal, xApprovalId = null) } returns Uni.createFrom().item(response)
+            assertThatThrownBy { client.reverse(id, reversal).await().indefinitely() }
+                .isInstanceOfSatisfying(TransactionCompletionUncertainException::class.java) {
+                    assertThat(it.status).isEqualTo(202)
+                    assertThat(it.completionFailure).isEqualTo(TransactionCompletionFailure.UNPROVEN)
+                }
+            verify(exactly = 1) { response.close() }
+        }
+        verify(exactly = 2) { api.reverseTransaction(id, reversal, xApprovalId = null) }
+    }
+
+    @Test
     fun `an explicit approved retry forwards the same reversal and the exact approval header once`() {
         val response = response("COMPLETED", 200)
         val approval = UUID.randomUUID().toString()

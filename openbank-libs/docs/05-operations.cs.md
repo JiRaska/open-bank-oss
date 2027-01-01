@@ -58,3 +58,22 @@ Původní pětiparametrový konstruktor a `copy`, včetně Kotlin default bridge
 Zahřátí typů endpointů rozbalí každý typ na vnořené typy (obsah kontejnerů, klíče map a generické vazby, rekurzivně), než sestaví serializéry. DTO dosažitelné jen přes typovou proměnnou, např. `Page<List<Dto>>`, je tak zahřáté před připraveností, ne až při prvním požadavku (#12042). Neprůhledné listy jako `String` a primitivní typy se přeskakují.
 
 Raw-socket transport `SafeHttpClient` uplatňuje limit celého volání také při odesílání těla požadavku. Jeden sdílený daemon uzavírá expirované sockety; dokončená i chybová volání své čekající úlohy ihned odstraňují. Při vynuceném ukončení je vypnuto čekání `SO_LINGER`, aby neblokovalo časové limity ostatních volání. Běžné dokončení nastavení socketu nemění.
+
+## Schvalování příkazů obsluhy (#20857, ADR-0223 D4)
+
+Sedmnáct akcí ve výčtu `NativeFourEyes.actions` ve třinácti službách vyžaduje kladné
+rozhodnutí autorizační politiky i během poradního režimu. Při výchozím nastavení
+`AUTHZ_FOUR_EYES_NATIVE=true` potřebují zadavatel i nezávislý schvalovatel ověřenou
+identitu fyzické osoby a silné přihlášení. Samostatný přepínač
+`AUTHZ_FOUR_EYES_ENFORCE` řídí ostatní povinnosti autorizační politiky.
+Automatizace vyžaduje shodu konkrétního ověřeného klienta, akce a pravidla.
+Návrh a rozhodnutí o zmrazení účtu mají vlastní nezávislou kontrolu.
+
+Před aktualizací knihovny ověřte dostupnost úložiště schválení a rozhraní pro
+kontrolu v dané službě. Při výpadku politiky nebo úložiště se příkaz neprovede.
+Služba vrací HTTP 202, `PENDING_APPROVAL` a `approvalId`. Po schválení stejné volání
+zopakuje původní zadavatel se stejnou identitou a hlavičkou `X-Approval-Id`.
+Zamítnutí, zastaralé podklady ani již využité schválení příkaz neodemknou.
+Podklady a hlavičky neukládejte do logů. Knihovna určená výhradně testům
+vypíná tento režim pro simulace bez tokenu. Při testování schválení v Quarkusu
+ho výslovně zapněte a připravte ověřené identity obou osob i úložiště.

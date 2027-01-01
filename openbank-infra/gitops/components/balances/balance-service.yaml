@@ -183,6 +183,8 @@ spec:
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
             # ADR-0406 slice 2: sandbox only. An ADMIN may release legal funds under a JIT
             # elevation verified against legal-process's record (never a client header); the
             # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,

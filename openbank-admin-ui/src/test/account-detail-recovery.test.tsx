@@ -8,11 +8,13 @@ import AccountDetailPage from '@/app/accounts/[id]/page'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { accountApi } from '@/lib/api'
 
+const session = vi.hoisted(() => ({ id: 'maker' }))
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: session } }) }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'account-7' }) }))
 vi.mock('@/components/auth/AuthGuard', () => ({ Can: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@/components/entities/EntityChip', () => ({ EntityChip: () => null }))
 vi.mock('@/components/legal/ProtectionStatus', () => ({ ProtectedAccountBadge: () => null }))
-vi.mock('@/lib/api', () => ({ accountApi: { getBalance: vi.fn() } }))
+vi.mock('@/lib/api', () => ({ accountApi: { getBalance: vi.fn(), freeze: vi.fn() } }))
 
 const ACCOUNT = {
   id: 'account-7',
@@ -48,6 +50,7 @@ function renderPage() {
 
 afterEach(() => {
   cleanup()
+  session.id = 'maker'
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -92,4 +95,28 @@ describe('account detail recovery', () => {
     expect(screen.queryByText('HTTP 200')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry loading account' })).toBeVisible()
   })
+})
+
+it('keeps the original account freeze locked until a manual retry and discards it on identity change', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(200, ACCOUNT)))
+  vi.mocked(accountApi.getBalance).mockResolvedValue(BALANCE as never)
+  const resume = vi.fn()
+  const pending = { status: 'PENDING_APPROVAL' as const, approvalId: 'original-approval', resume }
+  vi.mocked(accountApi.freeze).mockResolvedValueOnce(pending)
+  const view = render(<LanguageProvider initialLanguage="en"><AccountDetailPage /></LanguageProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Freeze account' }))
+  fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: '  Protect the grant  ' } })
+  fireEvent.click(screen.getByText('Confirm change'))
+  await screen.findByText('original-approval')
+  expect(accountApi.freeze).toHaveBeenCalledWith(ACCOUNT.id, 'Protect the grant')
+  expect((screen.getByLabelText('Reason for change') as HTMLTextAreaElement).readOnly).toBe(true)
+  expect(resume).not.toHaveBeenCalled()
+  resume.mockResolvedValueOnce({ ...pending, approvalId: 'fresh-approval' })
+  fireEvent.click(screen.getByText(/Resubmit the same request/))
+  await screen.findByText('fresh-approval')
+  expect(resume).toHaveBeenCalledOnce()
+  session.id = 'different-person'
+  view.rerender(<LanguageProvider initialLanguage="en"><AccountDetailPage /></LanguageProvider>)
+  expect(screen.queryByText('fresh-approval')).toBeNull()
+  expect(screen.queryByText(/Resubmit the same request/)).toBeNull()
 })

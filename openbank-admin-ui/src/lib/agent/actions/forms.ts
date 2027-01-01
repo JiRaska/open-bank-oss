@@ -17,6 +17,7 @@ import { protectedRequestSchema } from '@/lib/legal/types'
 import { protectedActions } from '@/lib/legal/ui'
 import { EU_HOSTS, MAX_FIELD, MODES, validateProposal, toProposalBody, MAX_REASON, type GrantProposalInput } from '@/lib/markets/grants'
 import { campaignForms } from './campaignForms'
+import { makerRetries } from './makerRetry'
 import { bankingActions } from './banking'
 import type { ActionContext, ActionField, OperatorAction } from './contract'
 
@@ -236,4 +237,4 @@ const revokeGrant: OperatorAction = {
   },
 }
 
-export const formActions: OperatorAction[] = [...regulatoryForms, ...campaignForms, ...bankingActions, ...protectedForms, referralDraft, grant, publishGrant, revokeGrant, ...assignmentActions, ...paymentForms, ...merchantForms]
+export const formActions: OperatorAction[] = [...regulatoryForms, ...campaignForms, ...bankingActions, ...makerRetries, ...protectedForms, referralDraft, grant, publishGrant, revokeGrant, ...assignmentActions, ...paymentForms, ...merchantForms]

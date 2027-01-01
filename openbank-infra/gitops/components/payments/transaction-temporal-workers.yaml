@@ -132,6 +132,8 @@ spec:
           value: 'false'
         - name: AUTHZ_ENFORCE
           value: 'true'
+        - name: AUTHZ_FOUR_EYES_NATIVE
+          value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED
           value: 'true'
         - name: QUARKUS_SCHEDULER_ENABLED
@@ -456,6 +458,8 @@ spec:
         - name: DISPUTE_REFUND_BOOKING_ENABLED
           value: 'false'
         - name: AUTHZ_ENFORCE
+          value: 'true'
+        - name: AUTHZ_FOUR_EYES_NATIVE
           value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED
           value: 'true'

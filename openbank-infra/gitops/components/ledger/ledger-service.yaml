@@ -187,6 +187,8 @@ spec:
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            - name: AUTHZ_FOUR_EYES_NATIVE
+              value: "true"
             # Accounting-day lock (ADR-0207 D3, #1302) moves shadow -> enforce. The
             # evidence gate the ADR set was "would_refuse zero-or-explained after at
             # least one full day cycle"; six cycles have now run (2026-08-07..12 all

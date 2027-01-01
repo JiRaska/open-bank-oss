@@ -1169,5 +1169,13 @@ The capability read must report both mutation and reviewed-decision support.
 The service locks the lifecycle, binds the pending request and revision and
 requires a checker distinct from the original proposer. The client cannot
 provide staff identities. Stale or already decided rows cannot be replayed.
-Keep the lifecycle mutation switch off until native rollout. Exercise both
-capability states and stale review with DelegationLifecycleApprovalServiceTest.
+V70 retains verified maker and checker person IDs inside the service. Missing
+maker evidence leaves historical requests read-only. Staff need strong
+authentication at each mutation. Reject aliases of the maker, stale revisions
+and concurrent dispositions under the lock. Roll out the migration before
+deploying the enabled writer. Stop admission and drain old replicas before
+accepting new proposals. Set
+`OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED=false` to suspend
+writes during reconciliation. Keep decisions, actor evidence and receipts.
+Exercise both capability states with DelegationLifecycleApprovalResourceTest
+and replay concurrent decisions with DelegationLifecycleApprovalConcurrencyIT.

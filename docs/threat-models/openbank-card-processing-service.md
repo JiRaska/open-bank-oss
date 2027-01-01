@@ -306,3 +306,12 @@ credential or privilege. The other outbound clients in this service already fail
 scoring catches any failure and leaves the committed authorisation unchanged, and ledger posting
 turns any failure after clearing into a visible posting outcome. Rollback: revert the change; an
 unreachable token issuer then answers 500 again.
+
+### Retained transaction workers (#20857)
+
+Both retained transaction deployments in `transaction-temporal-workers.yaml`
+set `AUTHZ_FOUR_EYES_NATIVE`. An older worker image might ignore that setting.
+Before routing work, verify enforcement on the actual revision and keep the
+service's own checks for card authorisation and capture independent of transaction review.
+A transaction approval cannot replace a card decision or authorize a second capture.
+The worker setting changes neither this service's ingress nor its grants.

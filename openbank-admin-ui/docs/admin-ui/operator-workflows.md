@@ -35,6 +35,14 @@ Schvalovatel pracuje ve své vlastní relaci. Další účet téhož člověka n
    oprávnění, limity, podpisy a kontrola aktuálního stavu. Zkrácené nebo
    skryté podklady se tímto postupem schválit nedají.
 
+Při zmrazení přímo v **Účty → Detail účtu** odpověď HTTP 202 zobrazí ID
+návrhu a uzamkne důvod. Vložení návrhu ještě nezmrazí účet. Ponechte stránku
+otevřenou. Po ověření souhlasu jiné osoby použijte **Po schválení znovu odeslat
+stejnou žádost**. Příkaz odešle původní zadavatel se stejným obsahem a ID
+z odpovědi služby. Pokud obdržíte nové ID, čeká na vlastní kontrolu. Po ztrátě
+spojení nejprve ověřte stav účtu a návrhu. Zavřením formuláře se návrh ve službě
+neruší. Změna operátora, účtu nebo obnovení stránky zahodí místní podklady.
+
 ## English
 
 Open **System → Agent → Operations under my identity** and refresh the available
@@ -72,6 +80,51 @@ A separate account for the same person cannot provide independent review.
   the full evidence and keep the original reference for reconciliation.
   ADR-0224 D7 describes channel restrictions.
 
+For **Accounts → Account detail → Freeze account**, HTTP 202 displays the
+proposal ID and locks the reason. The freeze is pending. Keep the page open.
+After verifying another person's approval, select **Resubmit the same request
+after approval**. The maker sends the same body with the service-issued ID.
+A new reference requires its own independent review. After a lost response,
+reconcile the account and proposal first. Closing the form leaves the proposal
+on the service. Switching operators or accounts or refreshing clears the local
+request.
+
+### Ruční opakování / Manual resubmission
+
+Přístup vyžaduje roli operátora nebo administrátora, platnou relaci MCP,
+čerstvé silné ověření a oprávnění k původní akci. Schvalovatel musí být jiná
+ověřená osoba. Změna účtu téže osoby podmínku nesplní. Pokud vám chybí
+původní podklady, ověřte je u vlastníka služby. Částky ani klíče neodhadujte.
+
+Use an operator or administrator session with a live MCP grant, fresh step-up
+and the native permission for that command. The reviewer must be a different
+verified person, including across logins. Obtain missing inputs from the
+original record. Never guess an amount or key.
+
+V **Systém → Agent** zvolte **Znovu předložit po schválení**. Pro každou akci
+z tabulky existuje nástroj `admin.form.retry.<akce>`, například
+`admin.form.retry.transaction.reverse`. Původní zadavatel zadá `approvalId`
+a přesný obsah žádosti z původního podkladu. Zkontroluje údaje, ručně přepíše
+ID schválení a potvrdí jedno odeslání. MCP připraví pouze návrh k potvrzení.
+Při 403 ověřte oprávnění a silné přihlášení. Při 409 zkontrolujte původní
+žádost a výsledek ve službě. Při 202 nebo ztrátě spojení ověřte stav před
+dalším krokem. Obsah příkazu nevkládejte do běžného chatu.
+
+In **System → Agent**, choose **Resubmit after approval**. Each action in the
+table has a tool named `admin.form.retry.<action>`. Use the original approval ID
+and exact inputs from the approved submission. The original maker reviews
+the fields, retypes the ID and confirms once in the console. MCP prepares
+the review. A 403 requires checking permissions and strong authentication.
+For 409, verify approval status and original inputs. Reconcile 202 and lost
+responses at the source before acting again. Keep command data out of chat.
+
+| Akce / Action | Původní klíče / Original keys |
+|---|---|
+| `transaction.reverse` | `originalIdempotencyKey` → body `idempotencyKey` |
+| `fx.convert` | `originalIdempotencyKey` → header `Idempotency-Key` |
+| `swift.send` | `idempotencyKey`, optional original `orderingPartyId` |
+| `consent.grant` | `originalRequestId` → `X-Request-ID`, `tppTransactionId` → body. Preserve each omission independently. Set `originalRedirectUri` to the original HTTPS callback if present. |
+
 | Zdroj / Source | Akce / Action | Nástroj / Tool |
 |---|---|---|
 | lending | `lending.disburse`, `lending.collateralRegister` | `admin.approvals.lendingDisposition` |
@@ -87,3 +140,28 @@ A separate account for the same person cannot provide independent review.
 | consent | `consent.grant`, `consent.revoke` | `admin.approvals.consentDisposition` |
 | balance | `balance.credit`, `balance.debit` | `admin.approvals.balanceDisposition` |
 | billing | `billing.post`, `billing.reverse` | `admin.approvals.billingDisposition` |
+
+
+## Ověření nasazení / Release verification
+
+U 13 zdrojů v tabulce vyžaduje všech 17 příkazů pracovníka nezávislé schválení.
+Před povolením příkazů ověřte připojení ke společnému úložišti dané služby,
+vynucení přístupové politiky a dostupnost nezávislého schvalovatele. V testovacím
+prostředí ověřte odpověď 202 bez změny cíle, zamítnutí druhého účtu stejné osoby,
+zamítnutí změněných údajů a právě jedno provedení po návratu zadavatele.
+Do logů ani do chatu nekopírujte obsah kontrolovaného příkazu.
+
+Deploy the review APIs and operator console before rolling out the shared
+interceptor. The 13 workloads pin `AUTHZ_FOUR_EYES_NATIVE=true` and
+`AUTHZ_ENFORCE=true`. Each uses its own Redis approval store. Check readiness
+with distinct authorized staff in a non-production environment. Confirm a
+pending response, an independent vote and one explicit maker retry. Check
+the resulting domain state before repeating an ambiguous write. Monitor
+denials, pending age and expired requests. If evidence becomes unavailable,
+pause affected commands and reconcile queued work with the owning service.
+
+Apply delegation migration V70 before enabling reviewed writes. Confirm both
+capabilities in the staff session. A pending proposal without verified maker
+evidence needs a fresh proposal. To suspend new lifecycle writes, set
+`OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED=false` and reconcile
+the receipts before resuming.

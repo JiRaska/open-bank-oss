@@ -110,6 +110,14 @@ from clearing-simulator (cluster-internal, `ROLE_SERVICE`). New trust boundary:
 | **D**oS | Replay of the same pacs.004 | `RETURNED` transition is idempotent — a second call with the same `OrgnlEndToEndId` returns 409 (already RETURNED), no double-reversal |
 | **E**oP | Reversal credited to wrong account | `transaction-service /reverse` validates that the transaction being reversed is owned by the payment's `debtorAccountId`; cross-account reversals are rejected with 403 |
 
+**Pending reversal (#20857, integrity and availability).** A replayed pacs.004 could
+otherwise issue multiple reversal proposals or treat an unexecuted credit as a completed
+refund. For a reversal, HTTP 202 takes precedence over any body. The client refuses to confirm
+execution and the SEPA adapter stops automatic retries before returning an unresolved outcome.
+The service account never supplies a staff approval. Preserve the original transaction and
+idempotency key for reconciliation. The worker-thread integration test checks the number of
+actual HTTP calls, including a contradictory `COMPLETED` body.
+
 **DFD update:** adds `clearing-simulator → sepa-payment /returns → transaction-service /reverse` edge.
 **Risk class:** integrity (money-path reversal) + availability (idempotency).
 **Rollback:** revert the `/returns` commits, or revoke `ROLE_API` from the clearing-simulator
