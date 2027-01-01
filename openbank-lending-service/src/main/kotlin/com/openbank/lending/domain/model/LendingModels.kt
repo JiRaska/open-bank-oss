@@ -206,6 +206,12 @@ data class Loan(
     val allocationOrder: List<RepaymentComponent>? = null,
     /** The signed product IR of that same revision, copied at booking; null = unknown, see [ProductIrPin]. */
     val productIr: ProductIrPin? = null,
+    /**
+     * True only for a loan that existed when V48 ran: the first debit of an untouched installment keeps
+     * the earlier per-installment reference, because an earlier version may have debited under it without
+     * storing a repayment. Owned by the database; the service never writes it.
+     */
+    val keepsEarlierDebitReference: Boolean = false,
 )
 
 /**
