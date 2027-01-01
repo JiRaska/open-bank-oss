@@ -54,7 +54,7 @@ class TransactionReplayBindingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["type", "source", "target", "amount", "currency", "party"])
+    @ValueSource(strings = ["type", "source", "target", "amount", "currency", "party", "reversal", "settlement"])
     fun `a key holding a different request is a conflict, sequentially and in a race`(field: String): Unit =
         runBlocking {
             val command = initiateCommand()
@@ -65,6 +65,8 @@ class TransactionReplayBindingTest {
                 "target" -> held.copy(targetAccountId = UUID.randomUUID())
                 "amount" -> held.copy(amount = Money.of(BigDecimal("0.01"), "CZK"))
                 "currency" -> held.copy(amount = Money.of(BigDecimal("1250.50"), "EUR"))
+                "reversal" -> held.copy(reversalOf = UUID.randomUUID())
+                "settlement" -> held.copy(baseAmount = Money.of(BigDecimal("50.00"), "EUR"))
                 else -> held.copy(initiatedByPartyId = UUID.randomUUID())
             }
             coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returnsMany
@@ -92,6 +94,20 @@ class TransactionReplayBindingTest {
         val replayed = service.initiateTransaction(command.copy(amount = BigDecimal("1250.500000")))
 
         assertThat(replayed).isEqualTo(existing)
+    }
+
+    @Test
+    fun `a fixed settlement amount must repeat, a rate-derived one need not`(): Unit = runBlocking {
+        val command = initiateCommand().copy(settlementCurrencyCode = "EUR")
+        val existing = replayOf(command).copy(baseAmount = Money.of(BigDecimal("50.00"), "EUR"))
+        coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns existing
+
+        assertThat(service.initiateTransaction(command)).isEqualTo(existing)
+        assertThat(service.initiateTransaction(command.copy(settlementAmount = BigDecimal("50")))).isEqualTo(existing)
+        val failure = runCatching {
+            service.initiateTransaction(command.copy(settlementAmount = BigDecimal("49.99")))
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(ResourceConflictException::class.java)
     }
 
     @Test

@@ -500,15 +500,25 @@ private fun Transaction.requireSameRequest(command: InitiateTransactionCommand):
         sourceAccountId == command.sourceAccountId &&
         targetAccountId == command.targetAccountId &&
         initiatedByPartyId == command.initiatedByPartyId &&
+        reversalOf == command.reversalOf &&
         amount.currency.code == command.currencyCode &&
         amount.amount.compareTo(RoundingPolicy.LEDGER_POSTING.round(command.amount, amount.currency)) == 0
-    if (!sameRequest) {
+    if (!sameRequest || !hasSameSettlementLeg(command)) {
         throw ResourceConflictException(
             "Idempotency key is bound to a different request",
             code = "IDEMPOTENCY_KEY_REUSED",
         )
     }
     return this
+}
+
+/** An amount derived from a live FX rate is not compared: a retry may be quoted a different rate. */
+private fun Transaction.hasSameSettlementLeg(command: InitiateTransactionCommand): Boolean {
+    val settlement = command.settlementCurrencyCode?.takeIf { it.isNotBlank() } ?: command.currencyCode
+    if (baseAmount.currency.code != settlement) return false
+    val fixed = command.settlementAmount?.takeIf { it.signum() > 0 && settlement != command.currencyCode }
+        ?: return true
+    return baseAmount.amount.compareTo(RoundingPolicy.LEDGER_POSTING.round(fixed, baseAmount.currency)) == 0
 }
 
 private fun InitiateTransactionCommand.syntheticBankDate(): LocalDate? =
