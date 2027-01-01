@@ -44,7 +44,8 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
                 elevation,
                 elevationSubject(identity).orEmpty(),
                 request.method,
-                request.uriInfo.path,
+                if (elevation.restricted) pathWithOffset(request) else request.uriInfo.path,
+                if (elevation.restricted) caseIdOf(request) else null,
             )
             if (!admitted) {
                 request.abortWith(Response.status(Response.Status.FORBIDDEN).build())
@@ -56,9 +57,24 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
             return
         }
         metrics.admitted(elevation.access)
+        if (elevation.restrictedGranted()) metrics.restrictedAdmitted()
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * The case a restricted read touched, for the audit row (ADR-0406 D7): the `caseId` path
+         * parameter only, and only when it is a UUID. Never a query string, a body or a response.
+         */
+        fun caseIdOf(request: ContainerRequestContext): java.util.UUID? =
+            request.uriInfo.pathParameters?.getFirst("caseId")
+                ?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+
+        /** A restricted list read is recorded with its numeric page offset; no other query value is. */
+        fun pathWithOffset(request: ContainerRequestContext): String {
+            val offset = request.uriInfo.queryParameters?.getFirst("offset")?.toIntOrNull()
+            return request.uriInfo.path + offset?.let { "?offset=$it" }.orEmpty()
+        }
+
         val log: Logger = Logger.getLogger(AdminElevationAuditFilter::class.java)
     }
 }

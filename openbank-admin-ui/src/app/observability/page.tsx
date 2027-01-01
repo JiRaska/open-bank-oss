@@ -168,6 +168,9 @@ export default function ObservabilityPage() {
               {t('Aktualizováno', 'Updated')} {lastRefresh.toLocaleTimeString(dateLocale)}
             </span>
           )}
+          <Link href="/observability/scheduled-jobs" className="btn btn-secondary btn-sm">
+            <Clock size={14} aria-hidden="true" /> {t('Plánované úlohy', 'Scheduled jobs')}
+          </Link>
           <Link href="/observability/stack" className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Zap size={13} />
             {t('Jak to funguje', 'How it works')}

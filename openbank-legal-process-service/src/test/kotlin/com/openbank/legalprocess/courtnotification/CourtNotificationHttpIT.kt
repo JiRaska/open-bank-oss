@@ -28,6 +28,8 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.enterprise.inject.Any
 import jakarta.inject.Inject
@@ -79,6 +81,12 @@ class CourtNotificationHttpIT {
 
     @Test
     @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-officer-subject"),
+            Claim(key = "preferred_username", value = "officer-subject"),
+        ],
+    )
     fun `an event on the channel becomes an obligation whose notice is drafted to the court`() {
         val party = UUID.randomUUID()
         val notice = courtNotice(party)
@@ -126,6 +134,12 @@ class CourtNotificationHttpIT {
 
     @Test
     @TestSecurity(user = "intake-person", roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-intake-person"),
+            Claim(key = "preferred_username", value = "intake-person"),
+        ],
+    )
     fun `intake staff cannot read or draft court notifications`() {
         assertEquals(403, send("GET", "/legal-court-notifications", null, "listOpenCourtNotifications").status)
         assertEquals(
@@ -141,6 +155,12 @@ class CourtNotificationHttpIT {
 
     @Test
     @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER, LEGAL_RESTRICTED])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-officer-subject"),
+            Claim(key = "preferred_username", value = "officer-subject"),
+        ],
+    )
     fun `an officer, even with restricted clearance, cannot list unmatched duties`() {
         assertEquals(
             403,
@@ -150,6 +170,12 @@ class CourtNotificationHttpIT {
 
     @Test
     @TestSecurity(user = "supervisor-subject", roles = [LEGAL_SUPERVISOR, LEGAL_RESTRICTED])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-supervisor-subject"),
+            Claim(key = "preferred_username", value = "supervisor-subject"),
+        ],
+    )
     fun `a cleared supervisor lists an unmatched duty that the per-court list never shows`() {
         val eventId = UUID.randomUUID()
         publish(eventId, UUID.randomUUID())
@@ -245,7 +271,12 @@ class CourtNotificationHttpIT {
         val receiptId = (outcome as LegalDeliveryOutcome.Received).receiptId
         replies.classify(
             receiptId,
-            ReplyActor(InboxOperator("intake-subject", listOf("isds:synthetic-inbox")), false, true),
+            ReplyActor(
+                InboxOperator("intake-subject", listOf("isds:synthetic-inbox")),
+                supervisor = false,
+                restrictedClearance = true,
+                personSub = "sub-intake-subject",
+            ),
             false,
             setOf(LegalBasis.COURT_EXECUTOR),
             "court notice §304d(3)",

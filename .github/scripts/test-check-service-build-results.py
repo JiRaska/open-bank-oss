@@ -574,12 +574,17 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['verify-provider.sh'] = (
         'contract', 'Provider verification (:${{ inputs.service }}:providerPactTest)',
-        'b38f6f08336945805de56014c260592bde2209bc69c40f74b565357b47ed8e26',
+        '5926ee757155cb1953d50f453e0bf65ce7b92f567785b56d6618123c50123f82',
         {
             'BRANCH': '${{ github.head_ref || github.ref_name }}',
             'PACT_CONSUMER': '${{ inputs.consumer }}',
             'SERVICE': '${{ inputs.service }}',
         },
+    )
+
+    BODIES['prepare-hosted-arm-java.sh'] = (
+        'build', 'Verify the hosted ARM Temurin cache',
+        'a65b51070ae9f630d1a869eb474e87eff008e090ed92a20ccfbdfb0425446681', {},
     )
 
     def test_exact_bodies_and_explicit_environment(self):

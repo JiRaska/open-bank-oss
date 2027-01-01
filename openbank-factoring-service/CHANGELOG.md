@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.4.0...factoring-service-v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **factoring-service:** review debtor limits independently and show verified company exposure ([#20757](https://github.com/JiRaska/open-bank-oss/issues/20757)) ([0975d7b](https://github.com/JiRaska/open-bank-oss/commit/0975d7b893efe84f6e0fefe125af2114dd7b763f))
+
 ## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.3.0...factoring-service-v0.4.0) (2026-12-28)
 
 

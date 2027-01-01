@@ -834,3 +834,94 @@ test_swift_account_read_needs_the_exact_machine_identity if {
 			with data.rules as b5_rules
 	}
 }
+
+# ADR-0406 D7: the verification endpoint refuses remote case grants. Even if a caller
+# forwards an approved, correctly formed grant, it cannot authorize a different service.
+restricted_attrs(role, access) := object.union(elev_attrs(role, access, elev_now + 600), {
+	"admin_elevation_restricted": true,
+	"admin_elevation_restricted_case_id": "11111111-2222-4333-8444-555555555555",
+	"admin_elevation_approved": true,
+	"admin_elevation_granted_at": elev_now - 60,
+})
+
+restricted_admin(role) := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN", role, "legal:restricted"]}
+
+test_case_grant_denies_even_ordinary_account_reads if {
+	every action, want in client_document_decisions {
+		every access in ["READ", "WRITE"] {
+			attrs := restricted_attrs(want.role, access)
+			rest.admin_elevation_restricted_live with input as elev_input(restricted_admin(want.role), action, attrs)
+			not client_document_allowed(restricted_admin(want.role), action, attrs)
+		}
+	}
+}
+
+# A configuration mistake cannot move an account write into one case.
+test_case_grant_cannot_be_extended_to_account_write if {
+	config := data.rules.admin_elevation
+	attrs := restricted_attrs("ROLE_LEGAL_OFFICER", "WRITE")
+	attempt := elev_input(restricted_admin("ROLE_LEGAL_OFFICER"), erase_control, attrs)
+	rest.allow.allow with input as elev_input(elevated_admin("ROLE_LEGAL_OFFICER"), erase_control, elev_attrs("ROLE_LEGAL_OFFICER", "WRITE", elev_now + 600))
+	not rest.allow.allow with input as attempt
+	not rest.allow.allow with input as attempt
+		with data.rules.admin_elevation.excluded_actions as array.concat(config.excluded_actions, [erase_control])
+}
+
+test_case_grant_cannot_erase_or_inspect_documents_even_if_reclassified if {
+	config := data.rules.admin_elevation
+	opened := object.union(config, {
+		"excluded_actions": [action | some action in config.excluded_actions; action != erase],
+		"write_actions": array.concat(config.write_actions, [erase]),
+	})
+	attrs := restricted_attrs("ROLE_LEGAL_COUNSEL", "WRITE")
+	every action in [erase, "account.protected.client-document-inventory"] {
+		not rest.allow.allow with input as elev_input(restricted_admin("ROLE_LEGAL_COUNSEL"), action, attrs)
+			with data.rules.admin_elevation as opened
+	}
+}
+
+# --- ADR-0374 D5: payment limit reservations belong to the three rails only ---
+
+payment_limit_rails := {"domestic-payment", "sepa-payment", "sepa-instant"}
+
+payment_limit_test_actions := {"account.paymentLimit.reserve", "account.paymentLimit.finalize"}
+
+test_rails_may_reserve_and_settle_payment_limits_and_nothing_else if {
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+		every action in b5_all_account_actions {
+			not rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}
+
+test_nobody_else_may_touch_payment_limits if {
+	every principal in [operator, admin, edge, shared, sa_api("psd2"), sa_api("swift")] {
+		every action in payment_limit_test_actions {
+			not rest.allow with input as {"principal": principal, "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}
+
+# Only machines call these, so a second approver could never be asked. `finalize` is not a four-eyes verb.
+payment_limit_four_eyes_rules := object.union(b5_rules, {
+	"four_eyes": {"verbs": ["release", "settle"]},
+	"money_path_services": ["openbank-account-service"],
+})
+
+test_payment_limit_actions_never_need_a_second_approver if {
+	# The control: this data does flag a verb on the list.
+	rest.four_eyes_required with input as {"principal": sa_api("domestic-payment"), "action": "account.settle"}
+		with data.rules as payment_limit_four_eyes_rules
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			not rest.four_eyes_required with input as {"principal": sa_api(name), "action": action}
+				with data.rules as payment_limit_four_eyes_rules
+		}
+	}
+}

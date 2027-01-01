@@ -102,6 +102,13 @@ oprávnění. Řádky nikdy ručně neoznačujte jako ověřené. Pět selhání
 zastaví dávku a čas posledního úspěchu se nezmění. Před změnou režimu ukládání ověřte zbývající
 řádky podle provozního postupu 0038.
 
+### Daňové ID nejde zašifrovat nebo dešifrovat
+
+`openbank_party_tax_id_request_failed_total` počítá neúspěšná volání služby klíčů, která pocítil volající, podle
+`operation` (`seal`, `open`) a `reason`: `rejected` znamená, že uložený šifrovaný text byl odmítnut pro svou vlastní
+party, `unavailable`, že služba nedala použitelnou odpověď. Alerty jsou `PartyTaxIdMismatch` a
+`PartyTaxIdEncryptionFailed`; postup je v runbooku 0038. Čítače neobsahují id party.
+
 ## Deploy / release
 
 - Per-service path-scoped CI (buildne jen při změnách v `openbank-party-service/**`).

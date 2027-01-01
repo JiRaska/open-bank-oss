@@ -15,11 +15,11 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 40,
-      "gap": 101,
+      "gap": 102,
       "unknown-default": 81
     },
     "at-rest": {
-      "compliant": 101,
+      "compliant": 102,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -982,6 +982,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/mcp/mcp-service-internal-tls.yaml",
       "subject": "platform/mcp-service-internal-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fmobsf%2Fhttproute.yaml:mobsf%2Fmobsf-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/mobsf/httproute.yaml",
+      "subject": "mobsf/mobsf-edge-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -4358,6 +4374,17 @@
       "kind": "openbao-transit-key",
       "file": "openbank-infra/aws/envs/sandbox-openbao/mcp-hosted-oauth.tf",
       "subject": "mcp_hosted_custody",
+      "algorithm": "aes256-gcm96",
+      "cnsaStatus": "compliant",
+      "basis": "CNSA 2.0 symmetric = AES-256",
+      "acknowledged": null
+    },
+    {
+      "id": "openbao-transit-key:openbank-infra%2Faws%2Fenvs%2Fsandbox-openbao%2Fparty-tax-id.tf:party_tax_id",
+      "category": "at-rest",
+      "kind": "openbao-transit-key",
+      "file": "openbank-infra/aws/envs/sandbox-openbao/party-tax-id.tf",
+      "subject": "party_tax_id",
       "algorithm": "aes256-gcm96",
       "cnsaStatus": "compliant",
       "basis": "CNSA 2.0 symmetric = AES-256",

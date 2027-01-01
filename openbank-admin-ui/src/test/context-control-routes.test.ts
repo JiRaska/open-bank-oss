@@ -10,6 +10,14 @@ beforeEach(() => vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'admin
 afterEach(() => vi.restoreAllMocks())
 
 describe('context graph control BFFs', () => {
+  it('blocks assignment reads for a demo session that also holds ADMIN', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/context/assignments/route')
+    expect((await GET()).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('blocks assignment mutation before backend access for a non-admin', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'token', roles: ['ROLE_COMPLIANCE'] } } as never)
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)

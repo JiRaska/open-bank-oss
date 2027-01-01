@@ -13,7 +13,10 @@ Delegace nadále ověřuje oprávnění k zastupování po své vlastní cestě.
 KYB vyžaduje právě jeden případ pro daný subjekt a právě jeden přiřazený případ pro danou
 registraci. Případ musí být aktivní, verze monitorování synchronizovaná, aktivace bez překážek
 a ukončení vztahu nedokončené. Ověřený výpis aktivní firmy musí odpovídat platnému českému IČO.
-Demonstrační zdroj ze sandboxu nestačí. KYB poté v adresáři ověří stejný aktivní subjekt
+Demonstrační zdroj ze sandboxu nestačí,
+pokud nejsou zapnuté oba přepínače `OPENBANK_KYB_DEMO_ENTITY_ENABLED` a
+`OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE`. Zapnout je smí jen sandbox a ostatní kontroly platí i pro
+demonstrační firmu. KYB poté v adresáři ověří stejný aktivní subjekt
 se schváleným KYC, odpovídajícím typem a přesnou českou registrací. Sloučený subjekt nevyhoví.
 Po odpovědi adresáře KYB znovu načte případ. Pokud se mezitím změnil doklad nebo výpis,
 první výsledek zahodí.

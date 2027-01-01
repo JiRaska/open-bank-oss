@@ -15,7 +15,10 @@ import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsOutbound
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
+import com.openbank.legalprocess.review.EvidenceFile
 import com.openbank.legalprocess.review.InboxOperator
+import com.openbank.legalprocess.review.PostgresInboxReview
+import com.openbank.legalprocess.review.ReceiptMissing
 import com.openbank.legalprocess.worm.EvidenceBackend
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
 import org.postgresql.util.PSQLException
+import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
@@ -192,7 +196,7 @@ class ReplyWorkflowTest {
     fun `triage is four-eyes too and a later restriction hides earlier drafts`() {
         // A machine principal cannot triage.
         val r = receipt(classify = false)
-        val machine = ReplyActor(InboxOperator("service-account-openbank-services", MAILBOXES), false, true)
+        val machine = actor("service-account-openbank-services", cleared = true)
         refused(ReplyRefusal.MACHINE_PRINCIPAL) {
             store.classify(r, machine, false, setOf(LegalBasis.TAX_ADMINISTRATION), "x")
         }
@@ -213,6 +217,212 @@ class ReplyWorkflowTest {
         assertThrows<ReplyMissing> { store.detail(draft.replyId, approver) }
         assertTrue(store.openQueue(approver, 0).none { it.replyId == draft.replyId })
         assertTrue(store.detail(draft.replyId, actor("cleared-reader", cleared = true)).restricted)
+    }
+
+    @Test
+    fun `maker, classifier and checker are compared by username and by sub`() {
+        val reply = draft()
+        fun approveAs(who: ReplyActor) = store.approve(reply.replyId, who, 0, reply.contentSha256)
+        // The same person under a changed username, and another person who received the former username.
+        refused(ReplyRefusal.MAKER_IS_CHECKER) { approveAs(actor("renamed-officer", sub = "sub-officer-subject")) }
+        refused(ReplyRefusal.MAKER_IS_CHECKER) { approveAs(actor("officer-subject", sub = "sub-newcomer")) }
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) { approveAs(actor("renamed-intake", sub = "sub-intake-subject")) }
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) { approveAs(actor("intake-subject", sub = "sub-newcomer")) }
+        refused(ReplyRefusal.MACHINE_PRINCIPAL) { approveAs(actor("approver-subject", sub = null)) }
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) {
+            store.create(reply.receiptId, actor("renamed-intake", sub = "sub-intake-subject"), input(), null)
+        }
+        refused(ReplyRefusal.MACHINE_PRINCIPAL) {
+            store.create(reply.receiptId, actor("officer-subject", sub = null), input(), null)
+        }
+        refused(ReplyRefusal.MACHINE_PRINCIPAL) {
+            store.classify(reply.receiptId, actor("intake-subject", sub = null), false, OPEN_BASES, "no sub")
+        }
+        // Below the application: the CHECK, and the maker's frozen sub.
+        sqlRefused(
+            "UPDATE legal_reply SET status = 'APPROVED', approver_subject = 'x', approver_sub = maker_sub, " +
+                "approved_at = now() WHERE reply_id = ?",
+            reply.replyId,
+        )
+        sqlRefused("UPDATE legal_reply SET maker_sub = 'sub-else' WHERE reply_id = ?", reply.replyId)
+
+        assertEquals(ReplyStatus.APPROVED, approveAs(approver).status)
+        assertEquals(
+            "sub-officer-subject|sub-approver-subject",
+            text("SELECT maker_sub || '|' || approver_sub FROM legal_reply WHERE reply_id = ?", reply.replyId),
+        )
+        sqlRefused("UPDATE legal_reply SET approver_sub = 'sub-else' WHERE reply_id = ?", reply.replyId)
+    }
+
+    @Test
+    fun `a draft recorded without a sub is never approved, only withdrawn and drafted again`() {
+        val legacy = draft()
+        withoutGuards("legal_reply", "UPDATE legal_reply SET maker_sub = NULL WHERE reply_id = ?", legacy.replyId)
+        refused(ReplyRefusal.MAKER_IS_CHECKER) {
+            store.approve(legacy.replyId, approver, 0, legacy.contentSha256)
+        }
+        refused(ReplyRefusal.NOT_MAKER) { store.withdraw(legacy.replyId, approver, 0) }
+        assertEquals(ReplyStatus.WITHDRAWN, store.withdraw(legacy.replyId, officer, 0).status)
+
+        val again = store.create(legacy.receiptId, officer, input(), null)
+        // A recorded sub decides who the maker is, so a former username alone withdraws nothing.
+        refused(ReplyRefusal.NOT_MAKER) {
+            store.withdraw(again.replyId, actor("officer-subject", sub = "sub-newcomer"), 0)
+        }
+        assertEquals(
+            ReplyStatus.APPROVED,
+            store.approve(again.replyId, approver, 0, again.contentSha256).status,
+        )
+    }
+
+    @Test
+    fun `nothing is copied from a withdrawn draft and the new reply is judged by its own maker`() {
+        val second = actor("second-officer")
+        // The same with and without the first maker's sub.
+        listOf(true, false).forEach { identified ->
+            val first = draft()
+            if (!identified) {
+                withoutGuards(
+                    "legal_reply",
+                    "UPDATE legal_reply SET maker_sub = NULL WHERE reply_id = ?",
+                    first.replyId,
+                )
+            }
+            store.withdraw(first.replyId, officer, 0)
+            val content = ReplyDraftInput(
+                LegalBasis.COURT_EXECUTOR,
+                setOf(DisclosureField.ACCOUNT_BALANCE),
+                false,
+                "Nové sdělení",
+                null,
+                null,
+                null,
+                listOf(ReplyRulesTest.pdfA("nova.pdf")),
+                first.dueDate.plusDays(1),
+            )
+            val again = store.create(first.receiptId, second, content, null)
+            assertEquals(
+                listOf("Nové sdělení", null, null, null, first.dueDate.plusDays(1), listOf("nova.pdf")),
+                listOf(
+                    again.annotation,
+                    again.toHands,
+                    again.recipientRefNumber,
+                    again.senderRefNumber,
+                    again.dueDate,
+                    again.attachments.map { it.fileName },
+                ),
+            )
+            assertTrue(again.contentSha256 != first.contentSha256)
+            refused(ReplyRefusal.MAKER_IS_CHECKER) { store.approve(again.replyId, second, 0, again.contentSha256) }
+            // The withdrawn draft itself can never be approved, nor other content under its digest.
+            refused(if (identified) ReplyRefusal.NOT_A_DRAFT else ReplyRefusal.MAKER_IS_CHECKER) {
+                store.approve(first.replyId, approver, 1, first.contentSha256)
+            }
+            refused(ReplyRefusal.CONTENT_CHANGED) { store.approve(again.replyId, officer, 0, first.contentSha256) }
+            assertEquals(
+                ReplyStatus.APPROVED,
+                store.approve(again.replyId, officer, 0, again.contentSha256).status,
+            )
+        }
+    }
+
+    @Test
+    fun `the same content submitted again belongs to whoever submitted it`() {
+        val first = draft()
+        store.withdraw(first.replyId, officer, 0)
+        val second = actor("second-officer")
+        val again = store.create(first.receiptId, second, input(), null)
+        // The digest covers the content only, not the reply or its maker.
+        assertEquals(first.contentSha256, again.contentSha256)
+        assertEquals("second-officer", again.makerSubject)
+        refused(ReplyRefusal.MAKER_IS_CHECKER) { store.approve(again.replyId, second, 0, again.contentSha256) }
+        refused(ReplyRefusal.NOT_A_DRAFT) { store.approve(first.replyId, approver, 1, first.contentSha256) }
+        assertEquals(ReplyStatus.APPROVED, store.approve(again.replyId, officer, 0, again.contentSha256).status)
+    }
+
+    @Test
+    fun `a triage recorded without a sub counts as none until an identified person triages again`() {
+        val reply = draft()
+        withoutGuards(
+            "legal_receipt_classification",
+            "UPDATE legal_receipt_classification SET classified_by_sub = NULL WHERE receipt_id = ?",
+            reply.receiptId,
+        )
+        refused(ReplyRefusal.UNCLASSIFIED) { store.create(reply.receiptId, officer, input(), null) }
+        refused(ReplyRefusal.UNCLASSIFIED) { store.approve(reply.replyId, approver, 0, reply.contentSha256) }
+        store.classify(reply.receiptId, actor("second-intake", cleared = true), false, OPEN_BASES, "triaged again")
+        // The earlier classifier is still excluded, by the one identifier that was recorded.
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) {
+            store.approve(reply.replyId, actor("intake-subject"), 0, reply.contentSha256)
+        }
+        assertEquals(
+            ReplyStatus.APPROVED,
+            store.approve(reply.replyId, approver, 0, reply.contentSha256).status,
+        )
+    }
+
+    @Test
+    fun `a maker who triages the receipt afterwards cannot have the reply approved`() {
+        val reply = draft()
+        store.classify(
+            reply.receiptId,
+            actor("renamed-officer", cleared = true, sub = "sub-officer-subject"),
+            false,
+            OPEN_BASES,
+            "triaged after drafting",
+        )
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) { store.approve(reply.replyId, approver, 0, reply.contentSha256) }
+    }
+
+    @Test
+    fun `an approval waits for a triage in progress and compares its triager`() {
+        val reply = draft()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            db.dataSource.connection.use { triage ->
+                triage.autoCommit = false
+                triage.run("SELECT 1 FROM legal_delivery_inbox WHERE receipt_id = ? FOR UPDATE", reply.receiptId)
+                triage.run(
+                    "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, " +
+                        "classified_by, triager_sub, classified_by_sub) SELECT receipt_id, restricted, " +
+                        "allowed_bases, 'triaged again', 'approver-subject', 'sub-approver-subject', " +
+                        "'sub-approver-subject' " +
+                        "FROM legal_receipt_classification WHERE receipt_id = ? ORDER BY id DESC LIMIT 1",
+                    reply.receiptId,
+                )
+                val approval = pool.submit<Throwable?> {
+                    runCatching { store.approve(reply.replyId, approver, 0, reply.contentSha256) }.exceptionOrNull()
+                }
+                val deadline = Instant.now().plusSeconds(20)
+                while (!approval.isDone && count(LOCK_WAITERS) == 0L && Instant.now().isBefore(deadline)) {
+                    Thread.sleep(20)
+                }
+                triage.commit()
+                val refusal = approval.get(20, TimeUnit.SECONDS)
+                assertEquals(ReplyRefusal.CLASSIFIER_IS_CHECKER, (refusal as? ReplyRefused)?.refusal)
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `an older triage is matched by its triager sub under a changed username`() {
+        val reply = draft()
+        withoutGuards(
+            "legal_receipt_classification",
+            "UPDATE legal_receipt_classification SET triager_sub = classified_by_sub, classified_by_sub = NULL " +
+                "WHERE receipt_id = ?",
+            reply.receiptId,
+        )
+        store.classify(reply.receiptId, actor("second-intake", cleared = true), false, OPEN_BASES, "triaged again")
+        val renamed = actor("renamed-intake", sub = "sub-intake-subject")
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) { store.approve(reply.replyId, renamed, 0, reply.contentSha256) }
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) { store.create(reply.receiptId, renamed, input(), null) }
+        assertEquals(
+            ReplyStatus.APPROVED,
+            store.approve(reply.replyId, approver, 0, reply.contentSha256).status,
+        )
     }
 
     @Test
@@ -264,6 +474,37 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `case reads exclude a receipt shared with a historical revision before paging and downloads`() {
+        val cases = ReceiptCaseFixture(db.dataSource, MAILBOXES)
+        val inbox = PostgresInboxReview(db.dataSource, verifier)
+        val reply = draft(restricted = true, cleared = true)
+        val first = cases.create(reply.receiptId)
+        val reader = InboxOperator("case-reader", MAILBOXES, restrictedCaseId = first.caseId)
+        val scoped = ReplyActor(reader, supervisor = false, restrictedClearance = false)
+        assertEquals(listOf(reply.receiptId), inbox.list(reader, 0).map { it.receiptId })
+        assertEquals(reply.replyId, store.detail(reply.replyId, scoped).replyId)
+        assertTrue(inbox.original(reply.receiptId, reader, EvidenceFile.MESSAGE).isNotEmpty())
+        assertTrue(store.attachment(reply.replyId, reply.attachments.single().position, scoped).second.isNotEmpty())
+
+        val replacement = receipt()
+        cases.replaceEvidence(first, replacement)
+        assertEquals(reply.replyId, store.forReceipt(reply.receiptId, scoped).single().replyId)
+        // The current reference now names only the second case. The first timeline still contains it.
+        val second = cases.create(reply.receiptId)
+        val other = InboxOperator("other-reader", MAILBOXES, restrictedCaseId = second.caseId)
+        assertEquals(listOf(replacement), inbox.list(reader, 0).map { it.receiptId })
+        for (operator in listOf(reader, other)) {
+            val actor = ReplyActor(operator, supervisor = false, restrictedClearance = false)
+            assertThrows<ReceiptMissing> { inbox.original(reply.receiptId, operator, EvidenceFile.MESSAGE) }
+            assertThrows<ReplyMissing> { store.detail(reply.replyId, actor) }
+            assertThrows<ReplyMissing> { store.attachment(reply.replyId, reply.attachments.single().position, actor) }
+            assertTrue(store.forReceipt(reply.receiptId, actor).isEmpty())
+            assertTrue(store.openQueue(actor, 0).isEmpty())
+        }
+        assertEquals(reply.replyId, store.detail(reply.replyId, actor("native-reader", cleared = true)).replyId)
+    }
+
+    @Test
     fun `scope, recipient pinning and restricted visibility are enforced on create and read`() {
         refused(ReplyRefusal.SCOPE_EXCEEDED) {
             draft(fields = setOf(DisclosureField.SAFE_DEPOSIT_BOX))
@@ -282,7 +523,7 @@ class ReplyWorkflowTest {
             store.create(unverified, officer, input(), RecipientOverride("zzz9999", "confirmed"))
         }
         val supervisor =
-            ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), supervisor = true, restrictedClearance = false)
+            actor("supervisor-subject", cleared = false).copy(supervisor = true)
         val overridden = store.create(
             unverified,
             supervisor,
@@ -483,7 +724,7 @@ class ReplyWorkflowTest {
             RESTRICTED_BASES + LegalBasis.COURT_EXECUTOR,
             "now a police matter",
         )
-        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = true)
+        val supervisor = actor("supervisor-subject", cleared = true).copy(supervisor = true)
         val version = store.detail(reply.replyId, supervisor).version
         refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
         assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
@@ -538,7 +779,7 @@ class ReplyWorkflowTest {
         assertEquals(1, worker(FakeIsds(), box(16)).settleParked(5))
         // Still unrestricted, but the executor basis the reply cites is no longer allowed.
         store.classify(reply.receiptId, triage, false, setOf(LegalBasis.TAX_ADMINISTRATION), "tax office only")
-        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val supervisor = actor("supervisor-subject", cleared = false).copy(supervisor = true)
         val version = store.detail(reply.replyId, supervisor).version
         refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
         assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
@@ -561,7 +802,7 @@ class ReplyWorkflowTest {
             "UPDATE legal_reply SET send_failed_at = send_failed_at - interval '1 day' WHERE reply_id = ?",
             reply.replyId,
         )
-        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val supervisor = actor("supervisor-subject", cleared = false).copy(supervisor = true)
         val failed = store.detail(reply.replyId, supervisor)
         val requeued = store.requeue(reply.replyId, supervisor, failed.version, "ISDS outage resolved")
         assertEquals(failed.sendFailedAt, requeued.sendFailedAt)
@@ -718,8 +959,12 @@ class ReplyWorkflowTest {
         fast,
     )
 
-    private fun actor(subject: String, cleared: Boolean = false) =
-        ReplyActor(InboxOperator(subject, MAILBOXES), supervisor = false, restrictedClearance = cleared)
+    private fun actor(subject: String, cleared: Boolean = false, sub: String? = "sub-$subject") = ReplyActor(
+        InboxOperator(subject, MAILBOXES),
+        supervisor = false,
+        restrictedClearance = cleared,
+        personSub = sub,
+    )
 
     private fun input(
         basis: LegalBasis = LegalBasis.COURT_EXECUTOR,
@@ -818,6 +1063,21 @@ class ReplyWorkflowTest {
         }
     }
 
+    private fun Connection.run(sql: String, id: UUID) = prepareStatement(sql).use {
+        it.setObject(1, id)
+        it.execute()
+    }
+
+    /** Rewrites a row to the shape it had before V19; the guards forbid that to every other writer. */
+    private fun withoutGuards(table: String, sql: String, id: UUID) = db.dataSource.connection.use { c ->
+        c.createStatement().use { it.execute("ALTER TABLE $table DISABLE TRIGGER USER") }
+        c.prepareStatement(sql).use {
+            it.setObject(1, id)
+            assertEquals(1, it.executeUpdate())
+        }
+        c.createStatement().use { it.execute("ALTER TABLE $table ENABLE TRIGGER USER") }
+    }
+
     private fun count(sql: String, vararg p: Any): Long = db.scalar<Long>(sql, *p)!!
 
     private fun text(sql: String, vararg p: Any): String = db.scalar<String>(sql, *p)!!
@@ -834,12 +1094,13 @@ class ReplyWorkflowTest {
     private fun attempts(id: UUID) =
         rows("SELECT event FROM legal_reply_send_attempt WHERE reply_id = ? ORDER BY id", id)
 
-    private val triage =
-        ReplyActor(InboxOperator("intake-subject", MAILBOXES), supervisor = false, restrictedClearance = true)
+    private val triage = actor("intake-subject", cleared = true)
 
     private companion object {
         val RESTRICTED_BASES = setOf(LegalBasis.CRIMINAL_PROCEEDINGS, LegalBasis.FINANCIAL_INTELLIGENCE_UNIT)
         val OPEN_BASES = LegalBasis.entries.filterNot { it.restricted }.toSet()
+
+        const val LOCK_WAITERS = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
 
         fun box(n: Int) = "test-bank-$n"
         val MAILBOXES = (0..19).map { "isds:${box(it)}" }

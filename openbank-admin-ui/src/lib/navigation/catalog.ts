@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type React from 'react'
 import {
-  Activity,
+  Activity, Clock,
   FilePlus,
   FileSearch,
   Gauge,
@@ -272,6 +272,7 @@ export const platformNav: NavItem[] = [
   { nameCs: 'Flaky testy', nameEn: 'Flaky Tests', href: '/iaops/flaky-test-hunter', icon: Bug, permission: 'system:view' },
   { nameCs: 'Temporal', nameEn: 'Temporal', href: '/temporal', icon: Zap,        permission: 'system:view' },
   { nameCs: 'Tok workflow', nameEn: 'Workflow Flow', href: '/temporal/flow', icon: Workflow, permission: 'system:view' },
+  { nameCs: 'Plánované úlohy', nameEn: 'Scheduled jobs', href: '/observability/scheduled-jobs', icon: Clock, permission: 'jobs:view', deniedRole: 'ROLE_DEMO' },
   { nameCs: 'Observability', nameEn: 'Observability', href: '/observability', icon: Activity, permission: 'system:view', deniedRole: 'ROLE_DEMO' },
   { nameCs: 'Schvalování', nameEn: 'Approvals', href: '/approvals', icon: ClipboardCheck, permission: 'approvals:view' },
 ]
@@ -294,7 +295,7 @@ export const sysNav: NavItem[] = [
   { nameCs: 'Tech Inventory',   nameEn: 'Tech Inventory',  href: '/system/inventory', icon: Package,           permission: 'security:view' },
   { nameCs: 'Infrastruktura',   nameEn: 'Infrastructure',  href: '/infrastructure',   icon: Server,            permission: 'system:view' },
   { nameCs: 'Topologie infra',  nameEn: 'Infra Topology',  href: '/infrastructure/topology', icon: Network,     permission: 'system:view' },
-  { nameCs: 'Připravenost prod',nameEn: 'Prod Readiness',  href: '/system/readiness', icon: ClipboardCheck,    permission: 'system:view' },
+  { nameCs: 'Připravenost prod',nameEn: 'Prod Readiness',  href: '/system/readiness', icon: ClipboardCheck,    permission: 'security:view' },
   { nameCs: 'Konfigurace',      nameEn: 'Configuration',   href: '/system/config',    icon: SlidersHorizontal, permission: 'system:config' },
   { nameCs: 'Agent (MCP)',      nameEn: 'Agent (MCP)',     href: '/system/agent',     icon: Bot,               permission: 'agent:view' },
   { nameCs: 'Převzetí práv. oprávnění', nameEn: 'Legal take-over', href: '/system/legal-elevation', icon: ShieldAlert, permission: 'legal:elevate' },

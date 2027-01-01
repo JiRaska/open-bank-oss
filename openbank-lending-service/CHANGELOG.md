@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.59.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.58.0...lending-service-v0.59.0) (2026-12-31)
+
+
+### Features
+
+* **lending:** compare repayment splits with the signed product IR ([#20425](https://github.com/JiRaska/open-bank-oss/issues/20425)) ([ae8a9c4](https://github.com/JiRaska/open-bank-oss/commit/ae8a9c4eaf71faa30059d9d7fb93eb2a58770246))
+
+## [0.58.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.57.0...lending-service-v0.58.0) (2026-12-30)
+
+
+### Features
+
+* **gdpr:** prepare retention reports for lending and dispute tests ([#20342](https://github.com/JiRaska/open-bank-oss/issues/20342)) ([204d86b](https://github.com/JiRaska/open-bank-oss/commit/204d86b0c455d7d82a54757eca11a30a280a37a1))
+
 ## [0.57.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.56.0...lending-service-v0.57.0) (2026-12-28)
 
 

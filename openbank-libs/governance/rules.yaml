@@ -27,14 +27,6 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
-    openbank-domestic-payment:
-      issue: "#15724"
-      reason: "Images built from 128bf95a3c or later read account standing from account-service before submission. That answer is verified in sandbox first"
-      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayDebit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
-    openbank-balance-service:
-      issue: "#15724"
-      reason: "Images built from 6fdae8a0aa or later read account standing from account-service before a direct credit. That answer is verified in sandbox first"
-      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayCredit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
     openbank-factoring-service:
       issue: "#20341"
       reason: "Images with the retained reserve payable refuse to start without an approved reserve-payable GL binding, and cannot act on reserves funded before it"
@@ -2016,12 +2008,26 @@ admin_elevation:
     - account.protected.redesignationDecide
     - balance.legal.release.request
     - balance.legal.release.approve
-  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
-  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  # Refused under an ordinary elevation, READ or WRITE: tipping-off and AML surfaces, and actions that
+  # destroy data or evidence. Only `restricted.read_actions` below may re-open an entry (ADR-0406 D7,
+  # owner decision 2026-12-18).
   excluded_actions:
     - legal.court-notification.unmatched.read
     # Irreversible, and one person is enough: compliance or counsel acts under their own role.
     - account.protected.client-document-erase
+  # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
+  # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
+  # (rest.rego also hard-caps 30).
+  restricted:
+    ttl_minutes: 30
+    # Upper bound, not a row authorization. D7 additionally requires a proven case relationship.
+    # An unmatched notification has none; rest.rego vetoes it even when this list names it.
+    # Only reads from excluded_actions can ever qualify, whatever the access
+    # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
+    # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+    # action that changes or erases something. There is deliberately no list for writes.
+    read_actions:
+      - legal.court-notification.unmatched.read
 
 # ---------------------------------------------------------------------------------------
 # Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
@@ -4982,6 +4988,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-sepa-instant:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/sepainstant/infrastructure/client/PaymentLimitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5838,6 +5845,11 @@ demo_only_flags:
       config_property: openbank.kyb.demo-entity.enabled
       reason: "Makes the company register answer for a fictitious company, an onboarding bypass anywhere but a sandbox."
       permitted_environments: [sandbox]
+    - env_var: OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE
+      service: openbank-kyb-service
+      config_property: openbank.kyb.demo-entity.factoring-evidence
+      reason: "Attests the fictitious company to factoring-service as if a register had verified it; synthetic data only."
+      permitted_environments: [sandbox]
     - env_var: CARD_SANDBOX_ACQUIRER_ENABLED
       service: openbank-card-processing-service
       config_property: openbank.card-processing.sandbox-acquirer-enabled
@@ -6188,6 +6200,12 @@ signing_algorithm_exceptions:
       pq_status: dual
       evidence: "openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/shadow/ProductShadowWiring.kt"
       reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with interest's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-lending-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flending%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with lending's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"

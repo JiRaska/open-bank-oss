@@ -3,9 +3,12 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { createHash } from 'node:crypto'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import { readinessRosterDigest, READINESS_DIMENSION_CODES, type ReadinessSnapshotReport } from '../lib/evidence/readinessSnapshot'
+
+const auth = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth }))
 
 const SOURCE_SHA = 'a'.repeat(40)
 const CODES = READINESS_DIMENSION_CODES
@@ -50,12 +53,24 @@ function response(body: string, status = 200) {
 }
 
 describe('GET /api/prod-readiness', () => {
+  beforeEach(() => {
+    auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN'] } })
+  })
+
   afterEach(() => {
     delete process.env.OPENBANK_EVIDENCE_STORE_URL
     delete process.env.OPENBANK_READINESS_EVIDENCE_URL
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     vi.resetModules()
+  })
+
+  it('denies demo and operator sessions before reading the snapshot', async () => {
+    const { GET } = await import('../app/api/prod-readiness/route')
+    auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } })
+    expect((await GET()).status).toBe(403)
+    auth.mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'] } })
+    expect((await GET()).status).toBe(403)
   })
 
   it('prefers the validated runtime snapshot and preserves its source provenance', async () => {

@@ -184,3 +184,9 @@ Konzumované příchozí topicy (group `openbank-party-service`, `auto.offset.re
 - **API verze v URL** (`/api/v1/...`); `openbank.api.version=1`. Breaking změny ⇒ `/api/v2`.
 - **Osa OpenAPI kontraktu** je nezávislá na release `version.txt` (ADR-0048).
 - **Eventy** jsou na `openbank.party.events` pouze aditivní; breaking změny by použily nový topic.
+
+## Jméno plátce (#15016)
+
+`GET /parties/{id}/payer-name` vrátí `{"legalName": "…"}` a nic dalšího. Volat jej smí jen psd2-service
+(`service-account-openbank-psd2`, `ROLE_API`), aby uvedla plátce platby, kterou zadává třetí strana. Subjekt, který
+není `ACTIVE`, nebo není fyzickou osobou, vrátí 404.

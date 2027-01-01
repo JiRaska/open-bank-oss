@@ -111,6 +111,17 @@ class LegalRestrictionEffectIT {
     }
 
     @Test
+    fun `a scoped effect read cannot enumerate another ordinary case even with clearance`() {
+        val (caseId, instrumentId, _) = newCase()
+        val other = newCase().first
+        val hold = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
+        val scoped = LegalCaseActor("scoped-reader", restrictedClearance = true, restrictedCaseId = caseId)
+        assertEquals(hold.restrictionId, effects.list(scoped, caseId).single().restrictionId)
+        assertThrows(RestrictionEffectMissing::class.java) { effects.list(scoped, other) }
+        assertTrue(effects.list(MAKER_ACTOR, other).isEmpty())
+    }
+
+    @Test
     @TestSecurity(user = CHECKER, roles = [LEGAL_APPROVER])
     @OidcSecurity(
         claims = [
@@ -242,14 +253,14 @@ class LegalRestrictionEffectIT {
         val (caseId, instrumentId, _) = newCase()
         assertThrows(FourEyesViolation::class.java) {
             effects.propose(
-                LegalCaseActor("service-account-openbank-legal-process", false),
+                LegalCaseActor("service-account-openbank-legal-process", false, personSub = "subject-machine"),
                 accountHold(caseId, instrumentId),
             )
         }
         val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
         assertThrows(FourEyesViolation::class.java) {
             effects.confirm(
-                LegalCaseActor("service-account-openbank-legal-process", false),
+                LegalCaseActor("service-account-openbank-legal-process", false, personSub = "subject-machine"),
                 caseId,
                 proposed.restrictionId,
                 1,
@@ -271,6 +282,66 @@ class LegalRestrictionEffectIT {
                 }
             }
         }
+    }
+
+    @Test
+    fun `the proposer is recognised by either identifier and another person confirms`() {
+        val (caseId, instrumentId, _) = newCase()
+        val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
+        val renamed = LegalCaseActor("legal-maker-renamed", false, personSub = "subject-maker")
+        val formerName = LegalCaseActor(MAKER, false, personSub = "subject-other")
+        val unnamed = LegalCaseActor(CHECKER, false)
+        listOf(renamed, formerName, unnamed).forEach { who ->
+            assertThrows(FourEyesViolation::class.java, { confirmAs(who, caseId, proposed) }, who.toString())
+        }
+        assertThrows(FourEyesViolation::class.java) {
+            effects.propose(LegalCaseActor(MAKER, false), accountHold(caseId, instrumentId))
+        }
+        // The CHECK holds for a writer that bypasses the domain, and the recorded proposer is frozen.
+        listOf(
+            "confirmed_by_sub = proposed_by_sub",
+            "confirmed_by_sub = 'subject-checker', proposed_by_sub = 'subject-else'",
+        ).forEach { change ->
+            assertThrows(java.sql.SQLException::class.java, {
+                sql(
+                    "UPDATE legal_restriction_revision SET confirmed_by = 'x', confirmed_at = now(), $change " +
+                        "WHERE restriction_id = '${proposed.restrictionId}'",
+                )
+            }, change)
+        }
+        assertEquals(1L, confirmAs(CHECKER_ACTOR, caseId, proposed).confirmedRevision)
+    }
+
+    @Test
+    fun `a proposal recorded without a sub is never confirmed and the next revision replaces it`() {
+        val (caseId, instrumentId, _) = newCase()
+        val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
+        val id = proposed.restrictionId
+        fun next(disposition: RestrictionDisposition) = effects.propose(
+            LegalCaseActor("legal-second-maker", false, personSub = "subject-second-maker"),
+            ProposeRestriction(
+                caseId,
+                instrumentId,
+                id,
+                1,
+                null,
+                disposition,
+                EffectExtent.Full.takeIf { disposition == RestrictionDisposition.HOLD },
+            ),
+        )
+        assertThrows(RestrictionEffectConflict::class.java) { next(RestrictionDisposition.HOLD) }
+        sql(
+            "ALTER TABLE legal_restriction_revision DISABLE TRIGGER USER; " +
+                "UPDATE legal_restriction_revision SET proposed_by_sub = NULL WHERE restriction_id = '$id'; " +
+                "ALTER TABLE legal_restriction_revision ENABLE TRIGGER USER",
+        )
+        assertThrows(FourEyesViolation::class.java) { confirmAs(CHECKER_ACTOR, caseId, proposed) }
+        assertThrows(IllegalArgumentException::class.java) { next(RestrictionDisposition.RELEASE) }
+        val replaced = next(RestrictionDisposition.HOLD)
+        // Who proposed the replaced revision stays excluded, by username.
+        assertThrows(FourEyesViolation::class.java) { confirmAs(MAKER_ACTOR, caseId, replaced) }
+        assertEquals(2L, confirmAs(CHECKER_ACTOR, caseId, replaced).confirmedRevision)
+        assertEquals(2L, outboxRows(id), "only the replacement is delivered")
     }
 
     @Test
@@ -375,6 +446,15 @@ class LegalRestrictionEffectIT {
             HttpResponse.BodyHandlers.ofString(),
         )
 
+    private fun confirmAs(actor: LegalCaseActor, caseId: UUID, proposed: RestrictionEffectView) =
+        proposed.revisions.last().let {
+            effects.confirm(actor, caseId, proposed.restrictionId, it.revision, it.contentSha256, Instant.now())
+        }
+
+    private fun sql(statement: String) = dataSource.connection.use { db ->
+        db.createStatement().use { it.execute(statement) }
+    }
+
     private fun tree(response: HttpResponse<String>): JsonNode = json.readTree(response.body())
 
     private fun assertNoCaseData(node: JsonNode) {
@@ -412,7 +492,8 @@ class LegalRestrictionEffectIT {
         const val CHECKER = "legal-checker"
         const val EVIDENCE_KEY = "evidence/effect.zfo"
         val EVIDENCE_BYTES = byteArrayOf(4, 5, 6)
-        val MAKER_ACTOR = LegalCaseActor(MAKER, false)
+        val MAKER_ACTOR = LegalCaseActor(MAKER, false, personSub = "subject-maker")
+        val CHECKER_ACTOR = LegalCaseActor(CHECKER, false, personSub = "subject-checker")
         val LEDGER_FIELDS = setOf(
             "schemaVersion", "revision", "source", "scope", "legalKind", "disposition", "amount", "tippingOff",
             "contentSha256",

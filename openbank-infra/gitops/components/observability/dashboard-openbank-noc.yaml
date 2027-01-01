@@ -60,7 +60,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+              "expr": "count(ALERTS{alertstate=\"firing\",alertname!~\"Security.*|AuditChain.*|Falco.*|Kyverno.*\"}) or vector(0)",
               "legendFormat": "",
               "refId": "A"
             }
@@ -352,7 +352,7 @@ data:
           "targets": [
             {
               "datasource": "${datasource}",
-              "expr": "ALERTS{alertstate=\"firing\"}",
+              "expr": "ALERTS{alertstate=\"firing\",alertname!~\"Security.*|AuditChain.*|Falco.*|Kyverno.*\"}",
               "legendFormat": "",
               "refId": "A",
               "instant": true

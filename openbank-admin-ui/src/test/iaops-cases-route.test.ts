@@ -42,6 +42,15 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('GET /api/iaops/cases', () => {
+  it('returns 403 for a demo session and never calls the backend', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/iaops/cases/route')
+    expect((await GET(listReq())).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('returns 401 without a session and never calls the backend', async () => {
     vi.mocked(auth).mockResolvedValue(null)
     const fetchMock = vi.fn()

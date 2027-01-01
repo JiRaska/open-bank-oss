@@ -132,6 +132,9 @@ jobs:
       continue-on-error: true
       timeout-minutes: 1
       run: bash -e "$SERVICE_CI_HELPERS/raise-aio-max-nr.sh"
+    - name: Verify the hosted ARM Temurin cache
+      if: runner.environment == 'github-hosted' && runner.os == 'Linux' && runner.arch == 'ARM64'
+      run: bash -e "$SERVICE_CI_HELPERS/prepare-hosted-arm-java.sh"
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
         distribution: temurin
