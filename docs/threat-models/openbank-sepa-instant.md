@@ -405,3 +405,7 @@ Only definitive refusals restore capacity. A lost scheme response, an uncertain 
 settlement can consume capacity without a completed payment. Reconcile against scheme records before
 releasing any amount. The switch is off by default. Configuration that would bypass dispatch while
 requiring limits fails startup.
+
+The reservation answer and settlement types are shared with the SEPA credit transfer rail from
+`openbank-libs-fincrime`, so both rails name the same outcomes. This changes no call, field or decision
+at this boundary.
