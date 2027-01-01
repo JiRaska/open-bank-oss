@@ -139,7 +139,7 @@ class PgFundsCheckLedger(private val pool: PgPool, private val limits: FundsChec
             VALUES ($1, $2, $3, 'funds', FALSE, clock_timestamp())
         """
 
-        const val PURGE =
-            "DELETE FROM funds_check_window WHERE window_start <= clock_timestamp() - INTERVAL '24 hours'"
+        // now() and not clock_timestamp(): an index cannot be searched with a volatile expression.
+        const val PURGE = "DELETE FROM funds_check_window WHERE window_start <= now() - INTERVAL '24 hours'"
     }
 }
