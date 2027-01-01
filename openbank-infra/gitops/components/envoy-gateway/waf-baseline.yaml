@@ -25,6 +25,7 @@ metadata:
     open-bank.tech/waf-exempt-listeners: |
       https-developer-portal: blocking policy developer-portal/developer-portal-waf covers its only route
       https-pact-broker: blocking policy pact-broker/pact-broker-waf covers its only route
+      https-mobsf: blocking policy mobsf/mobsf-waf covers its only route
       https-glitchtip: machine error ingest, about 95% of edge requests, with stack traces that match attack rules by design
 spec:
   targetRefs:

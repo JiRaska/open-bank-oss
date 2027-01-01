@@ -59,7 +59,11 @@ info:
   #        settledPrincipal / settledInterest on LoanInstallment.
   # 1.51.0 -> 1.52.0: additive — productIr on Loan, the signed product IR the loan was originated with
   #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
-  version: 1.52.0
+  # 1.52.0 -> 1.53.0 (#20399): additive — 503 on settle and withdrawal, 409 on every termination
+  #        operation while a settlement or withdrawal is unfinished.
+  # 1.53.0 -> 1.54.0: additive — outstandingPrincipal on each row of GET /loans?partyId=, the principal
+  #        the customer still owes. Null when lending cannot state it; never zero in its place.
+  version: 1.54.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -912,12 +916,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SettlementQuote' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Loan not in a quotable state }
   /api/v1/lending/loans/{id}/settle:
     post:
       tags: [Lending]
       operationId: settleLoan
       summary: Settle the loan against a still-valid quote (expired quotes refused)
+      description: >-
+        The amounts and the validity of the quote are decided once and committed before anything is
+        posted. After a 503, repeat the request: it books the committed amounts and finishes, even when
+        the quote has expired meanwhile. Until then the loan refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
@@ -927,12 +936,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: No valid quote or invalid state }
+        '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/withdrawal:
     post:
       tags: [Lending]
       operationId: withdrawLoan
       summary: Statutory withdrawal inside the pack's cooling-off window (ADR-0215 D4)
+      description: >-
+        The day interest and the cooling-off window are decided once and committed before anything is
+        posted. After a 503, repeat the request: it books the committed amounts and finishes, even after
+        the window has closed. Until then the loan refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
@@ -942,7 +957,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { description: Cooling-off window closed or no pack }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
+        '422': { description: 'Cooling-off window closed, no pack, or a repayment of the loan is not finished yet' }
+        '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/mark-delinquent:
     post:
       tags: [Lending]
@@ -957,6 +974,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: No past-due installment }
   /api/v1/lending/loans/{id}/mark-defaulted:
     post:
@@ -972,6 +990,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: DPD below threshold }
   /api/v1/lending/loans/{id}/forbearance:
     post:
@@ -987,6 +1006,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Not in DEFAULTED state }
   /api/v1/lending/loans/{id}/termination/propose:
     post:
@@ -1002,6 +1022,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Ground not permitted by the pinned pack }
   /api/v1/lending/loans/{id}/termination/decide:
     post:
@@ -1017,6 +1038,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Four-eyes violation }
   /api/v1/lending/loans/{id}/accelerate:
     post:
@@ -1032,6 +1054,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: Notice period not yet elapsed }
   /api/v1/lending/applications/{id}/evidence:
     get:
@@ -1278,7 +1301,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/Loan' }
+                items: { $ref: '#/components/schemas/PartyLoan' }
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/lending/loans/{id}:
@@ -1396,7 +1419,8 @@ paths:
         '409':
           description: >-
             Refused. REPAYMENT_EXCEEDS_DUE, REPAYMENT_IN_PROGRESS (another repayment of the loan has no
-            known outcome yet), LOAN_NOT_REPAYABLE, NO_DEBIT_ACCOUNT, DEBIT_REFUSED (final for this key)
+            known outcome yet), SETTLEMENT_IN_PROGRESS or WITHDRAWAL_IN_PROGRESS (the loan is being ended
+            and that is not finished), LOAN_NOT_REPAYABLE, NO_DEBIT_ACCOUNT, DEBIT_REFUSED (final for this key)
             or IDEMPOTENCY_KEY_REUSED.
           content:
             application/json:
@@ -2089,6 +2113,20 @@ components:
         answers 409 IDEMPOTENCY_KEY_REUSED.
       schema: { type: string }
   responses:
+    LoanExitInProgress:
+      description: >-
+        SETTLEMENT_IN_PROGRESS or WITHDRAWAL_IN_PROGRESS. The loan's settlement or withdrawal is not
+        finished. Repeat that request first; nothing was changed by this one.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
+    LoanExitIncomplete:
+      description: >-
+        SETTLEMENT_INCOMPLETE or WITHDRAWAL_INCOMPLETE. The amounts are committed and may be partly
+        posted. Repeat the request, or leave it to the recovery job.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
     IdempotencyConflict:
       description: >-
         IDEMPOTENCY_KEY_REUSED — the Idempotency-Key (or X-Request-ID) was already used for a
@@ -3022,6 +3060,24 @@ components:
           anyOf:
             - { $ref: '#/components/schemas/ProductIrPin' }
             - { type: 'null' }
+    PartyLoan:
+      type: object
+      description: A loan of the party with the principal still owed on it.
+      allOf:
+        - { $ref: '#/components/schemas/Loan' }
+        - type: object
+          required: [outstandingPrincipal]
+          properties:
+            outstandingPrincipal:
+              description: >-
+                Principal still owed now: the sum over unpaid installments, less what repayments have
+                already settled on them. The same figure as LoanBookEntry.outstandingPrincipal. Interest
+                is not included. Zero for a CLOSED, SETTLED, WITHDRAWN or UNWOUND loan. Null when lending
+                cannot state it, which is every WRITTEN_OFF loan (the claim still exists and recoveries
+                are not recorded here) and a loan without a schedule. Null must not be read as zero.
+              anyOf:
+                - { $ref: '#/components/schemas/MoneyResponse' }
+                - { type: 'null' }
     ProductIrPin:
       type: object
       required: [state]

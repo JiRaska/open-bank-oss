@@ -24,6 +24,8 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -68,6 +70,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-officer-subject"),
+            Claim(key = "preferred_username", value = "officer-subject"),
+        ],
+    )
     fun `an officer drafts to the pinned sender, cannot approve, and the draft matches the contract`() {
         val receipt = import()
         val created = send("POST", "/legal-inbox/$receipt/replies", body(), "draftLegalReply")
@@ -91,6 +99,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-officer-subject"),
+            Claim(key = "preferred_username", value = "officer-subject"),
+        ],
+    )
     fun `an officer cannot type a recipient, exceed the scope, or file a restricted reply without clearance`() {
         val receipt = import()
         val override = body(extra = ""","recipientOverride":{"databoxId":"zzz9999","reason":"x"}""")
@@ -125,6 +139,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "approver-subject", roles = [LEGAL_APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-approver-subject"),
+            Claim(key = "preferred_username", value = "approver-subject"),
+        ],
+    )
     fun `an approver approves another person's draft once, and cannot see restricted replies`() {
         val receipt = import()
         val draft = draftAs("officer-subject", receipt)
@@ -155,6 +175,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "dual-role-subject", roles = [LEGAL_OFFICER, LEGAL_APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-dual-role-subject"),
+            Claim(key = "preferred_username", value = "dual-role-subject"),
+        ],
+    )
     fun `holding both roles does not let a maker approve their own draft`() {
         val receipt = import()
         val created = send("POST", "/legal-inbox/$receipt/replies", body(), "draftLegalReply")
@@ -166,7 +192,40 @@ class LegalReplyHttpTest {
     }
 
     @Test
+    @TestSecurity(user = "renamed-officer", roles = [LEGAL_APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-officer-subject"),
+            Claim(key = "preferred_username", value = "renamed-officer"),
+        ],
+    )
+    fun `the maker is recognised by the token sub when the username has changed`() {
+        val draft = draftAs("officer-subject", import())
+        val refused = send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply")
+        assertEquals(403, refused.status)
+        assertEquals("MAKER_IS_CHECKER", refused.body["refusal"].asText())
+    }
+
+    @Test
+    @TestSecurity(user = "approver-subject", roles = [LEGAL_APPROVER])
+    fun `an approver whose token carries no sub is refused`() {
+        val draft = draftAs("officer-subject", import())
+        val refused = send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply")
+        assertEquals(403, refused.status)
+        assertEquals("MACHINE_PRINCIPAL", refused.body["refusal"].asText())
+    }
+
+    @Test
     @TestSecurity(user = "service-account-openbank-services", roles = [LEGAL_APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(
+                key = "sub",
+                value = "sub-service-account-openbank-services",
+            ),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+        ],
+    )
     fun `a machine identity holding the approver role cannot approve`() {
         val draft = draftAs("officer-subject", import())
         val refused = send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply")
@@ -176,6 +235,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "intake-subject", roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-intake-subject"),
+            Claim(key = "preferred_username", value = "intake-subject"),
+        ],
+    )
     fun `intake staff and non-legal roles never reach replies`() {
         val receipt = import()
         assertEquals(403, send("GET", "/legal-replies", null, "listOpenLegalReplies").status)
@@ -184,6 +249,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "intake-subject", roles = [LEGAL_INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-intake-subject"),
+            Claim(key = "preferred_username", value = "intake-subject"),
+        ],
+    )
     fun `intake triages a receipt and cannot lower a restricted one`() {
         val receipt = import(classify = false)
         val triaged = send("POST", "/legal-inbox/$receipt/classification", TRIAGE, "classifyLegalReceipt")
@@ -204,6 +275,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "supervisor-subject", roles = [LEGAL_SUPERVISOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-supervisor-subject"),
+            Claim(key = "preferred_username", value = "supervisor-subject"),
+        ],
+    )
     fun `a reply whose send failed shows SEND_FAILED over REST and a supervisor requeues it with a reason`() {
         val draft = draftAs("officer-subject", import())
         store.approve(draft.replyId, approverActor(), draft.version, draft.contentSha256)
@@ -254,6 +331,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "approver-subject", roles = [LEGAL_OFFICER, LEGAL_APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-approver-subject"),
+            Claim(key = "preferred_username", value = "approver-subject"),
+        ],
+    )
     fun `only a supervisor may requeue a SEND_FAILED reply`() {
         val draft = draftAs("officer-subject", import())
         store.approve(draft.replyId, approverActor("other-approver"), draft.version, draft.contentSha256)
@@ -268,6 +351,12 @@ class LegalReplyHttpTest {
 
     @Test
     @TestSecurity(user = "admin-subject", roles = ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_AUDITOR", "ROLE_COMPLIANCE"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "sub-admin-subject"),
+            Claim(key = "preferred_username", value = "admin-subject"),
+        ],
+    )
     fun `admin operator auditor and compliance are refused`() {
         assertEquals(403, send("GET", "/legal-replies", null, "listOpenLegalReplies").status)
     }
@@ -321,6 +410,7 @@ class LegalReplyHttpTest {
         InboxOperator(subject, listOf("isds:synthetic-inbox")),
         supervisor = false,
         restrictedClearance = false,
+        personSub = "sub-$subject",
     )
 
     /** Drives the real outbox to FAILED and lets the real sender settle it against an ISDS holding no copy. */
@@ -378,6 +468,7 @@ class LegalReplyHttpTest {
             InboxOperator(subject, listOf("isds:synthetic-inbox")),
             supervisor = false,
             restrictedClearance = cleared,
+            personSub = "sub-$subject",
         ),
         ReplyDraftInput(
             basis,
@@ -416,7 +507,12 @@ class LegalReplyHttpTest {
         if (classify) {
             store.classify(
                 receiptId,
-                ReplyActor(InboxOperator("intake-subject", listOf("isds:synthetic-inbox")), false, true),
+                ReplyActor(
+                    InboxOperator("intake-subject", listOf("isds:synthetic-inbox")),
+                    supervisor = false,
+                    restrictedClearance = true,
+                    personSub = "sub-intake-subject",
+                ),
                 restricted,
                 if (restricted) setOf(LegalBasis.CRIMINAL_PROCEEDINGS) else setOf(LegalBasis.COURT_EXECUTOR),
                 "synthetic triage",

@@ -245,6 +245,11 @@ openbank:
         enabled: ${CAPABILITY_LOYALTY_ENABLED:false}
       referrals:
         enabled: ${CAPABILITY_REFERRALS_ENABLED:false}
+    # Business factoring reads (CustomerFactoringResource). Blank keeps the route closed (403).
+    factoring-service-url: ${FACTORING_SERVICE_URL:}
+    # Bank-issued read grants, `actorPartyId:businessPartyId`, comma separated. They identify customers,
+    # so a deployment supplies them from a Secret and never from Git.
+    factoring-read-grants: ${FACTORING_READ_GRANTS:}
     statement-service-url: ${STATEMENT_SERVICE_URL:http://statement-service.statements.svc:8136}
     standing-order-service-url: ${STANDING_ORDER_SERVICE_URL:http://standing-order-service.payments.svc:8121}
     fx-service-url:      ${FX_SERVICE_URL:http://fx-service.fx.svc:8119}

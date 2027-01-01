@@ -24,13 +24,44 @@ enum class SepaPaymentType { SCT, SCT_INST }
 enum class SepaRejectReason {
     INSUFFICIENT_FUNDS,
     INVALID_IBAN,
+
+    /** Does not say whose account is closed, so it is withheld. Staff can record it. */
     ACCOUNT_CLOSED,
+
+    /** The payee's account is closed. Only the scheme's answer (AC04) sets it. */
+    BENEFICIARY_ACCOUNT_CLOSED,
     ACCOUNT_FROZEN,
     INVALID_BIC,
     AMOUNT_LIMIT_EXCEEDED,
     AML_HOLD,
     SANCTIONS_HIT,
+
+    /** The debtor account may not be debited (ADR-0374 D4). The cause stays in account-service. */
+    DEBTOR_ACCOUNT_BLOCKED,
     TECHNICAL_ERROR,
+
+    /** The neutral reason the customer channel is shown for [withheldFromCustomer]. Never set on a payment. */
+    DECLINED,
+    ;
+
+    /**
+     * What the customer may be told, or null for a reason that is withheld. The payment read and the notice
+     * both follow from it. Exhaustive without `else`, so a new reason does not compile until it is decided.
+     * The readable reasons are the ones customer-edge lists, because the customer can act on them.
+     */
+    val customerText: String?
+        get() = when (this) {
+            INSUFFICIENT_FUNDS -> "there was not enough money in the account"
+            INVALID_IBAN -> "an account number in the payment was not accepted"
+            INVALID_BIC -> "the recipient's bank code was not accepted"
+            BENEFICIARY_ACCOUNT_CLOSED -> "the recipient's account is closed"
+            AMOUNT_LIMIT_EXCEEDED -> "the amount is above the limit for this payment"
+            TECHNICAL_ERROR -> "of a technical problem"
+            ACCOUNT_CLOSED, ACCOUNT_FROZEN, AML_HOLD, SANCTIONS_HIT, DEBTOR_ACCOUNT_BLOCKED, DECLINED -> null
+        }
+
+    val withheldFromCustomer: Boolean
+        get() = customerText == null
 }
 
 data class SepaPayment(
@@ -61,6 +92,8 @@ data class SepaPayment(
     val requestHash: String? = null,
     /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
     val initiationOrigin: InitiationOrigin? = null,
+    /** The account that created the payment and its person. Null when no creator is stored. */
+    val initiator: PaymentInitiator? = null,
     val returnIntent: SepaReturnIntent? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
@@ -83,6 +116,7 @@ data class SepaPayment(
         require(targetStatus != SepaPaymentStatus.REJECTED || reason != null) {
             "Reject reason is required for REJECTED status"
         }
+        require(reason != SepaRejectReason.DECLINED) { "DECLINED is shown to a customer, never recorded" }
 
         return copy(
             status = targetStatus,

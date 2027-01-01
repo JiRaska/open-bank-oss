@@ -40,8 +40,12 @@ class AccountingDayParticipationTransitionTest {
         every { config.participantsMode() } returns mode
         every { config.participants() } returns mapOf("interest" to mockk())
         var current = AccountingDayRecord.open(date, clock.instant().minusSeconds(120), "operator")
-        while (current.status != status) {
+        val stage = if (status == AccountingDayStatus.ADJUSTED) AccountingDayStatus.CUTOFF else status
+        while (current.status != stage) {
             current = current.transitionTo(current.status.next!!, "operator", clock.instant().minusSeconds(60))
+        }
+        if (status == AccountingDayStatus.ADJUSTED) {
+            current = current.transitionTo(status, "operator-sub", clock.instant())
         }
         coEvery { repository.findByDate(date) } returns current
         coEvery { repository.saveTransition(any(), any(), any(), any()) } coAnswers {
@@ -63,6 +67,36 @@ class AccountingDayParticipationTransitionTest {
 
     private fun transition(service: AccountingDayService, to: AccountingDayStatus = AccountingDayStatus.TIED_OUT) =
         runBlocking { service.transition(TransitionAccountingDayCommand(date, to, "operator-sub")) }
+
+    @Test
+    fun `adjusted replay returns the original record without a second version or event`() {
+        val service = service("enforce", ParticipationOutcome.RAN, AccountingDayStatus.ADJUSTED).apply {
+            sandboxAdjustedClose = true
+            postingLockMode = AccountingDayLock.MODE_ENFORCE
+        }
+        val replay = transition(service, AccountingDayStatus.ADJUSTED)
+        assertThat(replay.status).isEqualTo(AccountingDayStatus.ADJUSTED)
+        assertThat(persisted).isZero()
+    }
+
+    @Test
+    fun `adjusted close is disabled by default even with complete participation`() {
+        val service = service("enforce", ParticipationOutcome.RAN)
+        assertThatThrownBy { transition(service, AccountingDayStatus.ADJUSTED) }
+            .hasMessageContaining("sandbox")
+        assertThat(persisted).isZero()
+    }
+
+    @Test
+    fun `adjustment requires participation even in shadow mode`() {
+        val service = service("shadow", null).also {
+            it.sandboxAdjustedClose = true
+            it.postingLockMode = AccountingDayLock.MODE_ENFORCE
+        }
+        assertThatThrownBy { transition(service, AccountingDayStatus.ADJUSTED) }
+            .isInstanceOf(CloseParticipantsPendingException::class.java)
+        assertThat(persisted).isZero()
+    }
 
     @Test
     fun `enforce rejects manual tie-out with a missing participant`() {

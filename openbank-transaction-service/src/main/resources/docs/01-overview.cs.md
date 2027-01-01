@@ -7,7 +7,7 @@
 - **Agregát Transaction** — referenční číslo, typ (DEBIT / CREDIT / TRANSFER / FEE / INTEREST / REVERSAL / ADJUSTMENT), zdrojový/cílový účet, částku + měnu, FX kurz a zúčtovací (base) částku, stav (PENDING / PROCESSING / COMPLETED / FAILED / REVERSED), datumy valuty/zaúčtování a bohatou sadu vyhledávacích polí BIAN / ISO 20022 (IBAN, BBAN, end-to-end id, protistrana, purpose code, …).
 - **PaymentSaga** — stavový automat orchestrace pro každou transakci (STARTED → PAYMENT_INITIATED → FUNDS_RESERVED → LEDGER_POSTING → FUNDS_CAPTURED → COMPLETED, s větvemi COMPENSATING / COMPENSATED / FAILED), který řídí distribuovaný „pohyb peněz" mezi balance-service a ledger-service.
 
-Když je transakce iniciována, ságu spustí synchronně: vloží hold na zdrojovou kapsu (balance-service), zaúčtuje podvojný journal (ledger-service), zachytí debet, připíše prostředky na kapsu příjemce a označí transakci COMPLETED — nebo kompenzuje (reverze journalu, vrácení na kapsu, uvolnění holdu) při jakékoli chybě.
+Když je transakce iniciována, ságu spustí synchronně: vloží hold na zdrojovou kapsu (balance-service), zaúčtuje podvojný journal (ledger-service), zachytí debet, připíše prostředky na kapsu příjemce a označí transakci COMPLETED — nebo, když v ledgeru žádný journal nemá, uvolní hold a označí ji FAILED. Platba s neznámým stavem v ledgeru zůstává PENDING.
 
 ## Co služba **NEDĚLÁ**
 

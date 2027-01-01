@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  if (!session.user.roles?.some(role => ['ROLE_ADMIN', 'ROLE_COMPLIANCE'].includes(role))) {
+  if (session.user.roles?.includes('ROLE_DEMO')
+    || !session.user.roles?.some(role => ['ROLE_ADMIN', 'ROLE_COMPLIANCE'].includes(role))) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const { id } = await ctx.params

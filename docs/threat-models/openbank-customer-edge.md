@@ -145,7 +145,8 @@ A profile switch, an old positive cache entry or a displayed capability grants n
 product rights. The `customer.business.factoring.read` OPA restriction rejects
 delegated, foreign-client, non-customer and machine sessions. A separate
 actor-and-business factoring entitlement is mandatory even after OPA allows a
-session. No product entitlement provider is installed, so this route refuses reads.
+session. `ConfiguredFactoringReadEntitlement` reads those pairs from a deployment Secret.
+It is empty by default, so the route refuses reads until the bank issues a grant.
 
 The edge builds the two downstream identity headers from the verified context.
 It forwards neither caller-provided identity headers nor a seller, buyer, facility

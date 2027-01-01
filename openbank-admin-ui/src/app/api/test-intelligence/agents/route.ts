@@ -137,8 +137,12 @@ function flakyHunterBase(): string {
 }
 
 export async function GET(): Promise<NextResponse> {
-  const accessToken = (await auth())?.user?.accessToken
+  const session = await auth()
+  const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ findings: [], available: false, reason: 'unauthorized' }, { status: 401 })
+  if ((session.user.roles ?? []).includes('ROLE_DEMO')) {
+    return NextResponse.json({ findings: [], available: false, reason: 'forbidden' }, { status: 403 })
+  }
   try {
     const response = await fetch(`${flakyHunterBase()}/api/v1/flaky-test-hunter/findings`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10_000),
@@ -154,7 +158,7 @@ export async function POST(): Promise<NextResponse> {
   const session = await auth()
   const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ findings: [], available: false, reason: 'unauthorized' }, { status: 401 })
-  if (!session.user.roles?.includes('ROLE_ADMIN')) {
+  if (!session.user.roles?.includes('ROLE_ADMIN') || session.user.roles.includes('ROLE_DEMO')) {
     return NextResponse.json({ findings: [], available: false, reason: 'forbidden' }, { status: 403 })
   }
   try {

@@ -20,6 +20,10 @@ working through this. Everything below reads certificate *status* and public met
 
 ## InternalCertRenewalFailing / InternalCertExpiringCritical
 
+Both need the certificate inside the days threshold (10 / 3) and its renewal overdue (warning:
+for the 1h `for` hold; critical: by more than 1h plus 15m). A short-lived certificate renewing on
+schedule does not alert.
+
 1. Read why cert-manager did not renew:
    `kubectl describe certificate -n <namespace> <name>` and the newest
    `kubectl get certificaterequest -n <namespace>`. Typical causes: the issuer is not Ready,

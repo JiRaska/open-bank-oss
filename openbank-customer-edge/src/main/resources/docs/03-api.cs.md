@@ -332,6 +332,15 @@ account-service, komu patří IBAN příjemce; bez jasné odpovědi je podpis nu
 Výzva platí jednou. Když se odpověď na krok 3 ztratí, nejdřív načtěte seznam. U příkazu podepište znovu a ponechte
 stejný `Idempotency-Key`: vrátí se původní příkaz. Souhlas s inkasem takový klíč nemá.
 
+## Zdroje čistého jmění
+
+`GET /customer/v1/net-worth` čte hotovost z account-service (prvních 50 účtů volajícího; je-li jich víc, větev
+nese `truncated`) a `bookedAmount` každé kapsy z balance-service. Hodnota, kterou nelze přečíst, označí svou
+větev jako `UNAVAILABLE`, nikdy se nepočítá jako nula.
+
+lending-service vrací úvěry bez zbývající dlužné částky, jen s částkou původně půjčenou. Zákazník s úvěrem proto
+dostane větev `LOANS` jako `UNAVAILABLE` a `totals.complete` jako `false`, dokud ji lending-service nezveřejní.
+
 ## Pohledávky firmy ve faktoringu
 
 Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
@@ -339,6 +348,12 @@ jednajícímu za firmu oprávnění `business.factoring.read`. Použijte přímo
 relaci a právě jednu hlavičku `X-Acting-For` s UUID firmy. U obou dotazů edge ověří
 aktuální oprávnění k zastupování. Identitu člověka a firmy předá dál na základě
 ověřené relace a oprávnění.
+
+Přístup uděluje banka v `FACTORING_READ_GRANTS`. Je to čárkami oddělený seznam dvojic
+UUID `člověk:firma`, uložený v Secretu, protože identifikuje zákazníky. S prázdným
+seznamem zůstávají cesty zavřené a vracejí 403. Totéž platí, když chybí
+`FACTORING_SERVICE_URL`. Factoring-service má vlastní oprávnění a firmu znovu ověří
+v KYB. Po změně seznamu restartujte pody.
 
 - `GET /customer/v1/business/factoring/receivables` vrátí až 20 faktur seřazených
   podle splatnosti a poté podle ID. Začněte od nuly. Dokud je `hasMore` rovno
