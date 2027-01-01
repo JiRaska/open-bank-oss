@@ -17,8 +17,8 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
- * States and caller for psd2-service's `ConsentApprovalPactConsumerTest` (#15016). Only psd2's own principal
- * may raise or spend a `psd2-consent:` challenge, so the replay has to be that principal.
+ * States and caller for psd2-service's `ConsentApprovalPactConsumerTest`
+ * (#15016). Only psd2's own principal may raise or spend these challenges, so the replay has to be that principal.
  */
 object Psd2ConsentApprovalPactFixture {
     const val INITIATE_STATE = "psd2-service may ask the PSU to approve a consent"
@@ -26,12 +26,23 @@ object Psd2ConsentApprovalPactFixture {
     const val PENDING_STATE = "a consent approval the PSU has not decided yet exists"
     const val REFUSED_STATE = "a consent approval the PSU has refused exists"
     const val UNKNOWN_STATE = "no third-party consent approval exists for the requested challenge id"
-    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE, REFUSED_STATE, UNKNOWN_STATE)
+    const val PAYMENT_INITIATE_STATE = "psd2-service may ask the PSU to approve a payment"
+    const val PAYMENT_COMPLETED_STATE = "a payment approval the PSU has given to psd2-service exists"
+    val STATES = setOf(
+        INITIATE_STATE,
+        COMPLETED_STATE,
+        PENDING_STATE,
+        REFUSED_STATE,
+        UNKNOWN_STATE,
+        PAYMENT_INITIATE_STATE,
+        PAYMENT_COMPLETED_STATE,
+    )
 
-    /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest. */
+    /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest; 000000000004 is its unknown id. */
     val completedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000001")
     val pendingId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000002")
     val refusedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000003")
+    val paymentId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000005")
     private val partyId = UUID.fromString("b5016002-0000-4000-8000-000000000001")
     private const val APPROVAL = "psd2-consent:a5016001-0000-4000-8000-000000000001"
 
@@ -50,6 +61,20 @@ object Psd2ConsentApprovalPactFixture {
     fun pending(version: Int) = challenge(pendingId, ScaStatus.PENDING, version)
 
     fun refused(version: Int) = challenge(refusedId, ScaStatus.FAILED, version)
+
+    fun completedPayment(version: Int) = completed(version).copy(
+        id = paymentId,
+        purpose = ScaPurpose.APPROVAL,
+        dynamicLinkingData = DynamicLinkingData(
+            amount = "250.00",
+            currency = "CZK",
+            creditorIban = "CZ6508000000192000145981",
+            creditorName = "Synthetic Payee",
+            reference = null,
+            approvalRequestId = "psd2-payment:c5016001-0000-4000-8000-000000000001",
+            payloadSha256 = "ab".repeat(32),
+        ),
+    )
 
     private fun challenge(id: UUID, status: ScaStatus, version: Int): ScaChallenge {
         val now = OffsetDateTime.now()

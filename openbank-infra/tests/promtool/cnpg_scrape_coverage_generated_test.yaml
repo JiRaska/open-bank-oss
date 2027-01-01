@@ -186,6 +186,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-2",job="notifications-db"}'
@@ -423,6 +427,8 @@ tests:
       - series: 'kube_namespace_created{namespace="mcp-synthetic-sandbox"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"
@@ -678,6 +684,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-2",job="notifications-db"}'
@@ -916,6 +926,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="observability"}'
@@ -1146,6 +1158,10 @@ tests:
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-1",job="apicurio-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
@@ -1387,6 +1403,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="observability"}'
@@ -1621,6 +1639,10 @@ tests:
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-1",job="apicurio-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
@@ -1859,6 +1881,8 @@ tests:
       - series: 'kube_namespace_created{namespace="mcp-synthetic-sandbox"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"
@@ -2100,6 +2124,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-2",job="notifications-db"}'
@@ -2335,6 +2363,8 @@ tests:
       - series: 'kube_namespace_created{namespace="mcp-synthetic-sandbox"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"
@@ -2569,6 +2599,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="messaging",pod="apicurio-db-2",job="apicurio-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-1",job="mobsf-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="mobsf",pod="mobsf-db-2",job="mobsf-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-1",job="notifications-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="notifications",pod="notifications-db-2",job="notifications-db"}'
@@ -2804,6 +2838,8 @@ tests:
       - series: 'kube_namespace_created{namespace="mcp-synthetic-sandbox"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="messaging"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="mobsf"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="notifications"}'
         values: "1600000000+0x40"

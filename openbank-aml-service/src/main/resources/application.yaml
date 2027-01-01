@@ -193,7 +193,7 @@ mp:
           value:
             serializer: org.apache.kafka.common.serialization.StringSerializer
         connector: smallrye-kafka
-        topics: openbank.domestic.payment.events,openbank.payments.swift.event
+        topics: openbank.domestic.payment.events,openbank.payments.swift.event,openbank.sepa.payment.events
         group:
           id: openbank-aml-service
         auto:

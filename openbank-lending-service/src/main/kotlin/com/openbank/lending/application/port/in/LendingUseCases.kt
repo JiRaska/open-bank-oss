@@ -16,6 +16,7 @@ import com.openbank.lending.domain.model.LoanApplicationRequest
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStateSummary
+import com.openbank.lending.domain.model.PartyLoan
 import com.openbank.lending.domain.model.ProvisioningRunOutcome
 import com.openbank.lending.domain.model.ProvisioningSnapshot
 import com.openbank.lending.domain.model.RescheduleRequest
@@ -111,7 +112,9 @@ interface DisburseLoanUseCase {
 interface ServicingUseCase {
     fun getLoan(id: LoanId): Uni<Loan?>
     fun getSchedule(id: LoanId): Uni<List<LoanInstallment>>
-    fun listLoans(partyId: UUID): Uni<List<Loan>>
+
+    /** The party's loans, newest first, each with the principal still owed on it. */
+    fun listLoans(partyId: UUID): Uni<List<PartyLoan>>
 
     /**
      * Whether any loan of this party that is still on the book is past due on the bank accounting day.
@@ -203,4 +206,12 @@ interface LoanBookUseCase {
 /** READ-ONLY: the recorded credit quality of the book on a date, for supervisory reporting (#9888). */
 interface ExposureQualityUseCase {
     fun exposureQuality(asOf: LocalDate): Uni<com.openbank.lending.domain.model.ExposureQualityReport>
+}
+
+/** READ-ONLY: how the recorded loss allowance moved over a period, both dates inclusive (#9889). */
+interface AllowanceMovementUseCase {
+    fun allowanceMovements(
+        from: LocalDate,
+        to: LocalDate,
+    ): Uni<com.openbank.lending.domain.model.AllowanceMovementReport>
 }

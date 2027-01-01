@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   const session = await auth()
   const accessToken = session?.user?.accessToken
   if (!accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  if (!hasRole(session.user.roles ?? [], ROLES.ADMIN)) {
+  if ((session.user.roles ?? []).includes(ROLES.DEMO) || !hasRole(session.user.roles ?? [], ROLES.ADMIN)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const requestedOn = await requestedUtcDay(request)

@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.case
 
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.openbank.legalprocess.StaffPerson
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -76,6 +77,7 @@ internal data class LegalInstrumentSnapshot(
             LegalInstrumentKind.ENFORCEMENT, LegalInstrumentKind.INFO_REQUEST -> {
                 require(servedAt != null && publishedAt == null) { "This instrument uses servedAt only" }
             }
+
             LegalInstrumentKind.INSOLVENCY -> require(publishedAt != null && servedAt == null) {
                 "Insolvency uses publishedAt only"
             }
@@ -126,7 +128,11 @@ internal data class LegalCaseActor(
     val restrictedClearance: Boolean,
     val mailboxNamespaces: List<String> = emptyList(),
     val restrictedCaseId: UUID? = null,
-)
+    /** The verified token `sub`; required to propose or confirm a restriction. */
+    val personSub: String? = null,
+) {
+    val person: StaffPerson get() = StaffPerson(subject, personSub)
+}
 
 internal data class LegalVerificationReview(
     val status: VerificationStatus,

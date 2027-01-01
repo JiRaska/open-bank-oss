@@ -31,6 +31,11 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |
 | `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
+| `LEDGER_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | Ledger's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
+| `LEDGER_PERIOD_NOT_ATTESTED` | `CONFLICT` | false | Ledger has no valid attested evidence for the reporting period | openbank-finrep-service.FinrepErrorCode |
+| `LEDGER_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Ledger cannot be read right now | openbank-finrep-service.FinrepErrorCode |
+| `LENDING_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | Lending's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
+| `LENDING_READ_UNAVAILABLE` | `UNAVAILABLE` | true | Lending cannot be read right now | openbank-finrep-service.FinrepErrorCode |
 | `MALWARE_DETECTED` | `RULE_VIOLATION` | false | Document rejected by malware scanning | openbank-party-service.DocumentScanError |
 | `MALWARE_SCAN_UNAVAILABLE` | `UNAVAILABLE` | true | Document malware scanning is temporarily unavailable | openbank-party-service.DocumentScanError |
 | `MANDATE_CHANGED` | `CONFLICT` | false | The spending mandate changed concurrently | openbank-delegation-service.McpMandateErrorCode |
@@ -38,6 +43,10 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `MANDATE_WIDENING_REQUIRES_SCA` | `FORBIDDEN` | false | This mandate change requires strong customer authentication | openbank-delegation-service.McpMandateErrorCode |
 | `MCP_MANDATE_GRANT_NOT_FOUND` | `NOT_FOUND` | false | MCP grant not found | openbank-delegation-service.McpMandateErrorCode |
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
+| `PAYMENT_LIMIT_CURRENCY` | `RULE_VIOLATION` | false | The payment is not in the account's currency | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_NOT_CONFIGURED` | `UNAVAILABLE` | true | No payment limits are set for this currency | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_PER_DAY` | `RULE_VIOLATION` | false | The payment is over the daily limit | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_PER_PAYMENT` | `RULE_VIOLATION` | false | The payment is over the per-payment limit | openbank-account-service.PaymentLimitErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `PRODUCT_CATALOG_UNAVAILABLE` | `UNAVAILABLE` | true | The product catalog is temporarily unavailable | openbank-account-service.ProtectedAccountErrorCode |
 | `PRODUCT_CODE_ALREADY_EXISTS` | `CONFLICT` | false | The product code already exists | openbank-product-catalog.CatalogErrorCode |
@@ -59,6 +68,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `RECORD_ONLY_LEDGER_UNAVAILABLE` | `UNAVAILABLE` | true | The ledger could not be read | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_PRODUCER_CONFLICT` | `CONFLICT` | false | The transaction id belongs to another producer | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_TYPE_NOT_ALLOWED` | `RULE_VIOLATION` | false | The producer may not record this transaction type | openbank-transaction-service.RecordOnlyErrorCode |
+| `RISK_ENGINE_ANSWER_UNUSABLE` | `UPSTREAM_FAILURE` | false | The risk engine's answer cannot be used for the report | openbank-finrep-service.FinrepErrorCode |
+| `RISK_ENGINE_READ_UNAVAILABLE` | `UNAVAILABLE` | true | The risk engine cannot be read right now | openbank-finrep-service.FinrepErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `TARGET_ACCOUNT_NOT_CREDITABLE` | `RULE_VIOLATION` | false | The target account cannot receive a credit | openbank-transaction-service.TransactionBookingErrorCode |
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |

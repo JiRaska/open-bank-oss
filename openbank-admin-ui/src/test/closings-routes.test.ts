@@ -148,6 +148,21 @@ describe('closings api routes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('GET /api/closings/runs is forbidden for a demo session even with ADMIN', async () => {
+    vi.mocked(auth).mockResolvedValue(
+      { user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never,
+    )
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { GET } = await import('@/app/api/closings/runs/route')
+    const res = await GET(new NextRequest('http://localhost/api/closings/runs'))
+
+    expect(res.status).toBe(403)
+    await expect(res.json()).resolves.toEqual({ error: 'forbidden' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('GET failures validates the runId before relaying upstream', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

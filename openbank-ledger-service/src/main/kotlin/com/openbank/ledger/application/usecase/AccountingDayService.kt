@@ -19,6 +19,7 @@ import com.openbank.ledger.domain.model.requireValid
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.LocalDate
 
@@ -39,6 +40,12 @@ class AccountingDayService(
     private val clock: Clock,
     private val closeParticipantsConfig: CloseParticipantsConfig,
 ) : AccountingDayUseCase {
+
+    @field:ConfigProperty(name = "openbank.ledger.sandbox-adjusted-close", defaultValue = "false")
+    var sandboxAdjustedClose: Boolean = false
+
+    @field:ConfigProperty(name = "openbank.ledger.day-lock.mode", defaultValue = AccountingDayLock.MODE_SHADOW)
+    var postingLockMode: String = AccountingDayLock.MODE_SHADOW
 
     override fun currentBusinessDate(): LocalDate = accountingClock.today()
 
@@ -78,6 +85,18 @@ class AccountingDayService(
         val current = accountingDayRepository.findByDate(command.businessDate)
             ?: throw AccountingDayNotFoundException("Accounting day ${command.businessDate} has not been opened")
 
+        if (command.to == AccountingDayStatus.ADJUSTED) {
+            checkConflict(
+                sandboxAdjustedClose &&
+                    postingLockMode == AccountingDayLock.MODE_ENFORCE &&
+                    closeParticipantsConfig.participants().isNotEmpty(),
+            ) {
+                "Adjusted close requires the isolated sandbox and declared participants"
+            }
+            // The adjusted-close key is the operation plus the business date. A committed
+            // decision is terminal and therefore its own immutable retry response.
+            if (current.status == AccountingDayStatus.ADJUSTED) return current
+        }
         // transitionTo enforces monotonic single-step progression and throws a 409 conflict
         // naming the only legal next state, so an operator driving the wrong day is told so
         // rather than silently no-op'ing.
@@ -90,8 +109,11 @@ class AccountingDayService(
             // Policy belongs here: every caller, including the operator HTTP route, is checked.
             // The repository re-reads completeness under its existing atomic day lock.
             requiredParticipants = closeParticipantsConfig.participants().keys.takeIf {
-                moved.status == AccountingDayStatus.TIED_OUT &&
-                    closeParticipantsConfig.participantsMode() == CloseParticipantsConfig.MODE_ENFORCE
+                moved.status == AccountingDayStatus.ADJUSTED ||
+                    (
+                        moved.status == AccountingDayStatus.TIED_OUT &&
+                            closeParticipantsConfig.participantsMode() == CloseParticipantsConfig.MODE_ENFORCE
+                        )
             },
         )
     }
@@ -136,6 +158,7 @@ class AccountingDayService(
             AccountingDayStatus.CUTOFF,
             AccountingDayStatus.TIED_OUT,
             AccountingDayStatus.LOCKED,
+            AccountingDayStatus.ADJUSTED,
         )
     }
 }

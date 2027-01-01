@@ -526,8 +526,9 @@ class LendingResource(
         "ROLE_ADMIN",
     )
     @Authorize(action = "lending.list", resource = "")
-    fun listLoans(@QueryParam("partyId") partyId: UUID?) =
+    fun listLoans(@QueryParam("partyId") partyId: UUID?): Uni<List<PartyLoanResponse>> =
         servicing.listLoans(requireNotNull(partyId) { "query parameter 'partyId' is required" })
+            .map { loans -> loans.map { PartyLoanResponse(it.loan, it.outstandingPrincipal) } }
 
     @GET
     @Path("/loans/active")

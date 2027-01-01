@@ -46,7 +46,10 @@ info:
   # party-service's own client may read it to refuse a merge while a request is in progress.
   # 1.40 -> 1.41 (#17843): additive — listing withdrawal proposals documents X-Customer-Party-Id.
   # A customer-edge token without that header is refused instead of reading the operator inbox.
-  version: 1.41.0
+  # 1.41 -> 1.42 (#15724): additive — payment rails reserve, confirm and release a payment's part of
+  # the account's payment limits (ADR-0374 D5).
+  # 1.42.0 -> 1.42.1 (#18908): descriptions only — which protected-account steps may be repeated.
+  version: 1.42.1
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -354,7 +357,8 @@ paths:
         against the inbound data-box store, which must name this debtor (VERIFIED / UNVERIFIED).
         One inbound message backs one request only (422 on reuse). A notice received
         after the statutory deadline does not move dueBy; operationalDueBy becomes the next
-        working day after receipt.
+        working day after receipt. On a READY request the same notice may be recorded again when it
+        was unverified, or when the system does not hold its recorder's token subject.
       operationId: recordProtectedAccountCourtNotice
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -462,7 +466,10 @@ paths:
     post:
       tags: [ProtectedAccounts]
       summary: "Checker: reject the proposal; the request returns to READY"
-      description: ROLE_LEGAL_APPROVER, never the proposer or the notice recorder. A reason is required.
+      description: >
+        ROLE_LEGAL_APPROVER, never the proposer or the notice recorder. A reason is required. Also
+        returns an OPENING request to READY when the system does not hold its approver's token subject,
+        because nobody could resume it.
       operationId: rejectProtectedAccountProposal
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -529,7 +536,7 @@ paths:
         '404':
           description: Unknown request
         '422':
-          description: Already opening, established, withdrawn, or a withdrawal is already pending
+          description: Already opening, opened, established, withdrawn, or a withdrawal is already pending
   /api/v1/protected-account-requests/{id}/withdrawal/confirm:
     post:
       tags: [ProtectedAccounts]
@@ -733,7 +740,7 @@ paths:
       tags: [ProtectedAccounts]
       summary: "§304c(4): record the bank's call on the debtor to designate a new enforced account"
       description: >
-        ROLE_LEGAL_OFFICER, interactive staff only. Only on an ESTABLISHED request with no open re-designation. The deadline (default 14 calendar days after requestedOn, evaluated by the shared legal-deadline evaluator; its provenance is returned as deadlineBasis) is frozen at the call.
+        ROLE_LEGAL_OFFICER, interactive staff only. Only on an ESTABLISHED request with no open re-designation; an open call whose caller's token subject is not held may be repeated with the same letter and date. The deadline (default 14 calendar days after requestedOn, evaluated by the shared legal-deadline evaluator; its provenance is returned as deadlineBasis) is frozen at the call.
       operationId: requestProtectedAccountRedesignation
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -1133,6 +1140,162 @@ paths:
                 $ref: '#/components/schemas/AccountResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/v1/accounts/{accountId}/payment-limit-reservations:
+    post:
+      tags: [Accounts]
+      summary: Reserve a payment's amount against the account's payment limits
+      description: >-
+        Called by a payment rail before it submits a payment. The amount counts towards the calendar day
+        (Europe/Prague) of the reservation until it is released. `paymentId` is the key: the same payment
+        with the same content gets the same reservation. Amounts are in the account's currency only;
+        nothing is converted. Authorize action `account.paymentLimit.reserve`.
+      operationId: reservePaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
+        - $ref: '#/components/parameters/accountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservePaymentLimitRequest'
+      responses:
+        '201':
+          description: The payment holds this reservation, newly or from an earlier call
+          headers:
+            X-Idempotency-Replayed:
+              description: "`true` when the reservation already existed"
+              schema:
+                type: string
+                enum: ['true', 'false']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Authentication required
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: Unknown account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: >-
+            `PAYMENT_LIMIT_KEY_REUSED` (the payment id belongs to other content) or
+            `PAYMENT_LIMIT_RESERVATION_RELEASED` (the payment's reservation was already given back). The same
+            payment id raced against two accounts answers 409 with the general conflict code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: >-
+            The payment does not fit: `PAYMENT_LIMIT_PER_PAYMENT`, `PAYMENT_LIMIT_PER_DAY` or
+            `PAYMENT_LIMIT_CURRENCY`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: "`PAYMENT_LIMIT_NOT_CONFIGURED`: no limits are set for the account's currency, no decision was made"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/accounts/{accountId}/payment-limit-reservations/{paymentId}/confirm:
+    post:
+      tags: [Accounts]
+      summary: Confirm a payment's limit reservation
+      description: >-
+        The payment was accepted, so its amount stays used. Repeating the call returns the same reservation. Authorize action
+        `account.paymentLimit.finalize`.
+      operationId: confirmPaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
+        - $ref: '#/components/parameters/accountId'
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The settled reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: The Idempotency-Key is missing or differs from the paymentId
+        '401':
+          description: Authentication required
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: the caller made no reservation for this payment on this account"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: "`PAYMENT_LIMIT_RESERVATION_SETTLED`: the reservation was already settled the other way"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/accounts/{accountId}/payment-limit-reservations/{paymentId}/release:
+    post:
+      tags: [Accounts]
+      summary: Release a payment's limit reservation
+      description: >-
+        The payment definitely did not happen, so its amount is given back. Repeating the call returns the same reservation. Authorize action
+        `account.paymentLimit.finalize`.
+      operationId: releasePaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
+        - $ref: '#/components/parameters/accountId'
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The settled reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: The Idempotency-Key is missing or differs from the paymentId
+        '401':
+          description: Authentication required
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: the caller made no reservation for this payment on this account"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: "`PAYMENT_LIMIT_RESERVATION_SETTLED`: the reservation was already settled the other way"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/accounts/{accountId}/savings-goal/delegation/check:
     get:
@@ -1903,6 +2066,14 @@ components:
       bearerFormat: JWT
 
   parameters:
+    PaymentLimitIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: The paymentId UUID in canonical form. Reuse it for retries of the same operation.
+      schema:
+        type: string
+        format: uuid
     ProtectedAccountIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -2868,6 +3039,45 @@ components:
         nextCursor:
           type: string
           description: Opaque cursor for the following page, omitted on the last page.
+
+    ReservePaymentLimitRequest:
+      type: object
+      required: [paymentId, amount, currency]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          exclusiveMinimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    PaymentLimitReservation:
+      type: object
+      required: [paymentId, accountId, amount, currency, state, reservedAt]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        currency:
+          type: string
+        state:
+          type: string
+          enum: [RESERVED, CONFIRMED, RELEASED]
+        reservedAt:
+          type: string
+          format: date-time
+          description: Decides the day the amount counts towards
+        settledAt:
+          type: [string, 'null']
+          format: date-time
+          description: Null while the reservation is open
 
     ApiError:
       type: object

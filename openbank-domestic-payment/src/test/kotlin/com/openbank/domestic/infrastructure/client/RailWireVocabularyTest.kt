@@ -29,7 +29,7 @@ class RailWireVocabularyTest {
         val invalid = listOf(null, "", "UNRECOGNISED").map { it to ScreeningMatchStatus.ESCALATED }
         for ((remote, expected) in valid + padded + invalid) {
             every { client.screen(any()) } returns Uni.createFrom().item(ScreenResponse(status = remote))
-            val actual = adapter.screen("Synthetic subject", ScreeningRole.DEBTOR, "wire-contract").status
+            val actual = adapter.screen("Synthetic subject", ScreeningRole.DEBTOR, "wire-contract").result.status
             assertThat(actual).describedAs("remote=%s", remote).isEqualTo(expected)
         }
     }

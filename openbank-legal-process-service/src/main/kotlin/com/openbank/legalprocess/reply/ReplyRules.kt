@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.StaffPerson
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.HexFormat
@@ -174,17 +175,20 @@ object ReplyRules {
     /**
      * Applies the receipt's triage to a draft: no triage ⇒ no draft (fail closed); the basis must
      * be one triage allowed; nobody who ever triaged the receipt can be the maker; restricted is inherited and a
-     * draft can only raise it. Returns the effective restricted flag.
+     * draft can only raise it. [classifiers] is newest first; see [triagedByIdentifiedPerson].
+     * Returns the effective restricted flag.
      */
     fun classified(
         classification: ReceiptClassification?,
         basis: LegalBasis,
         requested: Boolean,
-        maker: String,
-        classifiers: Set<String>,
+        maker: StaffPerson,
+        classifiers: List<StaffPerson>,
     ): Boolean {
         val triage = classification ?: refuse(ReplyRefusal.UNCLASSIFIED)
-        if (maker in classifiers) refuse(ReplyRefusal.CLASSIFIER_IS_MAKER)
+        if (!maker.identified) refuse(ReplyRefusal.MACHINE_PRINCIPAL)
+        triagedByIdentifiedPerson(classifiers)
+        if (classifiers.any(maker::matches)) refuse(ReplyRefusal.CLASSIFIER_IS_MAKER)
         if (basis !in triage.allowedBases) refuse(ReplyRefusal.BASIS_NOT_ALLOWED)
         return triage.restricted || requested
     }
@@ -216,10 +220,21 @@ object ReplyRules {
         return override to RecipientSource.SUPERVISOR_OVERRIDE
     }
 
-    /** Maker ≠ checker, and no machine identity approves anything. */
-    fun approver(maker: String, approver: String, machine: Boolean) {
-        if (machine) refuse(ReplyRefusal.MACHINE_PRINCIPAL)
-        if (maker == approver) refuse(ReplyRefusal.MAKER_IS_CHECKER)
+    /**
+     * Maker ≠ checker by username and by token `sub`, and no machine identity approves anything. A
+     * draft whose maker's `sub` was never recorded cannot be approved: withdraw it and draft again.
+     */
+    fun approver(maker: StaffPerson, approver: StaffPerson, machine: Boolean) {
+        if (machine || !approver.identified) refuse(ReplyRefusal.MACHINE_PRINCIPAL)
+        if (!maker.identified || maker.matches(approver)) refuse(ReplyRefusal.MAKER_IS_CHECKER)
+    }
+
+    /**
+     * The newest triage (first in [classifiers]) must name its person by token `sub`. One recorded
+     * before the `sub` was stored counts as no triage until an identified person triages again.
+     */
+    fun triagedByIdentifiedPerson(classifiers: List<StaffPerson>) {
+        if (classifiers.firstOrNull()?.identified != true) refuse(ReplyRefusal.UNCLASSIFIED)
     }
 
     /** Keycloak names service accounts `service-account-<clientId>`; any such subject is a machine. */

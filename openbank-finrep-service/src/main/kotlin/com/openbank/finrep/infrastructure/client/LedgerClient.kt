@@ -8,6 +8,7 @@ import com.openbank.finrep.application.port.out.ClosedPeriodDto
 import com.openbank.finrep.application.port.out.LedgerPort
 import com.openbank.finrep.application.port.out.TrialBalanceLineDto
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
+import com.openbank.finrep.infrastructure.client.UpstreamSource.LEDGER
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
@@ -123,48 +124,48 @@ class LedgerAdapter(@RestClient private val client: LedgerRestClient) : LedgerPo
      * unavailable to it.
      */
     override suspend fun getTrialBalance(asOf: LocalDate): TrialBalanceSnapshot {
-        val response = client.getTrialBalance(asOf.toString()).awaitSuspending()
+        val response = LEDGER.read { client.getTrialBalance(asOf.toString()).awaitSuspending() }
         return response.toSnapshot()
     }
 
     override suspend fun getLiveTrialBalance(asOf: LocalDate): TrialBalanceSnapshot {
-        val response = client.getLiveTrialBalance(asOf.toString()).awaitSuspending()
+        val response = LEDGER.read { client.getLiveTrialBalance(asOf.toString()).awaitSuspending() }
         return response.toSnapshot()
     }
 
     override suspend fun getFrozenPeriodMovements(asOf: LocalDate): TrialBalanceSnapshot =
-        client.getFrozenPeriodMovements(asOf.toString()).awaitSuspending().toSnapshot()
+        LEDGER.read { client.getFrozenPeriodMovements(asOf.toString()).awaitSuspending() }.toSnapshot()
 
     override suspend fun getLivePeriodMovements(asOf: LocalDate): TrialBalanceSnapshot =
-        client.getLivePeriodMovements(asOf.toString()).awaitSuspending().toSnapshot()
+        LEDGER.read { client.getLivePeriodMovements(asOf.toString()).awaitSuspending() }.toSnapshot()
 
     override suspend fun getYearToDateMovements(asOf: LocalDate): TrialBalanceSnapshot {
         require(asOf == YearMonth.from(asOf).atEndOfMonth()) {
             "A frozen year-to-date FINREP flow requires a month-end reporting date"
         }
-        val response = client.getYearToDateMovements(asOf.toString()).awaitSuspending()
+        val response = LEDGER.read { client.getYearToDateMovements(asOf.toString()).awaitSuspending() }
         val expectedMonths = (1..asOf.monthValue).map { month -> "MONTH:%04d-%02d".format(asOf.year, month) }
-        check(
+        val sameWindow =
             response.period == expectedMonths.last() &&
                 response.from == LocalDate.of(asOf.year, 1, 1) &&
-                response.to == asOf,
-        ) { "Ledger returned a year-to-date flow for a different reporting window" }
+                response.to == asOf
+        if (!sameWindow) throw LEDGER.unusable("a year-to-date flow for a different reporting window")
         val sourceHashes = response.sourceContentHashes.orEmpty()
-        check(
+        val usable =
             response.sourcePeriods == expectedMonths &&
                 sourceHashes.size == expectedMonths.size &&
-                sourceHashes.all { it.matches(Regex("[0-9a-f]{64}")) },
-        ) { "Ledger year-to-date flow has incomplete frozen monthly evidence lineage" }
+                sourceHashes.all { it.matches(Regex("[0-9a-f]{64}")) }
+        if (!usable) throw LEDGER.unusable("year-to-date flow has incomplete frozen monthly evidence lineage")
         return response.toSnapshot()
     }
 
     override suspend fun getLiveYearToDateMovements(asOf: LocalDate): TrialBalanceSnapshot {
-        val response = client.getLiveYearToDateMovements(asOf.toString()).awaitSuspending()
-        check(
+        val response = LEDGER.read { client.getLiveYearToDateMovements(asOf.toString()).awaitSuspending() }
+        val usable =
             response.period == "MONTH:%04d-%02d".format(asOf.year, asOf.monthValue) &&
                 response.from == LocalDate.of(asOf.year, 1, 1) &&
-                response.to == asOf,
-        ) { "Ledger returned a preview flow for a different year-to-date window" }
+                response.to == asOf
+        if (!usable) throw LEDGER.unusable("a preview flow for a different year-to-date window")
         return response.toSnapshot()
     }
 
@@ -181,7 +182,7 @@ class LedgerAdapter(@RestClient private val client: LedgerRestClient) : LedgerPo
     )
 
     override suspend fun listClosedPeriods(): List<ClosedPeriodDto> =
-        client.listClosedPeriods(CLOSED_PERIODS_FROM, CLOSED_PERIODS_TO).awaitSuspending().map {
+        LEDGER.read { client.listClosedPeriods(CLOSED_PERIODS_FROM, CLOSED_PERIODS_TO).awaitSuspending() }.map {
             ClosedPeriodDto(
                 periodType = it.periodType,
                 to = it.to,

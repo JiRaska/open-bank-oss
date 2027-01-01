@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token', roles: ['ROLE_OPERATOR'] } })) }))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -69,8 +69,32 @@ describe('referral program draft creation BFF', () => {
 
     const response = await POST(postRequest(VALID_BODY))
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+    expect(await response.json()).toEqual({ error: 'unauthorized' })
     expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it('lets a marketing author create a draft and refuses demo and viewer writes', async () => {
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_MARKETING'] } } as never)
+    const marketingUpstream = vi.fn(async () => Response.json({ id: 'p-1', ...VALID_BODY }, { status: 201 }))
+    vi.stubGlobal('fetch', marketingUpstream)
+    const { POST } = await import('@/app/api/referral-programs/route')
+    expect((await POST(postRequest(VALID_BODY))).status).toBe(200)
+    expect(marketingUpstream).toHaveBeenCalled()
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const demoUpstream = vi.fn()
+    vi.stubGlobal('fetch', demoUpstream)
+    const demo = await POST(postRequest(VALID_BODY))
+    expect(demo.status).toBe(403)
+    expect(await demo.json()).toEqual({ error: 'forbidden' })
+    expect(demoUpstream).not.toHaveBeenCalled()
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_VIEWER'] } } as never)
+    const viewerUpstream = vi.fn()
+    vi.stubGlobal('fetch', viewerUpstream)
+    const viewer = await POST(postRequest(VALID_BODY))
+    expect(viewer.status).toBe(403)
+    expect(viewerUpstream).not.toHaveBeenCalled()
   })
 
   it('forwards only the whitelisted contract fields with the operator bearer', async () => {

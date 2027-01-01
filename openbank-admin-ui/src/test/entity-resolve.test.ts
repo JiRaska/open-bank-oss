@@ -40,6 +40,15 @@ describe('entity-resolution facade (ADR-0228 D2)', () => {
     expect(res.status).toBe(401)
   })
 
+  it('403s a demo session even when extra admin roles are present', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const mock = vi.fn()
+    vi.stubGlobal('fetch', mock)
+    const res = await (await route()).GET(req('novak'))
+    expect(res.status).toBe(403)
+    expect(mock).not.toHaveBeenCalled()
+  })
+
   it('returns an empty result set for a sub-2-char term without calling any provider', async () => {
     const mock = vi.fn()
     vi.stubGlobal('fetch', mock)

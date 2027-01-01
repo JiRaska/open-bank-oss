@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Daily check that no image in use is about to expire from ECR without an upstream copy (#14189).
+# Rationale: gitops/components/image-expiry-watch/. The IAM role it uses comes from the platform
+# OpenTofu stack (image-expiry-watch.tf); without it the Job fails and says so.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: image-expiry-watch
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/image-expiry-watch
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

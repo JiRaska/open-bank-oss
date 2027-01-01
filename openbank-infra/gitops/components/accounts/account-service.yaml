@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "68b9923701a51e55"
+        openbank.tech/policy-checksum: "909548c8b899623b"
     spec:
       serviceAccountName: account-service
       securityContext:
@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-1240d299@sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-ad0926f3@sha256:08b9e2c9cd9ea213fe53b5d16f73dc172167cc432fc7b598aa08013b04f514e2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -60,6 +60,10 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # Major units by account currency: per payment, then per Prague calendar day.
+            # Personal and business accounts share the policy. Each rail has a separate, disabled switch.
+            - name: OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS
+              value: "CZK:100000.00:200000.00,EUR:4000.00:8000.00"
             # Parallel private-CA TLS listener for new east-west clients (first: aml-service's
             # party-resolution sweep). HTTP/8100 stays for existing callers until their own
             # reviewed migrations; same shape as party-service's 8443 listener.

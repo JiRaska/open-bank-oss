@@ -145,6 +145,13 @@ simply stops existing).
 
 ## 6. Change log
 
+- **2026-12-27** — **psd2-service may initiate and read back its own payments (#15016).** `service-account-openbank-psd2` (`ROLE_API`) is granted create and read by name; no other `ROLE_API` holder gains anything. It acts for a PSU who approved the payment on their own device, so it may name any debtor account; that approval is checked in psd2-service, not here.
+  - `GET /api/v1/sepa-payments/third-party/{initiationId}` tells psd2-service alone whether an initiation already became a payment, and its id. It reveals no payment made under any other key.
+  - Confinement: only under keys `psd2-payment:<uuid>`, a namespace refused to everybody else, and it reads only payments carrying such a key (`404` otherwise). Enforced in the resource as well as by the policy, so an advisory policy does not open the endpoint to other machines.
+  - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account, and the stated account id, IBAN and name are that account's; its standing permits a debit; only the owner, an individual, pays, so accounts that need several signatures and delegates are refused; a single-use SCA is bound to amount, currency and payee. This rail screens the payment against the sanctions lists; it checks none of the above.
+  - **Open:** Customer payment limits are not applied to third-party payments yet, neither here nor in psd2-service. Applying them is a precondition for enabling psd2-service's client.
+  - An `UNKNOWN` initiation is not final, because a running submission can still commit: the caller repeats with the same key or waits, and never reports a refusal on it. It is not told why a payment was rejected.
+  - Residual: a compromised psd2-service could initiate a payment nobody approved. Screening applies to it unchanged.
 - **2026-12-03** — **Agent-origin reference on payments (ADR-0400 D7).** `initiationOrigin`
   (channel `MCP_PROPOSAL`, proposal id, MCP client id, mandate id + revision) is accepted on create
   only from the verified customer-edge workload; anyone else gets 403 before the Idempotency-Key is
@@ -735,6 +742,35 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
   - An operator with database write access who records a wrong answer can cause a second submission or a
     missing debit. The control is the second person and the scheme's evidence on the ticket.
 
+## 2026-12-24 — Check debtor standing before submission (ADR-0374, #15724)
+
+- **Tampering / elevation of privilege:** every attempt reads the debtor account's `standing.mayDebit` from
+  account-service right before the claim. `false` rejects the payment before anything is sent. The answer is
+  never stored or reused, so a payment that waited is checked when it is sent.
+- **Fail closed:** an account that is not `ACTIVE` or does not exist is refused. An error, a timeout, a missing
+  `standing` and a standing that account-service could not establish are no answer: the attempt is repeated for
+  about 7 minutes, then the payment is rejected as a technical failure. It is never sent without an answer.
+- **Repudiation:** a payment that may have been sent is not checked, and the refusal is written under the row
+  lock, where a claim made meanwhile refuses it. A check can therefore not turn a sent payment into a failed one.
+- **Information disclosure:** the rail does not log or store why an account may not be debited. The event
+  carries no reason, the metric only the rail and the outcome. The customer edge reads the neutral `DECLINED`
+  for every reason the customer cannot act on, and never a detail. The notice sent
+  to the owner of the debtor account after a rejection at submission takes its text from the same property, a
+  closed list of sentences, and names no control. A closed payee account is shown only on the scheme's own
+  answer: staff cannot record that reason, and `ACCOUNT_CLOSED`, which does not name the account, is withheld.
+  No notice is sent for `SANCTIONS_HIT` or `AML_HOLD`, also when staff rejected the payment while it waited.
+- **Denial of service:** an account-service outage of more than about 7 minutes rejects the payments that reach
+  submission during it; `SepaDebtorStandingUnavailable` and `SepaDebtorStandingGivenUp` alert. No worker thread
+  is held between attempts. The notice has a Temporal run and a queue of its own, repeats at most
+  every 5 minutes for 7 days, and never holds up a payment. A send the broker refuses is repeated, and
+  `SepaRejectionNoticeFailing` and `SepaRejectionNoticeNotScheduled` report notices that do not go out. A payment that no
+  worker finished stays unsent, and `SepaPaymentNotSubmitted` reports it.
+- **Access:** the existing account read, machine identity (`service-account-openbank-services`, `account.read`)
+  and network path. The service may now also write to `openbank.notification.requests`, where it can ask for
+  a notice to any party. Requests are deduplicated by payment id.
+- **Residual risks:** a change between the check and the claim, or one that has not reached account-service yet,
+  is not seen. The check relies on account-service: a wrong `mayDebit=true` is not caught here.
+
 ## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
 
 `mcp-service` now declares `QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL` as
@@ -748,3 +784,16 @@ listener, so this hop is in-cluster plaintext HTTP, the same shape as the existi
 `customer-edge` caller. The new edge is declared as V9.1 debt in
 `.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
 moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.
+
+## 2026-12-31 — A payment stores its creator (#15724, ADR-0374)
+
+- **Spoofing:** the payment stores the login account that created it and the person behind it. Both come from the
+  verified token; no request field or header names them. An ambiguous person claim counts as none.
+- **Tampering:** both values are written once, with the payment. A database trigger refuses a later change.
+- **Elevation of privilege:** the values are for the decision on a held payment, in which its creator takes no part.
+  A payment without a stored creator stays without one: there is no backfill.
+- **Information disclosure:** no event, log line or API response carries the two values.
+- No new caller, endpoint or privilege.
+
+Tests: `PaymentInitiatorsTest`, `SepaPaymentMapperTest` and `SepaPaymentInitiatorIT` on the stored row. Rollback: the
+previous image; the two nullable columns and the trigger can stay.

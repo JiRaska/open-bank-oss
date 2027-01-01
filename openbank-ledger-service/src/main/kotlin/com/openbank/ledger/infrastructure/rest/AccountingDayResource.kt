@@ -18,6 +18,7 @@ import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -46,7 +47,10 @@ import java.util.UUID
 @Path("/api/v1/ledger/accounting-days")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-@Tag(name = "AccountingDay", description = "Accounting-day authority and OPEN/CUTOFF/TIED_OUT/LOCKED state")
+@Tag(
+    name = "AccountingDay",
+    description = "Accounting-day authority and OPEN/CUTOFF/TIED_OUT/LOCKED and sandbox ADJUSTED state",
+)
 class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCase) {
 
     // SecurityIdentity, not @Context SecurityContext: in a Kotlin `suspend` resource method the
@@ -65,7 +69,8 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
         return Response.ok(
             CurrentAccountingDayResponse(
                 businessDate = businessDate.toString(),
-                status = record?.status?.name,
+                status = record?.status?.historicalStatus,
+                adjusted = record?.status == AccountingDayStatus.ADJUSTED,
                 opened = record != null,
             ),
         ).build()
@@ -113,13 +118,35 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
             "monotonic, never backwards",
     )
     suspend fun transition(@PathParam("businessDate") businessDate: String, @PathParam("to") to: String): Response {
-        val known = AccountingDayStatus.entries.joinToString(", ") { it.name }
-        val target = runCatching { AccountingDayStatus.valueOf(to.uppercase()) }.getOrElse {
+        val target = runCatching { HistoricalDayStatus.valueOf(to.uppercase()) }.getOrElse {
             throw WebApplicationException(
-                "Unknown accounting-day status '$to'; expected one of $known",
+                "Unknown accounting-day status '$to'; expected a v1 transition target",
                 Response.Status.BAD_REQUEST,
             )
         }
+        return move(businessDate, AccountingDayStatus.valueOf(target.name))
+    }
+
+    @POST
+    @Path("/{businessDate}/adjusted-close")
+    @RolesAllowed(Roles.OPERATOR)
+    @Authorize(action = "ledger.approve", resource = "#businessDate")
+    @Operation(summary = "Resolve a synthetic cutoff against approved forward corrections")
+    suspend fun adjustedClose(
+        @PathParam("businessDate") businessDate: String,
+        @HeaderParam("Idempotency-Key") key: String?,
+    ): Response {
+        val date = parseDate(businessDate, "businessDate")
+        if (key != "adjusted-close:$date") {
+            throw WebApplicationException(
+                "Expected Idempotency-Key adjusted-close:<ISO date>",
+                Response.Status.BAD_REQUEST,
+            )
+        }
+        return move(businessDate, AccountingDayStatus.ADJUSTED)
+    }
+
+    private suspend fun move(businessDate: String, target: AccountingDayStatus): Response {
         val record = accountingDayUseCase.transition(
             TransitionAccountingDayCommand(
                 businessDate = parseDate(businessDate, "businessDate"),
@@ -153,12 +180,28 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
     }
 }
 
-data class CurrentAccountingDayResponse(val businessDate: String, val status: String?, val opened: Boolean)
+/** v1 reports historical status separately from a terminal forward adjudication. */
+enum class HistoricalDayStatus { OPEN, CUTOFF, TIED_OUT, LOCKED }
+
+private val AccountingDayStatus.historicalStatus: HistoricalDayStatus
+    get() = when (this) {
+        AccountingDayStatus.OPEN -> HistoricalDayStatus.OPEN
+        AccountingDayStatus.CUTOFF, AccountingDayStatus.ADJUSTED -> HistoricalDayStatus.CUTOFF
+        AccountingDayStatus.TIED_OUT -> HistoricalDayStatus.TIED_OUT
+        AccountingDayStatus.LOCKED -> HistoricalDayStatus.LOCKED
+    }
+
+data class CurrentAccountingDayResponse(
+    val businessDate: String,
+    val status: HistoricalDayStatus?,
+    val opened: Boolean,
+    val adjusted: Boolean = false,
+)
 
 data class AccountingDayResponse(
     val id: UUID,
     val businessDate: String,
-    val status: String,
+    val status: HistoricalDayStatus,
     val acceptsPostings: Boolean,
     val openedAt: String,
     val openedBy: String,
@@ -167,12 +210,14 @@ data class AccountingDayResponse(
     val lockedAt: String?,
     val lastTransitionBy: String?,
     val version: Long,
+    val adjusted: Boolean = false,
 )
 
-private fun AccountingDayRecord.toResponse() = AccountingDayResponse(
+internal fun AccountingDayRecord.toResponse() = AccountingDayResponse(
     id = id,
     businessDate = businessDate.toString(),
-    status = status.name,
+    status = status.historicalStatus,
+    adjusted = status == AccountingDayStatus.ADJUSTED,
     acceptsPostings = acceptsPostings,
     openedAt = openedAt.toString(),
     openedBy = openedBy,

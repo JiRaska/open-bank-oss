@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Client certificate for the mTLS calls to ledger-service and transaction-service.
+# Client certificate for the mTLS calls to ledger-service, transaction-service and kyb-service, and
+# server certificate of the HTTPS listener that customer-edge calls.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -20,6 +21,7 @@ spec:
     - factoring-service.factoring.svc.cluster.local
   usages:
     - client auth
+    - server auth
     - digital signature
   issuerRef:
     name: openbank-ca

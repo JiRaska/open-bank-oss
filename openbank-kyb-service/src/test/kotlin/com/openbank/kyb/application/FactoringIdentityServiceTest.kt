@@ -58,6 +58,7 @@ class FactoringIdentityServiceTest {
         val service = FactoringIdentityService(
             FactoringCases { active },
             FactoringPartyCheck { id, ico, sole -> id == party && ico == identifier.value && !sole },
+            { false },
         )
         assertThat(
             service.current(party),
@@ -92,6 +93,7 @@ class FactoringIdentityServiceTest {
                 val service = FactoringIdentityService(
                     FactoringCases { candidate },
                     FactoringPartyCheck { _, _, _ -> error("directory must not be consulted") },
+                    { false },
                 )
                 assertThat(service.current(party)).isNull()
             }
@@ -104,8 +106,19 @@ class FactoringIdentityServiceTest {
             val service = FactoringIdentityService(
                 FactoringCases { if (++reads == 1) active else next },
                 FactoringPartyCheck { _, _, _ -> true },
+                { false },
             )
             assertThat(service.current(party)).isNull()
         }
+    }
+
+    @Test
+    fun `an accepted sandbox company still needs an active case and a matching directory entry`(): Unit = runBlocking {
+        val demo = active.copy(extract = record.copy(source = RegistryExtract.SANDBOX_DEMO_SOURCE))
+        suspend fun current(case: BusinessOnboardingCase, matches: Boolean) =
+            FactoringIdentityService({ case }, { _, _, _ -> matches }, { true }).current(party)
+        assertThat(current(demo, matches = true)?.evidenceId).isEqualTo(demo.id)
+        assertThat(current(demo, matches = false)).isNull()
+        assertThat(current(demo.copy(status = CaseStatus.SIGNED), matches = true)).isNull()
     }
 }
