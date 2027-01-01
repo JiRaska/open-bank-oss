@@ -57,7 +57,7 @@ inventory_self_test() {
       return 1
     fi
     if [[ "$canonical" == "quay.io/openbao/openbao:2.7.3" ]]; then
-      if [[ -n "$aliases" || "$mirror" != "quay.io/openbao/openbao" ]]; then
+      if [[ -n "$aliases" || "$mirror" != "mirror.gcr.io/openbao/openbao" ]]; then
         printf 'empty aliases column shifted the OpenBao inventory row\n' >&2
         return 1
       fi
