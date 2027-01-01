@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,18 +15,17 @@ function agentBase(): string {
   return process.env.AGENT_SERVICE_URL?.replace(/\/mcp$/, '') ?? 'http://localhost:8109'
 }
 
-// ADR-0031 D3: the operator's Keycloak access token, relayed to agent-service's @RolesAllowed.
-async function operatorBearer(): Promise<string | null> {
-  return (await auth())?.user?.accessToken ?? null
-}
-
 // Server-side only: the model call lives behind agent-service, never in the browser.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
-    const accessToken = await operatorBearer()
+    const session = await auth()
+    const accessToken = session?.user?.accessToken ?? null
     if (!accessToken) {
       return NextResponse.json({ reply: '', model: '', toolCalls: [], error: 'unauthenticated' }, { status: 401 })
+    }
+    if (!hasPermission(session?.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ reply: '', model: '', toolCalls: [], error: 'forbidden' }, { status: 403 })
     }
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 30000)
@@ -50,9 +50,13 @@ export async function POST(req: NextRequest) {
 
 export async function GET() {
   try {
-    const accessToken = await operatorBearer()
+    const session = await auth()
+    const accessToken = session?.user?.accessToken ?? null
     if (!accessToken) {
       return NextResponse.json({ default: '', models: [], error: 'unauthenticated' }, { status: 401 })
+    }
+    if (!hasPermission(session?.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ default: '', models: [], error: 'forbidden' }, { status: 403 })
     }
     const res = await fetch(`${agentBase()}/agent/models`, {
       headers: { Authorization: `Bearer ${accessToken}` },

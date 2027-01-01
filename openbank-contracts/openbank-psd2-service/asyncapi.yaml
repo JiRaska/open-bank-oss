@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+asyncapi: 3.0.0
+info:
+  title: OpenBank PSD2 payment initiation events
+  version: 1.0.0
+  description: >-
+    Steps of payments that third parties initiate, kept by audit-service. Delivery is at least once;
+    deduplicate by eventId. The order is named by its hash only, never by payer, payee or amount.
+channels:
+  paymentEvents:
+    address: openbank.psd2.payment.events
+    messages:
+      paymentRequested:
+        $ref: '#/components/messages/PaymentRequested'
+      paymentApproved:
+        $ref: '#/components/messages/PaymentApproved'
+      paymentSubmitted:
+        $ref: '#/components/messages/PaymentSubmitted'
+      paymentRejected:
+        $ref: '#/components/messages/PaymentRejected'
+operations:
+  publishPaymentEvents:
+    action: send
+    channel:
+      $ref: '#/channels/paymentEvents'
+components:
+  messages:
+    PaymentRequested:
+      name: PSD2_PAYMENT_REQUESTED
+      contentType: application/json
+      x-openbank-payload-class: PaymentInitiationEvent
+      x-openbank-extra-properties: [schemaVersion, sourceService, aggregateType, actorType]
+      description: The TPP asked for the payment; nothing was sent.
+      payload:
+        type: object
+        required: [eventId, eventType, schemaVersion, sourceService, aggregateType, aggregateId, actorId,
+                   actorType, product, instructionSha256, occurredAt]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: PSD2_PAYMENT_REQUESTED}
+          schemaVersion: {type: integer, const: 1}
+          sourceService: {type: string, const: psd2-service}
+          aggregateType: {type: string, const: PAYMENT_INITIATION}
+          aggregateId: {type: string, format: uuid}
+          actorId: {type: string, description: The TPP's authorisation number.}
+          actorType: {type: string, const: TPP}
+          consentId: {type: string, description: Present when the TPP named a consent.}
+          challengeId: {type: string, format: uuid}
+          railPaymentId: {type: string, format: uuid}
+          product: {type: string, enum: [DOMESTIC_CZ, SEPA_CREDIT_TRANSFERS, INSTANT_SEPA_CREDIT_TRANSFERS]}
+          instructionSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+          occurredAt: {type: string, format: date-time}
+    PaymentApproved:
+      name: PSD2_PAYMENT_APPROVED
+      contentType: application/json
+      x-openbank-payload-class: PaymentInitiationEvent
+      x-openbank-extra-properties: [schemaVersion, sourceService, aggregateType, actorType]
+      description: The PSU approved; whether the payment service has the order is not known yet.
+      payload:
+        type: object
+        required: [eventId, eventType, schemaVersion, sourceService, aggregateType, aggregateId, actorId,
+                   actorType, product, instructionSha256, occurredAt, challengeId]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: PSD2_PAYMENT_APPROVED}
+          schemaVersion: {type: integer, const: 1}
+          sourceService: {type: string, const: psd2-service}
+          aggregateType: {type: string, const: PAYMENT_INITIATION}
+          aggregateId: {type: string, format: uuid}
+          actorId: {type: string, description: The TPP's authorisation number.}
+          actorType: {type: string, const: TPP}
+          consentId: {type: string, description: Present when the TPP named a consent.}
+          challengeId: {type: string, format: uuid}
+          railPaymentId: {type: string, format: uuid}
+          product: {type: string, enum: [DOMESTIC_CZ, SEPA_CREDIT_TRANSFERS, INSTANT_SEPA_CREDIT_TRANSFERS]}
+          instructionSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+          occurredAt: {type: string, format: date-time}
+    PaymentSubmitted:
+      name: PSD2_PAYMENT_SUBMITTED
+      contentType: application/json
+      x-openbank-payload-class: PaymentInitiationEvent
+      x-openbank-extra-properties: [schemaVersion, sourceService, aggregateType, actorType]
+      description: The payment service holds the payment railPaymentId. This is not settlement.
+      payload:
+        type: object
+        required: [eventId, eventType, schemaVersion, sourceService, aggregateType, aggregateId, actorId,
+                   actorType, product, instructionSha256, occurredAt, challengeId, railPaymentId]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: PSD2_PAYMENT_SUBMITTED}
+          schemaVersion: {type: integer, const: 1}
+          sourceService: {type: string, const: psd2-service}
+          aggregateType: {type: string, const: PAYMENT_INITIATION}
+          aggregateId: {type: string, format: uuid}
+          actorId: {type: string, description: The TPP's authorisation number.}
+          actorType: {type: string, const: TPP}
+          consentId: {type: string, description: Present when the TPP named a consent.}
+          challengeId: {type: string, format: uuid}
+          railPaymentId: {type: string, format: uuid}
+          product: {type: string, enum: [DOMESTIC_CZ, SEPA_CREDIT_TRANSFERS, INSTANT_SEPA_CREDIT_TRANSFERS]}
+          instructionSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+          occurredAt: {type: string, format: date-time}
+    PaymentRejected:
+      name: PSD2_PAYMENT_REJECTED
+      contentType: application/json
+      x-openbank-payload-class: PaymentInitiationEvent
+      x-openbank-extra-properties: [schemaVersion, sourceService, aggregateType, actorType]
+      description: Refused; no payment exists.
+      payload:
+        type: object
+        required: [eventId, eventType, schemaVersion, sourceService, aggregateType, aggregateId, actorId,
+                   actorType, product, instructionSha256, occurredAt]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: PSD2_PAYMENT_REJECTED}
+          schemaVersion: {type: integer, const: 1}
+          sourceService: {type: string, const: psd2-service}
+          aggregateType: {type: string, const: PAYMENT_INITIATION}
+          aggregateId: {type: string, format: uuid}
+          actorId: {type: string, description: The TPP's authorisation number.}
+          actorType: {type: string, const: TPP}
+          consentId: {type: string, description: Present when the TPP named a consent.}
+          challengeId: {type: string, format: uuid}
+          railPaymentId: {type: string, format: uuid}
+          product: {type: string, enum: [DOMESTIC_CZ, SEPA_CREDIT_TRANSFERS, INSTANT_SEPA_CREDIT_TRANSFERS]}
+          instructionSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+          occurredAt: {type: string, format: date-time}

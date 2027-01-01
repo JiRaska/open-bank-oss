@@ -41,6 +41,12 @@
 #
 # Pull-through cache repositories are a cache: an expired entry is fetched from
 # upstream again on the next pull. Their entries expire 60 days after caching.
+# The exception is a build of ours pushed into one of them (an upstream image with
+# patched packages): upstream does not have it, so an expired one is gone. Those carry
+# their build date in the tag (`<what>-YYYYMMDD`), and rules 1 and 2 of the cache
+# policy keep them and their signatures for a year. A patched build pushed WITHOUT a
+# date in its tag is not protected. The image-expiry-watch CronJob reports any image
+# still in use that is due to expire and that upstream cannot serve.
 # Note `sinceImagePulled` would be the better selector and is not available for
 # the expire action (ECR permits it only with TRANSITION).
 
@@ -110,18 +116,49 @@ locals {
     action = { type = "expire" }
   }
 
+  # An image matching the tags of a rule is never expired by a lower-priority rule, so rules 1 and 2
+  # shield what they select from the 60-day rule. Two rules because patterns within ONE rule are
+  # ANDed. Age and not count: a count would let a burst of rebuilds evict the build that is running,
+  # and image-expiry-watch can compute a date from an age. 365 days bounds the storage of superseded
+  # builds. `*-202*` also matches a few dated upstream tags, which then stay cached for a year.
   ecr_pull_through_lifecycle_policy = jsonencode({
-    rules = [{
-      rulePriority = 10
-      description  = "Expire cache entries 60 days after caching; re-fetched from upstream on next pull"
-      selection = {
-        tagStatus   = "any"
-        countType   = "sinceImagePushed"
-        countUnit   = "days"
-        countNumber = 60
-      }
-      action = { type = "expire" }
-    }]
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Our patched builds (build date in the tag) are not in upstream; keep them 365 days"
+        selection = {
+          tagStatus      = "tagged"
+          tagPatternList = ["*-202*"]
+          countType      = "sinceImagePushed"
+          countUnit      = "days"
+          countNumber    = 365
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        description  = "Signatures and attestations of those builds live as long as the builds"
+        selection = {
+          tagStatus      = "tagged"
+          tagPatternList = ["sha256-*"]
+          countType      = "sinceImagePushed"
+          countUnit      = "days"
+          countNumber    = 365
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 10
+        description  = "Expire cache entries 60 days after caching; re-fetched from upstream on next pull"
+        selection = {
+          tagStatus   = "any"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 60
+        }
+        action = { type = "expire" }
+      },
+    ]
   })
 
   ecr_pull_through_prefixes = toset([

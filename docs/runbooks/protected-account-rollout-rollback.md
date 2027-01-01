@@ -30,14 +30,38 @@ Before enabling traffic:
 5. Deploy account with `LEGAL_PROCESS_SERVICE_URL`, named M2M secret, TLS material and product UUID.
    Then deploy admin-ui. Attest a synthetic receipt as a person and verify it from account M2M.
 
+## Rolling out account V50 (token subjects)
+
+From V50 only the approver recognised by the token `sub` can resume an interrupted opening. A replica
+on the earlier version stores no `sub`, so an opening it approves and does not finish cannot be resumed
+afterwards; an approver rejects it and the steps are taken again. An account already opened is kept.
+
+1. Set `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` in a rollout of its own with the current image.
+   Read it back from the running pod: without it, an earlier image that starts after V50 does not
+   recognise the newer migration.
+2. Roll out the image with V50 and wait until no earlier replica is running.
+3. Hand the requests that
+   `SELECT id FROM protected_account_requests WHERE status = 'OPENING' AND approved_by_sub IS NULL`
+   returns to a legal approver, who rejects each one with a reason. Their statutory deadline keeps running.
+
+Before returning to an image without V50, let every `READY` or `PENDING_APPROVAL` request that already
+has an account finish: only the V50 image refuses to withdraw it. `opened_account_id` can be empty, so
+look for the opening key:
+
+```sql
+SELECT r.id FROM protected_account_requests r
+JOIN account_idempotency i ON i.idempotency_key = 'protected-account:' || r.id
+WHERE r.status IN ('READY', 'PENDING_APPROVAL');
+```
+
 ## Rollback by state
 
 Stop new approvals first by removing account's protected-product configuration. Do not disable
 verified-notice enforcement. Keep legal evidence, accounts, migrations and outbox history.
 
-- `PENDING_APPROVAL`: no account exists. Withdraw through the normal two-person path or leave the
+- `PENDING_APPROVAL`: no account exists, unless the query above lists the request; then finish it. Otherwise withdraw through the normal two-person path or leave the
   request held while the old account/legal-process versions are restored.
-- `OPENING` without `openedAccountId`: repeat resume only after legal-process and the evidence are
+- `OPENING` without `openedAccountId`: the approver repeats resume only after legal-process and the evidence are
   healthy. The fingerprinted idempotent opening prevents deliberate duplicate creation.
 - `OPENING` with `openedAccountId`: resume uses only the stored account after an exact evidence
   version match. Do not open another account or delete the recorded account automatically.

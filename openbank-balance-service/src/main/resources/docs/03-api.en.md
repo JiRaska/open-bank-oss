@@ -27,15 +27,23 @@ GET /api/v1/balances/{accountId}
 ```http
 200 OK
 {
-  "accountId": "acc-7f3e2a1b",
-  "currency": "EUR",
-  "booked":   "1234.56",
-  "available":"1184.56",
-  "reserved":  "50.00",
-  "pending":    "0.00",
-  "arrangedOverdraftLimit": "1000.00",
-  "updatedAt": "2026-05-30T14:23:01Z",
-  "version": 47
+  "balances": [
+    {
+      "id": "5f0c2f0e-6a0e-4b52-9c1c-0d7f3e2a1b00",
+      "accountId": "7f3e2a1b-1111-4222-8333-444455556666",
+      "currency": "EUR",
+      "bookedAmount": 1234.56,
+      "availableAmount": 1184.56,
+      "reservedAmount": 50.00,
+      "pendingAmount": 0.00,
+      "updatedAt": "2026-05-30T14:23:01Z",
+      "version": 47,
+      "arrangedOverdraftLimit": 1000.00,
+      "notYetEffectiveCredit": 0.00,
+      "effectiveAvailableAmount": 1184.56,
+      "isOverdrawn": false
+    }
+  ]
 }
 ```
 
@@ -51,6 +59,15 @@ Lists the dated ledger postings (signed `delta`, `entryDate`, `journalEntryId`, 
 - `to` must be before the current accounting day. Otherwise the answer is 400, because offset paging over a still-moving day can skip or repeat a row.
 
 A pocket with no balance row yet answers the balance read with `404` and `code: BALANCE_ROW_ABSENT`, which is a stable contract. Any other 404 carries no such code.
+
+### Initialise a pocket
+
+```http
+POST /api/v1/balances/{accountId}/initialize
+{ "currency": "EUR" }
+```
+
+Opens an empty pocket only. `initialAmount` and `arrangedOverdraftLimit` must be zero or omitted, for every caller; otherwise the answer is 400. Booked funds arrive through movements, and the arranged overdraft limit has its own operation.
 
 ### Create hold
 
@@ -113,6 +130,7 @@ credit/debit `referenceId` movement marker (V8), any write, and any outbox event
 | not an ISO 4217 code with a minor unit (`XYZ`, `EURO`, `XAU`, blank) | 400 `CURRENCY_UNSUPPORTED` |
 | absent amount/currency, more than 19 integer digits | 400 `VALIDATION_ERROR` |
 | hold/credit/debit `amount` of zero or less; negative overdraft limit | 400 `VALIDATION_ERROR` |
+| a non-zero `initialAmount` or `arrangedOverdraftLimit` on `/initialize` | 400 `VALIDATION_ERROR` |
 | first credit application when account standing publishes `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
 | first credit application when account standing cannot be read | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
 

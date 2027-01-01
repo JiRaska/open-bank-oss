@@ -7,6 +7,7 @@ package com.openbank.sepa.infrastructure.persistence.mapper
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepa.domain.model.InitiationChannel
 import com.openbank.sepa.domain.model.InitiationOrigin
+import com.openbank.sepa.domain.model.PaymentInitiator
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -40,9 +41,12 @@ fun SepaPayment.toEntity() = SepaPaymentEntity().also {
     it.originMcpClientId = initiationOrigin?.mcpClientId
     it.originMandateId = initiationOrigin?.mandateId
     it.originMandateRevision = initiationOrigin?.mandateRevision
+    it.initiatedByAccount = initiator?.account
+    it.initiatorPersonId = initiator?.personId
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.revision = revision
+    it.heldAt = heldAt
     it.applyReturnIntent(returnIntent)
 }
 
@@ -75,9 +79,11 @@ fun SepaPaymentEntity.toDomain() = SepaPayment(
             mandateRevision = originMandateRevision,
         )
     },
+    initiator = initiatedByAccount?.let { PaymentInitiator(it, initiatorPersonId) },
     createdAt = createdAt,
     updatedAt = updatedAt,
     revision = revision,
+    heldAt = heldAt,
     returnIntent = returnFirstReceivedAt?.let { received ->
         SepaReturnIntent(
             originalTransactionId = returnOriginalTransactionId,
@@ -131,5 +137,6 @@ fun SepaPaymentEntity.applyLifecycleUpdate(payment: SepaPayment) {
     completedAt = payment.completedAt
     updatedAt = payment.updatedAt
     revision = payment.revision
+    heldAt = payment.heldAt
     applyReturnIntent(payment.returnIntent)
 }
