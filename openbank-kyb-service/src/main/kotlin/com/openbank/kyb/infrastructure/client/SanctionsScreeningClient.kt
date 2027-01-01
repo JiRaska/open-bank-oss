@@ -10,6 +10,8 @@ import com.openbank.kyb.application.port.out.RelatedPartyScreeningRequest
 import com.openbank.kyb.application.port.out.RelatedPartyScreeningResult
 import com.openbank.kyb.application.port.out.RelatedPartyScreeningUnavailableException
 import com.openbank.kyb.domain.model.ScreeningVerdict
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
@@ -107,6 +109,7 @@ class SanctionsRelatedPartyScreeningAdapter(@RestClient private val client: Sanc
         throw RelatedPartyScreeningUnavailableException(ex)
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Keyed related-party screening allows two retries")
     @CircuitBreaker(
         requestVolumeThreshold = CB_REQUEST_VOLUME_THRESHOLD,
         failureRatio = CB_FAILURE_RATIO,

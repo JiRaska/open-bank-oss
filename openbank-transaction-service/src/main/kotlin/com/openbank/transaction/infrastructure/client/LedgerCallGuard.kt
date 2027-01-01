@@ -18,6 +18,10 @@ import java.util.UUID
 @ApplicationScoped
 class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Journal writes use a five-call breaker with a ten-second recovery window",
+    )
     @Retry(maxRetries = 3, delay = 500, jitter = 100)
     @Timeout(2000)
     @CircuitBreaker(requestVolumeThreshold = 5, failureRatio = 0.5, delay = 10000)
@@ -27,6 +31,10 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
         ledgerClient.postJournal(request)
     }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Branch payments have a separate retry budget outside the journal breaker",
+    )
     @Retry(maxRetries = 3, delay = 500, jitter = 100)
     @Timeout(2000)
     fun postBranchPayment(request: BranchPaymentRequest, synthetic: Boolean): Uni<BranchPaymentReceipt> =
@@ -36,6 +44,10 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
             ledgerClient.postBranchPayment(request, null)
         }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Booked journals retain the posting key across three retries with a 500 ms delay",
+    )
     @Retry(maxRetries = 3, delay = 500, jitter = 100)
     @Timeout(2000)
     @CircuitBreaker(requestVolumeThreshold = 5, failureRatio = 0.5, delay = 10000)
@@ -67,10 +79,18 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
         SyntheticTaint.TRUE_VALUE.takeIf { request.synthetic },
     )
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Journal lookups use two short retries outside the posting breaker",
+    )
     @Retry(maxRetries = 2, delay = 300)
     @Timeout(2000)
     fun journalsOf(transactionId: UUID): Uni<List<JournalResponse>> = ledgerClient.getJournalsOf(transactionId)
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Reversals use two retries at 300 ms outside the posting breaker",
+    )
     @Retry(maxRetries = 2, delay = 300)
     @Timeout(2000)
     fun reverseJournal(journalId: UUID, request: ReverseJournalRequest): Uni<JournalResponse> =

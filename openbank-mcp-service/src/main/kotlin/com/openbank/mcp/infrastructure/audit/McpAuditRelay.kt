@@ -13,6 +13,8 @@ import com.openbank.libs.persistence.outbox.OutboxRepository
 import com.openbank.libs.persistence.outbox.OutboxRepositoryV2
 import com.openbank.libs.persistence.outbox.OutboxTableShape
 import com.openbank.libs.persistence.outbox.PanacheClaimFencedOutboxEntityV2
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
@@ -114,6 +116,10 @@ class McpAuditOutboxDispatcher(
     // The entire chain is one aggregate. A batch of one lets the shared drain loop continue after each ACK.
     override val dispatchBatchSize: Int get() = 1
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Scheduled outbox drain limits each service instance to one batch at a time",
+    )
     @Scheduled(
         every = "\${openbank.outbox.poll-interval:1s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -127,6 +133,10 @@ class McpAuditOutboxDispatcher(
         if (enabled) dispatchScheduledBatch()
     }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Outbox publisher limits delivery to one in-flight event per instance",
+    )
     @Bulkhead(1)
     @CircuitBreaker
     @Retry(maxRetries = 2)

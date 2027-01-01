@@ -11,6 +11,8 @@ import com.openbank.libs.persistence.outbox.AbstractOutboxDispatcher
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -43,6 +45,10 @@ class CardProcessingOutboxDispatcher(
     /** Matches the gauges' label; the class-name-derived default would disagree (#5049). */
     override val service: String = "card-processing"
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Scheduled outbox drain limits each service instance to one batch at a time",
+    )
     @Scheduled(
         every = "\${openbank.outbox.poll-interval:5s}",
         delayed = "\${openbank.outbox.initial-delay:5s}",
@@ -57,6 +63,10 @@ class CardProcessingOutboxDispatcher(
         if (dispatchEnabled) dispatchScheduledBatch()
     }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Outbox publisher limits delivery to one in-flight event per instance",
+    )
     @Bulkhead(1)
     @CircuitBreaker(requestVolumeThreshold = VOLUME_THRESHOLD, failureRatio = FAILURE_RATIO, delay = BREAKER_DELAY_MS)
     @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)

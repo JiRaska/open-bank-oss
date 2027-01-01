@@ -8,6 +8,8 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.AbstractOutboxDispatcher
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.risk.infrastructure.persistence.PgRiskOutbox
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
@@ -38,6 +40,10 @@ class RiskOutboxDispatcher(
     override val outboxRepository: OutboxRepository get() = repo
     override val outboxEventPublisher: OutboxEventPublisher get() = publisher
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Scheduled outbox drain limits each service instance to one batch at a time",
+    )
     @Scheduled(
         every = "\${openbank.outbox.poll-interval:5s}",
         delayed = "\${openbank.outbox.initial-delay:5s}",

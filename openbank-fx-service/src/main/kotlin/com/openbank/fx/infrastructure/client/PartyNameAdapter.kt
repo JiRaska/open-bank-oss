@@ -8,6 +8,8 @@ import com.openbank.fx.application.port.out.PartyNamePort
 import com.openbank.fx.application.port.out.PartyNameUnavailableException
 import com.openbank.fx.application.port.out.ScreeningEntityType
 import com.openbank.fx.application.port.out.ScreeningSubject
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -52,6 +54,7 @@ class PartyNameAdapter(@RestClient private val client: PartyServiceClient) : Par
      * record's `partyType`. Null when the party has no name, has no recognisable kind, or is not
      * held at all.
      */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Party lookup allows 5s before screening fails closed")
     @CircuitBreaker(
         requestVolumeThreshold = CB_REQUEST_VOLUME_THRESHOLD,
         failureRatio = CB_FAILURE_RATIO,

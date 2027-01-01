@@ -10,6 +10,8 @@ import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountResponse
 import com.openbank.clients.account.model.AccountStanding
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.LinkedAccount
@@ -42,6 +44,7 @@ private const val TIMEOUT_MS = 3000L
 
 /** The guarded calls: reads only, so a retry can repeat nothing but the question. No fallbacks. */
 @ApplicationScoped
+@ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Account lookups and balances share a 3 s read timeout")
 class AccountServiceGateway(@RestClient rest: AccountServiceRestClient) {
     private val client = AccountClient(rest)
 

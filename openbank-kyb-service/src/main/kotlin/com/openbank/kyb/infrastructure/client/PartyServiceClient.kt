@@ -14,6 +14,8 @@ import com.openbank.kyb.application.port.out.StatutoryRepresentationEvidence
 import com.openbank.kyb.application.port.out.StatutoryRepresentationPublisher
 import com.openbank.kyb.domain.model.InitiatorIdentity
 import com.openbank.kyb.domain.model.RegisteredAddress
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
@@ -131,6 +133,7 @@ interface PartyServiceRestClient {
     suspend fun getParty(@PathParam("id") id: UUID): PartyRecord
 }
 
+@ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Party calls use a 5s limit without replaying mandates")
 @ApplicationScoped
 class PartyServiceGateway :
     PartyGateway,

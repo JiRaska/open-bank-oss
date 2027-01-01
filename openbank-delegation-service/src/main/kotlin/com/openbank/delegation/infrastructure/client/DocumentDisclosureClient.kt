@@ -5,6 +5,8 @@ package com.openbank.delegation.infrastructure.client
 
 import com.openbank.delegation.application.port.out.ExternalDisclosureArtifact
 import com.openbank.delegation.application.port.out.ExternalDisclosureDocumentExporter
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
@@ -44,6 +46,7 @@ class RestExternalDisclosureDocumentExporter @Inject constructor(
     @RestClient private val client: DocumentServiceDisclosureRestClient,
 ) : ExternalDisclosureDocumentExporter {
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Disclosure export retries once within a 3s call limit")
     @Timeout(EXPORT_TIMEOUT_MILLIS)
     @Retry(maxRetries = 1, delay = 100, jitter = 50, retryOn = [Exception::class])
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)

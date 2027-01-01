@@ -8,6 +8,8 @@ import com.openbank.libs.persistence.outbox.AbstractOutboxDispatcher
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.faulttolerance.Bulkhead
@@ -33,6 +35,10 @@ class PensionAccountingDispatcher(
     // deliveries of one batch share. One row per claim keeps them apart; the drain loop takes the next.
     override val dispatchBatchSize: Int get() = 1
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Scheduled outbox drain limits each service instance to one batch at a time",
+    )
     @Scheduled(
         every = "\${openbank.pension-fund.accounting.poll-interval:5s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -44,6 +50,10 @@ class PensionAccountingDispatcher(
         if (config.deliveryEnabled()) dispatchScheduledBatch()
     }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Serial delivery keeps receipt writes on a single Panache session",
+    )
     @Bulkhead(1)
     @Timeout(DELIVERY_TIMEOUT_MS)
     override suspend fun publishWithResilience(entry: OutboxEntry) = publisher.publish(entry)

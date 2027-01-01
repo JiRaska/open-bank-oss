@@ -15,6 +15,8 @@ import com.openbank.billing.infrastructure.client.LedgerBillingFeeRequest
 import com.openbank.billing.infrastructure.client.LedgerJournalEntryResponse
 import com.openbank.billing.infrastructure.client.LedgerPostJournalRequest
 import com.openbank.billing.infrastructure.client.LedgerRestClient
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -44,6 +46,10 @@ import java.util.UUID
  * per-call circuit breaker.
  */
 @ApplicationScoped
+@ResilienceProfile(
+    ResilienceProfiles.CUSTOM,
+    reason = "Each fee operation uses a five-call breaker inside the outbox retry loop",
+)
 class LedgerPostingAdapter @Inject constructor(
     @RestClient private val ledgerClient: LedgerRestClient,
     private val config: BillingLedgerConfig,

@@ -7,6 +7,8 @@ package com.openbank.psd2.infrastructure.client
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.PsuApprovalClient
 import com.openbank.psd2.application.port.out.PsuDecision
@@ -80,6 +82,7 @@ data class ScaChallengeRestResponse(val id: UUID? = null, val status: String? = 
 private const val SCA_TIMEOUT_MS = 3000L
 
 @ApplicationScoped
+@ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Challenge creation and consumption must not be replayed")
 class ScaServiceGateway(@RestClient private val rest: ScaServiceRestClient, private val json: ObjectMapper) {
 
     /** Not retried here; sca-service returns the still-open challenge when the TPP asks again. */

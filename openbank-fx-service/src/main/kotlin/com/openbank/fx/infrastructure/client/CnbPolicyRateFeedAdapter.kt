@@ -7,6 +7,8 @@ package com.openbank.fx.infrastructure.client
 import com.openbank.fx.application.port.out.CnbPolicyRateDocument
 import com.openbank.fx.application.port.out.CnbPolicyRateFeed
 import com.openbank.fx.domain.cnb.CnbPolicyInstrument
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -43,6 +45,7 @@ class CnbPolicyRateFeedAdapter(
     override suspend fun fetchMinimumReserves(): CnbPolicyRateDocument =
         CnbPolicyRateDocument(minReservesUrl, self.fetchWithResilience(minReservesUrl))
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "CNB feed allows 8s per fetch and three retries")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Retry(maxRetries = 3, delay = 500, jitter = 200, retryOn = [Exception::class])
     @Timeout(FEED_TIMEOUT_MILLIS)

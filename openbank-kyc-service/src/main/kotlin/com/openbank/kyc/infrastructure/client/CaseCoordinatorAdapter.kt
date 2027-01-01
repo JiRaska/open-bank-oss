@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.CaseCoordinatorPort
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -74,6 +76,7 @@ class CaseCoordinatorAdapter(
         }
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Case opening retries overloads before durable recovery")
     @CircuitBreaker(
         requestVolumeThreshold = CB_REQUEST_VOLUME_THRESHOLD,
         failureRatio = CB_FAILURE_RATIO,
