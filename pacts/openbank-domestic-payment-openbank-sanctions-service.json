@@ -53,6 +53,7 @@
       },
       "response": {
         "body": {
+          "checkedAt": "2027-01-01T00:00:00Z",
           "matches": [
 
           ],
@@ -64,6 +65,15 @@
         },
         "matchingRules": {
           "body": {
+            "$.checkedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z"
+                }
+              ]
+            },
             "$.overallScore": {
               "combine": "AND",
               "matchers": [
@@ -101,8 +111,10 @@
       },
       "response": {
         "body": {
+          "checkedAt": "2027-01-01T00:00:00Z",
           "matches": [
             {
+              "listType": "EU",
               "matchScore": 1.0,
               "matchedName": "Vladimir Putin"
             }
@@ -115,12 +127,29 @@
         },
         "matchingRules": {
           "body": {
+            "$.checkedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z"
+                }
+              ]
+            },
             "$.matches": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "type",
                   "min": 1
+                }
+              ]
+            },
+            "$.matches[*].listType": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
                 }
               ]
             },
