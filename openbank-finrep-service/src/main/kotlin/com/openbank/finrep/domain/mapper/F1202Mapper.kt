@@ -6,7 +6,6 @@ package com.openbank.finrep.domain.mapper
 
 import com.openbank.finrep.application.port.out.AllowanceMovementLookup
 import com.openbank.finrep.application.port.out.AllowanceMovements
-import com.openbank.finrep.application.port.out.LoanStage
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_1
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_2
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_3
@@ -28,7 +27,7 @@ object F1202Mapper {
     private const val TEMPLATE = "F12.02"
     private const val ROW = "r0070"
 
-    private val COLUMNS: Map<String, Pair<LoanStage, LoanStage>> = linkedMapOf(
+    private val COLUMNS: Map<String, Pair<String, String>> = linkedMapOf(
         "c0010" to (STAGE_1 to STAGE_2),
         "c0020" to (STAGE_2 to STAGE_1),
         "c0030" to (STAGE_2 to STAGE_3),

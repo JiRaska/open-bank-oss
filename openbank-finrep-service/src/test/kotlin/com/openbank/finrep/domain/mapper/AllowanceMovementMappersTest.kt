@@ -7,7 +7,6 @@ package com.openbank.finrep.domain.mapper
 import com.openbank.finrep.application.port.out.AllowanceMovementLine
 import com.openbank.finrep.application.port.out.AllowanceMovementLookup
 import com.openbank.finrep.application.port.out.AllowanceMovements
-import com.openbank.finrep.application.port.out.LoanStage
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_1
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_2
 import com.openbank.finrep.application.port.out.LoanStage.STAGE_3
@@ -26,7 +25,7 @@ class AllowanceMovementMappersTest {
     private val asOf = LocalDate.of(2026, 9, 30)
 
     /** Six amounts in the order of the lending answer; the closing balance follows from them. */
-    private fun line(stage: LoanStage, vararg amounts: Int, currency: String = "CZK") = AllowanceMovementLine(
+    private fun line(stage: String, vararg amounts: Int, currency: String = "CZK") = AllowanceMovementLine(
         currency = currency,
         stage = stage,
         opening = amounts[0].toBigDecimal(),

@@ -7,9 +7,6 @@ package com.openbank.finrep.application.port.out
 import java.math.BigDecimal
 import java.time.LocalDate
 
-/** IFRS 9 stage as lending records it. */
-enum class LoanStage { STAGE_1, STAGE_2, STAGE_3 }
-
 /**
  * The movements of one currency and stage over a period, summed by lending-service (#9889). [opening]
  * and [closing] are balances. The other amounts are signed, positive when they raise the allowance,
@@ -17,7 +14,8 @@ enum class LoanStage { STAGE_1, STAGE_2, STAGE_3 }
  */
 data class AllowanceMovementLine(
     val currency: String,
-    val stage: LoanStage,
+    /** A [LoanStage] code. */
+    val stage: String,
     val opening: BigDecimal,
     /** First assessment of loans disbursed in the period. */
     val origination: BigDecimal,
@@ -33,8 +31,8 @@ data class AllowanceMovementLine(
 /** Principal of the loans that ended the period in another stage than they started it in. */
 data class StageTransferLine(
     val currency: String,
-    val fromStage: LoanStage,
-    val toStage: LoanStage,
+    val fromStage: String,
+    val toStage: String,
     val outstandingPrincipal: BigDecimal,
 )
 

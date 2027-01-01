@@ -150,8 +150,8 @@ class LendingAllowanceMovementAdapter(
         return transfer
     }
 
-    private fun stage(name: String): LoanStage =
-        LoanStage.entries.find { it.name == name } ?: throw LENDING.unusable("unknown IFRS 9 stage $name")
+    private fun stage(code: String): String =
+        code.takeIf { it in LoanStage.KNOWN } ?: throw LENDING.unusable("unknown IFRS 9 stage $code")
 
     private companion object {
         const val DISABLED_REASON =
