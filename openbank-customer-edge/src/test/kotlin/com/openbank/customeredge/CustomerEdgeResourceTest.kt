@@ -7,6 +7,7 @@ package com.openbank.customeredge
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
+import com.openbank.customeredge.infrastructure.rest.CallerIdempotencyKey
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -1177,7 +1178,7 @@ class CustomerEdgeResourceTest {
         assertThat(node.get("targetAccountId").asText()).isEqualTo(dst.toString())
         assertThat(node.get("amount").decimalValue()).isEqualByComparingTo(java.math.BigDecimal("1500.50"))
         assertThat(node.get("currencyCode").asText()).isEqualTo("CZK")
-        assertThat(node.get("idempotencyKey").asText()).isEqualTo("app-key-1")
+        assertThat(node.get("idempotencyKey").asText()).isEqualTo(CallerIdempotencyKey.scoped(caller, "app-key-1"))
         assertThat(node.get("valueDate").asText()).isNotBlank()
     }
 
