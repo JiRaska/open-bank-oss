@@ -25,14 +25,18 @@ class AllowanceMovementMappersTest {
     private val from = LocalDate.of(2026, 1, 1)
     private val asOf = LocalDate.of(2026, 9, 30)
 
-    /** Amounts in the order of the lending answer; the closing balance follows from them. */
-    private fun line(stage: LoanStage, vararg amounts: Int, currency: String = "CZK"): AllowanceMovementLine {
-        val (opening, origination, first, risk, derecognition) = amounts.map { it.toBigDecimal() }
-        val writeOff = amounts.last().toBigDecimal()
-        return AllowanceMovementLine(
-            currency, stage, opening, origination, first, risk, derecognition, writeOff, amounts.sum().toBigDecimal(),
-        )
-    }
+    /** Six amounts in the order of the lending answer; the closing balance follows from them. */
+    private fun line(stage: LoanStage, vararg amounts: Int, currency: String = "CZK") = AllowanceMovementLine(
+        currency = currency,
+        stage = stage,
+        opening = amounts[0].toBigDecimal(),
+        origination = amounts[1].toBigDecimal(),
+        firstAssessment = amounts[2].toBigDecimal(),
+        creditRiskChange = amounts[3].toBigDecimal(),
+        derecognition = amounts[4].toBigDecimal(),
+        writeOff = amounts[5].toBigDecimal(),
+        closing = amounts.sum().toBigDecimal(),
+    )
 
     private val book = arrayOf(
         line(STAGE_1, 100, 20, 3, -40, -5, 0),
