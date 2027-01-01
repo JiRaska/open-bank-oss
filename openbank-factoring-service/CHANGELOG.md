@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.5.0...factoring-service-v0.6.0) (2027-01-01)
+
+
+### Features
+
+* **factoring-service:** let a granted company read its own invoices ([#20951](https://github.com/JiRaska/open-bank-oss/issues/20951)) ([c00a319](https://github.com/JiRaska/open-bank-oss/commit/c00a31922df1c63f399c5a2613a4a70de98f00d3))
+
 ## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.4.0...factoring-service-v0.5.0) (2026-12-30)
 
 

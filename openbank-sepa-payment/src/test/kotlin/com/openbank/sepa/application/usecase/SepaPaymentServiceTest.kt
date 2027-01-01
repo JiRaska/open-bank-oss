@@ -23,6 +23,7 @@ import com.openbank.sepa.application.port.out.SepaPaymentRepository
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
+import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.domain.model.SepaReturnIntent
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -202,6 +203,26 @@ class SepaPaymentServiceTest {
                 )
             }
         }.isInstanceOf(SepaPaymentNotFoundException::class.java)
+
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
+    fun `transitionStatus refuses the reason that only the scheme's answer may set`() {
+        val existing = payment(status = SepaPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(existing.id) } returns existing
+
+        assertThatThrownBy {
+            runBlocking {
+                service.transitionStatus(
+                    TransitionSepaPaymentStatusCommand(
+                        paymentId = existing.id,
+                        targetStatus = SepaPaymentStatus.REJECTED,
+                        rejectReason = SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED,
+                    ),
+                )
+            }
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("only by the scheme's answer")
 
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }

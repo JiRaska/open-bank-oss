@@ -48,6 +48,7 @@ data class ScreenResponse(
     val status: String? = null,
     val overallScore: Double? = null,
     val matches: List<ScreenMatch> = emptyList(),
+    val truncated: Boolean? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)

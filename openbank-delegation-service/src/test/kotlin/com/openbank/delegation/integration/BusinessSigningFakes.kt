@@ -7,6 +7,7 @@ package com.openbank.delegation.integration
 import com.openbank.delegation.application.port.out.ActingForEntity
 import com.openbank.delegation.application.port.out.ApprovalLink
 import com.openbank.delegation.application.port.out.ApprovalScaVerifier
+import com.openbank.delegation.application.port.out.InitiatorLink
 import com.openbank.delegation.application.port.out.MandateDirectory
 import com.openbank.delegation.application.port.out.ScaVerdict
 import com.openbank.delegation.domain.model.MandateAuthority
@@ -50,8 +51,8 @@ class SwitchableApprovalSca : ApprovalScaVerifier {
 
     private fun target() = checkNotNull(delegate) { "no FakeApprovalSca installed" }
 
-    override suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID) =
-        target().verifyConsumedInitiatorChallenge(challengeId, partyId)
+    override suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID, link: InitiatorLink) =
+        target().verifyConsumedInitiatorChallenge(challengeId, partyId, link)
 
     override suspend fun consumeApprovalChallenge(challengeId: UUID, partyId: UUID, link: ApprovalLink) =
         target().consumeApprovalChallenge(challengeId, partyId, link)
@@ -110,8 +111,17 @@ class FakeApprovalSca : ApprovalScaVerifier {
     fun approval(party: UUID, approvalId: UUID, sha: String): UUID =
         UUID.randomUUID().also { approvalChallenges[it] = Bound(party, approvalId, sha) }
 
-    override suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID): ScaVerdict =
-        if (initiatorChallenges[challengeId] == partyId) ScaVerdict.VERIFIED else ScaVerdict.REFUSED
+    /** What the service asked to be compared, per challenge. */
+    val initiatorLinks = ConcurrentHashMap<UUID, InitiatorLink>()
+
+    override suspend fun verifyConsumedInitiatorChallenge(
+        challengeId: UUID,
+        partyId: UUID,
+        link: InitiatorLink,
+    ): ScaVerdict {
+        initiatorLinks[challengeId] = link
+        return if (initiatorChallenges[challengeId] == partyId) ScaVerdict.VERIFIED else ScaVerdict.REFUSED
+    }
 
     override suspend fun consumeApprovalChallenge(challengeId: UUID, partyId: UUID, link: ApprovalLink): ScaVerdict {
         consumeCalls += challengeId

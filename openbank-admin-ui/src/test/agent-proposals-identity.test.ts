@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server'
 import { auth } from '@/auth'
 import { loadAgentCharters } from '@/lib/governance/agentCharters'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } })) }))
 vi.mock('@/lib/governance/agentCharters', () => ({
   loadAgentCharters: vi.fn(async () => ({ available: true, agents: [{ id: 'fraud-investigator' }] })),
 }))
@@ -59,7 +59,7 @@ describe('agent proposal identity enrichment', () => {
   })
 
   it('forwards the bearer without any browser-supplied or mismatched legacy reviewer', async () => {
-    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'operator-subject', accessToken: 'operator-token' } } as never)
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'operator-subject', accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } } as never)
     const upstream = vi.fn(async () => new Response(JSON.stringify({ state: 'APPROVED' }), {
       status: 200, headers: { 'content-type': 'application/json' },
     }))
@@ -104,7 +104,7 @@ describe('agent proposal identity enrichment', () => {
   })
 
   it('rejects malformed decision data before forwarding to the agent', async () => {
-    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'operator-subject', accessToken: 'operator-token' } } as never)
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'operator-subject', accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } } as never)
     const upstream = vi.fn()
     vi.stubGlobal('fetch', upstream)
     const { POST } = await import('@/app/api/agent/proposals/route')

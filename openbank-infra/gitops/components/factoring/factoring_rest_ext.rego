@@ -56,6 +56,15 @@ allowed_reasons contains "factoring-company" if {
     input.action == "factoring.company"
 }
 
+# The edge reads one verified seller's own invoices. The service also checks its grant and KYB.
+allowed_reasons contains "factoring-customer-read" if {
+	input.action == "factoring.customerReceivables"
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	input.principal.client_id == "openbank-edge"
+	machine_named("service-account-openbank-edge")
+}
+
 # Temporary sandbox hold (#20341). Veto every grant path, including inherited admin roles.
 # Keep collection, accounting recovery and existing workflows available.
 prohibited if input.action == "factoring.fund"

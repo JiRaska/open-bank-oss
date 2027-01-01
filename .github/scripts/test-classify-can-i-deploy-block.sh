@@ -273,6 +273,107 @@ else
   echo "  ok   PROVIDER_UNVERIFIED does not advise redeploying a healthy provider"
 fi
 
+# ── a provider that publishes pacts itself, blocked at its RECORDED sandbox version ─────────
+# The verdict of runs 52031241341 and 52051160565, service name replaced. Three providers had no
+# verification at the version recorded for the sandbox; all three publish pacts of their own, so
+# the probe said `has-pacts` and the job promised "one reconcile tick". The reconciler asks only
+# about the provider's latest main version, listed nothing as owed, and the block came back.
+OWED_ACCOUNT=dcaaec219cd66bda771dd2a143b4933caf9e0a3a
+OWED_CONSENT=0a1ba959de30279f202ba607d72825fa9c325a86
+OWED_TRANSACTION=1dfb107d85166ed5364cbd6289f01598d71c5430
+owed_line() { # <provider> <sha>
+  printf '\033[31mThere is no verified pact between version %s of openbank-demo-service and the version of %s currently in sandbox (%s)\033[0m\n' \
+    d1fe2830347c6af1e1a8a658e2d1e4de3e73de31 "$1" "$2"
+}
+OWED_VERDICT="Computer says no
+
+CONSUMER              | C.VERSION  | PROVIDER                      | P.VERSION  | SUCCESS? | RESULT#
+----------------------|------------|-------------------------------|------------|----------|--------
+openbank-demo-service | d1fe283... | openbank-account-service      | ???        | ???      |        
+openbank-demo-service | d1fe283... | openbank-consent-service      | ???        | ???      |        
+openbank-demo-service | d1fe283... | openbank-tpp-registry-service | 1dfb107... | true     | 1      
+openbank-demo-service | d1fe283... | openbank-transaction-service  | ???        | ???      |        
+
+$(owed_line openbank-account-service "$OWED_ACCOUNT")
+$(owed_line openbank-consent-service "$OWED_CONSENT")
+$(owed_line openbank-transaction-service "$OWED_TRANSACTION")"
+classify_owed() { # <present> <cp-state> <verdict>
+  PACT_VERSION_PRESENT="$1" COUNTERPART_STATE="$2" bash "$CLASSIFY" openbank-demo-service <<< "$3"
+}
+expect_has() { # <name> <line> <text>
+  case "$2" in
+    *"$3"*) echo "  ok   $1" ;;
+    *) echo "  FAIL $1: '$3' not in: $2"; fails=$((fails + 1)) ;;
+  esac
+}
+expect_not() { # <name> <line> <text>
+  case "$2" in
+    *"$3"*) echo "  FAIL $1: '$3' in: $2"; fails=$((fails + 1)) ;;
+    *) echo "  ok   $1" ;;
+  esac
+}
+for present in yes "equivalent:${SHA_FIXTURE}"; do
+  for state in has-pacts unknown none; do
+    line="$(classify_owed "$present" "$state" "$OWED_VERDICT")"
+    expect_has "recorded provider versions (${present%%:*},${state}) → PROVIDER_UNVERIFIED" "$line" "PROVIDER_UNVERIFIED	"
+    expect_not "recorded provider versions (${present%%:*},${state}) promise no tick" "$line" "normally clears"
+  done
+done
+line="$(classify_owed yes has-pacts "$OWED_VERDICT")"
+# Every provider is named with its full recorded sha and its own command, not only the first.
+for pair in "openbank-account-service $OWED_ACCOUNT" "openbank-consent-service $OWED_CONSENT"; do
+  cp="${pair% *}"; sha="${pair#* }"
+  expect_has "names ${cp} at its recorded sha" "$line" "${cp}@${sha}"
+  expect_has "gives the call for ${cp}" "$line" \
+    "gh workflow run verify-provider.yml -f service=${cp} -f provider_version=${sha} -f consumer=openbank-demo-service"
+done
+# verify-provider.sh refuses a consumer filter for transaction-service, so the call has none.
+expect_has "gives the call for transaction-service" "$line" \
+  "gh workflow run verify-provider.yml -f service=openbank-transaction-service -f provider_version=${OWED_TRANSACTION}"
+expect_not "no consumer filter for transaction-service" "$line" \
+  "provider_version=${OWED_TRANSACTION} -f consumer="
+# A provider that IS verified at its recorded version is not listed as owed.
+expect_not "a verified provider is not named" "$line" "openbank-tpp-registry-service"
+# One line, two fields: the caller cuts the class and the reason at the TAB.
+if [ "$(wc -l <<< "$line" | tr -d ' ')" = 1 ] && [ "$(tr -cd '\t' <<< "$line" | wc -c | tr -d ' ')" = 1 ]; then
+  echo "  ok   one line with one TAB"
+else
+  echo "  FAIL one line with one TAB: ${line}"; fails=$((fails + 1))
+fi
+
+# NEGATIVE: this service is the PROVIDER and the sandbox version is a consumer's. Verifying the
+# counterpart would replay the wrong side, so the call must not be offered.
+AS_PROVIDER="CONSUMER                 | C.VERSION  | PROVIDER              | P.VERSION | SUCCESS? | RESULT#
+-------------------------|------------|-----------------------|-----------|----------|--------
+openbank-account-service | dcaaec2... | openbank-demo-service | ???       | ???      |        
+
+$(owed_line openbank-account-service "$OWED_ACCOUNT")"
+line="$(classify_owed yes has-pacts "$AS_PROVIDER")"
+expect_has "blocked as provider keeps UNVERIFIED" "$line" "UNVERIFIED	a version exists"
+expect_not "blocked as provider offers no call for the consumer" "$line" "service=openbank-account-service"
+# NEGATIVE: both directions exist and only the other one is unverified. This service's own pact is
+# verified there, and another consumer's missing verification is not this service's.
+BOTH_WAYS="CONSUMER                 | C.VERSION  | PROVIDER                 | P.VERSION  | SUCCESS? | RESULT#
+-------------------------|------------|--------------------------|------------|----------|--------
+openbank-demo-service    | d1fe283... | openbank-account-service | dcaaec2... | true     | 1      
+openbank-account-service | dcaaec2... | openbank-demo-service    | ???        | ???      |        
+openbank-other-service   | d1fe283... | openbank-account-service | ???        | ???      |        
+
+$(owed_line openbank-account-service "$OWED_ACCOUNT")"
+expect_has "a verified own pact is not owed" "$(classify_owed yes has-pacts "$BOTH_WAYS")" "UNVERIFIED	a version exists"
+# NEGATIVE: this commit's own build has published nothing yet. Its verdict is about another
+# version of this service, so the class stays PENDING_BUILD.
+expect_has "unpublished commit keeps PENDING_BUILD" "$(classify_owed no has-pacts "$OWED_VERDICT")" "PENDING_BUILD	"
+# NEGATIVE: an observed failure and a version nothing can verify both outrank a missing one.
+expect_has "a failed verification still wins" \
+  "$(classify_owed yes has-pacts "$OWED_VERDICT
+The verification for the pact between openbank-demo-service and openbank-ledger-service failed")" "REGRESSION	"
+expect_has "contentless still wins" "$(classify_owed yes contentless "$OWED_VERDICT")" "UNVERIFIABLE	"
+# provider-live names one provider in its detail; the verdict may name more.
+line="$(PACT_VERSION_PRESENT=yes COUNTERPART_STATE=provider-live \
+  COUNTERPART_DETAIL="openbank-consent-service@${OWED_CONSENT}" bash "$CLASSIFY" openbank-demo-service <<< "$OWED_VERDICT")"
+expect_has "provider-live also names the other owed providers" "$line" "service=openbank-account-service"
+
 # 7. Missing argument is a usage error, not a silent classification.
 if PACT_VERSION_PRESENT=no bash "$CLASSIFY" </dev/null >/dev/null 2>&1; then
   echo "  FAIL missing-service-arg: expected non-zero exit"

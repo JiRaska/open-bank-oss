@@ -107,7 +107,7 @@ sequenceDiagram
     Saga->>Bal: placeHold(source, baseAmount, TTL 1500s)
   end
   Saga->>Saga: → LEDGER_POSTING
-  Saga->>Led: postJournal(idempotencyKey=saga-{id}-ledger)
+  Saga->>Led: postJournal(idempotencyKey=workflow-{id}-ledger)
   opt source account present
     Saga->>Saga: → FUNDS_CAPTURED
     Saga->>Bal: debit(source) + releaseHold
@@ -116,13 +116,13 @@ sequenceDiagram
     Saga->>Bal: credit(target, amount)
   end
   Saga->>Saga: → COMPLETED
-  Note over Saga,Led: On any exception → COMPENSATING:<br/>reverse journal, refund captured debit,<br/>release hold → COMPENSATED
+  Note over Saga,Led: On a failed posting ask the ledger:<br/>journal stands → COMPLETED<br/>no journal → release hold → COMPENSATED<br/>no answer → ask again, stay PENDING
 ```
 
 Key invariants:
-- **Idempotent entry** — `startSaga` returns the existing saga for a known `idempotencyKey`; the ledger post is keyed `saga-{id}-ledger`.
+- **Idempotent entry** — `startSaga` returns the existing saga for a known `idempotencyKey`; the ledger post is keyed `workflow-{id}-ledger`.
 - **Hold TTL safety net** — a non-branch hold carries a 1500 s TTL, longer than the 10-minute placeHold window plus the 10-minute journal retry window, so balance-service expires it even if `releaseHold` fails and does not free cover while booking can still retry.
-- **Compensation refunds the pocket** — a journal reversal alone would not return money to the booked balance, so a captured debit is explicitly credited back (idempotency-tagged `compensation-{txId}`).
+- **Compensation only releases the hold** — it runs when the ledger holds no standing journal, so there is no booked money to return. The workflow never reverses a journal.
 - An **incoming credit with no source account** skips the fund-reservation legs and posts straight to the ledger.
 
 ## Outbox flow
@@ -180,7 +180,7 @@ Outbox v2 (ADR-0327) claims the oldest unsent event per aggregate. Independent a
 1. **Aggregate boundary = Transaction** — one transaction, one saga, one reference number.
 2. **Synchronous saga, async events** — money movement is request-scoped and consistent; lifecycle events propagate via outbox + Kafka.
 3. **No double-entry here** — the GL lives in ledger-service; this service posts and reverses journals through a fault-tolerant client.
-4. **Idempotence end-to-end** — caller `idempotencyKey`, unique DB constraint, ledger-post key, compensation refund tag.
+4. **Idempotence end-to-end** — caller `idempotencyKey`, unique DB constraint, ledger-post key.
 5. **Domain purity** — saga transitions and settlement-date rules are pure domain logic, framework-free.
 
 ## Scheduled-job heartbeat

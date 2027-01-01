@@ -129,6 +129,9 @@ spec:
             # never set this where real customers are onboarded.
             - name: OPENBANK_KYB_DEMO_ENTITY_ENABLED
               value: "true"
+            # Let the demo company use the synthetic factoring sandbox. Never set this elsewhere.
+            - name: OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE
+              value: "true"
             # Entity party + representation mandates (ADR-0284 D3).
             - name: PARTY_SERVICE_URL
               value: http://party-service.party.svc:8111

@@ -45,9 +45,17 @@ interface TaxIdMetricsPort {
     /** A write kept the plaintext only, because the key service failed in DUAL mode. */
     fun sealFailed()
 
+    /** A caller got 503 because a value could not be sealed or opened. */
+    fun requestFailed(operation: TaxIdOperation, reason: TaxIdFailureReason)
+
     fun backfillRow(outcome: TaxIdBackfillOutcome)
 
     fun backfillProgress(progress: TaxIdBackfillProgress)
 }
+
+enum class TaxIdOperation { SEAL, OPEN }
+
+/** [REJECTED]: the key service answered that the ciphertext does not open. [UNAVAILABLE]: it gave no verdict. */
+enum class TaxIdFailureReason { REJECTED, UNAVAILABLE }
 
 enum class TaxIdBackfillOutcome { VERIFIED, CHANGED_MEANWHILE, MISMATCH, FAILED }

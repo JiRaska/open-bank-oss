@@ -14,6 +14,7 @@ import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DomesticSubmissionBinding
 import com.openbank.delegation.application.port.out.DomesticSubmissionKey
 import com.openbank.delegation.application.port.out.DomesticSubmissionMode
+import com.openbank.delegation.application.port.out.InitiatorLink
 import com.openbank.delegation.application.port.out.MandateDirectory
 import com.openbank.delegation.application.port.out.MandateDirectoryUnavailableException
 import com.openbank.delegation.application.port.out.ScaVerdict
@@ -81,6 +82,7 @@ data class PaymentApprovalCommand(
     val summaryExtras: Map<String, Any?> = emptyMap(),
     val submissionCorrelation: String? = null,
     val submissionKey: DomesticSubmissionKey? = null,
+    val creditorFromPaymentSession: Boolean = false,
 ) {
     init {
         require(kind.releasable) { "kind $kind is not a held instruction" }
@@ -89,6 +91,9 @@ data class PaymentApprovalCommand(
         }
         require(submissionCorrelation == null || kind == ApprovalKind.PAYMENT && rail == "DOMESTIC") {
             "submissionCorrelation is only supported for held domestic payments"
+        }
+        require(!creditorFromPaymentSession || kind == ApprovalKind.PAYMENT && rail == "DOMESTIC") {
+            "creditorFromPaymentSession is only supported for held domestic payments"
         }
         if (kind != ApprovalKind.SDD_MANDATE) {
             requireNotNull(amount) { "amount is required for $kind" }
@@ -277,12 +282,20 @@ class BusinessSigningService(
             return matchingSubmission(submission, payload) ?: throw submissionPolicyChanged(DomesticSubmissionMode.HELD)
         }
         requireSatisfiable(evaluation)
-        when (sca.verifyConsumedInitiatorChallenge(cmd.initiatorScaChallengeId, cmd.initiatorPartyId)) {
+        val link = InitiatorLink(
+            cmd.amount,
+            requireNotNull(cmd.creditorIban ?: cmd.summaryExtras["creditorIdentifier"] as? String) {
+                "the instruction names no creditor"
+            },
+            cmd.creditorFromPaymentSession,
+            payeeVerificationRail = cmd.kind == ApprovalKind.PAYMENT && cmd.rail in PAYEE_VERIFICATION_RAILS,
+        )
+        when (sca.verifyConsumedInitiatorChallenge(cmd.initiatorScaChallengeId, cmd.initiatorPartyId, link)) {
             ScaVerdict.VERIFIED -> Unit
             ScaVerdict.REFUSED -> throw refused(
                 FORBIDDEN,
                 "SCA_NOT_VERIFIED",
-                "initiator SCA challenge is not a consumed payment approval of this party",
+                "initiator SCA challenge is not a consumed approval of this payment by this party",
             )
             ScaVerdict.UNAVAILABLE -> throw refused(UNAVAILABLE, "SCA_UNAVAILABLE", "sca-service could not be reached")
         }
@@ -1133,6 +1146,7 @@ class BusinessSigningService(
         const val UNAVAILABLE = 503
         const val SUPERSEDED = "SUPERSEDED"
         const val CAP_OUT_OF_RANGE = "TRUSTED_PAYEE_CAP_OUT_OF_RANGE"
+        private val PAYEE_VERIFICATION_RAILS = setOf("SEPA", "SEPA_INSTANT")
         private const val LIST_LIMIT = 200
         private const val EXPIRY_BATCH = 200
         private const val MAX_REASON = 500

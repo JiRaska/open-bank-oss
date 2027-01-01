@@ -7,6 +7,7 @@ package com.openbank.finrep.infrastructure.client
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
+import com.openbank.libs.domain.error.UpstreamFailure
 import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -68,7 +69,7 @@ class LendingExposureQualityAdapterTest {
         )
         for (body in broken) {
             assertThat(body).isNotEqualTo(complete)
-            assertThatThrownBy { read(body) }.describedAs(body).isInstanceOf(RuntimeException::class.java)
+            assertThatThrownBy { read(body) }.describedAs(body).isInstanceOf(UpstreamFailure::class.java)
         }
     }
 }

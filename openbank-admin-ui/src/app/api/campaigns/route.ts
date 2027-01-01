@@ -8,6 +8,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { serverSvcUrl } from '@/lib/services/bff'
 
 export const dynamic = 'force-dynamic'
@@ -75,6 +76,8 @@ async function readCampaignEngagement(): Promise<{
  * is the person who actually created it and not a name the request chose.
  */
 export async function POST(req: Request) {
+  const access = await requireApiPermission('campaign:create')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
@@ -108,6 +111,8 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
+  const access = await requireApiPermission('campaign:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
