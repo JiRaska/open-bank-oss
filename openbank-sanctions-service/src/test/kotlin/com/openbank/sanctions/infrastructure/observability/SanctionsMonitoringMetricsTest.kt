@@ -61,4 +61,14 @@ class SanctionsMonitoringMetricsTest {
         ).isEqualTo(1.0)
         assertThat(registry.find(SanctionsMonitoringMetrics.RUNS).tags("outcome", "completed").counter()).isNull()
     }
+
+    @Test
+    fun `incomplete sweeps are their own gauge and unknown before a run`() {
+        val metrics = metrics(enabled = true)
+        assertThat(gauge(SanctionsMonitoringMetrics.SWEEP_INCOMPLETE)).isNaN()
+
+        metrics.registryObserved(MonitoringRegistryStats(7, 0, incompleteSweeps = 2), 0)
+
+        assertThat(gauge(SanctionsMonitoringMetrics.SWEEP_INCOMPLETE)).isEqualTo(2.0)
+    }
 }

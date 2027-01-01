@@ -55,10 +55,13 @@ class SanctionsEntryRepositoryImpl(private val pool: PgPool, private val clock: 
               AND active = true
               AND $1 <% search_text
               AND word_similarity($1, search_text) >= $2
-            ORDER BY match_score DESC
+            ORDER BY (list_type = 'PEP_GLOBAL'), match_score DESC, id
             LIMIT $3
         """.trimIndent()
 
+        // Order: PEP rows last, so that a cut drops them before any designation; `id` breaks ties,
+        // so the same data always returns the same rows.
+        //
         // `<%` is what makes idx_entries_search_trgm usable; the word_similarity() call above it is
         // NOT an indexable predicate, so without the operator this is a parallel sequential scan of
         // every active row — measured at 4002 ms over 814,705 rows against 134 ms with the index,
