@@ -2,16 +2,26 @@
 date: 2026-08-11
 decision-status: accepted
 delivery-status: partial
-followup: "#5708 — remaining slices triaged there; party materiality is shipped by #4751, while KYC/coordinator, sanctions diff, and expiry triggers remain"
+followup: "#5708 — track remaining screening triggers and the scope of affected parties for sanctions changes"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [kyc, aml-sanctions, kafka, ai-agents]
-summary: "KYC review turns event-driven: a sanctions-list refresh whose per-entry content hashes actually changed, and KYC case expiry, open a re-screening case through the case coordinator — the trigger opens the case, a human still decides it."
+summary: "When enabled, KYC re-screening on a sanctions-list refresh requires screening content changes. D1 proposed per-entry content hashes. The producer uses a change journal. A human decides the case."
 ---
 
 # ADR-0256 — Perpetual KYC: event-driven re-screening between periodic reviews
+
+**Current implementation.** A new list version alone is insufficient. D1 proposed comparing
+per-entry content hashes. The [change publisher](../../openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/infrastructure/persistence/repository/SanctionsChangePublisherImpl.kt)
+uses the [change journal](../../openbank-sanctions-service/src/main/resources/db/migration/V15__sanctions_change_journal.sql)
+to publish screening changes. When enabled, the
+[trigger service](../../openbank-kyc-service/src/main/kotlin/com/openbank/kyc/application/ScreeningTriggerService.kt)
+uses these publications to request re-screening cases for human review.
+<!-- summary-requires: When enabled -->
+<!-- summary-requires: content changes -->
+<!-- summary-requires: change journal -->
 
 **Delivery note (2026-08-20).** The party-side half of D1 is shipped by #4751: `openbank-party-service` compares the before/after master-data records, emits additive `materiality` and `materialFields` on `PARTY_UPDATED`, and records classification metrics. This does **not** make the trigger live: `openbank-kyc-service` still has no `PARTY_DATA_CHANGED` consumer or `case-coordinator` client, and the sanctions per-entry diff/hash plus `KYC_CASE_EXPIRED` sweep remain unimplemented. `decision-status` is unchanged and `delivery-status` therefore remains `partial`; the remaining slices are triaged in #5708.
 
