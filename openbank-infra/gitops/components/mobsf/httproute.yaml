@@ -124,8 +124,8 @@ kind: SecurityPolicy
 metadata:
   name: mobsf-ui
   namespace: mobsf
-  annotations:
-    argocd.argoproj.io/sync-wave: "-1"
+  # No sync wave ahead of the route: the policy is not accepted until its HTTPRoute exists, so an
+  # earlier wave waits for health forever and nothing in this component is applied.
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
