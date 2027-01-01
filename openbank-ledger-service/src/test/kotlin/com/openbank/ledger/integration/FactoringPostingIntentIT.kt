@@ -98,7 +98,9 @@ class FactoringPostingIntentIT {
     fun `an outdated writer is told to retry and the same key then posts in the new shape`() {
         val key = newKey()
         listOf(false, true).forEach { generic ->
-            assertEquals(503, post(key, generic = generic, depositAccount = null).statusCode)
+            val refused = post(key, generic = generic, depositAccount = null)
+            assertEquals(503, refused.statusCode)
+            assertEquals("30", refused.header("Retry-After"))
         }
         assertEquals(0, intentCount(key))
         assertEquals(0, journalCount(key))

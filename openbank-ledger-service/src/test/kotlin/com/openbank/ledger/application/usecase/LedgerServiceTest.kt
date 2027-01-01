@@ -30,6 +30,7 @@ import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.LedgerConflictException
 import com.openbank.ledger.domain.model.LedgerValidationException
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -50,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -408,8 +410,10 @@ class LedgerServiceTest {
                 .forEach { invalid ->
                     assertThatThrownBy {
                         runBlocking { service.postJournal(invalid) }
-                    }.isInstanceOf(FactoringWriterOutdatedException::class.java)
-                        .hasMessageContaining("customer sub-account")
+                    }.isInstanceOfSatisfying(Unavailable::class.java) {
+                        assertThat(it.clientMessage).contains("customer sub-account")
+                        assertThat(it.retryAfter).isEqualTo(Duration.ofSeconds(30))
+                    }
                 }
             coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
             coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }

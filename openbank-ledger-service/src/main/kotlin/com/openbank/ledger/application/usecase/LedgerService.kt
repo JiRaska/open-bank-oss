@@ -40,6 +40,7 @@ import com.openbank.ledger.domain.model.checkConflict
 import com.openbank.libs.api.pagination.CursorEncoder
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -52,6 +53,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.PersistenceException
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 
 @ApplicationScoped
@@ -221,8 +223,9 @@ class LedgerService(
                 if (account.isDepositControl && line.subAccountId == null) {
                     // Retryable on purpose: an older factoring worker sends the reserve like this
                     // and treats any other 4xx as final. Nothing is reserved or posted yet.
-                    throw FactoringWriterOutdatedException(
-                        "A factoring deposit-control leg requires a customer sub-account",
+                    throw Unavailable(
+                        clientMessage = "A factoring deposit-control leg requires a customer sub-account",
+                        retryAfter = OUTDATED_WRITER_RETRY_AFTER,
                     )
                 }
                 validateFactoringLeg(operation, account, line.side)
@@ -533,6 +536,7 @@ class LedgerService(
 
     companion object {
         // The API keeps an opaque source reference. Only new writes interpret its operation.
+        private val OUTDATED_WRITER_RETRY_AFTER: Duration = Duration.ofSeconds(30)
         private val FACTORING_KEY =
             Regex("""factoring:(funding|collection|credit_note|recourse|reserve_release):[^:\s]+""")
 
@@ -585,9 +589,6 @@ private fun recordPostingAmounts(entry: JournalEntry, metrics: DomainMetrics) {
 class JournalNotFoundException(message: String) : RuntimeException(message)
 class GlAccountNotFoundException(message: String) : RuntimeException(message)
 class GlAccountValidationException(message: String) : RuntimeException(message)
-
-/** A factoring journal in the shape written before the retained reserve had its own liability. */
-class FactoringWriterOutdatedException(message: String) : RuntimeException(message)
 
 /**
  * A reversal targeted a journal that is not POSTED — repeated or concurrent reversal (#465).
