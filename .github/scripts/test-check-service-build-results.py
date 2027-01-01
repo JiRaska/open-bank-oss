@@ -558,7 +558,7 @@ class ThinCalleeTest(unittest.TestCase):
     BODIES['normalize-docker-host.sh'] = ('build', 'Normalize DOCKER_HOST for Testcontainers (#873)', 'cf2a15eb444b685022dee8e51ff33ee6e272deff6c0cf3906ef6bed59896d40d', {})
     BODIES['prewarm-public-images.sh'] = (
         'build', 'Pre-warm pinned public images for hosted PR builds',
-        'a5c1fb822d515b2146ef7a6903079348b0c0dbfe4df5e98678055377f8204a43',
+        'e3ba53f15e873b098192c7ad8d50e3e4e3a952ff505f2dcd69117afc855d50a8',
         {'SERVICE': '${{ inputs.service }}'},
     )
     BODIES['raise-aio-max-nr.sh'] = ('build', 'Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)', 'cf7efcaf05b267fefc5391618ff23635c488646e3c7f6453a24b6655695d4f9b', {})
@@ -574,7 +574,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['verify-provider.sh'] = (
         'contract', 'Provider verification (:${{ inputs.service }}:providerPactTest)',
-        'b38f6f08336945805de56014c260592bde2209bc69c40f74b565357b47ed8e26',
+        '5926ee757155cb1953d50f453e0bf65ce7b92f567785b56d6618123c50123f82',
         {
             'BRANCH': '${{ github.head_ref || github.ref_name }}',
             'PACT_CONSUMER': '${{ inputs.consumer }}',

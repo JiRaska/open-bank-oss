@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+asyncapi: 3.0.0
+
+info:
+  title: OpenBank SEPA Payment Service — events
+  version: 1.0.0
+  description: >-
+    Events of the SEPA Credit Transfer lifecycle, and the notice to a customer whose payment was rejected
+    before it was submitted. None of the payment events may be passed on to a customer channel.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+
+defaultContentType: application/json
+
+servers:
+  local:
+    host: localhost:29092
+    protocol: kafka
+    description: Local development broker; deployed endpoints are supplied by environment config.
+
+channels:
+  sepaPaymentEvents:
+    address: openbank.sepa.payment.events
+    messages:
+      SepaPaymentCreated:
+        $ref: '#/components/messages/SepaPaymentCreated'
+      SepaPaymentStatusChanged:
+        $ref: '#/components/messages/SepaPaymentStatusChanged'
+      SepaPaymentReturned:
+        $ref: '#/components/messages/SepaPaymentReturned'
+  notificationRequests:
+    address: openbank.notification.requests
+    description: >-
+      Existing notification-service delivery command (see openbank-campaign-service/asyncapi.yaml), sent by
+      KafkaCustomerNotificationPublisher. The key is the party id. The value is the notificationRequest schema.
+
+operations:
+  publishSepaPaymentEvents:
+    action: send
+    channel:
+      $ref: '#/channels/sepaPaymentEvents'
+    messages:
+      - $ref: '#/channels/sepaPaymentEvents/messages/SepaPaymentCreated'
+      - $ref: '#/channels/sepaPaymentEvents/messages/SepaPaymentStatusChanged'
+      - $ref: '#/channels/sepaPaymentEvents/messages/SepaPaymentReturned'
+  publishNotificationRequest:
+    action: send
+    channel:
+      $ref: '#/channels/notificationRequests'
+
+components:
+  messages:
+    SepaPaymentCreated:
+      name: sepa.payment.created
+      contentType: application/json
+      x-openbank-payload-class: SepaPaymentCreatedEvent
+      payload:
+        $ref: '#/components/schemas/sepaPaymentCreated'
+    SepaPaymentStatusChanged:
+      name: sepa.payment.status-changed
+      contentType: application/json
+      x-openbank-payload-class: SepaPaymentStatusChangedEvent
+      x-openbank-extra-properties: [status, reason]
+      payload:
+        $ref: '#/components/schemas/sepaPaymentStatusChanged'
+    SepaPaymentReturned:
+      name: sepa.payment.returned
+      contentType: application/json
+      x-openbank-payload-class: SepaPaymentReturnedEvent
+      payload:
+        $ref: '#/components/schemas/sepaPaymentReturned'
+  schemas:
+    notificationRequest:
+      type: object
+      required: [partyId, channel, template, recipient, variables, deduplicationKey]
+      properties:
+        partyId: {type: string, format: uuid}
+        channel: {type: string, const: PUSH}
+        template: {type: string, const: TRANSACTION_FAILED}
+        recipient: {type: string, format: uuid, description: The party id. Delivery is by registered device.}
+        variables:
+          type: object
+          required: [amount, currency, reason]
+          additionalProperties: false
+          properties:
+            amount: {type: string}
+            currency: {type: string}
+            reason: {type: string, description: Neutral text for the customer. It never names the control.}
+        deduplicationKey:
+          type: string
+          format: uuid
+          description: The payment id. A repeated request creates no second notification.
+    sepaPaymentCreated:
+      type: object
+      required:
+        - paymentId
+        - version
+        - status
+        - occurredAt
+        - sourceService
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        idempotencyKey:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+        debtorAccountId:
+          type: string
+          format: uuid
+        debtorIban:
+          type: string
+        creditorIban:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        endToEndId:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        sourceService:
+          type: string
+          const: sepa-payment
+        initiationOrigin:
+          type:
+            - object
+            - 'null'
+          description: ADR-0400 D7. Present when a connected assistant proposed the payment. Identifiers only.
+          required:
+            - channel
+            - proposalId
+            - mcpClientId
+          properties:
+            channel:
+              type: string
+            proposalId:
+              type: string
+              format: uuid
+            mcpClientId:
+              type: string
+            mandateId:
+              type:
+                - string
+                - 'null'
+              format: uuid
+            mandateRevision:
+              type:
+                - integer
+                - 'null'
+    sepaPaymentStatusChanged:
+      type: object
+      required:
+        - paymentId
+        - version
+        - occurredAt
+        - sourceService
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        previousStatus:
+          type: string
+        newStatus:
+          type: string
+        status:
+          type: string
+          description: Compatibility state field emitted by the Temporal activity path.
+        reason:
+          type: string
+          description: Compatibility rejection reason emitted by the Temporal activity path.
+        rejectReason:
+          type:
+            - string
+            - 'null'
+        rejectDetail:
+          type:
+            - string
+            - 'null'
+        occurredAt:
+          type: string
+          format: date-time
+        sourceService:
+          type: string
+          const: sepa-payment
+        initiationOrigin:
+          type:
+            - object
+            - 'null'
+          description: ADR-0400 D7. Present when a connected assistant proposed the payment. Identifiers only.
+          required:
+            - channel
+            - proposalId
+            - mcpClientId
+          properties:
+            channel:
+              type: string
+            proposalId:
+              type: string
+              format: uuid
+            mcpClientId:
+              type: string
+            mandateId:
+              type:
+                - string
+                - 'null'
+              format: uuid
+            mandateRevision:
+              type:
+                - integer
+                - 'null'
+      description: 'Two forms: the API path sends previousStatus and newStatus, the workflow path sends status
+        and, for a screening block, reason.'
+    sepaPaymentReturned:
+      type: object
+      required:
+        - eventType
+        - paymentId
+        - version
+        - originalEndToEndId
+        - actorId
+        - actorType
+        - reversalPerformed
+        - occurredAt
+        - sourceService
+      properties:
+        eventType:
+          type: string
+          const: sepa.payment.returned
+        paymentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        originalEndToEndId:
+          type: string
+        returnReasonCode:
+          type:
+            - string
+            - 'null'
+        actorId:
+          type: string
+        actorType:
+          type: string
+        correlationId:
+          type:
+            - string
+            - 'null'
+        reversalPerformed:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+        sourceService:
+          type: string
+          const: sepa-payment
+        reversalTransactionId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Set when a new reversal was booked.

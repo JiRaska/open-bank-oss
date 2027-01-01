@@ -34,6 +34,16 @@ describe('federated approvals inbox (ADR-0227 D2)', () => {
     expect(res.status).toBe(401)
   })
 
+  it('403s a demo session before reading any approval queue', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await (await route()).GET()
+    expect(res.status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('merges every configured domain queue into canonical items, sorted by proposedAt', async () => {
     const mock = vi.fn().mockImplementation((url: string) => {
       if (url.includes('/api/v1/sca/approvals') || url.includes('/api/v1/settlements/approvals')) {

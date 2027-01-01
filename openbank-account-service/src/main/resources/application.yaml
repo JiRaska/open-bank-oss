@@ -351,6 +351,8 @@ openbank:
     admin-elevation:
       enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
   account:
+    # Payment limits (ADR-0374 D5): CURRENCY:perPayment:perDay. Each value may only tighten ceilings-v1.
+    # Set per deployment as OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS. Unset = every reservation is refused.
     onboarding:
       # Catch-up for ACTIVE business parties with no business current account (created before
       # business accounts were opened, or activated before this code was deployed). Needs

@@ -27,15 +27,23 @@ GET /api/v1/balances/{accountId}
 ```http
 200 OK
 {
-  "accountId": "acc-7f3e2a1b",
-  "currency": "EUR",
-  "booked":   "1234.56",
-  "available":"1184.56",
-  "reserved":  "50.00",
-  "pending":    "0.00",
-  "arrangedOverdraftLimit": "1000.00",
-  "updatedAt": "2026-05-30T14:23:01Z",
-  "version": 47
+  "balances": [
+    {
+      "id": "5f0c2f0e-6a0e-4b52-9c1c-0d7f3e2a1b00",
+      "accountId": "7f3e2a1b-1111-4222-8333-444455556666",
+      "currency": "EUR",
+      "bookedAmount": 1234.56,
+      "availableAmount": 1184.56,
+      "reservedAmount": 50.00,
+      "pendingAmount": 0.00,
+      "updatedAt": "2026-05-30T14:23:01Z",
+      "version": 47,
+      "arrangedOverdraftLimit": 1000.00,
+      "notYetEffectiveCredit": 0.00,
+      "effectiveAvailableAmount": 1184.56,
+      "isOverdrawn": false
+    }
+  ]
 }
 ```
 

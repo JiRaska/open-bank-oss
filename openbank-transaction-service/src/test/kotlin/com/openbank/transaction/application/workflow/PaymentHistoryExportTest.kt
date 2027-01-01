@@ -91,6 +91,7 @@ class PaymentHistoryExportTest {
         CREDIT_JOURNAL_FAILURE("credit-journal-failure", SagaState.COMPENSATED),
         TERMINAL_FAILURE("terminal-failure"),
         JOURNAL_RETRY_SUCCESS("journal-retry-success"),
+        JOURNAL_ANSWER_LOST("journal-answer-lost"),
     }
 
     private class SyntheticActivities(private val scenario: Scenario) : PaymentActivities {
@@ -113,7 +114,7 @@ class PaymentHistoryExportTest {
 
         override fun postJournal(transactionId: UUID): UUID {
             journalCalls++
-            if (scenario in listOf(Scenario.JOURNAL_FAILURE, Scenario.CREDIT_JOURNAL_FAILURE)) {
+            if (scenario in FAILED_POSTINGS) {
                 throw ApplicationFailure.newNonRetryableFailure("synthetic journal failure", "SyntheticJournalFailure")
             }
             if (scenario == Scenario.JOURNAL_RETRY_SUCCESS && journalCalls == 1) {
@@ -121,6 +122,9 @@ class PaymentHistoryExportTest {
             }
             return JOURNAL_ID
         }
+
+        override fun ledgerJournalState(transactionId: UUID): LedgerJournalState =
+            if (scenario == Scenario.JOURNAL_ANSWER_LOST) LedgerJournalState.POSTED else LedgerJournalState.ABSENT
 
         override fun releaseHold(holdId: UUID) {
             assertThat(holdId).isEqualTo(HOLD_ID)
@@ -144,6 +148,11 @@ class PaymentHistoryExportTest {
     private companion object {
         const val TASK_QUEUE = "synthetic-payment-replay"
         const val MAX_ATTEMPTS = 3
+        val FAILED_POSTINGS = setOf(
+            Scenario.JOURNAL_FAILURE,
+            Scenario.CREDIT_JOURNAL_FAILURE,
+            Scenario.JOURNAL_ANSWER_LOST,
+        )
         val TRANSACTION_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000001")
         val HOLD_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000002")
         val JOURNAL_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000003")

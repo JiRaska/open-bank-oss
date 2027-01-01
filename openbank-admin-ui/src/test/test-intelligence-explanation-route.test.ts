@@ -37,6 +37,13 @@ describe('test explanation BFF', () => {
     const { permissionForPath } = await import('@/lib/auth/roles')
     expect(permissionForPath('/api/test-intelligence/explain')).toBe('system:view')
   })
+  it('refuses a demo session before calling agent-service', async () => {
+    mocks.auth.mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } })
+    const { POST } = await import('@/app/api/test-intelligence/explain/route')
+    expect((await POST(request())).status).toBe(403)
+    expect(mocks.source).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it('rejects client-supplied prompts and a changed evidence snapshot before calling AI', async () => {
     const { POST } = await import('@/app/api/test-intelligence/explain/route')
     expect((await POST(request({ ...body, prompt: 'invent a success' }))).status).toBe(400)

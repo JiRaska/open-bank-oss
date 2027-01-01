@@ -218,6 +218,11 @@ class AccountEventPactProviderVerificationTest {
         if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
         }
+        if (context != null && context.interaction.providerStates.none { it.name == NEGATIVE_AUTH_STATE }) {
+            PaymentLimitReplay.identity(context.pact.consumer.name, context.interaction.description)?.let {
+                testIdentityAssociation.setTestIdentity(it)
+            }
+        }
         context?.verifyInteraction()
     }
 
@@ -342,6 +347,26 @@ class AccountEventPactProviderVerificationTest {
                 balancePort.initialize(ACCOUNT_ID, "CZK", java.math.BigDecimal.ZERO)
             }
             Unit
+        }
+    }
+
+    /** Both settlement interactions start with the reservation held by the domestic rail. */
+    @State("a domestic payment holds an open limit reservation")
+    fun domesticPaymentHoldsAnOpenLimitReservation() {
+        accountOwnedByKnownParty()
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "insert into account_payment_limit_reservations " +
+                    "(payment_id, account_id, amount, currency, reserved_by, state, reserved_at) " +
+                    "values ('a1a1a1a1-0000-4000-8000-000000000002', ?, 100, 'CZK', " +
+                    "?, 'RESERVED', now()) " +
+                    "on conflict (payment_id) do update set reserved_by = excluded.reserved_by, " +
+                    "state = 'RESERVED', settled_at = null",
+            ).use {
+                it.setObject(1, ACCOUNT_ID)
+                it.setString(2, PaymentLimitReplay.DOMESTIC_OWNER)
+                it.executeUpdate()
+            }
         }
     }
 

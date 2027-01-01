@@ -233,6 +233,10 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     Historical rows default to false without a backfill. They return 404 by payment id, UNKNOWN by initiation
     and a conflict on replay. It gets the customer view, so a compliance hold is not disclosed to a third party. `ROLE_API` on the read route admits no other machine.
 
+- **2026-12-31** — **Completeness of the sanctions answer (#15724).** The sanctions client reads
+  `truncated`. With `truncated: true` the payment is held in every screened transfer scope, unless
+  the answer blocks it. In the admission chain the sanctions step is then unavailable, so no case
+  covers it. No new call, credential, stored data or event field.
 - **2026-12-18** — **PostgreSQL four-eyes approval store, dormant (#16917, #19204).** Adds the
   `domestic_operator_approvals` table (V26) and a store selected when the image is built with
   `openbank.approval.store=postgres`; the default stays `redis` and enforcement stays off, so no
@@ -1505,3 +1509,19 @@ Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `Acco
 
 Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEvidenceTest`, and
 `PaymentHoldAmlJourneyIT` on the stored event. Rollback: the previous image; the two nullable columns can stay.
+
+## 2026-12-27 — Payment limits are reserved before submission (#15724, ADR-0374)
+
+- **Elevation of privilege:** a session that can pay could so far pay out the whole balance. With the switch on, a
+  payment over the debtor account's per-payment or daily limit is rejected before it is sent.
+- **Spoofing:** the reservation calls use this service's own machine identity, not the shared one. account-service
+  admits only the payment rails.
+- **Tampering:** the payment id is the key, so a retry cannot take the limit twice. Whether a transfer is between one
+  customer's own accounts, and so not limited, is derived by the service and never read from the request.
+- **Denial of service:** no answer means the payment is not sent. It is tried again and then rejected.
+- **Double effect:** the amount is released only after a stored rejection of a payment that was never sent or that the
+  scheme refused. An unclear outcome keeps it reserved.
+- **Residual risk:** a failed release leaves the amount used for that day. It is logged and counted.
+
+Tests: `PaymentLimitBeforeSubmissionTest`, `DomesticPaymentServiceTest`, `AccountStandingPactConsumerTest` with the
+provider replay in account-service. Rollback: turn the switch off; no data changes.

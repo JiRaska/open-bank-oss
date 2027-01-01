@@ -11,6 +11,7 @@ import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.workflow.FraudGateAction
 import com.openbank.domestic.application.workflow.FraudGatePolicy
@@ -164,9 +165,14 @@ class DomesticAdmissionChain(
         } catch (_: ScreeningUnavailableException) {
             return StepOutcome.Unavailable(UnavailableCause.DEPENDENCY_DOWN)
         }
-        results.forEach(::meter)
-        val evidence = sanctionsEvidence(results)
-        return when (DomesticScreeningScope.apply(payment.transferScope, ScreeningPolicy.decide(results))) {
+        results.forEach { meter(it.result) }
+        val decision = DomesticScreeningScope.decide(payment.transferScope, results)
+        // An incomplete match list leaves this step without a result: no case covers it.
+        if (decision == ScreeningDecision.REVIEW && results.any { it.truncated == true }) {
+            return StepOutcome.Unavailable(UnavailableCause.MISSING_DATA)
+        }
+        val evidence = sanctionsEvidence(results.map { it.result })
+        return when (decision) {
             ScreeningDecision.CLEAR -> StepOutcome.Decided(AdmissionDecision.ALLOW, SANCTIONS_CLEAR, evidence)
             ScreeningDecision.REVIEW -> StepOutcome.Decided(AdmissionDecision.HOLD, SANCTIONS_POTENTIAL_MATCH, evidence)
             ScreeningDecision.BLOCK -> StepOutcome.Decided(AdmissionDecision.REJECT, SANCTIONS_HIT, evidence)
@@ -313,13 +319,18 @@ object DomesticScreeningScope {
         scope != DomesticTransferScope.OWN_ACCOUNTS && scope != DomesticTransferScope.TECHNICAL_ACCOUNT
 
     /**
-     * Between two customers the bank holds full KYC on, a potential match is not actionable and
-     * does not hold the payment. A BLOCK is never downgraded.
+     * What the screen of both parties means for a transfer of [scope]. A BLOCK is never downgraded.
+     * An incomplete match list holds the payment in every scope, whatever the status. Otherwise,
+     * between two customers the bank holds full KYC on, a potential match is not actionable and
+     * does not hold the payment.
      */
-    fun apply(scope: DomesticTransferScope, raw: ScreeningDecision): ScreeningDecision =
-        if (scope == DomesticTransferScope.INTERNAL_CLIENT && raw == ScreeningDecision.REVIEW) {
-            ScreeningDecision.CLEAR
-        } else {
-            raw
+    fun decide(scope: DomesticTransferScope, results: List<ScreenedName>): ScreeningDecision {
+        val decision = ScreeningPolicy.decide(results.map { it.result })
+        return when {
+            decision == ScreeningDecision.BLOCK -> decision
+            results.any { it.truncated == true } -> ScreeningDecision.REVIEW
+            scope == DomesticTransferScope.INTERNAL_CLIENT -> ScreeningDecision.CLEAR
+            else -> decision
         }
+    }
 }

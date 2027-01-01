@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'token' } }) }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'token', roles: ['ROLE_OPERATOR'] } }) }))
 vi.mock('@/lib/services/bff', () => ({
   serverSvcUrl: (_service: string, _name: string, _port: number, path: string) => `http://incentive${path}`,
 }))
