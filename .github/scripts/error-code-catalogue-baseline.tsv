@@ -69,4 +69,5 @@ TARGET_ACCOUNT_NOT_CREDITABLE	RULE_VIOLATION	false	The target account cannot rec
 TPP_ALREADY_EXISTS	CONFLICT	false	The third party provider is already registered
 TPP_NOT_FOUND	NOT_FOUND	false	The third party provider does not exist
 UNAUTHORIZED	UNAUTHENTICATED	false	Authentication is required
+UNSUPPORTED_DOCUMENT_CONTENT	RULE_VIOLATION	false	Only PDF, JPEG and PNG document content is supported
 VALIDATION_ERROR	VALIDATION	false	The request is not valid

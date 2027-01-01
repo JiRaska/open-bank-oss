@@ -75,4 +75,5 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `UNAUTHORIZED` | `UNAUTHENTICATED` | false | Authentication is required | openbank-libs-domain.PlatformErrorCode |
+| `UNSUPPORTED_DOCUMENT_CONTENT` | `RULE_VIOLATION` | false | Only PDF, JPEG and PNG document content is supported | openbank-party-service.DocumentScanError |
 | `VALIDATION_ERROR` | `VALIDATION` | false | The request is not valid | openbank-libs-domain.PlatformErrorCode |

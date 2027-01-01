@@ -3,7 +3,8 @@
 # limit-exceeding content is reported instead of answered OK. Pass --image-defaults to see it fail.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
-IMAGE=docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+# CLAMAV_IMAGE overrides the public default, e.g. with the deployed mirror reference from clamav.yaml.
+IMAGE=${CLAMAV_IMAGE:-docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a}
 WORK="$ROOT/tmp/clamav-limits"
 mkdir -p "$WORK"
 python3 - "$ROOT" "$WORK" <<'PY'

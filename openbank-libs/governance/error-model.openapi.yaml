@@ -101,6 +101,7 @@ components:
           - TPP_ALREADY_EXISTS
           - TPP_NOT_FOUND
           - UNAUTHORIZED
+          - UNSUPPORTED_DOCUMENT_CONTENT
           - VALIDATION_ERROR
         correlationId: *id001
         retryable:
