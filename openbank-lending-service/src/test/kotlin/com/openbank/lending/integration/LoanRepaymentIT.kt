@@ -12,6 +12,7 @@ import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.Response
@@ -28,6 +29,8 @@ import javax.sql.DataSource
 
 /** ADR-0264 phase D over real HTTP and Postgres: rows by JDBC, postings by the recording ledger. */
 @QuarkusTest
+// Only the repayment request may consume the injected accrual failure for a due installment.
+@TestProfile(LedgerBackfillIT.NoServicingSchedulersProfile::class)
 @TestSecurity(user = "repayment-it", roles = ["ROLE_CREDIT_RISK"])
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
