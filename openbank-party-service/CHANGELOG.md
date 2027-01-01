@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.39.0...party-service-v0.40.0) (2027-01-01)
+
+
+### Features
+
+* **party:** alert on failed tax id encryption and on mismatches ([#20923](https://github.com/JiRaska/open-bank-oss/issues/20923)) ([04bf1cb](https://github.com/JiRaska/open-bank-oss/commit/04bf1cb13d0018810432132e860924a30cd8d010))
+
 ## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.2...party-service-v0.39.0) (2026-12-31)
 
 

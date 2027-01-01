@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.3...sepa-payment-v0.21.0) (2027-01-01)
+
+
+### Features
+
+* **sepa-payment:** check debtor standing before submission ([#20884](https://github.com/JiRaska/open-bank-oss/issues/20884)) ([3a19718](https://github.com/JiRaska/open-bank-oss/commit/3a19718fdc33af67141cd4e71713e6076067d80f))
+* **sepa-payment:** let psd2-service initiate and read its own SEPA payments ([#20897](https://github.com/JiRaska/open-bank-oss/issues/20897)) ([50d68f7](https://github.com/JiRaska/open-bank-oss/commit/50d68f7e54611c0031169565caa94ba234e28013))
+* **sepa-payment:** store who created a payment ([#20900](https://github.com/JiRaska/open-bank-oss/issues/20900)) ([408f722](https://github.com/JiRaska/open-bank-oss/commit/408f7220b70449408cdfd6ecb35298c50e2557f0)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
 ## [0.20.3](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.2...sepa-payment-v0.20.3) (2026-12-26)
 
 

@@ -1,8 +1,8 @@
-# Release packages stay in the cluster: the scanner may resolve names and nothing else.
+# Release packages stay in the cluster: the scanner may resolve names and reach its own database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mobsf-egress-dns-only
+  name: mobsf-egress
   namespace: mobsf
 spec:
   podSelector:
@@ -17,3 +17,9 @@ spec:
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: mobsf-db
+      ports:
+        - {protocol: TCP, port: 5432}

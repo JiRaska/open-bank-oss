@@ -680,8 +680,21 @@ disbursement controls (§7) are passed.
 | **D**oS | The read loads lending's database | One caller, one day of provisioning rows read through an index on the date (V42), a small aggregated answer. |
 | **T**ampering / misleading | An instance older than V42 serves a reschedule during a rollout and records no measure | The report counts loans with a `loan.rescheduled` event and no measure, and finrep turns the count into a data gap. |
 
+## 9j. Outstanding principal on the party's loan list — STRIDE supplement
+
+`GET /api/v1/lending/loans?partyId=` now also states what is still owed on each loan. The route, its roles and its
+OPA action `lending.list` are unchanged. The customer edge will subtract the figure from the customer's net worth.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **T**ampering / misleading | A debt that lending cannot state is read as zero, and the customer sees a net worth that is too high | The field is null, not zero, for a written-off loan and for a loan without a schedule, and the contract says null is unknown. The figure is the same sum the risk engine ties out against the ledger, not a second formula. |
+| **T**ampering / misleading | A finished loan is counted as a debt from the unpaid rows left in its schedule | Closed, settled, withdrawn and unwound loans answer zero without reading the schedule. A test covers every status. |
+| **I**nformation disclosure | A caller learns more about a borrower than before | Every role that can list loans can already read each loan's schedule, which gives the same figure. No new caller, role or route. |
+| **D**oS | The list costs more to serve | One more query per request, for the installments of one party's loans, whatever their number. |
+
 ## 10. Change log
 
+- **2026-12-31** — **Outstanding principal on the party's loan list.** Additive response field on `GET /api/v1/lending/loans?partyId=`; no new route, caller, role, event or migration. STRIDE is in §9j. Rollback: revert; a reader then sees the field missing and must treat the amount as unknown.
 - **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.
 - **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
 - **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit

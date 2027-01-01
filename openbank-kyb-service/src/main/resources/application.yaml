@@ -240,6 +240,8 @@ openbank:
     # deployment turns it on (gitops/components/kyb/kyb-service.yaml).
     demo-entity:
       enabled: ${OPENBANK_KYB_DEMO_ENTITY_ENABLED:false}
+      # Also attest the demo company to factoring-service, which works on synthetic data only.
+      factoring-evidence: ${OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE:false}
       representative-name: ${OPENBANK_KYB_DEMO_ENTITY_REPRESENTATIVE:Oldřich Vaněk}
       # A second fictitious jednatel makes the register read "dva jednatelé společně" (JOINT, 2
       # signatures), so business multi-signature can be demonstrated. Remove the key to get the

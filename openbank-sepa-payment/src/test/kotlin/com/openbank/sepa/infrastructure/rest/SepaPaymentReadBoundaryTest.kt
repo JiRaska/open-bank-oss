@@ -52,8 +52,15 @@ class SepaPaymentReadBoundaryTest {
     @Test
     fun `staff still see why a payment was rejected`() {
         val rejected = payment("customer-key-1").copy(rejectReason = SepaRejectReason.SANCTIONS_HIT)
-        assertThat(read(rejected, "openbank-edge", role = "ROLE_OPERATOR").rejectReason)
+        assertThat(read(rejected, "openbank-admin-ui", name = "operator-1", role = "ROLE_OPERATOR").rejectReason)
             .isEqualTo(SepaRejectReason.SANCTIONS_HIT)
+    }
+
+    @Test
+    fun `the customer edge reads that rejection as declined`() {
+        val rejected = payment("customer-key-1").copy(rejectReason = SepaRejectReason.SANCTIONS_HIT)
+        assertThat(read(rejected, "openbank-edge", role = "ROLE_OPERATOR").rejectReason)
+            .isEqualTo(SepaRejectReason.DECLINED)
     }
 
     @Test

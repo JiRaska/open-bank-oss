@@ -123,7 +123,9 @@ RECEIVED ──► VALIDATED ──► PROCESSING ──► COMPLETED
 (COMPLETED / REJECTED / RETURNED / CANCELLED are terminal)
 ```
 
-`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · TECHNICAL_ERROR`.
+`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · BENEFICIARY_ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · DEBTOR_ACCOUNT_BLOCKED · TECHNICAL_ERROR · DECLINED`.
+
+`BENEFICIARY_ACCOUNT_CLOSED` means that the scheme answered AC04. Only that answer sets it; a status transition that names it gets 400. `ACCOUNT_CLOSED` does not say whose account is closed, and staff can record it. `DEBTOR_ACCOUNT_BLOCKED` means that account-service did not allow a debit of the debtor account before submission. The customer edge reads only `INSUFFICIENT_FUNDS`, `INVALID_IBAN`, `INVALID_BIC`, `BENEFICIARY_ACCOUNT_CLOSED`, `AMOUNT_LIMIT_EXCEEDED` and `TECHNICAL_ERROR`; any other reason reads `DECLINED`, and `rejectDetail` is always null; `DECLINED` is never recorded on a payment. Other callers read the recorded reason.
 
 ## Error model
 
