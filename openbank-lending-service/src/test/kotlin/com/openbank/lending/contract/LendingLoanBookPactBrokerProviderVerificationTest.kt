@@ -79,7 +79,7 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
         when {
             LoanBookPactState.NO_IDENTITY in states -> testIdentity.setTestIdentity(null)
 
-            DeclineReviewPactState.NAME in states ->
+            DeclineReviewPactState.NAME in states || LoanBookPactState.BORROWER in states ->
                 testIdentity.setTestIdentity(DeclineReviewPactState.edgeIdentity())
         }
         context?.verifyInteraction()
@@ -87,6 +87,9 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
 
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
+
+    @State(LoanBookPactState.BORROWER)
+    fun borrowerOwesPartOfTheLoan() = LoanBookPactState.seed()
 
     @State(DeclineReviewPactState.NAME)
     fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)

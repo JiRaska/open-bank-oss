@@ -193,6 +193,215 @@
       }
     },
     {
+      "description": "POST bind a held payment to its submission key",
+      "providerStates": [
+        {
+          "name": "a company needs two signatures for a held payment"
+        }
+      ],
+      "request": {
+        "body": {
+          "enforceApprovalPolicy": true,
+          "initiatorPartyId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "payload": {
+            "amount": "120000.00",
+            "creditorIban": "CZ6508000000192000145399",
+            "creditorName": "Dodavatel s.r.o.",
+            "currency": "CZK",
+            "debtorAccountId": "c1575900-2222-4000-8000-000000000001",
+            "rail": "DOMESTIC",
+            "railRequest": {
+              "amount": 120000.00,
+              "creditorAccountNumber": "19-2000145399",
+              "creditorBankCode": "0800",
+              "creditorName": "Dodavatel s.r.o.",
+              "currency": "CZK",
+              "customerSubmissionScope": "09aec354d13b0b18fbae3722d2b98de4547192c563e6b5823ef469b55003fa7a",
+              "debtorAccountId": "c1575900-2222-4000-8000-000000000001",
+              "debtorAccountNumber": "123456789",
+              "debtorBankCode": "0100",
+              "debtorName": "Firma s.r.o.",
+              "priority": "STANDARD"
+            }
+          },
+          "submissionCorrelation": "91f7e5c17807827a96b15ecb8112c6a9739e23c7f469667ebe724788f7749916",
+          "submissionKeyDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Customer-Party-Id": "c1575900-1111-4000-8000-000000000001"
+        },
+        "matchingRules": {
+          "body": {
+            "$.submissionKeyDigest": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{64}"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/entities/c1575900-1111-4000-8000-000000000001/approval-requests/submissions/claim"
+      },
+      "response": {
+        "body": {
+          "mode": "HELD"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST evaluate the signatures a held payment needs",
+      "providerStates": [
+        {
+          "name": "a company needs two signatures for a held payment"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": "120000.00",
+          "creditorIban": "CZ6508000000192000145399",
+          "currency": "CZK",
+          "kind": "PAYMENT",
+          "rail": "DOMESTIC"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Customer-Party-Id": "c1575900-1111-4000-8000-000000000001"
+        },
+        "method": "POST",
+        "path": "/api/v1/entities/c1575900-1111-4000-8000-000000000001/signing/evaluate"
+      },
+      "response": {
+        "body": {
+          "required": 2
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST hold a payment whose payee came from a payment session",
+      "providerStates": [
+        {
+          "name": "a held payment is bound to its submission and signed by its initiator"
+        }
+      ],
+      "request": {
+        "body": {
+          "creditorFromPaymentSession": true,
+          "initiatorSignature": {
+            "partyId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "scaChallengeId": "c1575900-0000-4000-8000-000000000002"
+          },
+          "kind": "PAYMENT",
+          "payload": {
+            "amount": "120000.00",
+            "creditorIban": "CZ6508000000192000145399",
+            "creditorName": "Dodavatel s.r.o.",
+            "currency": "CZK",
+            "debtorAccountId": "c1575900-2222-4000-8000-000000000001",
+            "rail": "DOMESTIC",
+            "railRequest": {
+              "amount": 120000.00,
+              "creditorAccountNumber": "19-2000145399",
+              "creditorBankCode": "0800",
+              "creditorName": "Dodavatel s.r.o.",
+              "currency": "CZK",
+              "customerSubmissionScope": "09aec354d13b0b18fbae3722d2b98de4547192c563e6b5823ef469b55003fa7a",
+              "debtorAccountId": "c1575900-2222-4000-8000-000000000001",
+              "debtorAccountNumber": "123456789",
+              "debtorBankCode": "0100",
+              "debtorName": "Firma s.r.o.",
+              "priority": "STANDARD"
+            }
+          },
+          "submissionCorrelation": "91f7e5c17807827a96b15ecb8112c6a9739e23c7f469667ebe724788f7749916",
+          "submissionKeyDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Customer-Party-Id": "c1575900-1111-4000-8000-000000000001"
+        },
+        "matchingRules": {
+          "body": {
+            "$.submissionKeyDigest": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{64}"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/entities/c1575900-1111-4000-8000-000000000001/approval-requests"
+      },
+      "response": {
+        "body": {
+          "collected": 1,
+          "expiresAt": "2099-01-01T00:00:00Z",
+          "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
+          "payloadSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "required": 2,
+          "status": "PENDING"
+        },
+        "generators": {
+          "body": {
+            "$.id": {
+              "type": "Uuid"
+            }
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.expiresAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})"
+                }
+              ]
+            },
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.payloadSha256": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{64}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      }
+    },
+    {
       "description": "POST record the execution of an approved payment proposal",
       "providerStates": [
         {

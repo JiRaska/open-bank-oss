@@ -104,7 +104,7 @@ class LendingLoanBookPactProviderVerificationTest {
         when {
             LoanBookPactState.NO_IDENTITY in states -> testIdentity.setTestIdentity(null)
 
-            DeclineReviewPactState.NAME in states ->
+            DeclineReviewPactState.NAME in states || LoanBookPactState.BORROWER in states ->
                 testIdentity.setTestIdentity(DeclineReviewPactState.edgeIdentity())
         }
         context?.verifyInteraction()
@@ -112,6 +112,9 @@ class LendingLoanBookPactProviderVerificationTest {
 
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
+
+    @State(LoanBookPactState.BORROWER)
+    fun borrowerOwesPartOfTheLoan() = LoanBookPactState.seed()
 
     @State(DeclineReviewPactState.NAME)
     fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)
@@ -154,6 +157,9 @@ class LendingLoanBookPactProviderVerificationTest {
  */
 object LoanBookPactState {
     const val NAME = "the loan book holds one active FIXED CZK loan with two remaining installments"
+
+    /** The same loan, read by the customer edge for its owner; replayed as the edge's service account. */
+    const val BORROWER = "the pact borrower still owes 2009.95 CZK of a 3000.00 CZK loan"
 
     /** The negative-auth state: the request carries no identity and must be refused 401. */
     const val NO_IDENTITY = "no valid identity is presented"
