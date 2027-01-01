@@ -14,6 +14,7 @@ import com.openbank.interest.infrastructure.client.AccountServiceClient
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
 import com.openbank.interest.infrastructure.client.PartyServiceClient
+import com.openbank.interest.infrastructure.client.resumeOnCallerContext
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -81,6 +82,7 @@ class PartyTaxProfileProvider @Inject constructor(
             registry.ifResolvable { it.counter(FAIL_SAFE_COUNTER).increment() }
             TaxProfile.FAIL_SAFE_DEFAULT
         }
+        .resumeOnCallerContext()
 
     private fun resolveProfile(accountId: UUID): Uni<TaxProfile> = accounts.getAccount(accountId).flatMap { lookup ->
         when (lookup) {

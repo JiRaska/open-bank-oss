@@ -187,6 +187,14 @@ authz:
     # dispatchScheduledBatch() explicitly and never races the assertions.
     scheduler:
       enabled: false
+    # Nothing answers these two in a test, and it must stay that way: the localhost defaults above
+    # are ports a developer's local stack publishes, and a test that reaches one of those answers
+    # differently on that machine than in CI. Port 1 refuses the connection on both.
+    rest-client:
+      account-service:
+        url: http://localhost:1
+      party-service:
+        url: http://localhost:1
   # OPA is not present in CI integration tests — keep advisory so @Authorize methods proceed
   # instead of 503ing on the absent sidecar (the interceptor fails CLOSED on an unreachable
   # PDP, by design). Scoped and explicit, which is the point: the fleet default above is now
