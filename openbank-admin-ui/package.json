@@ -91,10 +91,10 @@
       "glob": "15.0.14"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.25"
     },
     "@stryker-mutator/core": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.25"
     },
     "typed-rest-client": {
       "qs": "6.16.1"
