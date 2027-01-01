@@ -146,14 +146,15 @@ class WithholdingRemittanceSettlementConsumerTest {
     }
 
     @Test
-    fun `a 409 from transaction-service still settles the batch (idempotent success)`(): Unit = runBlocking {
+    fun `a 409 does not settle the batch`(): Unit = runBlocking {
         every { transactionClient.initiateTransaction(any()) } returns
             Uni.createFrom().failure(WebApplicationException(409))
         every { remitUseCase.settle(remittanceId) } returns Uni.createFrom().item(Unit)
 
-        consumer.consume(record())
+        assertThatThrownBy { runBlocking { consumer.consume(record()) } }
+            .isInstanceOf(WithholdingRemittanceBookingFailedException::class.java)
 
-        verify(exactly = 1) { remitUseCase.settle(remittanceId) }
+        verify(exactly = 0) { remitUseCase.settle(any()) }
     }
 
     /**
