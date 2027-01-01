@@ -30,6 +30,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
+import com.openbank.balance.it.seedPocket as seedFundedPocket
 
 /**
  * Drives the real scheduler. A direct call would supply the Vert.x context the scheduler does not.
@@ -152,8 +153,7 @@ class OrdinaryHoldExpiryIT {
     }
 
     private fun seedPocket(account: UUID) {
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "200"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedFundedPocket(account, "200")
     }
 
     private fun place(account: UUID, reference: String, ttlSeconds: Long?, reason: String = "expiry"): UUID {

@@ -4,6 +4,7 @@
 
 package com.openbank.balance.e2e
 
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -49,13 +50,7 @@ class BalancePocketJourneyE2E {
         val accountId = UUID.randomUUID()
 
         // 1. Open the CZK pocket with an opening balance.
-        val initialized = RestAssured.given()
-            .contentType("application/json")
-            .body("""{"currency": "CZK", "initialAmount": "1000.00"}""")
-            .post("/api/v1/balances/$accountId/initialize")
-        assertThat(initialized.statusCode)
-            .describedAs("POST initialize: %s", initialized.body.asString())
-            .isEqualTo(201)
+        seedPocket(accountId, "1000.00")
         assertPocket(accountId, booked = "1000.00", available = "1000.00", reserved = "0")
 
         // 2. Money arrives. Booked and available both rise.
@@ -119,12 +114,8 @@ class BalancePocketJourneyE2E {
     @TestSecurity(user = ACTOR, roles = ["ROLE_API"])
     fun `a second currency pocket does not disturb the first`() {
         val accountId = UUID.randomUUID()
-        RestAssured.given().contentType("application/json")
-            .body("""{"currency": "CZK", "initialAmount": "500.00"}""")
-            .post("/api/v1/balances/$accountId/initialize").then().statusCode(201)
-        RestAssured.given().contentType("application/json")
-            .body("""{"currency": "EUR", "initialAmount": "20.00"}""")
-            .post("/api/v1/balances/$accountId/initialize").then().statusCode(201)
+        seedPocket(accountId, "500.00")
+        seedPocket(accountId, "20.00", "EUR")
 
         assertPocket(accountId, booked = "500.00", available = "500.00", reserved = "0")
 

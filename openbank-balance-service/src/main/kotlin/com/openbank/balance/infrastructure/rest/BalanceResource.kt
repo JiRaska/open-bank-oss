@@ -41,7 +41,7 @@ import java.util.UUID
  * Access control (K7 / ADR-0018): balance-service moves value, so **no endpoint is `@PermitAll`**.
  * Reads are open to service callers + viewers/operators; money-moving writes (hold/credit/debit/
  * initialize) are restricted to the service identity used by the transaction saga and account
- * onboarding plus human operators; the overdraft-limit override is restricted to supervisor/admin
+ * onboarding plus human operators; initialise accepts only zero figures from any caller; the overdraft-limit override is restricted to supervisor/admin
  * (limit overrides are a supervisory action per [Roles.SUPERVISOR]). Enforced by Quarkus OIDC and
  * locked by `BalanceSecurityContractTest`.
  *
@@ -199,6 +199,10 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
             body.currency,
             "arrangedOverdraftLimit",
         )
+        // Initialise only opens an empty pocket. Funds arrive through booked movements and the
+        // overdraft limit through its own supervisory operation, so neither is settable here.
+        require(initialAmount.amount.signum() == 0) { "initialAmount must be zero" }
+        require(limit.amount.signum() == 0) { "arrangedOverdraftLimit must be zero" }
         val balance = svc.initializeBalance(InitializeBalanceCommand(accountId, initialAmount, limit))
         return Response.status(201).entity(balance).build()
     }
