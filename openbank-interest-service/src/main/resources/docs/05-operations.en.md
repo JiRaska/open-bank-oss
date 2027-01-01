@@ -303,6 +303,10 @@ interval. Skipped and failed units are counted in
 `accrual_failed`, `balance_unavailable`, `listing_failed`, `capitalization_failed` and
 `refused_closed_day`. Capitalization refusals did not affect liveness before this change.
 
+`InterestAccrualBalanceUnavailable` alerts on any increase of the accrual's `balance_unavailable`
+count over 2 days. The service registers that series at zero at boot, so the first failure after a
+restart is visible to Prometheus.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
