@@ -256,3 +256,43 @@ Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
 ## Halda testovací JVM
 
 Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM. Úloha vybírá každou anotovanou třídu, včetně profilové třídy deklarované v jiném testovacím souboru. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).
+
+## Nezávislá kontrola čekající žádosti
+
+**Rozsah kontroly.** `account.freeze`.
+
+Ověřte konkrétní účet a důvod blokace. Tato fronta má vlastní identifikátory odlišné od návrhů změn životního cyklu účtu.
+
+Na adrese `/api/v1/accounts/approvals/{id}/review` použijte UUID žádosti z této služby.
+Schvalovatel potřebuje jednu z rolí `ROLE_OPERATOR`, `ROLE_ADMIN`, interaktivní přihlášení
+zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
+lišit účet i fyzická osoba. Služba pro GET ověřuje `account.approval.read`
+a pro PATCH `account.approval.decide`. Samotná role k vyřízení nestačí.
+
+1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
+   a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
+   skrytých údajích kontrolu zastavte.
+2. V administraci připraví hlas nástroj `admin.approvals.accountDisposition`. Relace musí
+   zahrnovat roli operátora nebo správce, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` i příslušnou roli služby. Schvalovatel v konzoli po dodatečném ověření
+   zkontroluje podklady, znovu zadá UUID žádosti a jednou potvrdí svou volbu
+   (ADR-0224 D7).
+3. PATCH předá výslovný hlas `approve` a přesné hodnoty `requestFingerprint`,
+   `action` a `createdAt` z GET. Služba znovu ověří obě identity a uloží
+   jedno konečné rozhodnutí. Po `APPROVED` může pouze původní zadavatel
+   zopakovat totožný příkaz s `X-Approval-Id` při zachování pravidel pro
+   podpis, případné silné ověření klienta a idempotenci. Stav `REJECTED` tento návrh uzavírá.
+
+Při 401/403 ověřte přihlášení, oprávnění a nezávislost schvalovatele.
+Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nejdřív
+ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
+ani otisk požadavku neukládejte do logů.
+
+**Provozní ověření.** Při `AUTHZ_FOUR_EYES_NATIVE=true` (výchozí nastavení knihovny)
+vyžadují uvedené příkazy obsluhy kladné rozhodnutí autorizační politiky, silné přihlášení
+a dvě různé fyzické osoby. Odpověď `202` obsahuje `status: PENDING_APPROVAL` a `approvalId`.
+Po nezávislém schválení zopakuje původní zadavatel nezměněný požadavek s hlavičkou
+`X-Approval-Id: <approvalId>`. Používá-li příkaz klíč idempotence, zachovejte stejný klíč.
+Před dalším pokusem ověřte konečný stav. Přepínač `AUTHZ_FOUR_EYES_ENFORCE` řídí ostatní
+akce. Po nasazení ověřte úložiště, frontu, zamítnutí vlastního hlasu, nezávislý hlas
+a ochranu před dvojím provedením.
