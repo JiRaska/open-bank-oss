@@ -141,6 +141,8 @@ function JobsView() {
           {snapshot.summaries ? (
             <section className="card" style={{ padding: 20 }}>
               <h2>{t('Stav podle domény', 'Status by domain')}</h2>
+              <p>{t('Vaše role má přístup k souhrnu. Časovou osu běhů mají k dispozici operátoři a administrátoři.',
+                'Your role has summary access. Run timelines are available to operators and administrators.')}</p>
               {snapshot.summaries.map(item => (
                 <p key={item.domain}><strong>{domains[item.domain]}</strong> · {item.state === 'review'
                   ? t('Vyžaduje kontrolu', 'Needs review')
@@ -185,6 +187,8 @@ function JobsView() {
             </div>
           ))}
           {current.length > 0 && <JobTimeline jobs={current} now={now} />}
+          {current.length === 0 && visible.length > 0 && <p>{t('Časová osa čeká na aktuální data. Níže jsou poslední známé údaje.',
+            'The timeline needs current data. Last known values appear below.')}</p>}
           {visible.length === 0 && <p>{t('Výběru neodpovídá žádná úloha.', 'No matching jobs.')}</p>}
           {visible.map(({ row, stale }) => (
             <article key={JSON.stringify(row.key)} className="card" style={{ padding: 20, minWidth: 0 }}

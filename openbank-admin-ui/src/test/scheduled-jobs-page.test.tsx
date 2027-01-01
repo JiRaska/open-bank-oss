@@ -153,3 +153,16 @@ it('drops audit evidence when the subject or roles change in a visible tab', asy
     session.user = previous
   }
 })
+
+it('steps through actual boundaries and resets the cursor on zoom', () => {
+  render(<JobTimeline now={observedAt} jobs={[timelineJob('sample', observedAt - 3000, observedAt - 1000)]} />)
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveValue(String(observedAt - 1000))
+  fireEvent.click(screen.getByRole('button', { name: 'Předchozí událost' }))
+  expect(slider).toHaveValue(String(observedAt - 3000))
+  expect(screen.getByText('probe', { selector: 'span' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '1 h' }))
+  expect(slider).toHaveValue(String(observedAt))
+  expect(slider).toHaveAttribute('min', String(observedAt - 3600000))
+})
