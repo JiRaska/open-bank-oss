@@ -121,8 +121,9 @@ class ScreeningRedriveScheduler {
         val minAge = Instant.now(clock).minus(Duration.ofMinutes(minAgeMinutes))
         val runs = DomesticPaymentRuns(workflowClient, temporalTaskQueue)
         // Read here, on the scheduler's own thread, and not inside the blocking call below.
-        // The one boundary: with the chain off, re-driving RECEIVED payments reads, writes and counts
-        // exactly as main does. Only the chain-on path and HELD payments use `run_checked_at`.
+        // With the chain off, re-driving RECEIVED payments counts an attempt before it is made, and a
+        // payment created for admission still gets an admission run. Only the chain-on path and HELD
+        // payments use `run_checked_at`.
         val chainOn = admission.enabled
         var hadFailure = if (chainOn) redriveChainOn(runs, minAge) else redriveAsMain(runs, minAge)
         val held = paymentRepository.findHeldToReconcile(minAge, HELD_BATCH_LIMIT)
@@ -160,7 +161,8 @@ class ScreeningRedriveScheduler {
         for (paymentId in stuck) {
             paymentRepository.recordRedriveAttempt(paymentId)
             try {
-                val started = withContext(Dispatchers.IO) { runs.redrive(paymentId, chainOn = false) }
+                val owned = paymentRepository.requiresAdmission(paymentId)
+                val started = withContext(Dispatchers.IO) { runs.redrive(paymentId, chainOn = owned) }
                 if (started) {
                     log.infof("[screening-redrive] re-drove payment %s", paymentId)
                 } else {
