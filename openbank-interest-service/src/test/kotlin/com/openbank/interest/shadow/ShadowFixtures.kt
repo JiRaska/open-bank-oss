@@ -28,6 +28,11 @@ object ShadowFixtures {
         ",{\"action\":{\"type\":\"CAPITALISE_INTEREST\"},\"ruleId\":\"scheduled.capitalise\"," +
             "\"trigger\":\"CAPITALISATION\"}"
 
+    /** The onOpen schedule of that rule; the parser refuses a schedule whose tag no rule consumes. */
+    private const val CAPITALISE_SCHEDULE =
+        ",{\"action\":{\"cadence\":\"MONTHLY\",\"hook\":\"scheduled\",\"tag\":\"CAPITALISATION\"," +
+            "\"type\":\"SCHEDULE\"},\"ruleId\":\"open.schedule-capitalisation\"}"
+
     const val SECRET = "test-only-ir-signing-secret-not-for-production"
     val signer = HmacIrSigner(SECRET.toByteArray(), "product-ir-publish")
 
@@ -37,7 +42,10 @@ object ShadowFixtures {
 
     /** [ir] without its `CAPITALISE_INTEREST` rule: a product that accrues and never says what becomes of it. */
     fun withoutCapitaliseRule(ir: String = SAVINGS_CZK): String =
-        ir.replace(CAPITALISE_RULE, "").also { require(it != ir) { "reference capitalise rule literal moved" } }
+        listOf(CAPITALISE_RULE, CAPITALISE_SCHEDULE).fold(ir) { acc, literal ->
+            require(literal in acc) { "reference capitalise literal moved" }
+            acc.replace(literal, "")
+        }
 
     /** The reference IR whose capitalise rule applies only from [threshold] CZK of balance. */
     fun withConditionalCapitalise(threshold: String): String = SAVINGS_CZK.replace(
