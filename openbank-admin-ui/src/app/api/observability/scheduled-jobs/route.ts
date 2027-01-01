@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { resolveInClusterService } from '@/lib/discovery'
+import { readFile } from 'node:fs/promises'
 import { auth } from '@/auth'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { NextResponse } from 'next/server'
@@ -46,6 +47,11 @@ export async function GET(request: Request) {
   if (evidence && view !== 'audit') return reply({ error: 'forbidden' }, 403)
   const snapshot = await readJobSnapshot()
   const response = projectJobs(snapshot, view)
+  if (view === 'operations' && request.headers.get('x-job-calendar') === 'include') {
+    response.canReconcile = roles.includes('ROLE_ADMIN')
+    const data = await readFile('bank-schedule.json', 'utf8').catch(() => undefined)
+    if (data) response.calendar = JSON.parse(data)
+  }
   if (evidence) {
     // No operator response, delegated identity or owner report is ever in the shared snapshot.
     const row = snapshot.sources.flatMap(item => item.jobs).find(job =>
@@ -60,4 +66,37 @@ export async function GET(request: Request) {
     }
   }
   return reply(response)
+}
+
+// One fixed, owner-authorized manual comparison. Never forward a client-selected job or payload.
+export async function POST(request: Request) {
+  if (request.headers.get('sec-fetch-site') !== 'same-origin' ||
+      request.headers.get('x-job-action') !== 'reconcile' || request.headers.get('content-type') !== 'application/json') {
+    return reply({ error: 'invalid_request' }, 400)
+  }
+  const session = await auth()
+  if (!session?.user?.accessToken || session.user.error) return reply({ error: 'unauthorized' }, 401)
+  const roles = session.user.roles ?? []
+  if (!roles.includes('ROLE_ADMIN') || !pathAllowedByRoles('/api/observability/scheduled-jobs', roles)) {
+    return reply({ error: 'forbidden' }, 403)
+  }
+  const view = await jobAccess(roles).catch(() => undefined)
+  if (view === undefined) return reply({ error: 'policy_unavailable' }, 503)
+  if (view !== 'operations') return reply({ error: 'forbidden' }, 403)
+  try {
+    const target = await resolveInClusterService('analytics-sink')
+    if (target.state !== 'found' || target.service.scaledToZero) return reply({ error: 'unavailable' }, 503)
+    const result = await fetch(`${target.baseUrl}/api/v1/analytics/reconciliation/run`, {
+      method: 'POST', headers: { authorization: `Bearer ${session.user.accessToken}` },
+      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+    })
+    if (result.status === 403 || result.status === 409) return reply({ error: 'rejected' }, result.status)
+    if (result.status === 200) {
+      const { trigger, status } = await result.json()
+      if (trigger === 'manual' && ['IN_SYNC', 'DRIFT'].includes(status)) return reply({ status }, 200)
+    }
+  } catch {
+    // A timed-out comparison may already have run. Never replay it automatically.
+  }
+  return reply({ error: 'unconfirmed' }, 502)
 }

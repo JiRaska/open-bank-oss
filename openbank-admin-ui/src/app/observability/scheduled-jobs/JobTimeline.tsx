@@ -2,9 +2,10 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { JobInspector, jobMessage } from './JobInspector'
 import styles from './JobTimeline.module.css'
 import { ChevronLeft, ChevronRight, Layers, LocateFixed } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { attention, category, clipAttempt, durationMs, overlaps } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
@@ -20,7 +21,7 @@ export function duration(ms: number | null) {
     .map(value => String(value).padStart(2, '0')).join(':')
 }
 
-export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }) {
+export function JobTimeline({ jobs, now, canReconcile = false }: { jobs: ScheduledJob[]; now: number; canReconcile?: boolean }) {
   const { t } = useLanguage()
   const [hours, setHours] = useState(24)
   const span = hours * 3600000
@@ -40,6 +41,17 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
     controls: t('Kontrola služeb', 'Service check'),
     channels: t('Dostupnost webu', 'Website availability'),
   }
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [selection, select] = useState<{ key: string; id?: string }>()
+  const selected = jobs.find(job => JSON.stringify(job.key) === selection?.key)
+  function inspect(job: ScheduledJob, id?: string) {
+    select({ key: JSON.stringify(job.key), id })
+    dialog.current?.showModal()
+  }
+  const groups = {
+    interest: t('Úroky', 'Interest'), analytics: t('Data', 'Data'),
+    controls: t('Kontroly', 'Controls'), channels: t('Kanály', 'Channels'),
+  }
   const [offset, setOffset] = useState(0)
   const cursor = now + offset
   const events = Array.from(new Set([from, now, ...jobs.flatMap(row => [
@@ -54,6 +66,10 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
     (run.outcome === 'RUNNING' ? cursor <= now : cursor < Math.min(now, Date.parse(run.finishedAt ?? '')))))
   return (
     <section className={styles.panel}>
+      <dialog aria-label={t('Detail úlohy', 'Job details')} className={styles.dialog} ref={dialog} onClose={() => select(undefined)}>
+        {selected && <JobInspector key={selection?.key} row={selected} now={now} id={selection?.id}
+          canReconcile={canReconcile} onSelect={id => inspect(selected, id)} onClose={() => dialog.current?.close()} />}
+      </dialog>
       <div className={styles.header}>
         <Layers size={21} />
         <h2>{t('Časová osa', 'Timeline')}</h2>
@@ -104,10 +120,10 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
             const domain = category(row.key).domain
             const active = atCursor[index]
             return (
-              <div key={JSON.stringify(row.key)} className={styles.row}>
-                <a style={{ gridRow: index + 2, gridColumn: 1 }} href={'#' + [source, owner, name].join('-')}>
+              <div key={JSON.stringify(row.key)} className={styles.row} data-domain={domain}>
+                <a onClick={event => { event.preventDefault(); inspect(row, active?.id) }} style={{ gridRow: index + 2, gridColumn: 1 }} href={'#' + [source, owner, name].join('-')}>
                   <strong>{domain === 'unknown' ? name : domains[domain]}</strong>
-                  <small>P{attention(row, now)} · {source} · {domain === 'unknown' ? owner : name}</small>
+                  <small>{domain === 'unknown' ? owner : groups[domain]} · {jobMessage(row, now, t)}</small>
                 </a>
                 <div className={styles.track} style={{ gridRow: index + 2 }}>
                   {row.attempts.map(run => {
@@ -117,13 +133,14 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
                     if (!interval) return null
                     const color = run.outcome === 'FAILED' || run.outcome === 'PARTIAL' ? styles.failed
                       : run.outcome === 'RUNNING' ? styles.running : run.outcome === 'SUCCEEDED' ? styles.success : styles.unknown
-                    return <span key={run.id} title={run.id + ' · ' + clock(start) + ' · ' + duration(durationMs(run))}
+                    return <button type="button" onClick={() => inspect(row, run.id)}
+                      aria-label={name + ' · ' + run.outcome + ' · ' + clock(start)} key={run.id} title={run.id + ' · ' + clock(start) + ' · ' + duration(durationMs(run))}
                       className={styles.clip + ' ' + color} data-selected={active === run}
                       style={{ left: position(interval.start), width: width(interval.end - interval.start) }}>
                       <span>{run.outcome === 'RUNNING' ? labels.running : duration(durationMs(run))}</span>
-                    </span>
+                    </button>
                   })}
-                  {last >= from && last <= now && <span title={labels.success + ' · ' + clock(last)}
+                  {last >= from && last <= now && <span title={t('Dokončeno', 'Completed') + ' · ' + clock(last)}
                     className={styles.signal} style={{ left: position(last) }} />}
                   {Array.from(new Set([...row.attempts.map(run => run.scheduledAt), row.paused ? null : row.nextRunAt])).map(value => {
                     const ms = Date.parse(value ?? '')
@@ -141,20 +158,35 @@ export function JobTimeline({ jobs, now }: { jobs: ScheduledJob[]; now: number }
           })}
         </div>
       </div>
+      <div className={styles.alerts}>
+        {jobs.map(row => {
+          const domain = category(row.key).domain
+          const missing = row.attempts.find(run => run.scheduledAt && Date.parse(run.scheduledAt) < now && !run.startedAt)
+          const latest = row.attempts[0]
+          const skipped = latest?.outcome === 'SKIPPED'
+          if (attention(row, now) !== 1 && !missing && !skipped) return null
+          return <button type="button" key={JSON.stringify(row.key)} onClick={() => inspect(row, missing?.id ?? latest?.id)}>
+            ⚠ {domain === 'unknown' ? row.key.name : domains[domain]} · {missing && !skipped ? t('Start nepotvrzen', 'Start unconfirmed') : jobMessage(row, now, t)}
+          </button>
+        })}
+      </div>
       <div className={styles.footer}>
         <strong>{t('V čase kurzoru', 'At cursor')} · {clock(cursor)}</strong>
-        {jobs.filter((_, index) => atCursor[index])
-          .map(row => <span key={JSON.stringify(row.key)}>{row.key.name}</span>)}
-        {!atCursor.some(Boolean) && (cursor > now ? t('Pouze potvrzené plány', 'Confirmed schedules only')
+        {jobs.map((row, index) => atCursor[index] &&
+          <button type="button" key={JSON.stringify(row.key)} onClick={() => inspect(row, atCursor[index]?.id)}>
+            {row.key.name} ↗
+          </button>)}
+        {!atCursor.some(Boolean) && (cursor > now ? t('Budoucí starty podle zdroje', 'Upcoming starts from source')
           : t('Žádný doložený běh', 'No observed runs'))}
       </div>
-      {collisions.length > 0 && <ul>{collisions.map(({ keys, start, end }, i) => (
+      {collisions.length > 0 && <details open className={styles.collisions}>
+        <summary>{labels.overlap} · {collisions.length}</summary><ul>{collisions.map(({ keys, start, end }, i) => (
         <li key={i}><button type="button" onClick={() => setOffset(start - now)}>
           {keys.map(key => [key.source, key.owner, key.name].join('/')).join(' × ')} · {clock(start)}–{clock(end)} · {duration(end - start)}
         </button></li>
-      ))}</ul>}
-      <small>{t('P1 vyžaduje zásah, P2 kontrolu, P3 běžný dohled. Překryvy počítáme jen z doložených intervalů. Značka má minimální šířku 4 px.',
-        'P1 needs action, P2 needs review, P3 is routine. Overlaps use observed intervals only. Marks are at least 4 px wide.')}</small>
+      ))}</ul></details>}
+      <small>{t('Vyberte úlohu nebo běh pro detail. Překryv znamená souběh v čase. Značka má nejméně 4 px.',
+        'Select a job or run for details. Overlap indicates concurrency. Marks are at least 4 px wide.')}</small>
     </section>
   )
 }

@@ -140,3 +140,67 @@
 @container (width < 64px) {
   .clip > span { display: none; }
 }
+
+.row { --domain: #a4afc6; }
+.row[data-domain=interest] { --domain: #65f4ce; }
+.row[data-domain=analytics] { --domain: #c4a0ff; }
+.row[data-domain=channels] { --domain: #73caff; }
+.row[data-domain=controls] { --domain: #ffbf74; }
+.row a strong { display: block; color: var(--domain); }
+.row a strong::before { content: ''; display: inline-block; height: 10px; width: 10px; background: var(--domain); margin-right: 8px; border-radius: 3px; }
+.row .track { background: color-mix(in srgb, var(--domain) 5%, transparent); }
+.row .track::before { content: ''; position: absolute; inset: 49% 0 auto; border-top: 1px dashed color-mix(in srgb,var(--domain) 35%,transparent); }
+.track button.clip {
+  z-index: 4;
+  min-height: 0;
+  padding: 0;
+  font: bold 11px ui-monospace, monospace;
+  color: #0e162a;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.track button.success { background: var(--domain); }
+.track button.running { background: repeating-linear-gradient(120deg,var(--domain) 0 6px, white 6px 8px); }
+.track button.failed { background: #ff8090; }
+.track button:hover, .track button:focus-visible { outline: 2px solid white; }
+.track .signal { background: var(--domain); pointer-events: none; }
+.alerts button { color: #ffb595; background: #472937; margin: 8px 0; }
+.collisions { margin-bottom: 12px; color: #ffd08b; }
+.collisions summary, .calendar summary { cursor: pointer; }
+.dialog { border: 1px solid #465269; border-radius: 16px; background: #141c30; color: #eef4ff; width: min(560px,94vw); padding: 24px; }
+.dialog::backdrop { background: #0b102580; backdrop-filter: blur(3px); }
+.inspector { overflow-wrap: anywhere; }
+.inspector p { margin: 10px 0; color: #c2cde1; }
+.inspector h3 { margin: 0 auto 0 0; color: var(--mint); }
+.inspector button { background: #263149; margin: 6px 0; text-align: left; }
+.inspector button[aria-pressed=true] { outline: 1px solid var(--mint); }
+.calendar { padding: 18px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-secondary); }
+.calendar summary { font-weight: 600; overflow-wrap: anywhere; }
+.calendar p { margin: 12px 0; font-size: 13px; }
+.tools, .histogram { display: flex; gap: 6px; flex-wrap: wrap; }
+.tools input, .tools button, .calendar button { padding: 6px 10px; border-radius: 6px; color: inherit; background: transparent; border: 1px solid var(--border); }
+.calendar button { cursor: pointer; }
+.calendar button[aria-pressed=true] { color: white; background: #423a9e; }
+.histogram { flex-wrap: nowrap; overflow-x: auto; }
+.histogram button { display: grid; align-content: end; flex: 1; min-width: 32px; border: 0; padding: 4px; font-size: 12px; }
+.histogram i { background: #947ef3; border-radius: 4px; margin: 5px 0; }
+.plans { max-height: 400px; overflow: auto; }
+.plans details { padding: 10px; border-top: 1px solid var(--border); }
+.plans a { text-decoration: underline; }
+
+.legend .success { background: linear-gradient(90deg, #65f4ce 25%, #c4a0ff 25% 50%, #73caff 50% 75%, #ffbf74 75%); }
+.legend .running { background: repeating-linear-gradient(120deg,#b4c3df 0 3px,#fff 3px 5px); }
+.track .clip > span { pointer-events: none; }
+.track .clip[data-selected=true] { border: 1px solid #13172c; }
+.panel .row a { cursor: pointer; }
+.alerts { display: flex; flex-wrap: wrap; gap: 8px; }
+.inspector h4 { margin: 20px 0 10px; }
+.inspector button { overflow-wrap: anywhere; }
+
+.kind { font-size: 11px; font-weight: 700; padding: 4px 8px; margin-right: 8px; border-radius: 6px; background: #d3f8e9; color: #155945; }
+.kind[data-kind=ScheduledBackup] { color: #593ba1; background: #ede6ff; }
+.proposal { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.proposal label { display: inline-block; margin: 8px; }
+.proposal input, .tools select { color: inherit; background: transparent; padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
+.proposal pre { overflow: auto; }
+.footer button { border: 1px solid #405068; padding: 3px 10px; border-radius: 20px; overflow-wrap: anywhere; }

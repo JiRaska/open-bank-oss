@@ -5,6 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { calendarSlots } from '@/lib/observability/bankCalendar'
 import { JobTimeline } from '@/app/observability/scheduled-jobs/JobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import ScheduledJobsPage from '@/app/observability/scheduled-jobs/page'
@@ -161,8 +162,30 @@ it('steps through actual boundaries and resets the cursor on zoom', () => {
   expect(slider).toHaveValue(String(observedAt - 1000))
   fireEvent.click(screen.getByRole('button', { name: 'Předchozí událost' }))
   expect(slider).toHaveValue(String(observedAt - 3000))
-  expect(screen.getByText('probe', { selector: 'span' })).toBeVisible()
+  expect(screen.getByRole('button', { name: /^probe ↗/ })).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '1 h' }))
   expect(slider).toHaveValue(String(observedAt))
   expect(slider).toHaveAttribute('min', String(observedAt - 3600000))
+})
+
+it('distinguishes a paused plan and an unsupported rule from observed execution', () => {
+  const plan = { name: 'sample', owner: 'demo', kind: 'CronJob' as const, file: 'sample.yaml',
+    schedule: '5,20,35,50 * * * *', zone: 'UTC', paused: false }
+  expect(calendarSlots(plan, observedAt)).toHaveLength(96)
+  expect(calendarSlots({ ...plan, paused: true }, observedAt)).toEqual([])
+  expect(calendarSlots({ ...plan, schedule: '0 0 1 * *' }, observedAt)).toBeNull()
+  expect(calendarSlots({ ...plan, kind: 'ScheduledBackup', schedule: '0 0 5 * * *' }, observedAt))
+    .toEqual([observedAt + 3600000])
+})
+
+it('opens a specific attempt with keyboard focus and no manual action for a passive job', () => {
+  const job = timelineJob('history', observedAt - 3000, observedAt - 1000)
+  const { container } = render(<JobTimeline jobs={[job]} now={observedAt} />)
+  const dialog = container.querySelector('dialog')!
+  dialog.showModal = () => dialog.setAttribute('open', '')
+  fireEvent.click(screen.getByTitle(/^history ·/))
+  expect(dialog).toHaveAttribute('open')
+  expect(dialog).toHaveTextContent('history')
+  expect(dialog).toHaveTextContent('UTC')
+  expect(screen.queryByText(/Spustit kontrolu znovu/)).toBeNull()
 })

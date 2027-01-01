@@ -15,6 +15,7 @@ import type { JobOutcome, ScheduledJobsSnapshot } from '@/lib/observability/sche
 import { classifyBffFailure } from '@/lib/services/bff'
 
 import { attention, category, durationMs, jobFlags, retainSnapshots } from '@/lib/observability/jobTimeline'
+import { BankCalendar } from './BankCalendar'
 import { duration, JobTimeline } from './JobTimeline'
 
 export default function ScheduledJobsPage() {
@@ -46,7 +47,7 @@ function JobsView() {
     async function load() {
       try {
         const response = await fetch('/api/observability/scheduled-jobs' + (evidence ? '?evidence=analytics' : ''), {
-          cache: 'no-store', signal: controller.signal,
+          cache: 'no-store', signal: controller.signal, headers: { 'X-Job-Calendar': 'include' },
         })
         if (!response.ok) {
           const kind = await classifyBffFailure(response)
@@ -186,7 +187,8 @@ function JobsView() {
               {lastObservedAt && <span> · {t('Poslední data', 'Last data')} {time(lastObservedAt)}</span>}
             </div>
           ))}
-          {current.length > 0 && <JobTimeline jobs={current} now={now} />}
+          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
+          {current.length > 0 && <JobTimeline jobs={current} now={now} canReconcile={snapshot.canReconcile} />}
           {current.length === 0 && visible.length > 0 && <p>{t('Časová osa čeká na aktuální data. Níže jsou poslední známé údaje.',
             'The timeline needs current data. Last known values appear below.')}</p>}
           {visible.length === 0 && <p>{t('Výběru neodpovídá žádná úloha.', 'No matching jobs.')}</p>}

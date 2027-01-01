@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attention, category, clipAttempt, durationMs, overlaps, retainSnapshots } from '@/lib/observability/jobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import { auth } from '@/auth'
-import { GET } from '@/app/api/observability/scheduled-jobs/route'
+import { GET, POST } from '@/app/api/observability/scheduled-jobs/route'
 import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 
 vi.mock('@/lib/discovery', () => ({ resolveInClusterService: async () => ({
@@ -324,4 +324,29 @@ it('rechecks the policy for every request, even on a warm snapshot', async () =>
   expect(denied.status).toBe(403)
   expect(await denied.json()).toEqual({ error: 'forbidden' })
   expect(decisions).toBe(2)
+})
+
+const rerun = (site = 'same-origin') => POST(new Request('https://example.test/api/observability/scheduled-jobs', {
+  method: 'POST', headers: { 'Sec-Fetch-Site': site, 'X-Job-Action': 'reconcile', 'Content-Type': 'application/json' },
+}))
+
+it('requires admin and a fresh operations decision before any manual comparison', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
+  expect((await rerun()).status).toBe(403)
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
+  expect((await rerun('cross-site')).status).toBe(400)
+  expect(fetchSource).not.toHaveBeenCalled()
+  fetchSource.mockResolvedValueOnce(Response.json({ result: 'audit' }))
+  expect((await rerun()).status).toBe(403)
+  expect(fetchSource).toHaveBeenCalledTimes(1)
+})
+
+it('only forwards a fixed manual comparison and projects the outcome', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_ADMIN'], accessToken: 'test' } } as never)
+  fetchSource.mockResolvedValueOnce(Response.json({ result: 'operations' }))
+    .mockResolvedValueOnce(Response.json({ trigger: 'manual', status: 'DRIFT', internal: 'omitted' }))
+  const response = await rerun()
+  expect(await response.json()).toEqual({ status: 'DRIFT' })
+  expect(fetchSource).toHaveBeenLastCalledWith('https://example.test/api/v1/analytics/reconciliation/run',
+    expect.objectContaining({ method: 'POST', redirect: 'error' }))
 })

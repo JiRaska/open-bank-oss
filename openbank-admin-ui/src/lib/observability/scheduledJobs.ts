@@ -37,7 +37,19 @@ export interface ScheduledJobSourceSnapshot {
 export type JobView = 'frontline' | 'operations' | 'platform' | 'oversight' | 'audit'
 export type JobDomain = 'interest' | 'channels' | 'analytics' | 'controls'
 
+export interface BankPlan {
+  owner: string
+  name: string
+  kind: 'CronJob' | 'ScheduledBackup'
+  schedule: string
+  zone: string | null
+  paused: boolean
+  file: string
+}
+
 export interface ScheduledJobsSnapshot {
+  calendar?: BankPlan[]
+  canReconcile?: boolean
   view?: JobView
   audit?: { checked: number; discrepancies: number }
   summaries?: { domain: JobDomain; state: 'review' | 'unknown' | 'ok' }[]
