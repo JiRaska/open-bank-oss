@@ -4,6 +4,7 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -41,6 +42,11 @@ class BalanceApiIT {
 
         private fun amount(response: ExtractableResponse<Response>, path: String): BigDecimal =
             BigDecimal(response.body().jsonPath().getString(path))
+
+        /** The served body against this service's own openapi.yaml, which oasdiff never compares. */
+        private fun assertMatchesSpec(body: String, specPath: String) {
+            assertThat(OpenApiWireValidator().violations(body, specPath)).describedAs(body).isEmpty()
+        }
     }
 
     @Test
@@ -129,6 +135,7 @@ class BalanceApiIT {
 
         val currencies = response.body().jsonPath().getList<String>("balances.currency")
         assertThat(currencies).containsExactlyInAnyOrder("CZK", "EUR")
+        assertMatchesSpec(response.body().asString(), "/api/v1/balances/{accountId}")
     }
 
     @Test
@@ -146,6 +153,7 @@ class BalanceApiIT {
 
         assertThat(amount(response, "bookedAmount")).isEqualByComparingTo(BigDecimal("1000.00"))
         assertThat(amount(response, "availableAmount")).isEqualByComparingTo(BigDecimal("1000.00"))
+        assertMatchesSpec(response.body().asString(), "/api/v1/balances/{accountId}/{currency}")
     }
 
     @Test
