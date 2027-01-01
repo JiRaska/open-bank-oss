@@ -92,6 +92,32 @@ class ReviewedApprovalsTest {
     }
 
     @Test
+    fun `legacy disposition cannot fall back to account-only review on native commands`(): Unit = runBlocking {
+        val row = draft()
+        val support = ApprovalEndpointSupport(store)
+        val invalid = listOf(
+            staff("second-account", "P1"),
+            staff("MaKeR", "p2"),
+            staff("checker", null),
+            staff("checker", "p2", false),
+        )
+        for (reviewer in invalid) {
+            for (approve in listOf(true, false)) {
+                assertThatThrownBy {
+                    runBlocking { support.decide(row.id, DecideApprovalRequest(approve)) { reviewer } }
+                }.isInstanceOf(ForbiddenException::class.java)
+            }
+        }
+        assertThat(store.find(row.id)?.status).isEqualTo(ApprovalStatus.PENDING)
+        val incomplete = draft(summary = "***")
+        assertThatThrownBy {
+            runBlocking { support.decide(incomplete.id, DecideApprovalRequest(true)) { staff("checker", "p2") } }
+        }.isInstanceOf(ClientErrorException::class.java)
+        val receipt = support.decide(row.id, DecideApprovalRequest(true)) { staff("checker", "p2") }
+        assertThat(receipt.status).isEqualTo(200)
+    }
+
+    @Test
     fun `legacy rows, other domains, incomplete evidence and machine initiators stay undecided`(): Unit = runBlocking {
         val checker = staff("checker", "p2")
         val ineligible = listOf(
