@@ -32,9 +32,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -133,6 +135,67 @@ class AdmissionScreeningTest {
         assertThat(attempts[1]).describedAs("a retried attempt").isEqualTo(attempts[0])
         assertThat(attempts[2]).describedAs("the next evaluation").doesNotContainAnyElementsOf(attempts[0])
         assertThat(keys).allMatch { it.startsWith("${row.id}:") && it.length <= KEY_COLUMN }
+    }
+
+    @Test
+    fun `the chain records its admission, and answers for no payment that something else validated`() {
+        assertThat(activities.admit(row.id, false)).isEqualTo(AdmissionAction.ADMITTED)
+        assertThat(row.admissionRequired).isTrue()
+        assertThat(row.admittedAt).isEqualTo(row.updatedAt)
+        assertThat(activities.admit(row.id, false)).isEqualTo(AdmissionAction.ADMITTED)
+
+        row = payment(row.id).copy(admissionRequired = true)
+            .transitionTo(DomesticPaymentStatus.VALIDATED, clock = Clock.systemUTC())
+        listOf<() -> Any>({ activities.admit(row.id, false) }, { activities.concludeHold(row.id) }).forEach { step ->
+            assertThatThrownBy { step() }.isInstanceOfSatisfying(ApplicationFailure::class.java) {
+                assertThat(it.type).isEqualTo(NOT_ADMITTED_FAILURE)
+                assertThat(it.isNonRetryable).isTrue()
+            }
+        }
+    }
+
+    @Test
+    fun `a step outside the chain decides neither a hold nor a payment that waits for admission`() {
+        val rail = object : DomesticPaymentActivitiesImpl(
+            paymentRepository = repository,
+            bookingWrites = mockk(),
+            eventPublisher = publisher,
+            screeningPort = mockk(),
+            amlCasePort = mockk(),
+            fraudScoringPort = fraudPort,
+            schemeGatewayPort = mockk(),
+            settlementPort = mockk(),
+            accountLookupPort = mockk(),
+            customerNotificationPort = mockk(),
+            clock = Clock.systemUTC(),
+            metrics = mockk(relaxed = true),
+            schemeSubmissionEnabled = true,
+            fraudEnforcementMetrics = mockk(relaxed = true),
+            fraudEnforcementEnabled = false,
+            debtorStanding = debtorStandingCheck(),
+            noticeRetry = mockk(relaxed = true),
+            paymentLimits = mockk(),
+        ) {
+            override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
+        }
+        val steps = listOf<(UUID) -> Any>(
+            rail::validatePayment,
+            rail::rejectPayment,
+            { rail.rejectForFraud(it, FraudRejectCause.DECLINED) },
+        )
+        row = row.copy(admissionRequired = true)
+        steps.forEach { step -> refused { step(row.id) } }
+        row = row.transitionTo(DomesticPaymentStatus.VALIDATED, clock = Clock.systemUTC())
+        refused { rail.submitScheme(row.id) }
+        row = payment(row.id).transitionTo(DomesticPaymentStatus.HELD, clock = Clock.systemUTC())
+        steps.drop(1).forEach { step -> refused { step(row.id) } }
+    }
+
+    private fun refused(step: () -> Any) {
+        assertThatThrownBy { step() }.isInstanceOfSatisfying(ApplicationFailure::class.java) {
+            assertThat(it.type).isEqualTo(AWAITS_ADMISSION_FAILURE)
+            assertThat(it.isNonRetryable).isTrue()
+        }
     }
 
     @Test

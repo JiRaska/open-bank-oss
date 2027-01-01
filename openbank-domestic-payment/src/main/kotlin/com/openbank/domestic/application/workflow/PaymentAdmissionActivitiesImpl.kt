@@ -29,6 +29,7 @@ import com.openbank.libs.fincrime.admission.StepOutcome
 import com.openbank.libs.fincrime.admission.StepRecord
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import io.temporal.failure.ApplicationFailure
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
 import java.security.MessageDigest
@@ -86,7 +87,10 @@ open class PaymentAdmissionActivitiesImpl(
                 DomesticPaymentStatus.SENT_TO_CLEARING,
                 DomesticPaymentStatus.SETTLED,
                 DomesticPaymentStatus.RETURNED,
-                -> AdmissionAction.ADMITTED
+                -> {
+                    requireAdmitted(payment)
+                    AdmissionAction.ADMITTED
+                }
                 DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED -> AdmissionAction.REJECTED
             }
         }
@@ -116,7 +120,7 @@ open class PaymentAdmissionActivitiesImpl(
         )
         return when (result.decision) {
             AdmissionDecision.ALLOW -> {
-                val updated = payment.transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
+                val updated = payment.admitted(clock)
                 writes.transition(updated, listOf(eventPublisher.statusChanged(payment, updated)))
                 if (payment.status == DomesticPaymentStatus.HELD) {
                     metrics.recordHoldEnd(PaymentHoldEnd.CLEARED_BY_REEVALUATION)
@@ -162,6 +166,7 @@ open class PaymentAdmissionActivitiesImpl(
         val reasons = result.coveredByCase()
         if (payment.status == DomesticPaymentStatus.RECEIVED) {
             val held = payment.transitionTo(DomesticPaymentStatus.HELD, clock = clock)
+                .copy(admissionRequired = true)
             val updated = if (wantsReview) held.withHoldCaseRequested(Instant.now(clock), reasons) else held
             val events = buildList {
                 add(eventPublisher.statusChanged(payment, updated))
@@ -207,7 +212,10 @@ open class PaymentAdmissionActivitiesImpl(
                 DomesticPaymentStatus.SENT_TO_CLEARING,
                 DomesticPaymentStatus.SETTLED,
                 DomesticPaymentStatus.RETURNED,
-                -> HoldState.RELEASED
+                -> {
+                    requireAdmitted(payment)
+                    HoldState.RELEASED
+                }
             }
         }
     }
@@ -298,7 +306,7 @@ open class PaymentAdmissionActivitiesImpl(
             metrics.recordHoldEnd(PaymentHoldEnd.RELEASE_REFUSED)
             return HoldState.REJECTED
         }
-        val updated = payment.transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
+        val updated = payment.admitted(clock)
         writes.transition(updated, listOf(eventPublisher.statusChanged(payment, updated)))
         metrics.recordRelease(payment, result, log)
         return HoldState.RELEASED
@@ -509,4 +517,15 @@ private fun heldStep(record: StepRecord): PaymentHeldEvent.HeldStep = when (val 
     is StepOutcome.NotApplicable ->
         PaymentHeldEvent.HeldStep(record.step.name, "NOT_APPLICABLE", null, outcome.reason.value, emptyMap())
     StepOutcome.NotReached -> PaymentHeldEvent.HeldStep(record.step.name, "NOT_REACHED", null, null, emptyMap())
+}
+
+internal const val NOT_ADMITTED_FAILURE = "PaymentNotAdmitted"
+
+/** The run may go on only when the chain recorded that it admitted the payment. Any other way here is no admission. */
+private fun requireAdmitted(payment: DomesticPayment) {
+    if (payment.admittedAt != null) return
+    throw ApplicationFailure.newNonRetryableFailure(
+        "Payment ${payment.id} is ${payment.status} without an admission of the chain",
+        NOT_ADMITTED_FAILURE,
+    )
 }

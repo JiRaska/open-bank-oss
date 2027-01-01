@@ -317,7 +317,8 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     CANCELLED and still refuses VALIDATED: an operator can refuse a payment admission never finished
     with and cannot wave it through. When Temporal cannot say whether a run is open the endpoint
     refuses. The state is counted (`openbank_domestic_payments_redrive_exhausted`) and alerted on.
-    With the chain off a RECEIVED payment keeps the exit it had.
+    With the chain off this holds for a payment created for admission; any other keeps the exits its
+    status allows.
   - **Denial of service, a hold without a run:** the hold lives on the payment's row (`held_at`,
     `hold_case_requested_at`, `hold_decision`) and the run keeps no state of it, so a run that dies
     loses nothing. Admission activities retry without limit and are re-entrant on the row, the
@@ -1546,3 +1547,13 @@ Applies to the admission chain, which is off by default (`openbank.domestic.admi
 
 Tests: `AdmissionScreeningTest`, `ScreeningAgeTest`, `DomesticAdmissionChainTest`, `SanctionsScreeningAdapterTest`. Rollback: the
 previous image.
+
+## 2027-01-01 — The payment row says that admission decides (#15724, ADR-0374)
+
+- **Elevation of privilege:** a payment created while the chain is on carries `admission_required`. The
+  status endpoint, the re-drive and the steps outside the chain follow the row, not the switch of the pod
+  they run on. Only the chain sets `admitted_at`, and such a payment is sent only with it.
+- **Tampering / race:** a write that ends a hold proves under the row lock that the case request, the review
+  and the decision are still the ones it evaluated.
+- **Rollback:** the switch off, then the previous image once no payment with `admission_required` is
+  `RECEIVED` or `HELD`.

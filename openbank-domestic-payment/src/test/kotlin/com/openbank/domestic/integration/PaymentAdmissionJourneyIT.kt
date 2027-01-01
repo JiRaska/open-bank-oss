@@ -1078,6 +1078,47 @@ class PaymentAdmissionJourneyIT {
     }
 
     @Test
+    fun `an admission computed before the hold's case was requested cannot end the hold`() {
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Case Request")
+        awaitStatus(payment, "HELD")
+        await("the hold's case to be requested") { heldEvents(payment).size == 1 }
+        update("UPDATE domestic_payments SET hold_case_requested_at = NULL WHERE payment_id = ?", payment)
+        val stale = onVertx { checkNotNull(payments.findById(payment)) }
+
+        val asked = onVertx {
+            admissionWrites.requestCaseWhileHeld(
+                payment,
+                com.openbank.libs.persistence.outbox.OutboxMessage(
+                    eventId = UUID.randomUUID(),
+                    aggregateId = payment,
+                    eventType = "domestic.payment.held",
+                    payload = "{}",
+                ),
+                Instant.now(),
+                emptySet(),
+            )
+        }
+        assertThat(asked).isTrue()
+
+        val written = runCatching {
+            onVertx { admissionWrites.transition(stale.admitted(Clock.systemUTC()), emptyList()) }
+        }
+        assertThat(written.isFailure).describedAs("the stale admission is refused under the row lock").isTrue()
+        assertThat(status(payment)).isEqualTo("HELD")
+        assertThat(column(payment, "admitted_at")).isEqualTo("none")
+    }
+
+    @Test
+    fun `a payment created with the chain on carries it on its row, and the chain's admission`() {
+        val payment = submitAdmissionPayment()
+        awaitStatus(payment, "SETTLED")
+
+        assertThat(column(payment, "admission_required")).isEqualTo("true")
+        assertThat(column(payment, "admitted_at")).isNotEqualTo("none")
+        assertThat(onVertx { payments.requiresAdmission(payment) }).isTrue()
+    }
+
+    @Test
     fun `a conclusion computed on an earlier review cannot end the hold once the next review is asked`() {
         val payment = submitAdmissionPayment(creditorName = "REVIEW Stale")
         awaitStatus(payment, "HELD")
