@@ -8,9 +8,11 @@ import com.openbank.interest.application.port.out.InterestIrDecisionPort
 import com.openbank.interest.application.port.out.PinnedRevisionRef
 import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductIrDecisionRefusedException
+import com.openbank.interest.application.port.out.RevisionUse
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.ir.RateType
+import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -32,7 +34,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * where neither a catalog fetch nor a blocking signature verification belongs:
  *
  * - [preload] (driven off the posting path by its own scheduler tick, which also fires at boot) resolves
- *   every pinned revision through [VerifiedRevisionResolver], keyed by revision id and checked against the
+ *   every pinned revision, and every one a first accrual can pin to, through [VerifiedRevisionResolver], keyed by revision id and checked against the
  *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
  *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
  *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a rule shape or
@@ -64,7 +66,7 @@ class InterestIrDecisionService(
 
     private data class Entry(val contentHash: String, val revision: ProductRevisionIr)
 
-    private data class Ineligible(val contentHash: String, val reason: String)
+    private data class Ineligible(val contentHash: String, val reason: String, val use: RevisionUse)
 
     private val verified = ConcurrentHashMap<UUID, Entry>()
     private val ineligible = ConcurrentHashMap<UUID, Ineligible>()
@@ -76,14 +78,22 @@ class InterestIrDecisionService(
         // Registered at construction, so "has not run yet" reads 0 and not an absent series (#21147).
         meters?.let { reg ->
             Gauge.builder(PRELOAD_COMPLETED_AT, lastPreload) { it.get().toDouble() }.register(reg)
-            Gauge.builder(PRELOAD_INELIGIBLE, ineligible) { it.size.toDouble() }.register(reg)
+            Gauge.builder(PRELOAD_INELIGIBLE, ineligible) { held ->
+                held.values.count { it.use != RevisionUse.ENDED }.toDouble()
+            }.register(reg)
         }
     }
 
-    /** Resolves and preflights every pinned revision not yet settled; returns how many are eligible afterwards. */
+    /**
+     * Resolves and preflights every revision not yet settled: the pinned ones, and those a first accrual can pin to.
+     * The latter cannot wait for their pin: it is written in the accrual transaction, which a refusal rolls back,
+     * so the revision would never be seen here (#21164). Returns how many are eligible afterwards.
+     */
     @Suppress("TooGenericExceptionCaught") // per-revision isolation: any failure of one is counted, never fatal
     suspend fun preload(probeDate: LocalDate = LocalDate.now(ZoneOffset.UTC), limit: Int = DEFAULT_PRELOAD_LIMIT): Int {
-        val refs = pins.pinnedRevisions(limit)
+        val pinned = pins.pinnedRevisions(limit)
+        val firstUse = pins.firstUseRevisions(limit, probeDate)
+        val refs = (pinned + firstUse).distinctBy { it.revisionId }
         for (ref in refs) {
             try {
                 preloadOne(ref, probeDate)
@@ -92,14 +102,20 @@ class InterestIrDecisionService(
             } catch (e: RuntimeException) {
                 // One revision must not stop the others: counted, retried next tick.
                 log.warnf(e, "product IR preload of revision %s failed", ref.revisionId)
-                count(PRELOAD_REFUSED, "reason", PRELOAD_ERROR)
+                if (ref.use != RevisionUse.ENDED) count(PRELOAD_REFUSED, "reason", PRELOAD_ERROR)
             }
         }
-        // A revision no account is pinned to any more is nobody's problem: its verdict must not hold the gauge up.
-        // A full page may be cut off, so it proves neither that nor that every pinned revision is settled.
-        val complete = refs.size < limit
+        for (ref in refs) ineligible.computeIfPresent(ref.revisionId) { _, held -> held.copy(use = ref.use) }
+        pinned.forEach(bindProductCode)
+        // A revision no account is pinned to or can be pinned to any more is nobody's problem: its verdict must not hold the gauge up.
+        // A full page may be cut off, so it proves neither that nor that every revision is settled.
+        val complete = pinned.size < limit && firstUse.size < limit
         if (complete) ineligible.keys.retainAll(refs.map { it.revisionId }.toSet())
-        if (complete && refs.all { settled(it) }) lastPreload.set(Instant.now().epochSecond)
+        if (complete &&
+            refs.all { it.use == RevisionUse.ENDED || settled(it) }
+        ) {
+            lastPreload.set(Instant.now().epochSecond)
+        }
         return verified.size
     }
 
@@ -111,26 +127,42 @@ class InterestIrDecisionService(
             ineligible[ref.revisionId]?.contentHash == ref.contentHash
     }
 
+    /** Only a pin binds a product code: an unused revision must not make another product's accounts refuse. */
+    private val bindProductCode = { ref: PinnedRevisionRef ->
+        val code = verified[ref.revisionId]?.revision?.productCode
+        if (code != null && ref.productId != null) productsByCode.computeIfAbsent(code) { newSet() }.add(ref.productId)
+    }
+
+    private val hold = { ref: PinnedRevisionRef, refusal: String ->
+        ineligible[ref.revisionId] = Ineligible(ref.contentHash, refusal, ref.use)
+        // An ended revision decides nothing unless an old date is re-run, and that refusal is counted then.
+        if (ref.use != RevisionUse.ENDED) {
+            log.errorf(
+                "product IR: revision %s is NOT eligible for decision-mode ir (%s); accounts pinned to it are " +
+                    "refused, counted and not posted",
+                ref.revisionId,
+                refusal,
+            )
+            count(PRELOAD_REFUSED, "reason", refusal)
+        }
+    }
+
     private suspend fun preloadOne(ref: PinnedRevisionRef, probeDate: LocalDate) {
         if (settled(ref)) return
         when (val r = resolver.resolve(ref.revisionId.toString(), ref.contentHash)) {
             is VerifiedRevisionResolver.Resolution.Loaded -> {
                 val refusal = preflight(ref, r.revision, probeDate)
                 if (refusal == null) {
-                    ref.productId?.let { productsByCode.computeIfAbsent(r.revision.productCode) { newSet() }.add(it) }
                     verified.putIfAbsent(ref.revisionId, Entry(ref.contentHash, r.revision))
                 } else {
-                    log.errorf(
-                        "product IR: revision %s is NOT eligible for decision-mode ir (%s); its pinned accounts " +
-                            "are refused, counted and not posted",
-                        ref.revisionId,
-                        refusal,
-                    )
-                    ineligible[ref.revisionId] = Ineligible(ref.contentHash, refusal)
-                    count(PRELOAD_REFUSED, "reason", refusal)
+                    hold(ref, refusal)
                 }
             }
-            is VerifiedRevisionResolver.Resolution.Refused -> count(PRELOAD_REFUSED, "reason", r.label)
+            is VerifiedRevisionResolver.Resolution.Refused -> when {
+                // Final: a published revision is immutable, so one without an IR never gets one.
+                r.reason == ShadowNotComparable.NO_IR -> hold(ref, NO_IR)
+                ref.use != RevisionUse.ENDED -> count(PRELOAD_REFUSED, "reason", r.label)
+            }
         }
     }
 
@@ -224,16 +256,18 @@ class InterestIrDecisionService(
 
     companion object {
         const val NOT_PRELOADED = "PRODUCT_IR_NOT_PRELOADED"
+        const val NO_IR = "PRODUCT_IR_NO_IR"
         const val IDENTITY_MISMATCH = "PRODUCT_IR_IDENTITY_MISMATCH"
         const val PRELOAD_ERROR = "PRELOAD_ERROR"
         const val DECIDED = "openbank_interest_product_ir_decisions_total"
         const val REFUSED = "openbank_interest_product_ir_refusals_total"
         const val PRELOAD_REFUSED = "openbank_interest_product_ir_preload_refusals_total"
 
-        /** Epoch seconds of the last preload that left every pinned revision either verified or not eligible; 0 before. */
+        /** Epoch seconds of the last preload that left every pinned or open revision either verified or not
+         * eligible; 0 before. */
         const val PRELOAD_COMPLETED_AT = "openbank_interest_product_ir_preload_completed_timestamp_seconds"
 
-        /** Revisions currently held as not eligible for `ir`. Meaningful once a preload has completed. */
+        /** Pinned or open revisions currently held as not eligible for `ir`. Meaningful once a preload has completed. */
         const val PRELOAD_INELIGIBLE = "openbank_interest_product_ir_preload_ineligible_revisions"
         const val DEFAULT_PRELOAD_LIMIT = 10_000
         private val PROBE_ACCOUNT: UUID = UUID(0, 0)

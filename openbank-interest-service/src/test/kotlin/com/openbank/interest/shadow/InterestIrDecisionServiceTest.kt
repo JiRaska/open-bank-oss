@@ -9,6 +9,7 @@ import com.openbank.interest.application.port.out.PinnedRevisionRef
 import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductIrDecisionRefusedException
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
+import com.openbank.interest.application.port.out.RevisionUse
 import com.openbank.interest.application.port.out.StoredRevisionIr
 import com.openbank.interest.application.usecase.InterestIrDecider
 import com.openbank.interest.application.usecase.InterestIrDecisionService
@@ -48,7 +49,11 @@ class InterestIrDecisionServiceTest {
         override fun find(accountId: UUID, productId: String, currency: String): Uni<PinnedRevisionRef?> =
             Uni.createFrom().item(ref)
 
+        var firstUse: List<PinnedRevisionRef> = emptyList()
+
         override suspend fun pinnedRevisions(limit: Int) = others + listOfNotNull(ref)
+
+        override suspend fun firstUseRevisions(limit: Int, on: LocalDate) = firstUse
     }
 
     private class Copies : RevisionIrCopyPort {
@@ -352,6 +357,63 @@ class InterestIrDecisionServiceTest {
         assertThat(svc.ineligibleReason(revisionId)).isNull()
         assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isPositive()
     }
+
+    /** A revision nobody is pinned to, of the reference product's terms. */
+    private fun unused(use: RevisionUse, product: String = "savings") =
+        sameTerms(UUID.randomUUID(), UUID.randomUUID()).copy(use = use, productId = product)
+
+    @Test
+    fun `a revision nobody is pinned to yet is preloaded, so the first accrual that pins to it is decided`(): Unit =
+        runBlocking {
+            val fresh = unused(RevisionUse.OPEN)
+            val pins = Pins(null).apply { firstUse = listOf(fresh) }
+            val svc = service(pins)
+            assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
+            pins.ref = fresh.copy(use = RevisionUse.PINNED) // the accrual transaction has just written the pin
+            assertThat(accrual(svc, config = fresh.configId!!)).isEqualByComparingTo("8.219180")
+        }
+
+    @Test
+    fun `an open revision without an IR is held as not eligible once, and an ended one is not reported`(): Unit =
+        runBlocking {
+            val open = unused(RevisionUse.OPEN)
+            val ended = unused(RevisionUse.ENDED)
+            val unreachable = unused(RevisionUse.ENDED)
+            val pins = pinned().apply { firstUse = listOf(open, ended, unreachable) }
+            val svc = service(pins) {
+                when (it) {
+                    revisionId.toString() -> signed(it)
+                    unreachable.revisionId.toString() -> error("catalog exploded")
+                    else -> StoredRevisionIr(it, false, null, null, null)
+                }
+            }
+            repeat(2) { svc.preload(request.accrualDate) }
+            assertThat(svc.ineligibleReason(open.revisionId)).isEqualTo("PRODUCT_IR_NO_IR")
+            assertThat(svc.ineligibleReason(ended.revisionId)).isEqualTo("PRODUCT_IR_NO_IR")
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
+            assertThat(preloadRefusals("PRODUCT_IR_NO_IR")).isEqualTo(1.0)
+            assertThat(preloadRefusals(InterestIrDecisionService.PRELOAD_ERROR)).isZero()
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isPositive()
+            // Superseded meanwhile: no new account can meet it, so it stops being reported.
+            pins.firstUse = listOf(open.copy(use = RevisionUse.ENDED))
+            svc.preload(request.accrualDate)
+            assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isZero()
+        }
+
+    @Test
+    fun `an unused revision of another product under the same product code does not block pinned accounts`(): Unit =
+        runBlocking {
+            val other = unused(RevisionUse.OPEN, product = "current-account")
+            val pins = pinned().apply { firstUse = listOf(other) }
+            val svc = service(pins)
+            assertThat(svc.preload(request.accrualDate)).isEqualTo(2)
+            assertThat(accrual(svc)).isEqualByComparingTo("8.219180")
+            // Once an account is pinned to it as well, the code is bound to two products and both refuse.
+            val both = Pins(pins.ref, listOf(other.copy(use = RevisionUse.PINNED)))
+            val clash = service(both)
+            clash.preload(request.accrualDate)
+            assertThatThrownBy { accrual(clash) }.hasMessageContaining(InterestIrDecisionService.IDENTITY_MISMATCH)
+        }
 
     @Test
     fun `re-pinning to a sound revision clears the not eligible gauge`(): Unit = runBlocking {

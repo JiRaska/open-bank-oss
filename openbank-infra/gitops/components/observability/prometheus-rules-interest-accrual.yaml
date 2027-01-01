@@ -66,8 +66,8 @@ spec:
             absence: "not-applicable:the refusal counters are created only on a first refusal, so absence means no refusals; in shadow mode the decision path is not wired at all"
             description: >-
               interest-service's product IR refused at least one pinned accrual or capitalisation
-              in the last two days, or holds a pinned revision as not eligible for decision-mode ir now. Nothing
-              was posted for the affected accounts. The reason label names the construct (for example
+              in the last two days, could not load or verify a revision, or holds one as not eligible
+              for decision-mode ir now. Nothing was posted for a refused account. The reason label names the construct (for example
               PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow,
               then re-run the business date; accrual is idempotent per account and day.
         # #20535: an ACTIVE CURRENT/SAVINGS account whose balance read failed is counted as

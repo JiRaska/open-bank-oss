@@ -9,6 +9,7 @@ import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.QueuedShadowInput
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
+import com.openbank.interest.application.port.out.RevisionUse
 import com.openbank.interest.application.port.out.ShadowCompletion
 import com.openbank.interest.application.port.out.ShadowLegacySourcePort
 import com.openbank.interest.application.port.out.StoredRevisionIr
@@ -34,6 +35,7 @@ import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
 import java.time.Clock
 import java.time.Duration
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
@@ -323,10 +325,25 @@ class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : P
         ).setMaxResults(limit).resultList.flatMap { snaps -> withConfig(s, snaps) }
     }.awaitSuspending()
 
+    override suspend fun firstUseRevisions(limit: Int, on: LocalDate): List<PinnedRevisionRef> = sf.withSession { s ->
+        // The same rows `findEffectiveRate` and `pinIfCatalogSourced` can choose for a new account.
+        s.createQuery(
+            "SELECT snap FROM CatalogInterestRateSnapshotEntity snap, InterestRateConfigEntity c " +
+                "WHERE c.id = snap.configId AND snap.outcome = 'APPLIED' AND c.active = true ORDER BY snap.revisionId",
+            CatalogInterestRateSnapshotEntity::class.java,
+        ).setMaxResults(limit).resultList.flatMap { snaps ->
+            withConfig(s, snaps) { c ->
+                // The config's own end date: a superseding revision cuts that one short, not the snapshot's.
+                if (c?.effectiveTo?.isBefore(on) == true) RevisionUse.ENDED else RevisionUse.OPEN
+            }
+        }
+    }.awaitSuspending()
+
     /** Joins each snapshot to the product and the terms of the rate config it was cached as, in one query. */
     private fun withConfig(
         s: Mutiny.Session,
         snaps: List<CatalogInterestRateSnapshotEntity>,
+        use: (InterestRateConfigEntity?) -> RevisionUse = { RevisionUse.PINNED },
     ): Uni<List<PinnedRevisionRef>> {
         val configIds = snaps.mapNotNull { it.configId }.distinct()
         val configs: Uni<Map<UUID, InterestRateConfigEntity>> = if (configIds.isEmpty()) {
@@ -346,6 +363,7 @@ class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : P
                     it.currency,
                     config?.annualRate,
                     config?.dayCount,
+                    use(config),
                 )
             }
         }

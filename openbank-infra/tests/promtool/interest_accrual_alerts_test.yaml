@@ -88,7 +88,7 @@ tests:
               summary: "Product IR refused interest decisions under decision-mode ir"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
               absence: "not-applicable:the refusal counters are created only on a first refusal, so absence means no refusals; in shadow mode the decision path is not wired at all"
-              description: "interest-service's product IR refused at least one pinned accrual or capitalisation in the last two days, or holds a pinned revision as not eligible for decision-mode ir now. Nothing was posted for the affected accounts. The reason label names the construct (for example PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow, then re-run the business date; accrual is idempotent per account and day."
+              description: "interest-service's product IR refused at least one pinned accrual or capitalisation in the last two days, could not load or verify a revision, or holds one as not eligible for decision-mode ir now. Nothing was posted for a refused account. The reason label names the construct (for example PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow, then re-run the business date; accrual is idempotent per account and day."
 
   - interval: 1h
     name: "a revision the preload holds as not eligible fires, although its counter is flat"
@@ -109,7 +109,7 @@ tests:
               summary: "Product IR refused interest decisions under decision-mode ir"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
               absence: "not-applicable:the refusal counters are created only on a first refusal, so absence means no refusals; in shadow mode the decision path is not wired at all"
-              description: "interest-service's product IR refused at least one pinned accrual or capitalisation in the last two days, or holds a pinned revision as not eligible for decision-mode ir now. Nothing was posted for the affected accounts. The reason label names the construct (for example PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow, then re-run the business date; accrual is idempotent per account and day."
+              description: "interest-service's product IR refused at least one pinned accrual or capitalisation in the last two days, could not load or verify a revision, or holds one as not eligible for decision-mode ir now. Nothing was posted for a refused account. The reason label names the construct (for example PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow, then re-run the business date; accrual is idempotent per account and day."
 
   - interval: 1h
     name: "no revision held as not eligible does NOT fire"

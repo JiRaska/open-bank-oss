@@ -561,6 +561,7 @@ second guard, a capitalisation that the IR answers with zero although the accrue
 is refused before the claim. The signed rate and day count must also equal those of the pinned rate
 config, checked in the preflight and again at each decision: the catalog does not hold the two together
 on every publish path, and under `ir` the shadow would compare the IR with itself. **Detection.** Two new gauges carry only a time and a count: when a preload
-last settled every pinned revision, and how many are not eligible. `InterestProductIrRefused` now also
+last settled every pinned revision and every one a new account can be pinned to, and how many of them are
+not eligible. `InterestProductIrRefused` now also
 fires on the second one, because a refusal counter that first appears at 1 shows no increase. No new
 input, role, network call or stored data.

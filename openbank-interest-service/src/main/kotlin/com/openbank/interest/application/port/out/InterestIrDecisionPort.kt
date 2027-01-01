@@ -90,7 +90,20 @@ data class PinnedRevisionRef(
     val currency: String? = null,
     val annualRate: BigDecimal? = null,
     val dayCount: DayCount? = null,
+    val use: RevisionUse = RevisionUse.PINNED,
 )
+
+/** What a preloaded revision can still decide. */
+enum class RevisionUse {
+    /** At least one account is pinned to it. */
+    PINNED,
+
+    /** Nobody is pinned yet, and the next new account's first accrual pins to it (#21164). */
+    OPEN,
+
+    /** Nobody is pinned and its rate has ended: only a re-run of an earlier business date can still pin to it. */
+    ENDED,
+}
 
 /** Reads ADR-0341 pins with the snapshot each names. Reactive: the decision runs inside the accrual transaction. */
 interface PinnedRevisionRefPort {
@@ -99,6 +112,12 @@ interface PinnedRevisionRefPort {
 
     /** Every distinct pinned revision with its snapshot, at most [limit]: what the IR decision path must preload. */
     suspend fun pinnedRevisions(limit: Int): List<PinnedRevisionRef>
+
+    /**
+     * Every applied revision a first accrual can pin to, at most [limit], as [RevisionUse.OPEN] or, when its rate
+     * ended before [on], [RevisionUse.ENDED]. May repeat what [pinnedRevisions] returned; the pinned one wins.
+     */
+    suspend fun firstUseRevisions(limit: Int, on: LocalDate): List<PinnedRevisionRef>
 }
 
 /** The IR's accrual amount where it governs, else the legacy `balance × dailyRate` at scale 6. */
