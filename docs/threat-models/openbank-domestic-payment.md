@@ -1574,8 +1574,8 @@ previous image.
   unsent keeps its delegated reservation until staff reject or cancel it; a hit gives the reservation back. If the step cannot
   run at all for 10 minutes, the run fails and the abandoned-submission job rejects the payment unsent as
   `TECHNICAL_ERROR`, without a customer notice.
-- **Repudiation:** the case has a key of its own, so an earlier or closed case of the payment is never returned in its
-  place. If the case cannot be opened, the error is logged and the payment stays unsent;
+- **Repudiation:** the case has a key of its own, so a case from before the release is never returned in its place. If
+  staff close the `SCREENING_UNAVAILABLE` case while the repeats still run, a later repeat gets that closed case back. If the case cannot be opened, the error is logged and the payment stays unsent;
   `DomesticPaymentStrandedBeforeClearing` reports that a `VALIDATED` payment is waiting, without its id.
 - **Information disclosure:** the case follows the same path as that of the first screening. The customer gets no notice.
 - No new caller, endpoint, credential or privilege. The workflow version marker is `fraud-release-screening`.
