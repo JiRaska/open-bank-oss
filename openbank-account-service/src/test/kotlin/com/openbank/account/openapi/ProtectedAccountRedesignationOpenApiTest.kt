@@ -112,6 +112,7 @@ class ProtectedAccountRedesignationOpenApiTest {
         val summary = names(schemas.path("ProtectedAccountRequestSummary").path("properties"))
         // redesignationStatus / redesignationDueBy flatten detail.redesignation; overdue is computed.
         assertThat(summary - detail).containsExactlyInAnyOrder("redesignationStatus", "redesignationDueBy", "overdue")
-        assertThat(summary).doesNotContain("debtorLegalName", "courtNoticePayerAccount", "requestedBy", "proposedBy", "approvedBy")
+        assertThat(summary)
+            .doesNotContain("debtorLegalName", "courtNoticePayerAccount", "requestedBy", "proposedBy", "approvedBy")
     }
 }
