@@ -16,7 +16,7 @@ enum class LoanCoverageStatus {
     COMPLETE,
 }
 
-/** A loan the return could not place among its records or exclusions. */
+/** An instrument, nearly always a loan, that the return could not place among its records or exclusions. */
 data class UnresolvedLoan(val instrumentId: String, val debtorId: String, val gaps: Set<LoanExposureGap>)
 
 /** Whether the return covers the loan book of its reference date, and what it is missing. */

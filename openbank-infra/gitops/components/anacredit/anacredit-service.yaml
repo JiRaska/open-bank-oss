@@ -131,6 +131,9 @@ spec:
               value: https://fx-service.fx.svc:8443
             - name: OPENBANK_ANACREDIT_LOAN_BOOK_ENABLED
               value: "true"
+            # Lending has sent and this service has stored lifecycle facts since before this day.
+            - name: OPENBANK_ANACREDIT_LOAN_BOOK_FACTS_SINCE
+              value: "2026-12-31"
             # OPA sidecar bootstrap (ADR-0034 Phase 5, issue #938). Advisory mode first
             # (AUTHZ_ENFORCE=false, @Authorize logs "would DENY" without blocking) — matches
             # every other service's rollout convention. Flip to true only after an observation

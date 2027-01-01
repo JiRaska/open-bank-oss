@@ -11,6 +11,7 @@ import java.net.InetSocketAddress
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 
 /** Lending, party and fx on one local port. The same book is served for every date. */
 class SourceStubs : QuarkusTestResourceLifecycleManager {
@@ -19,6 +20,7 @@ class SourceStubs : QuarkusTestResourceLifecycleManager {
     override fun start(): Map<String, String> {
         val http = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         http.createContext("/", ::answer)
+        http.executor = Executors.newFixedThreadPool(THREADS)
         http.start()
         server = http
         val url = "http://localhost:${http.address.port}"
@@ -26,6 +28,7 @@ class SourceStubs : QuarkusTestResourceLifecycleManager {
             .associate { "quarkus.rest-client.$it.url" to url } +
             mapOf(
                 "openbank.anacredit.loan-book.enabled" to "true",
+                "openbank.anacredit.loan-book.facts-since" to "2026-08-01",
                 "quarkus.oidc-client.client-enabled" to "true",
                 "quarkus.oidc-client.auth-server-url" to url,
                 "quarkus.oidc-client.discovery-enabled" to "false",
@@ -45,6 +48,7 @@ class SourceStubs : QuarkusTestResourceLifecycleManager {
 
             path == "/api/v1/lending/loan-book" && lendingUp -> {
                 val asOf = query.substringAfter("asOf=")
+                beforeBook()
                 """{"asOf":"$asOf","loans":[${loans.joinToString()}]}"""
             }
 
@@ -68,16 +72,21 @@ class SourceStubs : QuarkusTestResourceLifecycleManager {
     }
 
     companion object {
+        private const val THREADS = 8
         const val COMPANY = "11111111-1111-4111-8111-111111111111"
         const val PERSON = "22222222-2222-4222-8222-222222222222"
 
         val loans = CopyOnWriteArrayList<String>()
 
+        /** Runs before a book is served, on one of several threads, so a test can hold two captures together. */
+        @Volatile
+        var beforeBook: () -> Unit = {}
+
         @Volatile
         var lendingUp = true
 
         fun loan(id: String, debtor: String, stage: String?) = """{"loanId":"$id","counterpartyRef":"$debtor",
-            "currency":"CZK","outstandingPrincipal":1000000.00,"disbursedOn":"2026-01-15","status":"ACTIVE",
+            "currency":"CZK","outstandingPrincipal":1000000.00,"disbursedOn":"2026-01-15","maturityDate":"2028-01-15","status":"ACTIVE",
             "remainingInstallments":[{"number":3,"dueDate":"2026-02-15","principal":40000.00,"interest":2500.25}],
             "assessmentAtAsOf":${stage?.let { """{"stage":"$it","daysPastDue":0}""" }}}"""
     }

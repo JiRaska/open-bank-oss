@@ -4,12 +4,14 @@
 package com.openbank.anacredit.domain.report
 
 import com.openbank.anacredit.domain.eligibility.AnaCreditEligibilityPolicy
+import com.openbank.anacredit.domain.eligibility.AnaCreditEligibilityPolicy.BELOW_THRESHOLD
 import com.openbank.anacredit.domain.eligibility.Eligibility
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.CreditExposure
 import com.openbank.anacredit.domain.model.InstrumentType
 import com.openbank.anacredit.domain.model.LoanExposure
 import com.openbank.anacredit.domain.model.LoanExposureCapture
+import com.openbank.anacredit.domain.model.LoanExposureGap
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -36,17 +38,32 @@ object AnaCreditReturnBuilder {
         val resolved = loans.exposures.filter { it.gaps.isEmpty() }
         // Out of scope whatever the amounts are, so a household loan is excluded without needing them.
         val (households, reportable) = resolved.partition { it.debtorType == CounterpartyType.NATURAL_PERSON }
-        val base = build(
+        // The threshold counts everything the debtor owes, so an unresolved loan must not lower the total.
+        val (certain, uncertain) = loans.exposures.filter { it.gaps.isNotEmpty() }.partition(::commitmentIsCertain)
+        val base = assess(
             exposures.filterNot { it.instrumentId in captured } + reportable.mapNotNull(::toCreditExposure),
             referenceDate,
+            certain.map { it.debtorId.toString() to (it.commitmentEur ?: BigDecimal.ZERO) },
         )
+        val uncertainDebtors = uncertain.map { it.debtorId.toString() }.toSet()
+        val (undetermined, excluded) = base.exclusions.partition {
+            it.reason == BELOW_THRESHOLD && it.debtorId in uncertainDebtors
+        }
+        val coverage = LoanCoverage.of(loans)
         return base.copy(
-            exclusions = base.exclusions + households.map {
+            exclusions = excluded + households.map {
                 ExclusionNote(it.loanId.toString(), it.debtorId.toString(), "HOUSEHOLD_OUT_OF_SCOPE")
             },
-            loanCoverage = LoanCoverage.of(loans),
+            loanCoverage = coverage.copy(
+                unresolved = coverage.unresolved + undetermined.map {
+                    UnresolvedLoan(it.instrumentId, it.debtorId, setOf(LoanExposureGap.DEBTOR_COMMITMENT))
+                },
+            ),
         )
     }
+
+    private fun commitmentIsCertain(loan: LoanExposure) =
+        loan.commitmentEur != null && loan.gaps == setOf(LoanExposureGap.DEFAULT_STATUS)
 
     /** With no gap these are present; only a loan with nothing outstanding may lack the EUR value or the status. */
     private fun toCreditExposure(loan: LoanExposure): CreditExposure? {
@@ -66,10 +83,19 @@ object AnaCreditReturnBuilder {
         )
     }
 
-    fun build(exposures: List<CreditExposure>, referenceDate: LocalDate): AnaCreditReturn {
-        val totalCommitmentByDebtor: Map<String, BigDecimal> = exposures
-            .groupBy { it.debtorId }
-            .mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { acc, e -> acc + e.committedAmountEur } }
+    fun build(exposures: List<CreditExposure>, referenceDate: LocalDate): AnaCreditReturn =
+        assess(exposures, referenceDate, emptyList())
+
+    /** [unreported] are commitments in EUR that count towards the debtor's total without being in the return. */
+    private fun assess(
+        exposures: List<CreditExposure>,
+        referenceDate: LocalDate,
+        unreported: List<Pair<String, BigDecimal>>,
+    ): AnaCreditReturn {
+        val totalCommitmentByDebtor: Map<String, BigDecimal> =
+            (exposures.map { it.debtorId to it.committedAmountEur } + unreported)
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, amounts) -> amounts.fold(BigDecimal.ZERO, BigDecimal::add) }
 
         val records = mutableListOf<AnaCreditCreditRecord>()
         val exclusions = mutableListOf<ExclusionNote>()

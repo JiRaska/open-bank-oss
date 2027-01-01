@@ -80,9 +80,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LoanCoverage' }
         '400':
-          description: Not the last day of a month that has ended
+          description: Not the last day of a month that has ended, or a month the lifecycle facts do not cover
         '409':
-          description: Reading the loan book is switched off in this environment
+          description: Reading the loan book is switched off, or not fully configured, in this environment
         '502':
           description: Lending, party or fx gave an unusable answer; nothing was captured
         '503':
@@ -113,7 +113,9 @@ components:
           items: { $ref: '#/components/schemas/UnresolvedLoan' }
     UnresolvedLoan:
       type: object
-      description: A loan that is neither reported nor excluded, because a source did not supply a value
+      description: >-
+        An instrument that is neither reported nor excluded, because a source did not supply a value.
+        DEBTOR_COMMITMENT marks another instrument of the same debtor, overdrafts included.
       required: [instrumentId, debtorId, missing]
       properties:
         instrumentId: { type: string }
@@ -122,7 +124,7 @@ components:
           type: array
           items:
             type: string
-            enum: [DEBTOR_TYPE, COMMITMENT_EUR, DEFAULT_STATUS, LOAN_BOOK_POSITION, LIFECYCLE_CONFLICT]
+            enum: [DEBTOR_TYPE, COMMITMENT_EUR, DEFAULT_STATUS, LOAN_BOOK_POSITION, LIFECYCLE_CONFLICT, RESCHEDULED, DEBTOR_COMMITMENT]
     CounterpartyType:
       type: string
       enum: [LEGAL_ENTITY, NATURAL_PERSON]

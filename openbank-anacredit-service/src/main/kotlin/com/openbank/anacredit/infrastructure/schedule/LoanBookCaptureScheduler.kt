@@ -8,6 +8,7 @@ import com.openbank.anacredit.application.port.out.LoanBookPort
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
@@ -16,13 +17,12 @@ import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Captures the loan book of the month that just ended, on each of the first ten days of the next one.
- * Soon, because lending rebuilds a past date only as far as it keeps history; repeatedly, because a
- * provisioning run or a party fix can still arrive. A complete month is not captured again.
- *
- * Two pods ticking together is harmless: each stores a whole capture and the newest one is read.
+ * Soon, because lending rebuilds a past date only as far as it keeps history; repeatedly, because a party
+ * fix or a fixing can still arrive, and so can a fact that shows a loan the capture missed.
  */
 @ApplicationScoped
 class LoanBookCaptureScheduler(
@@ -46,7 +46,9 @@ class LoanBookCaptureScheduler(
     suspend fun captureLastMonth() {
         if (!loanBook.enabled) return
         val monthEnd = LocalDate.now(clock.withZone(AccountingClock.BANK_ZONE)).withDayOfMonth(1).minusDays(1)
-        val capture = captures.capture(monthEnd).capture
+        val capture = runCatching { captures.capture(monthEnd).capture }
+            .onFailure { if (it !is CancellationException) liveness?.recordRun(WorkflowOutcome.Failed) }
+            .getOrThrow()
         val unresolved = capture.exposures.count { it.gaps.isNotEmpty() }
         val dropped = capture.loanBookCount - capture.capturedFromBook
         liveness?.recordRun(

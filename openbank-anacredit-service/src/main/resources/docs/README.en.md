@@ -32,6 +32,6 @@ This documentation is published directly by the service at the management endpoi
 `newStage`, integer `daysPastDue`, and `asOf`; the `ce-type` Kafka header is not available to this
 consumer. A date-only `asOf` (`YYYY-MM-DD`) is ordered as UTC midnight, so delivery time cannot make
 an older business transition overwrite a newer one; precise offset timestamps remain accepted.
-Unknown body fields are ignored. `LoanStageEventMessagePactConsumerTest` drives the real consumer
+Unknown body fields are ignored. `LendingPactConsumerTest` drives the real consumer
 and records this consumer-driven message contract, and `libs.pact.consumer` is therefore a test-only
 dependency.

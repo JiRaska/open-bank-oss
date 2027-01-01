@@ -93,6 +93,36 @@ class LoanReturnTest {
     }
 
     @Test
+    fun `an unresolved loan with a known commitment still counts towards the threshold`() {
+        val debtor = UUID.randomUUID()
+        val overdraft = Fixtures.exposure(debtorId = debtor.toString(), committedAmountEur = BigDecimal("10000.00"))
+        val loan = loan(debtorId = debtor, eur = "20000.00", defaulted = null)
+        val result = AnaCreditReturnBuilder.build(listOf(overdraft), capture(loan), date)
+
+        assertThat(result.records.single().instrumentId).isEqualTo(overdraft.instrumentId)
+        assertThat(result.exclusions).isEmpty()
+    }
+
+    @Test
+    fun `an unknown commitment leaves the debtor's other instruments undetermined, unless they reach it alone`() {
+        val debtor = UUID.randomUUID()
+        fun build(overdraftEur: String): AnaCreditReturn {
+            val overdraft = Fixtures.exposure(
+                debtorId = debtor.toString(),
+                committedAmountEur = BigDecimal(overdraftEur),
+            )
+            return AnaCreditReturnBuilder.build(listOf(overdraft), capture(loan(debtorId = debtor, eur = null)), date)
+        }
+
+        val below = build("24999.99")
+        assertThat(below.exclusions).isEmpty()
+        assertThat(below.records).isEmpty()
+        assertThat(below.loanCoverage.unresolved.map { it.gaps })
+            .containsExactly(setOf(LoanExposureGap.COMMITMENT_EUR), setOf(LoanExposureGap.DEBTOR_COMMITMENT))
+        assertThat(build("25000.00").records).hasSize(1)
+    }
+
+    @Test
     fun `a household loan is excluded and needs neither the rate nor the default status`() {
         val household = loan(debtorType = CounterpartyType.NATURAL_PERSON, eur = null, defaulted = null)
         val result = AnaCreditReturnBuilder.build(emptyList(), capture(household), date)

@@ -4,6 +4,7 @@
 package com.openbank.anacredit.domain.model
 
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -19,12 +20,28 @@ enum class LoanExposureGap {
     /** Lending's provisioning cycle of the reference date did not assess the loan. */
     DEFAULT_STATUS,
 
-    /** A lifecycle fact says the loan was open on the reference date, but the loan book no longer carries it. */
+    /** Lending cannot state the position: the loan was open on the date but has left the book, or has no schedule. */
     LOAN_BOOK_POSITION,
 
     /** The loan book carries the loan although a lifecycle fact ended it on or before the reference date. */
     LIFECYCLE_CONFLICT,
+
+    /** Rescheduled between the reference date and the capture, so the book shows the new schedule, not that day's. */
+    RESCHEDULED,
+
+    /** Not about the instrument: another loan of the debtor is unresolved, so the threshold cannot be tested. */
+    DEBTOR_COMMITMENT,
 }
+
+/** What the lifecycle facts alone say about one loan at a date. */
+data class LoanLifecycle(
+    val loanId: UUID,
+    val debtorId: UUID,
+    val currency: String,
+    val openAtDate: Boolean,
+    /** The first reschedule after that day, which rewrites the schedule the book reads. */
+    val rescheduledAt: Instant? = null,
+)
 
 /**
  * One loan as of a reference date. A `null` is a value its source did not supply, or one that is not kept
@@ -47,6 +64,7 @@ data class LoanExposure(
     val defaulted: Boolean? = null,
     val disbursedOn: LocalDate? = null,
     val lifecycleConflict: Boolean = false,
+    val rescheduled: Boolean = false,
 ) {
     /**
      * What keeps the loan out of the return. A natural person's loan is out of scope whatever its amounts
@@ -56,13 +74,15 @@ data class LoanExposure(
         get() = when {
             debtorType == CounterpartyType.NATURAL_PERSON -> emptySet()
 
-            !onLoanBook -> setOf(LoanExposureGap.LOAN_BOOK_POSITION)
+            !onLoanBook || outstandingPrincipal == null -> setOf(LoanExposureGap.LOAN_BOOK_POSITION)
 
             lifecycleConflict -> setOf(LoanExposureGap.LIFECYCLE_CONFLICT)
 
+            rescheduled -> setOf(LoanExposureGap.RESCHEDULED)
+
             debtorType == null -> setOf(LoanExposureGap.DEBTOR_TYPE)
 
-            outstandingPrincipal?.signum() == 0 -> emptySet()
+            outstandingPrincipal.signum() == 0 -> emptySet()
 
             else -> buildSet {
                 if (commitmentEur == null) add(LoanExposureGap.COMMITMENT_EUR)
@@ -84,4 +104,20 @@ data class LoanExposureCapture(
 
     /** Every loan of the book is here, and none lacks a value the return needs. */
     val complete: Boolean get() = capturedFromBook == loanBookCount && exposures.all { it.gaps.isEmpty() }
+
+    /**
+     * This capture checked against the facts known now. A fact can arrive after the capture it concerns, so
+     * the check is repeated whenever the capture is read. A reschedule after the capture changes nothing.
+     */
+    fun checkedAgainst(facts: List<LoanLifecycle>): LoanExposureCapture {
+        val byLoan = facts.associateBy { it.loanId }
+        val known = exposures.map { it.loanId }.toSet()
+        return copy(
+            exposures = exposures.map { loan ->
+                val rescheduledAt = byLoan[loan.loanId]?.rescheduledAt
+                if (rescheduledAt?.isBefore(capturedAt.toInstant()) == true) loan.copy(rescheduled = true) else loan
+            } + facts.filter { it.openAtDate && it.loanId !in known }
+                .map { LoanExposure(it.loanId, it.debtorId, it.currency, onLoanBook = false) },
+        )
+    }
 }

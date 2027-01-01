@@ -155,12 +155,13 @@ does the same on demand, for operators only.
 | What | Source |
 |---|---|
 | principal, arrears, disbursement date | lending's loan book as of the date |
-| default status | the IFRS 9 stage lending's provisioning cycle recorded for that very day (stage 3 is a default) |
+| default status | the IFRS 9 stage lending's provisioning cycle recorded for that very day (stage 3 is a default); a loan paid out on the day itself is not in default |
 | debtor type | party register; companies and trusts are legal entities, sole traders are not |
 | EUR commitment | the CNB fixing of the last Czech working day on or before the date |
-| loans that left the book since | `loan_exposure_facts` |
+| loans that left the book or were rescheduled since | `loan_exposure_facts` |
 
-A complete capture is final. An incomplete one is kept and captured again as a new version. A missing
+A complete capture is final, also when two run at once. An incomplete one is kept and captured again as
+a new version. The facts are checked again whenever a return is built, so a late one still shows. A missing
 value is never filled in: the loan is listed in `loanCoverage.unresolved` with what is missing. For a
 household loan only its identifiers are stored.
 
@@ -168,15 +169,22 @@ household loan only its identifiers are stored.
 |---|---|
 | `DEBTOR_TYPE` | correct the party in party-service |
 | `COMMITMENT_EUR` | ingest the CNB fixing of that day in fx-service |
-| `DEFAULT_STATUS` | lending has no provisioning record for that day; check its provisioning cycle |
-| `LOAN_BOOK_POSITION` | the loan was open on the date but ended since, so lending can no longer state its position; report it from lending's records |
+| `DEFAULT_STATUS` | lending's provisioning did not cover the loan that day and does not assess a past day; report the loan from lending's records |
+| `LOAN_BOOK_POSITION` | the loan was open on the date but ended since, or it has no schedule, so lending cannot state its position; report it from lending's records |
+| `RESCHEDULED` | the loan was rescheduled between the date and the capture, so the book shows the new schedule; report it from lending's records |
+| `DEBTOR_COMMITMENT` | another loan of the same debtor is unresolved, so the EUR 25,000 test cannot be made; resolve that loan |
 | `LIFECYCLE_CONFLICT` | lending's facts end the loan before the date but its book still holds it; compare both in lending |
 
-Then repeat the capture. `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}` counts
+After a correction repeat the capture. The alert `AnaCreditLoanBookNotCaptured` fires while the last daily run
+failed or left loans unresolved. `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}` counts
 incomplete captures. The workflow heartbeat is `anacredit-loan-book-capture`.
 
-Limits: accrued and past-due interest is not part of the outstanding amount, a loan written off before
+Limits: the ECB's guidance converts at the ECB euro reference rate, but the platform ingests only the CNB
+fixing, so a debtor very close to the threshold can fall on the other side of it. Accrued and past-due interest is not part of the outstanding amount, a loan written off before
 the capture is unresolved, and nothing is sent to the CNB.
+
+`OPENBANK_ANACREDIT_LOAN_BOOK_FACTS_SINCE` is the day from which the facts are known to be complete. An
+earlier month is refused: a loan that ended before it left no trace. It has no default.
 
 Switch: `OPENBANK_ANACREDIT_LOAN_BOOK_ENABLED` (off by default). When off, `loanCoverage.status` of a
 month without a capture is `NOT_CAPTURED`.

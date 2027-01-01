@@ -54,7 +54,7 @@ dependencies {
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)
     // Consumer contract for the loan.stage_changed message from openbank-lending-service
-    // (LoanStageEventMessagePactConsumerTest, ADR-0063 git-pact).
+    // (LendingPactConsumerTest, ADR-0063 git-pact).
     testImplementation(libs.pact.consumer)
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.testcontainers)

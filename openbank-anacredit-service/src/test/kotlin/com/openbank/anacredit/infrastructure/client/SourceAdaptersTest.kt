@@ -28,6 +28,7 @@ class SourceAdaptersTest {
         currency = "CZK",
         outstandingPrincipal = BigDecimal("300.00"),
         disbursedOn = LocalDate.parse("2026-01-15"),
+        maturityDate = LocalDate.parse("2026-12-30"),
         remainingInstallments = listOf("2026-10-30", "2026-11-29", "2026-11-30", "2026-12-30").map {
             RemainingInstallmentResponse(LocalDate.parse(it), BigDecimal("75.00"), BigDecimal("1.50"))
         },
@@ -48,6 +49,28 @@ class SourceAdaptersTest {
 
         assertThat(defaulted).containsExactly(false, false, true, null)
         assertThrows<UpstreamFailure> { LendingLoanBookAdapter.toPosition(entry("STAGE_4"), date) }
+    }
+
+    @Test
+    fun `a loan paid out on the date itself is not in default, whatever lending had assessed by then`() {
+        val sameDay = entry(null).copy(disbursedOn = date)
+
+        assertThat(LendingLoanBookAdapter.toPosition(sameDay, date).defaulted).isFalse()
+        val dayBefore = sameDay.copy(disbursedOn = date.minusDays(1))
+        assertThat(LendingLoanBookAdapter.toPosition(dayBefore, date).defaulted).isNull()
+    }
+
+    @Test
+    fun `a loan without a schedule has an unknown position, not a zero one`() {
+        val noSchedule = entry("STAGE_1").copy(
+            outstandingPrincipal = BigDecimal("0.00"),
+            maturityDate = null,
+            remainingInstallments = emptyList(),
+        )
+
+        val position = LendingLoanBookAdapter.toPosition(noSchedule, date)
+
+        assertThat(listOf(position.outstandingPrincipal, position.arrearsAmount)).containsOnlyNulls()
     }
 
     @Test

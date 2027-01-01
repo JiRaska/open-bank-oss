@@ -5,6 +5,7 @@ package com.openbank.anacredit.application.port.out
 
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.LoanExposureCapture
+import com.openbank.anacredit.domain.model.LoanLifecycle
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -14,10 +15,11 @@ data class LoanBookPosition(
     val loanId: UUID,
     val debtorId: UUID,
     val currency: String,
-    val outstandingPrincipal: BigDecimal,
-    val arrearsAmount: BigDecimal,
+    /** Null, like [arrearsAmount], when the loan has no schedule: nothing says what is owed. */
+    val outstandingPrincipal: BigDecimal?,
+    val arrearsAmount: BigDecimal?,
     val disbursedOn: LocalDate,
-    /** Null when the provisioning cycle of that date did not assess the loan. */
+    /** Null when lending has no assessment for that date. */
     val defaulted: Boolean?,
 )
 
@@ -39,18 +41,24 @@ interface EurRatePort {
     suspend fun eurPerUnit(currency: String, asOf: LocalDate): BigDecimal?
 }
 
-/** What the lifecycle facts alone say about one loan at a date. */
-data class LoanLifecycle(val loanId: UUID, val debtorId: UUID, val currency: String, val openAtDate: Boolean)
-
 interface LoanLifecyclePort {
+    /**
+     * From this day on every end and every reschedule has a fact. An earlier month can lack a loan with
+     * nothing to show for it. Null = nobody declared the day, so no month can be captured.
+     */
+    val completeSince: LocalDate?
+
     /** Loans whose facts prove they were open, or had ended, at the end of [asOf]. */
     suspend fun lifecycleAt(asOf: LocalDate): List<LoanLifecycle>
 }
 
 interface LoanExposureCaptureRepository {
-    /** Stores the capture with all its exposures in one transaction. Nothing is ever updated. */
-    suspend fun save(capture: LoanExposureCapture)
+    /**
+     * Stores the capture with all its exposures in one transaction. Nothing is ever updated. False, and
+     * nothing is stored, when a concurrent capture already completed the month.
+     */
+    suspend fun saveUnlessComplete(capture: LoanExposureCapture): Boolean
 
-    /** The newest capture of [referenceDate]. */
+    /** The last stored capture of [referenceDate]. */
     suspend fun findLatest(referenceDate: LocalDate): LoanExposureCapture?
 }

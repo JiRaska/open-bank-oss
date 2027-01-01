@@ -132,7 +132,7 @@ POST /api/v1/anacredit/loan-captures/2026-11-30
 Authorization: Bearer <token>
 ```
 
-Uloží knihu úvěrů z Lending za uzavřený měsíc (#9890). Úplný měsíc se vrátí beze změny s `200`, jinak se uloží nová verze s `201`. `400`: není poslední den uplynulého měsíce. `409`: vypnuto. `502`/`503`: zdroj selhal, nic se neuložilo. Strojové účty jsou odmítnuty.
+Uloží knihu úvěrů z Lending za uzavřený měsíc (#9890). Úplný měsíc se vrátí beze změny s `200`, jinak se uloží nová verze s `201`. `400`: není poslední den uplynulého měsíce, nebo pro něj nejsou úplné události. `409`: vypnuto. `502`/`503`: zdroj selhal, nic se neuložilo. Strojové účty jsou odmítnuty.
 
 Každý výkaz nese `loanCoverage`: `status` (`NOT_CAPTURED`, `INCOMPLETE`, `COMPLETE`), počty a nevyřešené úvěry `unresolved` s tím, co chybí. Jiný stav než `COMPLETE` znamená, že výkazu mohou chybět úvěry. Viz [05 — Provoz](./05-operations.md).
 

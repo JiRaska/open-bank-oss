@@ -16,6 +16,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A month's loan book from the three sources over HTTP, through Postgres, to the return (#9890). */
 @QuarkusTest
@@ -30,6 +35,7 @@ class LoanBookCaptureIT {
     fun `one company loan and one household loan`() {
         sql("DELETE FROM loan_exposure; DELETE FROM loan_exposure_capture; DELETE FROM loan_exposure_facts")
         SourceStubs.lendingUp = true
+        SourceStubs.beforeBook = {}
         SourceStubs.loans.clear()
         SourceStubs.loans += SourceStubs.loan(companyLoan, SourceStubs.COMPANY, "STAGE_3")
         SourceStubs.loans += SourceStubs.loan(personLoan, SourceStubs.PERSON, null)
@@ -44,10 +50,10 @@ class LoanBookCaptureIT {
         ).use { c -> c.createStatement().use { it.execute(statement) } }
     }
 
-    private fun fact(loan: String, kind: String, at: String) = sql(
+    private fun fact(loan: String, kind: String, at: String, status: String = "ACTIVE") = sql(
         """INSERT INTO loan_exposure_facts (event_id, source_reference, loan_id, effective_at, payload)
             VALUES ('${UUID.randomUUID()}', '${UUID.randomUUID()}', '$loan', '$at',
-            '{"kind":"$kind","partyId":"${SourceStubs.COMPANY}","currency":"CZK"}')""",
+            '{"kind":"$kind","loanStatus":"$status","partyId":"${SourceStubs.COMPANY}","currency":"CZK"}')""",
     )
 
     private fun capture(date: String) = given().post("$PATH/loan-captures/$date").then()
@@ -96,10 +102,80 @@ class LoanBookCaptureIT {
         fact(endedBefore, "ENDED", "2026-08-31T23:59:59Z")
         fact(disbursedLater, "DISBURSED", "2026-09-01T00:00:00Z")
 
+        // Fully repaid: lending sends no ENDED for it, the last repayment carries the closed status.
+        val repaidBefore = UUID.randomUUID().toString()
+        fact(repaidBefore, "DISBURSED", "2026-05-02T10:00:00Z")
+        fact(repaidBefore, "REPAID", "2026-07-02T10:00:00Z")
+        fact(repaidBefore, "REPAID", "2026-08-02T10:00:00Z", "CLOSED")
+        val repaidLater = UUID.randomUUID().toString()
+        fact(repaidLater, "REPAID", "2026-09-02T10:00:00Z", "CLOSED")
+
         val missing: List<String> = capture(AUGUST).statusCode(201).body("status", equalTo("INCOMPLETE"))
             .extract().path("unresolved.instrumentId")
 
-        assertThat(missing).containsExactlyInAnyOrder(endedLater, olderThanFacts)
+        assertThat(missing).containsExactlyInAnyOrder(endedLater, olderThanFacts, repaidLater)
+    }
+
+    @Test
+    fun `a loan rescheduled since the date is unresolved`() {
+        fact(companyLoan, "RESCHEDULED", "2026-08-31T23:59:59Z")
+        fact(personLoan, "RESCHEDULED", "2026-09-04T10:00:00Z")
+        capture(AUGUST).statusCode(201).body("status", equalTo("COMPLETE"))
+
+        sql("DELETE FROM loan_exposure; DELETE FROM loan_exposure_capture")
+        fact(companyLoan, "RESCHEDULED", "2026-09-04T10:00:00Z")
+        capture(AUGUST).body("unresolved.missing", equalTo(listOf(listOf("RESCHEDULED"))))
+    }
+
+    @Test
+    fun `a fact that arrives late withdraws the month's completeness`() {
+        capture(AUGUST).body("status", equalTo("COMPLETE"))
+        val missed = UUID.randomUUID().toString()
+        fact(missed, "ENDED", "2026-09-01T00:30:00Z", "WRITTEN_OFF")
+
+        report(AUGUST).body("loanCoverage.status", equalTo("INCOMPLETE"))
+            .body("loanCoverage.unresolved.instrumentId", equalTo(listOf(missed)))
+    }
+
+    @Test
+    fun `of two overlapping captures the complete one stays`() {
+        val both = CyclicBarrier(2)
+        val incomplete = SourceStubs.loan(companyLoan, SourceStubs.COMPANY, null)
+        val firstIn = AtomicBoolean(true)
+        val completeStored = CountDownLatch(1)
+        // Both have passed the "already complete" check once both ask for the book. One then waits until the
+        // other has stored a complete month, and gets a book that makes its own capture incomplete.
+        SourceStubs.beforeBook = {
+            both.await(20, TimeUnit.SECONDS)
+            if (firstIn.getAndSet(false)) {
+                completeStored.await(20, TimeUnit.SECONDS)
+                SourceStubs.loans[0] = incomplete
+            }
+        }
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val answers = (1..2).map {
+                pool.submit<Int> {
+                    given().post("$PATH/loan-captures/$AUGUST").statusCode().also { completeStored.countDown() }
+                }
+            }.map { it.get(60, TimeUnit.SECONDS) }
+
+            assertThat(answers).containsExactlyInAnyOrder(201, 200)
+            report(AUGUST).body("loanCoverage.status", equalTo("COMPLETE"))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a book as large as lending may return is stored whole`() {
+        SourceStubs.loans.clear()
+        SourceStubs.loans += List(LARGEST_BOOK) {
+            SourceStubs.loan(UUID.randomUUID().toString(), SourceStubs.COMPANY, "STAGE_1")
+        }
+
+        capture(AUGUST).statusCode(201).body("status", equalTo("COMPLETE"))
+            .body("loanExposureCount", equalTo(LARGEST_BOOK))
     }
 
     @Test
@@ -113,12 +189,14 @@ class LoanBookCaptureIT {
     @Test
     fun `a date that is not a past month end is refused`() {
         capture("2026-08-30").statusCode(400)
+        capture("2026-07-31").statusCode(400)
         capture("2999-12-31").statusCode(400)
         capture("august").statusCode(400)
     }
 
     private companion object {
         const val PATH = "/api/v1/anacredit"
+        const val LARGEST_BOOK = 20_000
         const val AUGUST = "2026-08-31"
         const val SEPTEMBER = "2026-09-30"
     }

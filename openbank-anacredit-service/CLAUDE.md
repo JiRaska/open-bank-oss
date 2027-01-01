@@ -41,7 +41,8 @@ audit trail** explaining every dropped instrument.
 - `application/LoanExposureCaptureService.kt` — the monthly loan-book capture (#9890): lending's book as of
   the month end is the source of positions, `loan_exposure_facts` the independent control, party the debtor
   type, fx the CNB fixing. Stored insert-only in `loan_exposure_capture`/`loan_exposure` (V4); the newest
-  capture of a date feeds the return. **Never default a value a source did not supply**: the loan goes to
+  capture of a date feeds the return. Facts are re-checked when a return is built, and a full repayment is a REPAID fact with `loanStatus` CLOSED,
+  never ENDED. **Never default a value a source did not supply**: the loan goes to
   `loanCoverage.unresolved`. Natural persons' loans keep their identifiers only.
 - `infrastructure/kafka/LoanStageEventConsumer.kt` — `@Incoming("lending-events-in")`, consumes
   `openbank-lending-service`'s `loan.stage_changed` (topic `openbank.lending.events`) and applies it to

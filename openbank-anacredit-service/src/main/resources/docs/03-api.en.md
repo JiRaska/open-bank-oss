@@ -132,7 +132,7 @@ POST /api/v1/anacredit/loan-captures/2026-11-30
 Authorization: Bearer <token>
 ```
 
-Captures lending's loan book of a closed month (#9890). A complete month is returned unchanged with `200`; otherwise the capture is stored as a new version with `201`. `400`: not the last day of a past month. `409`: switched off. `502`/`503`: a source failed, nothing stored. Machines are refused.
+Captures lending's loan book of a closed month (#9890). A complete month is returned unchanged with `200`; otherwise the capture is stored as a new version with `201`. `400`: not the last day of a past month, or a month before the facts are complete. `409`: switched off. `502`/`503`: a source failed, nothing stored. Machines are refused.
 
 Every return carries `loanCoverage`: `status` (`NOT_CAPTURED`, `INCOMPLETE`, `COMPLETE`), counts, and `unresolved` loans with what is missing. Anything but `COMPLETE` means the return may miss loans. See [05 — Operations](./05-operations.md).
 

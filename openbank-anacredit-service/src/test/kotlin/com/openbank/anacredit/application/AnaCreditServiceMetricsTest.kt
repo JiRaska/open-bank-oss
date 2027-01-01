@@ -30,7 +30,7 @@ class AnaCreditServiceMetricsTest {
     private val exposures = mockk<CreditExposureRepository>()
     private val noLoanCapture = mockk<LoanExposureCaptureRepository> { coEvery { findLatest(any()) } returns null }
     private val registry = SimpleMeterRegistry()
-    private val service = AnaCreditService(exposures, noLoanCapture, AnaCreditMetricsAdapter(registry))
+    private val service = AnaCreditService(exposures, noLoanCapture, mockk(), AnaCreditMetricsAdapter(registry))
 
     @Test
     fun `registering an exposure increments the intake counter with the stored instrument's tags`(): Unit =

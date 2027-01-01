@@ -2,23 +2,24 @@
   "consumer": {
     "name": "openbank-anacredit-service"
   },
-  "messages": [
+  "interactions": [
     {
+      "comments": {
+        "testname": "com.openbank.anacredit.contract.LendingPactConsumerTest.the real consumer applies the loan stage_changed business date(List)"
+      },
       "contents": {
-        "asOf": "2026-07-01",
-        "daysPastDue": 40,
-        "eventType": "loan.stage_changed",
-        "loanId": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
-        "newStage": "STAGE_2"
+        "content": {
+          "asOf": "2026-07-01",
+          "daysPastDue": 40,
+          "eventType": "loan.stage_changed",
+          "loanId": "0190a4c0-0000-7000-8000-00000000000a",
+          "newStage": "STAGE_2"
+        },
+        "contentType": "application/json",
+        "encoded": false
       },
       "description": "a loan.stage_changed event",
-      "generators": {
-        "body": {
-          "$.loanId": {
-            "type": "Uuid"
-          }
-        }
-      },
+      "key": "f7c57aec",
       "matchingRules": {
         "body": {
           "$.asOf": {
@@ -57,14 +58,201 @@
           }
         }
       },
-      "metaData": {
+      "metadata": {
         "contentType": "application/json"
       },
+      "pending": false,
       "providerStates": [
         {
           "name": "a loan has transitioned to a new IFRS 9 stage"
         }
-      ]
+      ],
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "com.openbank.anacredit.contract.LendingPactConsumerTest.the book is refused without a token(MockServer)"
+      },
+      "description": "GET the loan book without a token",
+      "key": "19bec683",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "no valid identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/loan-book",
+        "query": {
+          "asOf": [
+            "2020-06-30"
+          ]
+        }
+      },
+      "response": {
+        "status": 401
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "com.openbank.anacredit.contract.LendingPactConsumerTest.the book binds to positions with the default status of that day(MockServer)"
+      },
+      "description": "GET the loan book of a month end with that day's assessment",
+      "key": "77ca0951",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the loan book holds one active CZK loan assessed in stage 3 on 2020-06-30"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/loan-book",
+        "query": {
+          "asOf": [
+            "2020-06-30"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "asOf": "2020-06-30",
+            "loans": [
+              {
+                "assessmentAtAsOf": {
+                  "stage": "STAGE_3"
+                },
+                "counterpartyRef": "0190a4c0-0000-7000-8000-000000000001",
+                "currency": "CZK",
+                "disbursedOn": "2020-01-15",
+                "loanId": "0190a4c0-0000-7000-8000-00000000000a",
+                "maturityDate": "2020-08-15",
+                "outstandingPrincipal": 2009.95,
+                "remainingInstallments": [
+                  {
+                    "dueDate": "2020-06-15",
+                    "interest": 10.05,
+                    "principal": 995.0
+                  }
+                ]
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.loans": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.loans[*].counterpartyRef": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.loans[*].currency": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.loans[*].disbursedOn": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}"
+                }
+              ]
+            },
+            "$.loans[*].loanId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.loans[*].maturityDate": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}"
+                }
+              ]
+            },
+            "$.loans[*].outstandingPrincipal": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.loans[*].remainingInstallments": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.loans[*].remainingInstallments[*].dueDate": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}"
+                }
+              ]
+            },
+            "$.loans[*].remainingInstallments[*].interest": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.loans[*].remainingInstallments[*].principal": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
     }
   ],
   "metadata": {
@@ -72,8 +260,11 @@
       "version": "4.7.7"
     },
     "pactSpecification": {
-      "version": "3.0.0"
-    }
+      "version": "4.0"
+    },
+    "plugins": [
+
+    ]
   },
   "provider": {
     "name": "openbank-lending-service"

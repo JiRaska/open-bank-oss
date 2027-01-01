@@ -191,3 +191,5 @@ openbank:
   anacredit:
     loan-book:
       enabled: false
+      # No default for `facts-since` (ISO date): from that day every loan that ended or was rescheduled has a
+      # lifecycle fact here. Without it, and for an earlier month, nothing is captured.

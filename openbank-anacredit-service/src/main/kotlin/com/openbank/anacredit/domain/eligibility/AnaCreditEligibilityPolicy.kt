@@ -30,6 +30,8 @@ object AnaCreditEligibilityPolicy {
     /** ECB AnaCredit reporting threshold: total commitment to a debtor of at least €25 000. */
     val REPORTING_THRESHOLD_EUR: BigDecimal = BigDecimal("25000")
 
+    const val BELOW_THRESHOLD = "BELOW_THRESHOLD"
+
     fun assess(exposure: CreditExposure, debtorTotalCommitmentEur: BigDecimal): Eligibility {
         if (exposure.debtorType == CounterpartyType.NATURAL_PERSON) {
             return Eligibility.Excluded("HOUSEHOLD_OUT_OF_SCOPE")
@@ -39,7 +41,7 @@ object AnaCreditEligibilityPolicy {
             return Eligibility.Excluded("NO_EXPOSURE")
         }
         if (debtorTotalCommitmentEur < REPORTING_THRESHOLD_EUR) {
-            return Eligibility.Excluded("BELOW_THRESHOLD")
+            return Eligibility.Excluded(BELOW_THRESHOLD)
         }
         return Eligibility.Reportable
     }

@@ -8,6 +8,7 @@ import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.LoanExposure
 import com.openbank.anacredit.domain.model.LoanExposureCapture
 import com.openbank.libs.domain.identifiers.Ids
+import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -33,6 +34,10 @@ class LoanExposureCaptureEntity {
 
     @Column(name = "captured_at")
     lateinit var capturedAt: OffsetDateTime
+
+    /** Set by the database in the order captures were stored, which two clocks could not guarantee. */
+    @Column(name = "version", insertable = false, updatable = false)
+    var version: Long = 0
 
     @Column(name = "loan_book_count")
     var loanBookCount: Int = 0
@@ -66,6 +71,9 @@ class LoanExposureEntity {
     @Column(name = "lifecycle_conflict")
     var lifecycleConflict: Boolean = false
 
+    @Column(name = "rescheduled")
+    var rescheduled: Boolean = false
+
     @Column(name = "outstanding_principal")
     var outstandingPrincipal: BigDecimal? = null
 
@@ -85,29 +93,45 @@ class LoanExposureEntity {
 @ApplicationScoped
 class LoanExposureCaptureStore(private val sf: Mutiny.SessionFactory) : LoanExposureCaptureRepository {
 
-    override suspend fun save(capture: LoanExposureCapture) {
+    /** The lock makes check and insert one step for two captures of a month, whichever pods run them. */
+    override suspend fun saveUnlessComplete(capture: LoanExposureCapture): Boolean = sf.withTransaction { s ->
+        s.createNativeQuery(LOCK_SQL, String::class.java)
+            .setParameter("month", "anacredit-loan-capture:${capture.referenceDate}")
+            .singleResult
+            .chain { _ -> latest(s, capture.referenceDate) }
+            .chain { stored ->
+                if (stored?.complete == true) {
+                    Uni.createFrom().item(false)
+                } else {
+                    insert(s, capture).replaceWith(true)
+                }
+            }
+    }.awaitSuspending()
+
+    private fun insert(s: Mutiny.Session, capture: LoanExposureCapture): Uni<*> {
         val header = LoanExposureCaptureEntity().apply {
             id = capture.id
             referenceDate = capture.referenceDate
             capturedAt = capture.capturedAt
             loanBookCount = capture.loanBookCount
         }
-        val rows = capture.exposures.map { toEntity(capture.id, it) }
         // The header is flushed first: the rows refer to it, and they are not mapped as its children.
-        sf.withTransaction { s ->
-            val headerStored = s.persist(header).chain { _ -> s.flush() }
-            rows.fold(headerStored) { stored, row -> stored.chain { _ -> s.persist(row) } }
-        }.awaitSuspending()
+        return s.persist(header).chain { _ -> s.flush() }.chain { _ ->
+            Multi.createFrom().iterable(capture.exposures.map { toEntity(capture.id, it) })
+                .onItem().transformToUniAndConcatenate { row -> s.persist(row).replaceWith(Unit) }
+                .collect().last()
+        }
     }
 
-    override suspend fun findLatest(referenceDate: LocalDate): LoanExposureCapture? = sf.withSession { s ->
-        s.createQuery(
-            "FROM LoanExposureCaptureEntity WHERE referenceDate = :date ORDER BY capturedAt DESC, id DESC",
-            LoanExposureCaptureEntity::class.java,
-        ).setParameter("date", referenceDate).setMaxResults(1).resultList.flatMap { found ->
-            found.firstOrNull()?.let { withExposures(s, it) } ?: Uni.createFrom().nullItem()
-        }
-    }.awaitSuspending()
+    override suspend fun findLatest(referenceDate: LocalDate): LoanExposureCapture? =
+        sf.withSession { s -> latest(s, referenceDate) }.awaitSuspending()
+
+    private fun latest(s: Mutiny.Session, referenceDate: LocalDate): Uni<LoanExposureCapture?> = s.createQuery(
+        "FROM LoanExposureCaptureEntity WHERE referenceDate = :date ORDER BY version DESC",
+        LoanExposureCaptureEntity::class.java,
+    ).setParameter("date", referenceDate).setMaxResults(1).resultList.flatMap { found ->
+        found.firstOrNull()?.let { withExposures(s, it) } ?: Uni.createFrom().nullItem()
+    }
 
     private fun withExposures(s: Mutiny.Session, header: LoanExposureCaptureEntity): Uni<LoanExposureCapture?> =
         s.createQuery(
@@ -132,6 +156,7 @@ class LoanExposureCaptureStore(private val sf: Mutiny.SessionFactory) : LoanExpo
         currency = loan.currency
         onLoanBook = loan.onLoanBook
         lifecycleConflict = loan.lifecycleConflict
+        rescheduled = loan.rescheduled
         outstandingPrincipal = loan.outstandingPrincipal
         arrearsAmount = loan.arrearsAmount
         commitmentEur = loan.commitmentEur
@@ -151,5 +176,11 @@ class LoanExposureCaptureStore(private val sf: Mutiny.SessionFactory) : LoanExpo
         defaulted = row.defaulted,
         disbursedOn = row.disbursedOn,
         lifecycleConflict = row.lifecycleConflict,
+        rescheduled = row.rescheduled,
     )
+
+    private companion object {
+        /** The function returns void, which the driver cannot read. */
+        const val LOCK_SQL = "SELECT CAST(pg_advisory_xact_lock(hashtextextended(:month, 0)) AS text)"
+    }
 }

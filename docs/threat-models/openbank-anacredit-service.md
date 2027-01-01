@@ -66,8 +66,9 @@ service — read-only access to internal data, write-only to the regulator's end
 - **Loan-book capture (#9890):** once a month, or when an operator asks, the service reads lending's loan
   book, each debtor's party type and the CNB fixing. All three go over the private-CA mTLS listeners (8443)
   with the service token; `anacredit.create` keeps the trigger humans-only.
-  *Tampering:* captures are insert-only and a complete month is never captured again, so a later change in
-  lending cannot alter a past return. *Wrong return:* a partial or failed read stores nothing; a loan
+  *Tampering:* captures are insert-only, and a lock per month keeps a concurrent capture from replacing a
+  complete one, so a later change in lending cannot alter a captured amount. A lifecycle fact that arrives
+  late only withdraws the `COMPLETE` status. *Wrong return:* a partial or failed read stores nothing; a loan
   missing from the store, or lacking a value, turns the month `INCOMPLETE` and is listed by id, and nothing
   is defaulted. *Disclosure:* the party detail carries names and contacts, but only the type is bound, and a
   natural person's loan is stored without amounts. Residual: the shared `openbank-services` identity

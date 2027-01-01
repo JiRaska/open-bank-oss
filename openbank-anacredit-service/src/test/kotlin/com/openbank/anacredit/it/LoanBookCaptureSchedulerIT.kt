@@ -11,6 +11,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
@@ -35,6 +36,8 @@ class LoanBookCaptureSchedulerIT {
     @Test
     fun `the schedule captures the month that ended`() {
         val lastMonthEnd = LocalDate.now(ZoneId.of("Europe/Prague")).withDayOfMonth(1).minusDays(1)
+        SourceStubs.loans.clear()
+        SourceStubs.loans += SourceStubs.loan(LOAN, SourceStubs.COMPANY, "STAGE_1")
         val deadline = Instant.now().plus(Duration.ofSeconds(30))
         var status: String
         do {
@@ -44,5 +47,11 @@ class LoanBookCaptureSchedulerIT {
         } while (status == "NOT_CAPTURED" && Instant.now().isBefore(deadline))
 
         assertThat(status).isEqualTo("COMPLETE")
+        given().get("/api/v1/anacredit/returns/$lastMonthEnd").then()
+            .body("records.instrumentId", equalTo(listOf(LOAN)))
+    }
+
+    private companion object {
+        const val LOAN = "33333333-3333-4333-8333-333333333333"
     }
 }

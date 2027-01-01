@@ -9,11 +9,11 @@ import com.openbank.anacredit.application.port.out.EurRatePort
 import com.openbank.anacredit.application.port.out.LoanBookPort
 import com.openbank.anacredit.application.port.out.LoanBookPosition
 import com.openbank.anacredit.application.port.out.LoanExposureCaptureRepository
-import com.openbank.anacredit.application.port.out.LoanLifecycle
 import com.openbank.anacredit.application.port.out.LoanLifecyclePort
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.LoanExposureCapture
 import com.openbank.anacredit.domain.model.LoanExposureGap
+import com.openbank.anacredit.domain.model.LoanLifecycle
 import com.openbank.anacredit.infrastructure.observability.AnaCreditMetricsAdapter
 import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.error.ValidationFailure
@@ -186,6 +186,54 @@ class LoanExposureCaptureServiceTest {
     }
 
     @Test
+    fun `a loan rescheduled before the capture is unresolved, one rescheduled after it is not`(): Unit = runBlocking {
+        val loan = position()
+        sources.book = listOf(loan)
+        fun rescheduledAt(at: String) {
+            sources.lifecycle = listOf(LoanLifecycle(loan.loanId, company, "CZK", true, Instant.parse(at)))
+        }
+        rescheduledAt("2026-12-01T08:00:00Z")
+
+        val first = service().capture(november).capture
+        assertThat(first.exposures.single().gaps).containsExactly(LoanExposureGap.RESCHEDULED)
+
+        rescheduledAt("2026-12-01T09:00:00Z")
+        assertThat(service().capture(november).capture.complete).isTrue()
+    }
+
+    @Test
+    fun `a fact that arrives after the capture withdraws its completeness`(): Unit = runBlocking {
+        sources.book = listOf(position())
+        assertThat(service().capture(november).capture.complete).isTrue()
+        val missed = UUID.randomUUID()
+        sources.lifecycle = listOf(LoanLifecycle(missed, company, "CZK", openAtDate = true))
+
+        val again = service().capture(november)
+
+        assertThat(again.created).isFalse()
+        assertThat(again.capture.complete).isFalse()
+        assertThat(again.capture.exposures.single { it.gaps.isNotEmpty() }.loanId).isEqualTo(missed)
+    }
+
+    @Test
+    fun `a loan whose position lending cannot state is unresolved, not repaid`(): Unit = runBlocking {
+        sources.book = listOf(position().copy(outstandingPrincipal = null, arrearsAmount = null))
+
+        assertThat(service().capture(november).capture.exposures.single().gaps)
+            .containsExactly(LoanExposureGap.LOAN_BOOK_POSITION)
+    }
+
+    @Test
+    fun `a month the facts do not cover is refused`(): Unit = runBlocking {
+        sources.completeSince = LocalDate.parse("2026-12-01")
+        assertThrows<ValidationFailure> { service().capture(november) }
+
+        sources.completeSince = null
+        assertThrows<Conflict> { service().capture(november) }
+        assertThat(sources.askedFor).isEmpty()
+    }
+
+    @Test
     fun `with the read switched off nothing is captured`(): Unit = runBlocking {
         sources.enabled = false
 
@@ -204,6 +252,7 @@ class LoanExposureCaptureServiceTest {
         val askedFor = mutableListOf<LocalDate>()
 
         override suspend fun loanBook(asOf: LocalDate) = book.also { askedFor += asOf }
+        override var completeSince: LocalDate? = LocalDate.parse("2026-11-30")
         override suspend fun lifecycleAt(asOf: LocalDate) = lifecycle
         override suspend fun typeOf(partyId: UUID) = when (partyId) {
             company -> CounterpartyType.LEGAL_ENTITY
@@ -219,8 +268,9 @@ class LoanExposureCaptureServiceTest {
         val captures = mutableListOf<LoanExposureCapture>()
         var dropFirstRow = false
 
-        override suspend fun save(capture: LoanExposureCapture) {
-            captures += if (dropFirstRow) capture.copy(exposures = capture.exposures.drop(1)) else capture
+        override suspend fun saveUnlessComplete(capture: LoanExposureCapture): Boolean {
+            if (findLatest(capture.referenceDate)?.complete == true) return false
+            return captures.add(if (dropFirstRow) capture.copy(exposures = capture.exposures.drop(1)) else capture)
         }
 
         override suspend fun findLatest(referenceDate: LocalDate) =

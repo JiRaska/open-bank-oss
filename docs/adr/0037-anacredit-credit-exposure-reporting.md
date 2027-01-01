@@ -163,12 +163,18 @@ end and keeps it as an insert-only snapshot; the return of that date reads the n
   disbursed before they existed. The book alone cannot show a loan that ended after the date, because
   lending keeps no status history; its facts reveal it.
 - **The commitment of a disbursed term loan is its outstanding principal.** There is no undrawn part.
-- **Default is lending's stage 3 as recorded for that very day**, not the latest stage.
+- **Default is lending's stage 3 as recorded for that very day**, not the latest stage. A loan paid out on
+  the day itself is not in default; lending assesses once a day and never afterwards.
+- **A loan rescheduled before the capture is unresolved**, because the book then shows the new schedule.
+- **An unresolved loan counts towards the debtor's threshold** when its commitment is known. When it is not,
+  the debtor's other instruments below the threshold are unresolved too, not excluded.
+- **Months before the facts were complete are refused.**
 - **The EUR value uses the CNB fixing** of the last Czech working day on or before the date.
 - **Nothing is filled in.** A loan that lacks a value is neither reported nor excluded; the return lists it
   and its `loanCoverage.status` is `INCOMPLETE`.
 
-Not covered: accrued and past-due interest in the outstanding amount, the position of a loan that left the
+Not covered: the ECB euro reference rate, which the ECB's guidance names and the platform does not ingest;
+accrued and past-due interest in the outstanding amount, the position of a loan that left the
 book before the capture, and the CNB transmission.
 
 ## Compliance impact

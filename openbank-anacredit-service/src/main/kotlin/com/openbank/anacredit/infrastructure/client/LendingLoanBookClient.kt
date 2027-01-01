@@ -45,6 +45,8 @@ data class LoanBookEntryResponse(
     val currency: String,
     val outstandingPrincipal: BigDecimal,
     val disbursedOn: LocalDate,
+    /** Null when the loan has no schedule, and then a zero principal means "unknown". */
+    val maturityDate: LocalDate?,
     val remainingInstallments: List<RemainingInstallmentResponse>,
     /** Absent from a lending older than #9890, which then reads as "not assessed", never as "performing". */
     val assessmentAtAsOf: RecordedAssessmentResponse? = null,
@@ -75,12 +77,20 @@ class LendingLoanBookAdapter(
             loanId = loan.loanId,
             debtorId = loan.counterpartyRef,
             currency = loan.currency,
-            outstandingPrincipal = loan.outstandingPrincipal,
-            arrearsAmount = loan.remainingInstallments.filter { it.dueDate.isBefore(asOf) }
-                .fold(BigDecimal.ZERO) { sum, due -> sum + due.principal + due.interest },
+            outstandingPrincipal = loan.outstandingPrincipal.takeIf { loan.maturityDate != null },
+            arrearsAmount = loan.remainingInstallments.takeIf { loan.maturityDate != null }
+                ?.filter { it.dueDate.isBefore(asOf) }
+                ?.fold(BigDecimal.ZERO) { sum, due -> sum + due.principal + due.interest },
             disbursedOn = loan.disbursedOn,
-            defaulted = loan.assessmentAtAsOf?.let { isDefaulted(it.stage) },
+            defaulted = loan.assessmentAtAsOf?.let { isDefaulted(it.stage) } ?: notYetAssessed(loan, asOf),
         )
+
+        /**
+         * Lending assesses once a day and never afterwards, so a loan paid out later that day has no record
+         * and never will. Its default test is the days past due, and on its first day a loan has none.
+         */
+        private fun notYetAssessed(loan: LoanBookEntryResponse, asOf: LocalDate): Boolean? =
+            false.takeIf { loan.disbursedOn == asOf }
 
         /** Lending puts a loan in stage 3 when it is in default (CRR Art. 178). */
         private fun isDefaulted(stage: String): Boolean = when (stage) {
