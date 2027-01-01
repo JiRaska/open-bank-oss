@@ -42,7 +42,7 @@ info:
   # 1.30.1 -> 1.31.0 (#20454): additive. The account list documents its order, what `cursor` and `limit`
   # accept, and the 400 for a limit below 1 or a cursor that is malformed or not from this account. No
   # request or response field changes.
-  version: 1.31.0
+  version: 1.31.1
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -116,7 +116,8 @@ paths:
             existing ID and current stored status, including PENDING, PROCESSING,
             FAILED or REVERSED; a successful HTTP response does not imply COMPLETED.
             Replays within the original transaction's synthetic origin classification do not
-            start another payment workflow.
+            start another payment workflow. A replay must repeat the type, accounts, amount,
+            currency and initiating party of the first request.
           content:
             application/json:
               schema:
@@ -124,7 +125,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: Idempotency key belongs to a different transaction origin classification
+          description: >-
+            The idempotency key is already bound to a different request (`IDEMPOTENCY_KEY_REUSED`)
+            or to a different transaction origin classification
         '422':
           description: >-
             The target account cannot receive a credit (`TARGET_ACCOUNT_NOT_CREDITABLE`).

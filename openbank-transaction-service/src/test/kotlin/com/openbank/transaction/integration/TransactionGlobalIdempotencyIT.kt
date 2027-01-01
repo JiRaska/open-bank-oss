@@ -113,6 +113,15 @@ class TransactionGlobalIdempotencyIT {
 
     @Test
     @TestSecurity(user = ACTOR, roles = ["ROLE_OPERATOR"])
+    fun `a stored key is refused to a different request over HTTP`() {
+        val key = UUID.randomUUID().toString()
+        dataSource.connection.use { insert(it, key, LocalDate.of(2025, 3, 4), status = "COMPLETED") }
+        assertThat(post(key, amount = "2.00").statusCode).isEqualTo(409)
+        assertThat(count("transactions", key)).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = ACTOR, roles = ["ROLE_OPERATOR"])
     fun `orphan registry pointer fails closed`() {
         val key = UUID.randomUUID().toString()
         dataSource.connection.use { connection ->
@@ -378,8 +387,9 @@ class TransactionGlobalIdempotencyIT {
         c.prepareStatement(
             """
             insert into $table (id, reference_number, type, amount, currency_code, base_amount,
-              base_currency_code, status, value_date, booking_date, idempotency_key)
-            values (?, ?, 'TRANSFER', 1.00, 'CZK', 1.00, 'CZK', ?, ?, ?, ?)
+              base_currency_code, status, value_date, booking_date, idempotency_key,
+              source_account_id, target_account_id)
+            values (?, ?, 'TRANSFER', 1.00, 'CZK', 1.00, 'CZK', ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use {
             it.setObject(1, id)
@@ -388,6 +398,8 @@ class TransactionGlobalIdempotencyIT {
             it.setObject(4, date)
             it.setObject(5, date)
             it.setString(6, key)
+            it.setObject(7, SOURCE)
+            it.setObject(8, TARGET)
             it.executeUpdate()
         }
         return id
@@ -424,15 +436,17 @@ class TransactionGlobalIdempotencyIT {
         error("Expected contender to wait on the uncommitted global claim")
     }
 
-    private fun post(key: String) = RestAssured.given().contentType("application/json").body(
+    private fun post(key: String, amount: String = "1.00") = RestAssured.given().contentType("application/json").body(
         """
-        {"idempotencyKey":"$key", "type":"TRANSFER", "amount":"1.00", "currencyCode":"CZK",
-         "sourceAccountId":"${UUID.randomUUID()}", "targetAccountId":"${UUID.randomUUID()}",
+        {"idempotencyKey":"$key", "type":"TRANSFER", "amount":"$amount", "currencyCode":"CZK",
+         "sourceAccountId":"$SOURCE", "targetAccountId":"$TARGET",
          "valueDate":"${LocalDate.now()}"}
         """.trimIndent(),
     ).post("/api/v1/transactions")
 
     private companion object {
         const val ACTOR = "00000000-0000-0000-0000-000000000099"
+        val SOURCE: UUID = UUID.randomUUID()
+        val TARGET: UUID = UUID.randomUUID()
     }
 }

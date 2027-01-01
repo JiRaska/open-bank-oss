@@ -1401,3 +1401,9 @@ needs a credit role, and the rows' amounts expire. A shadow that is switched off
 `ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
 reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
 the previous version, which ignores V44.
+
+## 2026-12-31 — A borrower transaction is confirmed against the request
+
+- **Tampering:** a `COMPLETED` answer from transaction-service confirms a borrower credit or debit only when its type, accounts, amount and currency are the ones requested. Otherwise the outcome stays unknown and nothing is booked.
+- **Residual:** such an operation stays open and needs a person. No new caller, credential or outbound service.
+- **Rollback:** redeploy the previous image. No migration.

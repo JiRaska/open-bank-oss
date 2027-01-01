@@ -118,6 +118,11 @@ class BorrowerCreditPactConsumerTest {
                 // claimed PENDING or PROCESSING, statuses this response has never carried, with a
                 // `type` matcher keeping every replay green about it.
                 o.stringValue("status", "COMPLETED")
+                // The client counts a completed answer only when it is the movement it asked for.
+                o.stringValue("type", "CREDIT")
+                o.stringValue("targetAccountId", BORROWER_ACCOUNT_ID)
+                o.decimalType("amount")
+                o.stringValue("currencyCode", "CZK")
             }.build(),
         )
         .toPact()
@@ -175,6 +180,11 @@ class BorrowerCreditPactConsumerTest {
             newJsonBody { o ->
                 o.uuid("id")
                 o.stringValue("status", "COMPLETED")
+                // The client counts a completed answer only when it is the movement it asked for.
+                o.stringValue("type", "DEBIT")
+                o.stringValue("sourceAccountId", BORROWER_ACCOUNT_ID)
+                o.decimalType("amount")
+                o.stringValue("currencyCode", "CZK")
             }.build(),
         )
         .toPact()

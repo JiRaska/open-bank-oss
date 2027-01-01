@@ -27,13 +27,11 @@ class BorrowerCreditClientTest {
     fun `same key succeeds once the existing credit is completed`() {
         val transactionId = UUID.randomUUID()
         val requests = mutableListOf<InitiateTransactionBody>()
-        val acknowledgements = ArrayDeque(
-            listOf(TransactionAck(transactionId, "PENDING"), TransactionAck(transactionId, "COMPLETED")),
-        )
+        val statuses = ArrayDeque(listOf("PENDING", "COMPLETED"))
         val client = object : TransactionServiceRestClient {
             override fun initiate(request: InitiateTransactionBody): Uni<TransactionAck> {
                 requests += request
-                return Uni.createFrom().item(acknowledgements.removeFirst())
+                return Uni.createFrom().item(request.ack(statuses.removeFirst(), transactionId))
             }
         }
         val adapter = BorrowerCreditClient(client, Clock.fixed(Instant.parse("2026-10-01T00:00:00Z"), ZoneOffset.UTC))
@@ -59,7 +57,7 @@ class BorrowerCreditClientTest {
         val client = object : TransactionServiceRestClient {
             override fun initiate(request: InitiateTransactionBody): Uni<TransactionAck> {
                 requests += request
-                return Uni.createFrom().item(TransactionAck(UUID.randomUUID(), status))
+                return Uni.createFrom().item(request.ack(status))
             }
         }
         val adapter = BorrowerCreditClient(client, Clock.fixed(Instant.parse("2026-10-05T00:00:00Z"), ZoneOffset.UTC))
@@ -79,6 +77,39 @@ class BorrowerCreditClientTest {
         assertThat(requests.map { it.valueDate }.toSet()).containsExactly(day.toString())
         assertThat(requests.map { it.sourceAccountId }.toSet()).containsExactly(account)
     }
+
+    @Test
+    fun `a completed transaction that is not this request confirms nothing`() {
+        var answer: (InitiateTransactionBody) -> TransactionAck = { it.ack("COMPLETED") }
+        val client = object : TransactionServiceRestClient {
+            override fun initiate(request: InitiateTransactionBody): Uni<TransactionAck> =
+                Uni.createFrom().item(answer(request))
+        }
+        val adapter = BorrowerCreditClient(client, Clock.systemUTC())
+        val account = UUID.randomUUID()
+        val amount = Money.of(BigDecimal("5.00"), "EUR")
+        fun debit() = adapter.debitOn("ref", account, amount, "Loan repayment", LocalDate.parse("2026-10-01"))
+            .await().indefinitely()
+
+        listOf<(TransactionAck) -> TransactionAck>(
+            { it.copy(type = "TRANSFER") },
+            { it.copy(sourceAccountId = UUID.randomUUID()) },
+            { it.copy(targetAccountId = UUID.randomUUID()) },
+            { it.copy(amount = BigDecimal("0.01")) },
+            { it.copy(currencyCode = "CZK") },
+            { TransactionAck(it.id, it.status) },
+        ).forEach { other ->
+            answer = { other(it.ack("COMPLETED")) }
+            assertThatThrownBy { debit() }.isInstanceOf(IllegalStateException::class.java)
+            assertThatThrownBy { adapter.credit("ref", account, amount).await().indefinitely() }
+                .isInstanceOf(IllegalStateException::class.java)
+        }
+        answer = { it.ack("COMPLETED").copy(amount = BigDecimal("5.000000")) }
+        assertThat(debit()).isEqualTo(BorrowerDebitOutcome.CONFIRMED)
+    }
+
+    private fun InitiateTransactionBody.ack(status: String, id: UUID = UUID.randomUUID()) =
+        TransactionAck(id, status, type, sourceAccountId, targetAccountId, amount, currencyCode)
 
     @Test
     fun `only an answer that means nothing was stored is a rejection`() {
