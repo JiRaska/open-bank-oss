@@ -386,6 +386,17 @@ spec:
             # customer-edge -> referral ingress allow.
             - name: REFERRAL_SERVICE_URL
               value: https://referral-service.referral.svc:8443
+            # Business factoring reads. HTTPS with a cert from the same openbank-ca issuer as campaign.
+            - name: FACTORING_SERVICE_URL
+              value: https://factoring-service.factoring.svc:8443
+            # Which person may read which company. Kept in a Secret because it identifies customers.
+            # Without the Secret the route answers 403.
+            - name: FACTORING_READ_GRANTS
+              valueFrom:
+                secretKeyRef:
+                  name: customer-edge-factoring-read-grants
+                  key: grants
+                  optional: true
             - name: STATEMENT_SERVICE_URL
               value: http://statement-service.statements.svc:8136
             - name: STANDING_ORDER_SERVICE_URL
