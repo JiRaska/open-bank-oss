@@ -33,6 +33,12 @@ class PaymentLimitReplayTest {
     }
 
     @Test
+    fun `the SEPA Instant consumer's 401 interaction must stay anonymous`() {
+        val refused = "POST a SEPA Instant payment limit reservation with no M2M identity is refused"
+        assertThat(PaymentLimitReplay.identity("openbank-sepa-instant", refused)).isNull()
+    }
+
+    @Test
     fun `each euro rail replays only its own currency refusal`() {
         val instant = "POST a SEPA Instant payment limit reservation in EUR on a CZK account"
         val regular = "POST a SEPA payment limit reservation in EUR on a CZK account"

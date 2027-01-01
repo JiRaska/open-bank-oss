@@ -5,6 +5,8 @@
 package com.openbank.balance.integration
 
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
+import com.openbank.balance.application.port.out.LegalOperator
+import com.openbank.balance.application.port.out.LegalReleaseRepository
 import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
@@ -12,6 +14,8 @@ import com.openbank.balance.it.RecordingLedgerPermitPort
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
@@ -21,9 +25,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -46,6 +53,9 @@ class LegalFundsIT {
 
     @Inject
     lateinit var release: LegalDisbursementReleaseService
+
+    @Inject
+    lateinit var releases: LegalReleaseRepository
 
     private val debtor = UUID.randomUUID()
     private val account = UUID.randomUUID()
@@ -87,12 +97,12 @@ class LegalFundsIT {
         val tx = UUID.randomUUID()
         request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(200)
         backdatePermit(tx)
-        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.REQUESTED)
+        assertThat(await { release.request(tx, op("op-a")) }).isEqualTo(VoidOutcome.REQUESTED)
         // What the ledger projection does when the posting books: the hold is released.
         sql("UPDATE balance_holds SET released_at = now() WHERE reference_id = '$tx'")
         // Even a ledger that (wrongly) answered REVOKED cannot release a booked debit.
         ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
-        assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         assertThat(status(tx)).isEqualTo("PERMITTED")
     }
 
@@ -206,22 +216,111 @@ class LegalFundsIT {
             ContentType.JSON,
         ).post("/api/v1/balances/legal/disbursements/$tx/void-requests").then().statusCode(403)
         // Inside the permit window nothing can be requested.
-        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThat(await { release.request(tx, op("op-a")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         backdatePermit(tx)
-        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.REQUESTED)
+        assertThat(await { release.request(tx, op("op-a")) }).isEqualTo(VoidOutcome.REQUESTED)
         ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
-        assertThat(await { release.approve(tx, "op-a") }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(await { release.approve(tx, op("op-a")) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
         for (answer in listOf(LedgerPermitRevocation.OPEN, LedgerPermitRevocation.BOOKED)) {
             ledger.revocations[tx] = answer
-            assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+            assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         }
         assertThat(status(tx)).isEqualTo("PERMITTED")
         assertThat(reserved(account)).isEqualByComparingTo("14580")
         ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
-        assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.VOIDED)
+        assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.VOIDED)
         assertThat(status(tx)).isEqualTo("VOID")
         assertThat(reserved(account)).isEqualByComparingTo("0")
         debit(account, "14580").statusCode(200)
+    }
+
+    /** A PERMITTED debit whose permit window ended and whose permit the ledger confirms revoked. */
+    private fun releasable(): UUID {
+        attach()
+        return expiredPermit("14580")
+    }
+
+    private fun attach() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+    }
+
+    private fun expiredPermit(amount: String): UUID {
+        val tx = UUID.randomUUID()
+        request(account, amount, tx, posting(tx, account, amount, null)).statusCode(200)
+        backdatePermit(tx)
+        ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
+        return tx
+    }
+
+    @Test
+    fun `a release is refused to the same subject under a new username and to a former username`() {
+        val tx = releasable()
+        assertThat(await { release.request(tx, op("op-a")) }).isEqualTo(VoidOutcome.REQUESTED)
+        for (same in listOf(op("op-renamed", "sub-op-a"), op("op-a", "sub-new-holder"), op("op-b", null))) {
+            assertThat(await { release.approve(tx, same) }).describedAs("$same").isEqualTo(VoidOutcome.SAME_OPERATOR)
+            // The repository refuses on its own too, under the row lock.
+            assertThat(await { releases.approveVoid(tx, same, Instant.now()) }).describedAs("$same, repository")
+                .isEqualTo(VoidOutcome.SAME_OPERATOR)
+        }
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+        // Refused before the ledger was asked: a revoked permit could not be taken back.
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
+        // The database refuses one subject on both sides whatever the usernames are.
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET status = 'VOID', void_approved_by = 'op-renamed', " +
+                    "void_approved_by_sub = 'sub-op-a' WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("balance_legal_disbursement_two_operator_sub")
+        // The requester's subject is frozen, also in the step that approves.
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET status = 'VOID', void_requested_by_sub = 'sub-op-x', " +
+                    "void_approved_by = 'op-renamed', void_approved_by_sub = 'sub-op-a' WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("only advances its status")
+        assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.VOIDED)
+        assertThat(column(tx, "void_requested_by_sub")).isEqualTo("sub-op-a")
+        assertThat(column(tx, "void_approved_by_sub")).isEqualTo("sub-op-b")
+    }
+
+    @Test
+    fun `a request stored without a subject is never approved and is made again`() {
+        val tx = releasable()
+        assertThat(await { release.request(tx, op("op-a", null)) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(column(tx, "void_requested_by")).isNull()
+        // What an older replica writes: the username alone.
+        sql("UPDATE balance_legal_disbursement SET void_requested_by = 'op-a' WHERE transaction_id = '$tx'")
+
+        assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThat(await { releases.approveVoid(tx, op("op-b"), Instant.now()) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
+
+        assertThat(await { release.request(tx, op("op-c")) }).isEqualTo(VoidOutcome.REQUESTED)
+        assertThat(column(tx, "void_superseded_requested_by")).isEqualTo("op-a")
+        // An identified request is not replaced, in the application or in the database.
+        assertThat(await { release.request(tx, op("op-d")) }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET void_requested_by_sub = 'sub-op-d', " +
+                    "void_superseded_requested_by = void_requested_by " +
+                    "WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("only advances its status")
+        assertThat(await { release.approve(tx, op("op-c")) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        // Who asked first stays excluded: before the ledger, under the row lock and in the database.
+        assertThat(await { release.approve(tx, op("op-a")) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(await { releases.approveVoid(tx, op("op-a"), Instant.now()) }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        assertThat(ledger.revokeRequests).doesNotContain(tx)
+        assertThatThrownBy {
+            sql(
+                "UPDATE balance_legal_disbursement SET status = 'VOID', void_approved_by = 'op-a' " +
+                    "WHERE transaction_id = '$tx'",
+            )
+        }.hasMessageContaining("superseded_requester")
+        assertThat(await { release.approve(tx, op("op-b")) }).isEqualTo(VoidOutcome.VOIDED)
     }
 
     @Test
@@ -472,6 +571,55 @@ class LegalFundsIT {
             "transaction_id = '$tx';" +
             "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
     )
+
+    @Test
+    @TestSecurity(user = "op-renamed", roles = ["ROLE_API", "ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"])
+    @OidcSecurity(
+        claims = [Claim(key = "sub", value = "sub-op-a"), Claim(key = "preferred_username", value = "op-renamed")],
+    )
+    fun `the endpoints compare the subject of the verified token`() {
+        attach()
+        val tx = expiredPermit("4000")
+        void(tx, "void-requests").statusCode(200)
+        assertThat(column(tx, "void_requested_by")).isEqualTo("op-renamed")
+        assertThat(column(tx, "void_requested_by_sub")).isEqualTo("sub-op-a")
+
+        val other = expiredPermit("4000")
+        assertThat(await { release.request(other, op("op-a")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(other, "void-approvals").statusCode(403).body("outcome", equalTo("SAME_OPERATOR"))
+        assertThat(status(other)).isEqualTo("PERMITTED")
+
+        val foreign = expiredPermit("4000")
+        assertThat(await { release.request(foreign, op("op-b")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(foreign, "void-approvals").statusCode(200)
+        assertThat(column(foreign, "void_approved_by_sub")).isEqualTo("sub-op-a")
+    }
+
+    @Test
+    @TestSecurity(user = "op-a", roles = ["ROLE_API", "ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER"])
+    fun `a token without a subject neither requests nor approves over HTTP`() {
+        attach()
+        val tx = expiredPermit("4000")
+        void(tx, "void-requests").statusCode(403)
+        assertThat(await { release.request(tx, op("op-b")) }).isEqualTo(VoidOutcome.REQUESTED)
+        void(tx, "void-approvals").statusCode(403)
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+    }
+
+    private fun void(tx: UUID, step: String) =
+        given().contentType(ContentType.JSON).header("Idempotency-Key", tx.toString())
+            .post("/api/v1/balances/legal/disbursements/$tx/$step").then()
+
+    private fun column(tx: UUID, name: String): String? = dataSource.connection.use { conn ->
+        conn.createStatement().use { st ->
+            st.executeQuery("SELECT $name FROM balance_legal_disbursement WHERE transaction_id = '$tx'").use {
+                it.next()
+                it.getString(1)
+            }
+        }
+    }
+
+    private fun op(username: String, subject: String? = "sub-$username") = LegalOperator(username, subject)
 
     private fun status(tx: UUID): String = dataSource.connection.use { conn ->
         conn.createStatement().use { st ->

@@ -144,6 +144,25 @@ mp:
         client.id: sepa-payment-${quarkus.uuid}
         topic: openbank.sepa.payment.events
         value.serializer: org.apache.kafka.common.serialization.StringSerializer
+      # TRANSACTION_FAILED notices for a payment rejected at its submission.
+      notification-requests-out:
+        connector: smallrye-kafka
+        client:
+          id: sepa-payment-notifications-${quarkus.uuid}
+        topic: openbank.notification.requests
+        # A send ends well within the notice activity's one minute, so a refusal is counted and repeated by
+        # its Temporal run instead of piling up here. Nested, because a dotted key would not reach the connector.
+        max:
+          block:
+            ms: 10000
+        request:
+          timeout:
+            ms: 10000
+        delivery:
+          timeout:
+            ms: 20000
+        key.serializer: org.apache.kafka.common.serialization.StringSerializer
+        value.serializer: org.apache.kafka.common.serialization.StringSerializer
 "%dev":
   quarkus:
     log:

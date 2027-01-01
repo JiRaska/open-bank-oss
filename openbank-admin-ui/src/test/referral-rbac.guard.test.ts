@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { hasPermission, permissionForPath, ROLES } from '@/lib/auth/roles'
+import { hasPermission, pathAllowedByRoles, permissionForPath, ROLES } from '@/lib/auth/roles'
 
 const root = path.resolve(process.cwd(), 'src')
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
@@ -13,6 +13,9 @@ describe('MGM referral program RBAC contract', () => {
   it('routes the referrals pages by create permission while the list stays on campaign:view', () => {
     expect(permissionForPath('/campaigns/referrals')).toBe('campaign:view')
     expect(permissionForPath('/campaigns/referrals/new')).toBe('referral:program:create')
+    expect(pathAllowedByRoles('/api/referral-programs', [ROLES.MARKETING])).toBe(true)
+    expect(pathAllowedByRoles('/api/referral-programs/drafts', [ROLES.MARKETING])).toBe(true)
+    expect(pathAllowedByRoles('/api/referral-programs', [ROLES.MARKETING, ROLES.DEMO])).toBe(false)
   })
 
   it('lets marketing author a draft but never publish it', () => {

@@ -194,7 +194,7 @@ class AdminElevationRestrictedScopeTest {
 
     @Test
     fun `legacy global active and pending requests cannot grant or be approved after migration`() {
-        MigratedPostgres(MigratedPostgres.MIGRATIONS.dropLast(1)).use { legacy ->
+        MigratedPostgres(MigratedPostgres.MIGRATIONS.takeWhile { !it.startsWith("V18__") }).use { legacy ->
             val activeId = UUID.randomUUID()
             val pendingId = UUID.randomUUID()
             seedAndMigrateLegacy(legacy, activeId, pendingId)

@@ -17,6 +17,7 @@ import com.openbank.sepa.application.port.out.SepaSchemeDispatchPort
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementPort
 import com.openbank.sepa.application.workflow.SepaPaymentActivitiesImpl
+import com.openbank.sepa.application.workflow.fixedStanding
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -157,6 +158,8 @@ class SepaActivityContextIT {
             }
         },
         schemeDispatch = schemeDispatch,
+        debtorStanding = fixedStanding(mayDebit = true),
+        rejectedNotice = {},
         settlementPort = object : SettlementPort {
             override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
                 bookings.incrementAndGet()

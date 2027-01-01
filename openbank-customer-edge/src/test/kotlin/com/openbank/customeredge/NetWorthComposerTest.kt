@@ -53,12 +53,34 @@ class NetWorthComposerTest {
     private fun ok(json: String): Response = Response.ok(json).build()
     private fun down(): Response = Response.status(503).build()
 
+    private val accountsUrl = "$accountBase/api/v1/accounts?partyId=$party&limit=50"
+
+    /** One `AccountResponse` as account-service serialises it: the IBAN is `accountNumber`. */
+    private fun accountRow(id: UUID) =
+        """{"id":"$id","accountNumber":"CZ6508000000192000145399","accountType":"CURRENT",
+            "partyId":"$party","productId":"$entityId","currencyCode":"CZK","status":"ACTIVE",
+            "openedAt":"2026-01-01T00:00:00Z","standing":{"mayDebit":true,"mayCredit":true,"reason":null}}"""
+
+    /** account-service answers a `CursorPage`, never a bare array. */
+    private fun accountsPage(vararg rows: String, hasNextPage: Boolean = false) =
+        """{"data":[${rows.joinToString(",")}],"pagination":{"limit":50,"hasNextPage":$hasNextPage}}"""
+
+    /** One domain `Balance` as balance-service serialises it: the figure is `bookedAmount`. */
+    private fun pocket(currency: String, booked: String) =
+        """{"id":"$entityId","accountId":"$accountId","currency":"$currency","bookedAmount":$booked,
+            "availableAmount":$booked,"reservedAmount":0,"pendingAmount":0,"updatedAt":"2026-09-13T08:00:00Z",
+            "version":1,"arrangedOverdraftLimit":0,"notYetEffectiveCredit":0,"effectiveAvailableAmount":$booked}"""
+
+    private fun balances(vararg pockets: String) = """{"balances":[${pockets.joinToString(",")}]}"""
+
     /** Every upstream healthy, unless a test overrides one. */
     private fun healthyUpstream(): UpstreamClient = mockk<UpstreamClient>().also { u ->
+        // account-service without `partyId` is a 400, so that is what an unscoped read gets here too.
         every { u.get("$accountBase/api/v1/accounts", party.toString()) } returns
-            ok("""[{"id":"$accountId","iban":"CZ6508000000192000145399"}]""")
+            Response.status(400).entity("""{"error":"partyId is required"}""").build()
+        every { u.get(accountsUrl, party.toString()) } returns ok(accountsPage(accountRow(accountId)))
         every { u.get("$balanceBase/api/v1/balances/$accountId", party.toString()) } returns
-            ok("""{"balances":[{"currency":"CZK","bookedBalance":150000.00}]}""")
+            ok(balances(pocket("CZK", "150000.00")))
         every { u.get("$lendingBase/api/v1/lending/loans?partyId=$party", party.toString()) } returns
             ok("""[{"id":"l1","productCode":"MORTGAGE","outstandingPrincipal":2000000.00,"currency":"CZK"}]""")
         every { u.get("$wealthBase/api/v1/holdings", party.toString()) } returns
@@ -179,7 +201,7 @@ class NetWorthComposerTest {
     fun `currencies are never mixed`() {
         val upstream = healthyUpstream()
         every { upstream.get("$balanceBase/api/v1/balances/$accountId", party.toString()) } returns
-            ok("""{"balances":[{"currency":"CZK","bookedBalance":100.00},{"currency":"EUR","bookedBalance":50.00}]}""")
+            ok(balances(pocket("CZK", "100.00"), pocket("EUR", "50.00")))
 
         val totals = composer(upstream).compose(party).path("totals").path("byCurrency")
         val eur = totals.first { it.path("currency").asText() == "EUR" }.path("amount").decimalValue()
@@ -206,5 +228,77 @@ class NetWorthComposerTest {
 
         assertThat(sources).isNotEmpty
         assertThat(sources).allSatisfy { assertThat(it).isNotBlank() }
+    }
+
+    @Test
+    fun `cash reads the account page and balance fields as the owners serialise them`() {
+        val cash = branch(composer(healthyUpstream()).compose(party), "CASH")
+
+        assertThat(cash.path("status").asText()).isEqualTo("AVAILABLE")
+        val leaf = cash.path("leaves").single()
+        assertThat(leaf.path("amount").decimalValue()).isEqualByComparingTo("150000.00")
+        assertThat(leaf.path("currency").asText()).isEqualTo("CZK")
+        assertThat(leaf.path("label").asText()).isEqualTo("CZ6508000000192000145399")
+    }
+
+    @Test
+    fun `an account answer that is not a page is UNAVAILABLE, not a customer without accounts`() {
+        val upstream = healthyUpstream()
+        every { upstream.get(accountsUrl, party.toString()) } returns ok("""{"error":"unexpected"}""")
+
+        assertThat(branch(composer(upstream).compose(party), "CASH").path("status").asText())
+            .isEqualTo("UNAVAILABLE")
+    }
+
+    @Test
+    fun `a balance answer without a readable booked amount is UNAVAILABLE, never zero`() {
+        val unreadable = listOf(
+            """{"balances":[{"currency":"CZK","bookedBalance":150000.00}]}""",
+            """{"balances":[{"currency":"CZK","bookedAmount":null}]}""",
+            """{"balances":[{"bookedAmount":150000.00}]}""",
+            """[{"currency":"CZK","bookedAmount":150000.00}]""",
+        )
+        unreadable.forEach { body ->
+            val upstream = healthyUpstream()
+            every { upstream.get("$balanceBase/api/v1/balances/$accountId", party.toString()) } returns ok(body)
+
+            val root = composer(upstream).compose(party)
+
+            assertThat(branch(root, "CASH").path("status").asText()).describedAs(body).isEqualTo("UNAVAILABLE")
+            assertThat(root.path("totals").path("complete").asBoolean()).describedAs(body).isFalse()
+        }
+    }
+
+    @Test
+    fun `accounts beyond the first page make the cash branch truncated and the total incomplete`() {
+        val upstream = healthyUpstream()
+        every { upstream.get(accountsUrl, party.toString()) } returns
+            ok(accountsPage(accountRow(accountId), hasNextPage = true))
+
+        val root = composer(upstream).compose(party)
+
+        assertThat(branch(root, "CASH").path("truncated").asBoolean()).isTrue()
+        assertThat(root.path("totals").path("complete").asBoolean()).isFalse()
+    }
+
+    /**
+     * lending-service lists the domain `Loan`: `principal` is a money object and there is no
+     * outstanding figure. Reading that object as a number gives zero, which would drop the whole
+     * debt from a total that calls itself complete.
+     */
+    @Test
+    fun `a loan without a readable outstanding amount is UNAVAILABLE, never a zero debt`() {
+        val upstream = healthyUpstream()
+        every { upstream.get("$lendingBase/api/v1/lending/loans?partyId=$party", party.toString()) } returns
+            ok(
+                """[{"id":"$entityId","partyId":"$party","status":"ACTIVE",
+                    "principal":{"amount":2000000.00,"currency":{"code":"CZK","defaultFractionDigits":2}}}]""",
+            )
+
+        val root = composer(upstream).compose(party)
+
+        assertThat(branch(root, "LOANS").path("status").asText()).isEqualTo("UNAVAILABLE")
+        assertThat(root.path("totals").path("complete").asBoolean()).isFalse()
+        assertThat(root.path("totals").path("missingBranches").map { it.asText() }).contains("LOANS")
     }
 }

@@ -1,0 +1,29 @@
+# MobSF credentials from OpenBao (KV openbank/mobsf). `api-key` authenticates the REST API and is
+# also the MOBSF_API_KEY Actions secret of the app repository; `password` replaces the image's
+# built-in mobsf/mobsf UI account.
+#
+# Seed once, out of band (values never in git): openbank-infra/scripts/seed-mobsf.sh
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mobsf-credentials
+  namespace: mobsf
+  annotations:
+    open-bank.tech/rotation-deadline: "2027-09-30"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault-kv
+    kind: ClusterSecretStore
+  target:
+    name: mobsf-credentials
+    creationPolicy: Owner
+  data:
+    - secretKey: api-key
+      remoteRef:
+        key: mobsf
+        property: api-key
+    - secretKey: password
+      remoteRef:
+        key: mobsf
+        property: password

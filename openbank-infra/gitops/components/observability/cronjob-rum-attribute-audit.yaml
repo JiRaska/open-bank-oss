@@ -93,7 +93,7 @@ spec:
                 - -c
                 - |
                   set -euo pipefail
-                  ATTRS="party_id x-correlation-id service.name app.version os.type os.version device.model http.route screen.name http.response.status_code"
+                  ATTRS="party_id x-correlation-id service.name service.version app.version os.type os.version device.model http.route screen.name http.response.status_code"
                   # Compute the lookback window with portable POSIX arithmetic — the
                   # curlimages/curl image ships BusyBox `date`, which does NOT support
                   # GNU relative dates (`date -d "-7 days"` fails: "invalid date").

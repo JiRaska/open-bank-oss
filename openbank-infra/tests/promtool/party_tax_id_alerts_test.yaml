@@ -1,0 +1,383 @@
+# SPDX-License-Identifier: Apache-2.0
+# Each failure is tested twice: as the first sample of a new counter, which `increase` cannot see, and as one
+# more on a counter that already exists.
+rule_files:
+- prometheus-rules-party-tax-id.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  name: 'normal work: rows are verified, old failures stay flat -> silent'
+  input_series:
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="verified"}
+    values: 0+10x120
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="changed_meanwhile"}
+    values: 0+1x120
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="mismatch"}
+    values: 3x120
+  - series: openbank_party_tax_id_seal_failed_total{namespace="party",pod="p1"}
+    values: 2x120
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="open",reason="rejected"}
+    values: 1x120
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="seal",reason="unavailable"}
+    values: 4x120
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 60m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 110m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 110m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: no series at all, as before the first failure -> silent
+  input_series:
+  - series: up{namespace="party",pod="p1"}
+    values: 1x60
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'failed seal in dual mode: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_seal_failed_total{namespace="party",pod="p1"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'failed seal in dual mode: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_seal_failed_total{namespace="party",pod="p1"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'seal refused to a caller: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="seal",reason="unavailable"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'seal refused to a caller: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="seal",reason="unavailable"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'open without a verdict: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="open",reason="unavailable"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'open without a verdict: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="open",reason="unavailable"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'backfill row failed: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="failed"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'backfill row failed: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="failed"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first failure, so no series is the healthy state'
+        subject_period: continuous
+        summary: A tax id could not be encrypted or decrypted
+        description: The key service gave no usable answer. In mode dual the row keeps its readable value until the backfill seals it; in mode encrypted, and for an export, the caller got 503. Check OpenBao and the login of party-service.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+- interval: 1m
+  name: 'ciphertext refused: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="open",reason="rejected"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first mismatch, so no series is the healthy state'
+        subject_period: continuous
+        summary: A stored tax id does not open, or its index does not match
+        description: A ciphertext was refused for its own party, or the backfill found a ciphertext or an index that does not match the value. Do not go on with the rollout, and do not change the key or the index secret. Find out which key or index secret wrote the row.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+- interval: 1m
+  name: 'ciphertext refused: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_request_failed_total{namespace="party",pod="p1",operation="open",reason="rejected"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first mismatch, so no series is the healthy state'
+        subject_period: continuous
+        summary: A stored tax id does not open, or its index does not match
+        description: A ciphertext was refused for its own party, or the backfill found a ciphertext or an index that does not match the value. Do not go on with the rollout, and do not change the key or the index secret. Find out which key or index secret wrote the row.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+- interval: 1m
+  name: 'backfill mismatch: counter born with 1 -> fires once, then clears'
+  input_series:
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="mismatch"}
+    values: _x40 1x80
+  alert_rule_test:
+  - eval_time: 39m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 42m
+    alertname: PartyTaxIdMismatch
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first mismatch, so no series is the healthy state'
+        subject_period: continuous
+        summary: A stored tax id does not open, or its index does not match
+        description: A ciphertext was refused for its own party, or the backfill found a ciphertext or an index that does not match the value. Do not go on with the rollout, and do not change the key or the index secret. Find out which key or index secret wrote the row.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 42m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 80m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+- interval: 1m
+  name: 'backfill mismatch: one more failure on an existing counter -> fires'
+  input_series:
+  - series: openbank_party_tax_id_backfill_rows_total{namespace="party",pod="p1",outcome="mismatch"}
+    values: 5x60 6x60
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
+  - eval_time: 63m
+    alertname: PartyTaxIdMismatch
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        team: platform
+        namespace: party
+      exp_annotations:
+        absence: 'not-applicable: the counters register on the first mismatch, so no series is the healthy state'
+        subject_period: continuous
+        summary: A stored tax id does not open, or its index does not match
+        description: A ciphertext was refused for its own party, or the backfill found a ciphertext or an index that does not match the value. Do not go on with the rollout, and do not change the key or the index secret. Find out which key or index secret wrote the row.
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0038-party-tax-id-encryption.md
+  - eval_time: 63m
+    alertname: PartyTaxIdEncryptionFailed
+    exp_alerts: []
+  - eval_time: 100m
+    alertname: PartyTaxIdMismatch
+    exp_alerts: []
