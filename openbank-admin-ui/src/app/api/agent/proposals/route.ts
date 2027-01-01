@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 import { loadAgentCharters } from '@/lib/governance/agentCharters'
 import { resolveAgentIdentity } from '@/lib/governance/agentIdentity'
 
@@ -26,16 +27,15 @@ function agentBase(): string {
   return (process.env.AGENT_SERVICE_URL ?? 'http://localhost:8109/mcp').replace(/\/mcp$/, '')
 }
 
-// ADR-0031 D3: the operator's Keycloak access token, relayed to agent-service's @RolesAllowed.
-async function operatorBearer(): Promise<string | null> {
-  return (await auth())?.user?.accessToken ?? null
-}
-
 export async function GET(req: NextRequest) {
   const state = req.nextUrl.searchParams.get('state') ?? 'pending'
   try {
-    const accessToken = await operatorBearer()
+    const session = await auth()
+    const accessToken = session?.user?.accessToken
     if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 10000)
     const res = await fetch(`${agentBase()}/api/v1/proposals?state=${encodeURIComponent(state)}`, {
@@ -76,6 +76,9 @@ export async function POST(req: NextRequest) {
     const session = await auth()
     const accessToken = session?.user?.accessToken
     if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
     const parsed = decisionSchema.safeParse(await req.json())
     if (!parsed.success) {
       return NextResponse.json({ error: 'valid proposalId (UUID) and approve (bool) are required' }, { status: 400 })

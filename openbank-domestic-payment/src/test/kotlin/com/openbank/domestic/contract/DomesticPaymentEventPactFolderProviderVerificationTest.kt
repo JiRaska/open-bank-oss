@@ -35,6 +35,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import javax.sql.DataSource
 
 /**
  * Always-on git-pact replay for every consumer of domestic-payment: the delegation-service event
@@ -71,6 +72,9 @@ class DomesticPaymentEventPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
+    @Inject
+    lateinit var dataSource: DataSource
+
     @BeforeEach
     fun setTarget(context: PactVerificationContext?) {
         if (context == null) return
@@ -89,6 +93,9 @@ class DomesticPaymentEventPactFolderProviderVerificationTest {
             context.interaction.providerStates.any { it.name == DomesticBoundCreatePactFixture.NEGATIVE_AUTH_STATE }
         ) {
             testIdentityAssociation.setTestIdentity(null)
+        }
+        if (context?.interaction?.providerStates?.any { it.name in Psd2PaymentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2PaymentPactFixture.identity)
         }
         context?.verifyInteraction()
     }
@@ -141,4 +148,11 @@ class DomesticPaymentEventPactFolderProviderVerificationTest {
     /** The state IS the absence of an identity, which [verifyPacts] arranges. */
     @State(DomesticBoundCreatePactFixture.NEGATIVE_AUTH_STATE)
     fun noValidM2mIdentity() = Unit
+
+    /** #15016: psd2-service's payments; see [Psd2PaymentPactFixture]. */
+    @State(Psd2PaymentPactFixture.CREATE_STATE)
+    fun statePsd2MayInitiate() = Unit
+
+    @State(Psd2PaymentPactFixture.READ_STATE)
+    fun statePsd2PaymentExists() = Psd2PaymentPactFixture.seedPayment(dataSource)
 }

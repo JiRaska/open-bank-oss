@@ -70,6 +70,15 @@ describe('sanctions BFF relays the operator bearer', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer operator-token')
   })
 
+  it('refuses a demo session before fetching sanctions checks', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'demo-token', roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } } as never)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/sanctions/checks/route')
+    expect((await GET()).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('GET /api/sanctions/checks sends Authorization', async () => {
     vi.stubGlobal('fetch', jsonOk([]))
 

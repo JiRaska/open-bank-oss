@@ -233,6 +233,10 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     Historical rows default to false without a backfill. They return 404 by payment id, UNKNOWN by initiation
     and a conflict on replay. It gets the customer view, so a compliance hold is not disclosed to a third party. `ROLE_API` on the read route admits no other machine.
 
+- **2026-12-31** — **Completeness of the sanctions answer (#15724).** The sanctions client reads
+  `truncated`. With `truncated: true` the payment is held in every screened transfer scope, unless
+  the answer blocks it. In the admission chain the sanctions step is then unavailable, so no case
+  covers it. No new call, credential, stored data or event field.
 - **2026-12-18** — **PostgreSQL four-eyes approval store, dormant (#16917, #19204).** Adds the
   `domestic_operator_approvals` table (V26) and a store selected when the image is built with
   `openbank.approval.store=postgres`; the default stays `redis` and enforcement stays off, so no

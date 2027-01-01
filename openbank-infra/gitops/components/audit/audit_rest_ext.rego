@@ -62,7 +62,9 @@ allowed_reasons contains "legal-process-admin-elevation-watermark" if {
   input.principal.id == "service-account-openbank-legal-process"
   input.principal.service_account
   input.action == "audit.producer.watermark.inspect"
-  input.resource == "legal-process-service"
+
+  # The PDP sends the resource as {type, id}; the producer is the path parameter in `id`.
+  input.resource.id == "legal-process-service"
 }
 
 allowed_reasons contains "auditor-audit-oversight-read" if {

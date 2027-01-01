@@ -574,7 +574,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['verify-provider.sh'] = (
         'contract', 'Provider verification (:${{ inputs.service }}:providerPactTest)',
-        'b38f6f08336945805de56014c260592bde2209bc69c40f74b565357b47ed8e26',
+        '5926ee757155cb1953d50f453e0bf65ce7b92f567785b56d6618123c50123f82',
         {
             'BRANCH': '${{ github.head_ref || github.ref_name }}',
             'PACT_CONSUMER': '${{ inputs.consumer }}',

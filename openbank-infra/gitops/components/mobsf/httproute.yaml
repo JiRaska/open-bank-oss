@@ -1,0 +1,90 @@
+# mobsf.open-bank.tech exposes exactly the three REST calls of the release gate. The release
+# runners are outside the cluster, so they need a public HTTPS name; the web UI, the rest of the API
+# and the login page are NOT routed. Humans use:
+#   kubectl -n mobsf port-forward svc/mobsf 8000:8000
+# Every routed call requires the API key.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mobsf-edge-tls
+  namespace: mobsf
+spec:
+  secretName: mobsf-edge-tls
+  dnsNames:
+    - mobsf.open-bank.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: edge-gateway-tls
+  namespace: mobsf
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: envoy-gateway-system
+  to:
+    - group: ""
+      kind: Secret
+      name: mobsf-edge-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mobsf
+  namespace: mobsf
+spec:
+  parentRefs:
+    - name: edge
+      namespace: envoy-gateway-system
+      sectionName: https-mobsf
+  hostnames:
+    - mobsf.open-bank.tech
+  rules:
+    - matches:
+        - {method: POST, path: {type: Exact, value: /api/v1/upload}}
+        - {method: POST, path: {type: Exact, value: /api/v1/scan}}
+        - {method: POST, path: {type: Exact, value: /api/v1/report_json}}
+      backendRefs:
+        - name: mobsf
+          port: 8000
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: mobsf
+  namespace: mobsf
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mobsf
+  # A static scan is synchronous and takes minutes; Envoy's default route timeout is 15s.
+  timeout:
+    http:
+      requestTimeout: 900s
+  # upload, scan and report_json must reach the same pod (mobsf.yaml).
+  loadBalancer:
+    type: ConsistentHash
+    consistentHash:
+      type: Header
+      header:
+        name: Authorization
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 5
+            unit: Second

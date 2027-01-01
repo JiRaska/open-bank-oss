@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const auth = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth }))
 
 const response = (rows: { slo: string; value: number }[]) => Response.json({
   status: 'success',
@@ -8,9 +11,22 @@ const response = (rows: { slo: string; value: number }[]) => Response.json({
 })
 
 describe('Pyrra evidence summary route', () => {
+  beforeEach(() => {
+    auth.mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'] } })
+  })
+
   afterEach(() => {
     vi.unstubAllGlobals()
     delete process.env.PROMETHEUS_URL
+  })
+
+  it('denies demo sessions before querying Prometheus', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } })
+    const { GET } = await import('@/app/api/pyrra/summary/route')
+    expect((await GET()).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('derives availability and remaining budget from Pyrra recording rules', async () => {

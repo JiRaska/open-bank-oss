@@ -5,8 +5,11 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const access = await requireApiPermission('campaign:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ state: 'unauthorized', runs: [] }, { status: 401 })
   const { id } = await ctx.params

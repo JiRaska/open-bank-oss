@@ -384,6 +384,7 @@ openbao:
     - keycloak/treasury
     - langfuse
     - litellm
+    - mobsf
     - notification-service
     - pact-broker
     - pid-service

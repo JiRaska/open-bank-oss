@@ -120,7 +120,9 @@ fun CloseParticipationRecord.sealedAt(
     }
     return copy(
         reportedAt = now,
-        late = dayStatus == AccountingDayStatus.TIED_OUT || dayStatus == AccountingDayStatus.LOCKED,
+        late = dayStatus == AccountingDayStatus.TIED_OUT ||
+            dayStatus == AccountingDayStatus.LOCKED ||
+            dayStatus == AccountingDayStatus.ADJUSTED,
     )
 }
 

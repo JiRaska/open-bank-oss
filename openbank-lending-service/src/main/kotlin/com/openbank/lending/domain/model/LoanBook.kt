@@ -4,6 +4,7 @@
 package com.openbank.lending.domain.model
 
 import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.AmortizationMethod
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -48,6 +49,14 @@ data class LoanBookEntry(
     /** Human contract number (#11107); a label for people, never part of any computation. */
     val contractNumber: String? = null,
 )
+
+/**
+ * One loan of a party with the principal the customer still owes on it.
+ *
+ * [outstandingPrincipal] is null when lending cannot state it. Null is not zero: a reader that adds up
+ * a customer's debts must treat it as unknown.
+ */
+data class PartyLoan(val loan: Loan, val outstandingPrincipal: Money?)
 
 data class LoanBook(val asOf: LocalDate, val loans: List<LoanBookEntry>)
 
@@ -99,14 +108,13 @@ object LoanBookAssembler {
                     .filter { !it.paid || it.paidAt?.let { at -> utcDate(at).isAfter(asOf) } == true }
                     .mapNotNull { remainingOf(it, settled[it.id]) }
                 val currency = loan.principal.currency.code
-                val zero = BigDecimal.ZERO.setScale(loan.principal.currency.defaultFractionDigits)
                 LoanBookEntry(
                     loanId = loan.id.value,
                     counterpartyRef = loan.partyId,
                     status = loan.status,
                     currency = currency,
                     glAccountCode = glCode(currency),
-                    outstandingPrincipal = remaining.fold(zero) { acc, i -> acc.add(i.principal) },
+                    outstandingPrincipal = principalOf(loan, remaining),
                     nominalAnnualRate = loan.nominalAnnualRate,
                     rateTerms = loan.rateTerms,
                     method = loan.method,
@@ -120,6 +128,36 @@ object LoanBookAssembler {
             }
         return LoanBook(asOf, entries)
     }
+
+    /**
+     * The principal the customer owes on [loan] now, by the same sum as [LoanBookEntry.outstandingPrincipal].
+     *
+     *  - Settled, closed, withdrawn and unwound loans owe zero. Their schedule can keep unpaid rows, so it
+     *    is not read.
+     *  - A written-off loan is null. The bank derecognized the asset but the claim still exists, so zero
+     *    would be false; recoveries are not recorded here, so the schedule may overstate what is left.
+     *  - A loan on the book without a schedule is null, because nothing says what is left.
+     */
+    fun outstandingPrincipalNow(loan: Loan, schedule: List<LoanInstallment>): Money? {
+        val currency = loan.principal.currency.code
+        return when {
+            loan.status == LoanStatus.WRITTEN_OFF -> null
+
+            loan.status in OFF_BOOK -> Money.zero(currency)
+
+            schedule.isEmpty() -> null
+
+            else -> {
+                val remaining = schedule.filter { !it.paid }
+                    .mapNotNull { remainingOf(it, SettledAmounts(it.settledPrincipal, it.settledInterest)) }
+                Money.of(principalOf(loan, remaining), currency)
+            }
+        }
+    }
+
+    private fun principalOf(loan: Loan, remaining: List<RemainingInstallment>): BigDecimal = remaining.fold(
+        BigDecimal.ZERO.setScale(loan.principal.currency.defaultFractionDigits),
+    ) { acc, i -> acc.add(i.principal) }
 
     /** Null when nothing remains: a row a reschedule closed at the amount already settled on it. */
     private fun remainingOf(row: LoanInstallment, settled: SettledAmounts?): RemainingInstallment? {

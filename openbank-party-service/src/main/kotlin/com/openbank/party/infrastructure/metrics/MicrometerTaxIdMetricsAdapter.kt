@@ -6,7 +6,9 @@ package com.openbank.party.infrastructure.metrics
 
 import com.openbank.party.application.port.out.TaxIdBackfillOutcome
 import com.openbank.party.application.port.out.TaxIdBackfillProgress
+import com.openbank.party.application.port.out.TaxIdFailureReason
 import com.openbank.party.application.port.out.TaxIdMetricsPort
+import com.openbank.party.application.port.out.TaxIdOperation
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
@@ -24,6 +26,16 @@ class MicrometerTaxIdMetricsAdapter(private val registryInstance: Instance<Meter
 
     override fun sealFailed() {
         registry()?.counter("openbank.party.tax_id.seal.failed")?.increment()
+    }
+
+    override fun requestFailed(operation: TaxIdOperation, reason: TaxIdFailureReason) {
+        registry()?.counter(
+            "openbank.party.tax_id.request.failed",
+            "operation",
+            operation.name.lowercase(),
+            "reason",
+            reason.name.lowercase(),
+        )?.increment()
     }
 
     override fun backfillRow(outcome: TaxIdBackfillOutcome) {
