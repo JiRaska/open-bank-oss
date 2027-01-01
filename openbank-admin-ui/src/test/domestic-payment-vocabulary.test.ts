@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DOMESTIC_PAYMENT_STATUSES, parsePaymentDetailEvidence } from '@/lib/payments/detailEvidence'
+import { DOMESTIC_PAYMENT_STATUSES, parsePaymentDetailEvidence, SEPA_PAYMENT_STATUSES } from '@/lib/payments/detailEvidence'
 
 // The operator detail page drops a payment whose status it does not know: the evidence parser
 // answers null and the reviewer sees an error instead of the payment. So the list it accepts must
@@ -14,6 +14,11 @@ import { DOMESTIC_PAYMENT_STATUSES, parsePaymentDetailEvidence } from '@/lib/pay
 const MODEL = path.resolve(
   process.cwd(),
   '../openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/domain/model/DomesticPayment.kt',
+)
+
+const SEPA_MODEL = path.resolve(
+  process.cwd(),
+  '../openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/domain/model/SepaPayment.kt',
 )
 
 /** The constant names of one Kotlin enum, in declaration order. */
@@ -41,6 +46,27 @@ const payment = {
   creditorBankCode: '0800',
   createdAt: '2026-11-13T09:00:00Z',
 }
+
+const sepaPayment = {
+  id: ID,
+  status: 'RECEIVED',
+  amount: '42.50',
+  currency: 'EUR',
+  debtorIban: 'DE89370400440532013000',
+  creditorIban: 'FR1420041010050500013M02606',
+  createdAt: '2026-11-13T09:00:00Z',
+}
+
+describe('SEPA payment vocabulary', () => {
+  it('knows every status the rail declares and shows a payment in each', () => {
+    const statuses = kotlinEnumNames(readFileSync(SEPA_MODEL, 'utf8'), 'SepaPaymentStatus')
+    expect(statuses).toContain('HELD')
+    expect([...SEPA_PAYMENT_STATUSES]).toEqual(statuses)
+    for (const status of statuses) {
+      expect(parsePaymentDetailEvidence({ ...sepaPayment, status }, ID, 'SEPA'), status).toMatchObject({ status })
+    }
+  })
+})
 
 describe('domestic payment vocabulary', () => {
   const source = readFileSync(MODEL, 'utf8')
@@ -87,8 +113,7 @@ describe('domestic payment vocabulary', () => {
 
   it('still refuses a status the rail does not declare', () => {
     expect(parsePaymentDetailEvidence({ ...payment, status: 'PARKED' }, ID, 'DOMESTIC')).toBeNull()
-    // HELD is the domestic rail's; the SEPA rail has no such status.
-    expect(parsePaymentDetailEvidence({ ...payment, status: 'HELD' }, ID, 'SEPA')).toBeNull()
+    expect(parsePaymentDetailEvidence({ ...sepaPayment, status: 'PARKED' }, ID, 'SEPA')).toBeNull()
   })
 
   it('carries every reject reason the rail declares, with its detail', () => {

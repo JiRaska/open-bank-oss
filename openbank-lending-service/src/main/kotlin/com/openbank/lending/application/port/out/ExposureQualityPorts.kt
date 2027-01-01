@@ -4,6 +4,7 @@
 
 package com.openbank.lending.application.port.out
 
+import com.openbank.lending.domain.model.AllowanceMovementReport
 import com.openbank.lending.domain.model.ExposureQualityReport
 import com.openbank.lending.domain.model.ForbearanceMeasure
 import io.smallrye.mutiny.Uni
@@ -21,4 +22,10 @@ interface ForbearanceMeasureRepository {
 /** Read side of the recorded credit quality of the book. */
 interface ExposureQualityRepository {
     fun reportAt(asOf: LocalDate): Uni<ExposureQualityReport>
+}
+
+/** Read side of the recorded loss allowance and its releases. */
+interface AllowanceMovementRepository {
+    /** Both dates are inclusive. */
+    fun movements(from: LocalDate, to: LocalDate): Uni<AllowanceMovementReport>
 }

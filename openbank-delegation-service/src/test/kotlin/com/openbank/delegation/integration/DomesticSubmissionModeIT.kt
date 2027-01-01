@@ -74,6 +74,22 @@ class DomesticSubmissionModeIT {
     }
 
     @Test
+    fun `a refused initiator signature holds nothing and the same submission can be sent again`() {
+        register.joint(submission.entity, 2, submission.human, bob)
+        assertMode(claim(submission), "HELD")
+        val refusing = FakeApprovalSca()
+        scaSeam.delegate = refusing
+        assertThat(create(submission).statusCode).isEqualTo(HTTP_FORBIDDEN)
+        assertThat(approvals()).isEmpty()
+        assertThat(lookup(submission).statusCode).isEqualTo(HTTP_NOT_FOUND)
+
+        scaSeam.delegate = sca
+        assertMode(claim(submission), "HELD")
+        assertThat(create(submission).statusCode).isEqualTo(HTTP_CREATED)
+        assertThat(approvals()).hasSize(1)
+    }
+
+    @Test
     fun `claim age supplies no payment outcome and never frees a bound key`() {
         seedOldDirectClaim()
         val binding = bindings().single()
@@ -223,11 +239,12 @@ class DomesticSubmissionModeIT {
     }
 
     @Test
-    fun `policy and dispatch must use the same debit account and amount`() {
+    fun `policy and dispatch must use the same debit account, amount and creditor`() {
         register.joint(submission.entity, 2, submission.human, bob)
         val wrongAccount = submission.payload(railAccount = UUID.randomUUID())
         val wrongAmount = submission.payload(railAmount = "120001.00")
-        listOf(wrongAccount, wrongAmount).forEach {
+        val wrongCreditor = submission.payload(railCreditor = "2000145399")
+        listOf(wrongAccount, wrongAmount, wrongCreditor).forEach {
             assertThat(claim(submission, payload = it).statusCode).isEqualTo(HTTP_BAD_REQUEST)
         }
         assertThat(bindingModes()).isEmpty()
@@ -392,6 +409,7 @@ class DomesticSubmissionModeIT {
             railAmount: String = amount,
             currency: String = "CZK",
             railCurrency: String = currency,
+            railCreditor: String = "19-2000145399",
         ) = mapOf(
             "rail" to "DOMESTIC",
             "amount" to amount,
@@ -402,7 +420,8 @@ class DomesticSubmissionModeIT {
                 "debtorAccountId" to railAccount.toString(),
                 "amount" to railAmount.toBigDecimal(),
                 "currency" to railCurrency,
-                "creditorAccount" to CREDITOR,
+                "creditorAccountNumber" to railCreditor,
+                "creditorBankCode" to "0800",
             ),
         )
     }

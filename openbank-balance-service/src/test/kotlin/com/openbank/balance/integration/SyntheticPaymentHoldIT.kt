@@ -5,6 +5,7 @@
 package com.openbank.balance.integration
 
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -71,8 +72,7 @@ class SyntheticPaymentHoldIT {
     @Test
     @Order(1)
     fun `synthetic hold and release replay once with origin and balance committed together`() {
-        given().contentType("application/json").body("""{"currency":"CZK","initialAmount":10}""")
-            .post("/api/v1/balances/$SOURCE_ACCOUNT/initialize").then().statusCode(201)
+        seedPocket(UUID.fromString(SOURCE_ACCOUNT), "10")
 
         val reference = UUID.randomUUID()
         place(SOURCE_ACCOUNT, reference, key = null).then().statusCode(400)
@@ -172,8 +172,7 @@ class SyntheticPaymentHoldIT {
     fun `return source can reserve and release but a third funded account stays outside the fixture`() {
         val third = UUID.randomUUID().toString()
         listOf(RETURN_ACCOUNT, third).forEach { account ->
-            given().contentType("application/json").body("""{"currency":"CZK","initialAmount":1}""")
-                .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+            seedPocket(UUID.fromString(account), "1")
         }
 
         val reference = UUID.randomUUID()

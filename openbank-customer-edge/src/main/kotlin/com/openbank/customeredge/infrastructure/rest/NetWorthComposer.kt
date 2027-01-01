@@ -173,9 +173,10 @@ class NetWorthComposer {
     /**
      * Outstanding loans, as liabilities.
      *
-     * A loan whose outstanding amount cannot be read makes the branch UNAVAILABLE. lending-service
-     * lists `principal` as a money object, the amount originally lent, and no outstanding figure;
-     * read as a number that object is zero, and a zero debt is the one answer this class must not give.
+     * `outstandingPrincipal` is a money object, `{amount, currency: {code}}`. lending-service answers null
+     * when it cannot state what is owed, for example on a written-off loan. A loan without a readable
+     * amount and currency makes the branch UNAVAILABLE: a zero debt, or a debt in an assumed currency, is
+     * the answer this class must not give. A loan that owes nothing is not a liability and has no leaf.
      */
     private fun loansBranch(partyId: UUID): ObjectNode {
         val loans = fetchArray("$lendingServiceUrl/api/v1/lending/loans?partyId=$partyId", partyId)
@@ -183,15 +184,20 @@ class NetWorthComposer {
 
         val leaves = objectMapper.createArrayNode()
         loans.forEach { loan ->
-            val amount = DecimalBounds.ANY.parse(loan.get("outstandingPrincipal"))
-                ?: return branch(LOANS, BranchStatus.UNAVAILABLE, "a loan has no readable outstanding amount")
+            val owed = loan.path("outstandingPrincipal")
+            val amount = DecimalBounds.ANY.parse(owed.get("amount"))
+            val currency = owed.path("currency").path("code").asText(null)
+            if (amount == null || currency == null) {
+                return branch(LOANS, BranchStatus.UNAVAILABLE, "a loan has no readable outstanding amount")
+            }
+            if (amount.signum() == 0) return@forEach
             leaves.add(
                 leaf(
                     owningService = "lending-service",
                     kind = "LOAN",
-                    label = loan.path("productCode").asText(loan.path("id").asText("loan")),
+                    label = loan.path("contractNumber").asText(loan.path("id").asText("loan")),
                     amount = amount,
-                    currency = loan.path("currency").asText("CZK"),
+                    currency = currency,
                     liability = true,
                 ),
             )

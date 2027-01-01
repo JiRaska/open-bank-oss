@@ -692,8 +692,22 @@ OPA action `lending.list` are unchanged. The customer edge will subtract the fig
 | **I**nformation disclosure | A caller learns more about a borrower than before | Every role that can list loans can already read each loan's schedule, which gives the same figure. No new caller, role or route. |
 | **D**oS | The list costs more to serve | One more query per request, for the installments of one party's loans, whatever their number. |
 
+## 9k. Allowance-movement read for FINREP F 12.01 and F 12.02 (#9889) — STRIDE supplement
+
+`GET /api/v1/lending/reporting/allowance-movements?from=&to=` is a new route on the surface of §9i: the same caller, listener, roles and OPA action (`lending.exposureQuality.read`), so the policy does not change. It returns sums by currency and stage. A trigger on the outbox insert also records each released allowance in `loan_allowance_release` (V46); it moves no money.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another caller uses the route | The rule and the veto of §9i decide on the action, which this route shares. The readers and the underlying records are the same, so sharing it widens nobody's access. |
+| **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
+| **T**ampering / misleading | A release is posted but not recorded, or the reverse | The row is written by a database trigger in the transaction that queues the posting, also for a pod of the previous version. Ended loans with an allowance and no release are counted in the answer. |
+| **T**ampering / misleading | Releases from before V46 are missing | They are recovered from the events still in the outbox. Any that were purged show up in the same count. |
+| **D**oS | A failure in the trigger blocks repayment or write-off | It only inserts a row it can join to an existing assessment, and ignores a repeated one. A command it cannot read rolls the whole step back before anything is committed; the service builds the command itself, and the tests drive a write-off through it. |
+| **D**oS | A long period reads much of the provisioning history | One caller. Each loan is read through an index on loan and date (V46), three rows per loan. |
+
 ## 10. Change log
 
+- **2026-12-31** — **Allowance-movement read and recorded releases (#9889).** New inbound route `GET /api/v1/lending/reporting/allowance-movements` under the existing OPA action `lending.exposureQuality.read`, table `loan_allowance_release` and its outbox trigger (V46). STRIDE is in §9k. Rollback: revert the route; the table and trigger can stay.
 - **2026-12-31** — **Outstanding principal on the party's loan list.** Additive response field on `GET /api/v1/lending/loans?partyId=`; no new route, caller, role, event or migration. STRIDE is in §9j. Rollback: revert; a reader then sees the field missing and must treat the amount as unknown.
 - **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.
 - **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
