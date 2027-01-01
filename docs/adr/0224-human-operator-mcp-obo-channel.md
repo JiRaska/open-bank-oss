@@ -142,3 +142,225 @@ client identity. Audit events carry channel + act chain (ADR-0226).
 - RFC 8693 (OAuth 2.0 Token Exchange)
 - openbank-mcp-service McpToolRegistry / McpEndpoint (capability mapping,
   absent = refused)
+
+## D6 — Operator discovery and Admin UI coverage (partial)
+
+ADR-0225 determines visibility, ADR-0228 owns entity resolution and ADR-0229
+owns persona navigation. None makes a page, a BFF route or a service tool an
+operator grant. Keep the embedded console on the ADR-0056 BFF. Discover on
+explicit request through the existing OBO relay. Keep agent-service results
+separate even when names match. Empty results can also mean caller resolution
+failed. Never infer authorization or successful execution from discovery.
+
+Use the existing navigation catalog and typed entity references for links.
+Map each workflow to an owning service, action, effect, input/output contract,
+data classification and evidence for each role. Report classified, executable,
+human handoff and excluded actions separately. Start with AML list and detail.
+Require parity of redaction, record scope and pagination with the UI, including
+denial after revocation. An agent adapter qualifies only if the downstream
+decision preserves both operator and client restrictions. Do not generate
+grants from OpenAPI or route discovery.
+
+Treat returned content as data. Keep record content out of discovery, model
+prompts and telemetry by default. Review purpose, retention, data recipients
+and export permissions before enabling each workflow. External access requires
+D4 admission and a separate data processing review. Pair a single tab explicitly
+before typed navigation, expire pairing with the session and protect unsaved
+edits. No arbitrary URL, DOM command or generic proxy. D3 dispositions bind to
+the reviewed version and expire on change. Reconcile ambiguous outcomes by
+idempotency key before retry. Correlate actual outcomes under ADR-0226.
+
+### Embedded operator contract
+
+System → Agent hosts the operator panel when the embedded OBO channel is
+enabled. The same-origin JSON-RPC endpoint `/api/agent/admin-mcp` reserves
+`admin.*` for local presentation. It authenticates the UI session, checks
+the operator permission and resolves the catalog again on selection. A local
+result prepares a link. The operator clicks in this tab and the target page
+loads through its normal access checks. These steps do not read case data on
+behalf of a model. A filter applies to the loaded table, with a visible reset.
+The AML register and dispute portfolio keep their original snapshot totals.
+
+| Tool | Operator outcome |
+| --- | --- |
+| `admin.ui.pages` | Browse permitted destinations in batches of twelve, rechecking roles on each page |
+| `admin.ui.search` | Search Czech or English navigation within the caller's visible destinations |
+| `admin.ui.navigate` | Resolve an internal catalog destination for review |
+| `admin.ui.record` | Select a reviewed record kind and a UUID within the operator's destinations |
+| `admin.accounts.queue` | Prepare account status and type in the saved view |
+| `admin.transactions.queue` | Prepare transaction status and type in the saved view |
+| `admin.review.open` | Review a typed approval, balance-sheet snapshot or other permitted record |
+| `admin.reference.open` | Resolve a bounded document or operations identifier within a fixed route |
+| `admin.aml.queue` | Select status, risk, assignment and ordering in the register |
+| `admin.aml.case` | Open one case by validated UUID |
+| `admin.disputes.queue` | Filter the disputes portfolio by status and service deadline |
+
+Service tool requests continue through the existing OBO relay. Discover
+under the current operator and execute reviewed reads explicitly. A change
+of operator or roles discards the catalog, form and results. The authority
+for downstream calls remains with the service. The console or a native approval page
+own the final human disposition under D7. Track runtime evidence and the remaining
+workflow mappings in #20857.
+
+### Delivery check
+
+In openbank-admin-ui run `npm test -- src/test/operator-tool-catalog.test.tsx
+src/test/operator-navigation.test.tsx src/test/obo-mcp-relay.test.ts
+src/test/admin-mcp-route.test.ts src/test/operator-workflows.test.ts`.
+Expect discovery on demand, typed calls, cancellation on identity change,
+denied navigation outside the catalog and independent workflow validation.
+
+The role walkthrough in `src/test/operator-page-parity.test.ts` traverses
+`admin.ui.pages` and resolves the exact keys again. A new static workflow
+that cannot be reached for any tested role fails the suite. Login, denial,
+error, privacy and redirects are outside the workflow denominator. Resolving
+a link proves the handoff contract. Page rendering and every mutation need
+independent evidence. Exercise the embedded UI with a fresh test server via
+`OBO_MCP_ENABLED=true npm run test:e2e -- e2e/embedded-operator-mcp.spec.ts`
+under the Admin UI package.
+
+Run `node scripts/admin-mcp-coverage.mjs --csv` to enumerate static evidence.
+The pretest hook checks the reviewed surface against the source tree. Review
+changes to pages, handlers, controls and registry declarations before running
+`node scripts/admin-mcp-coverage.mjs --update`. Static markers can represent
+several workflows or miss an indirect call. They require separate role parity
+evidence. The hook checks drift, while runtime verification tracks delivery.
+
+Before fleet rollout, measure cold and warm list p95/p99, PDP calls per
+request, cache size, response bytes and throttling at target concurrency.
+PolicyFilteredToolCatalog evaluates each candidate on a miss. Require bounded
+fan-out or batch evaluation before fleet expansion. Roll back by disabling
+the embedded profile and reverting the panels. Runtime parity and load
+evidence remain outstanding.
+
+## D7 — Staff forms, batch runs and independent review (partial)
+
+Classify each operator tool by what a caller can complete. The original
+inventory had 60 entries including 17 transfers to native pages. The
+workflow inventory test follows each original operation by its stable key.
+A link, a live state check, a draft inspection, acceptance of a job and a
+recorded checker decision prove different outcomes. Count each separately.
+Use the runtime registry to measure available tools for each role combination.
+A tool can cover several controls and a single inbox spans multiple domains.
+
+Extend the embedded profile with typed adapters in the reserved
+`admin.form.`, `admin.bulk.` and `admin.approvals.` families. The underlying
+service owns the transition, role grant, resource scope and maker/checker
+invariant. Each adapter declares a closed schema, a page, a domain permission,
+an effect and any additional conditions on the operator. A specialist needs
+both operator-channel access and the exact native grant. Adding an adapter
+never creates a grant. Reject unknown fields and targets. Never let a model
+supply an actor, bearer, permission, service address or execution method.
+
+- **Admission.** Discover local operations only alongside an admitted service
+  catalog. Check the current OBO token through `GET /api/v1/mcp/sessions/current`.
+  Resolve its subject, live bound session, TTL, client and effective roles in
+  mcp-service. Intersect with the authenticated staff roles. Require recent
+  step-up for action calls and repeat admission during inspection and submission.
+  Domain services receive the staff credential via existing BFF patterns and
+  make the final access decision. The exchanged token stays on the MCP plane.
+  Correlate operator session, action and request with the domain audit. This
+  local adapter path does not propagate an exchanged act chain to a domain API.
+- **Review.** A write via `tools/call` returns a pending ticket with a request
+  ID. No MCP operation can confirm it. System → Agent shows the exact typed
+  arguments and live evidence through a same-origin review handler. The human
+  inspects this data, acknowledges scope and confirms explicitly. The ticket
+  binds the session, actor, grants, authentication, operation and normalized
+  evidence. Refreshing the evidence changes the confirmation challenge.
+  Editing the form discards the preview. Changed evidence, lost grants,
+  expired authentication or a different user invalidate the disposition.
+  The service checks its own concurrency controls and the independent checker.
+  A maker confirming submission never counts as that independent checker.
+- **Bulk scope.** Use service-owned jobs or named proposals. Show the audience
+  reference, version or bounded exposure before a write. Re-read state on
+  disposition. Preserve native limits, pauses and independent approvals.
+  A service accepting work does not establish completion of a batch.
+- **Data and failure modes.** Keep review evidence and the confirmation
+  challenge out of the MCP preparation result. Store pending fingerprints
+  and opaque identifiers in a bounded process-local map for 90 seconds.
+  A restart or replica change can require a new review. Coalesce identical
+  pending drafts within one replica, consume a challenge once and never
+  auto-retry a write. A timeout can follow a committed operation. Reconcile
+  using the request ID and service record before trying again. Cross-replica
+  deduplication and exactly-once effects depend on the domain service.
+  Use the existing OBO switch to disable this profile.
+
+### Decision review for #20857
+
+The registry has 116 typed operations across 53 forms, 17 bulk tools and
+46 approval tools. It has 24 reads and 92 operations with a reviewed service
+write. Discovery intersects these numbers with native roles and capabilities.
+A submitted job may still be pending.
+
+The 17 original handoffs now have 15 submission adapters and two inspection
+steps. Rail and amount review leads to a typed order. Inbox review leads to
+a permitted checker form. Each of the 27 inbox domains has at least one typed
+decision binding. The additional 15 are Treasury, delegation lifecycle and
+13 domain stores covering 17 explicit action names. A specific item may
+still lack the evidence, capability or grant for disposition.
+
+- **Can an operator supply a grant or choose the checker?** The session uses
+  a bounded subset at issuance and live inspection. The console can project
+  catalog author and publisher scopes from both bearers. Each pension office
+  additionally requires its named realm role, approval scope and strong human
+  identity. A role lost during exchange makes that action unavailable. These
+  projections never grant a general agent tool or enter the policy role set.
+  A catalog administrator needs a real grant from the issuer.
+- **Does checking a box meet four eyes?** A maker may send a draft for review.
+  A checker uses a different authenticated identity and the service records
+  the decision. Bind the target, operation, reason, revision, effective scope
+  and immutable evidence when the service supports it. A native document or
+  report may require exact re-entry from the current evidence. The panel
+  never supplies a vote from the inbox. A changed target invalidates review.
+- **What can finish on the money path?** Domestic and SEPA services park an
+  unsigned order. A different authenticated person supplies the same full
+  order and records a decision. A positive receipt means AWAITING_SIGNATURE.
+  Keep transaction signing, mandate, limits and release in the native payment
+  flow. Neither vote is a credential, a customer signature or a debit.
+- **Where does a review end?** Card block/cancel and account freeze/unfreeze/close
+  bind a reason, target and current state. The independent checker reviews the
+  service revision before the conditional transition. Use scoped native work
+  for grant withdrawal and unconditional merchant deletes lacking an atomic
+  revision contract. Never substitute one queue's identifier for another.
+- **Can the checker execute a paused command?** Each service checks its own
+  read and decision policies, the human channel, strong authentication, verified
+  person separation and the exact pending action, creation time and request
+  fingerprint. A second account for the maker cannot cast a vote. Refuse
+  incomplete evidence. The store serializes competing votes. Only the maker
+  can retry the native command under the existing execution policy. The 13
+  bindings need a real pending row. Enrolling those services in enforced
+  four-eyes remains subject to #15748. A checker cannot switch it on.
+- **What if rollout differs?** Hide delegation decisions unless the service
+  explicitly advertises both flags. The treasury checker needs the native
+  approver role and a current pending deal. An approval there can book a deal.
+  Treat timeouts as unknown and reconcile with the owning service before retry.
+- **What can change between checks?** Recompute the review from live data.
+  Bind a relative expiry to the original draft time. Suppress immediate
+  duplicate intent on the same replica even if the bearer rotates. This is a
+  bounded reconciliation window. Durable idempotency remains service-owned.
+  Campaign extraction uses the live segment until the service freezes it.
+  State the maximum audience and snapshot status before starting or resuming.
+  Pause admission if an exact immutable audience is mandatory.
+- **What data reaches the caller?** AML register tools expose only a filtered
+  projection of accessible cases with status, risk tier, assignment presence
+  and age. Keep names, narratives, supporting documents and live decision
+  material in the domain or human review. Keep credentials, proofs and exact
+  arguments out of discovery and action logs.
+
+### Alternatives and evidence
+
+A generic BFF replay cannot encode row scope, actor separation, decision
+evidence or safe batch bounds. Reuse typed native handlers. Keep a native
+handoff for a transaction signature, an unbound transition or a decision
+that needs additional evidence. A handoff checks inputs or current state
+and opens a destination. It never completes the underlying write.
+
+Run the inventory check and `npm test -- src/test/operator- src/test/mcp-
+src/test/admin-mcp-route.test.ts src/test/obo-mcp-relay.test.ts` in the UI.
+The registry test compares literal names with actual adapters and checks
+persona reachability, closed inputs and review requirements. Boundary and
+bulk-flow tests exercise roles, expired grants, changed evidence, two tabs,
+independent actors and refusal by the upstream. The service tests exercise
+the current-session contract separately. Record real-realm admission,
+per-domain audit correlation, retention, recovery, load, native handoffs
+and remaining UI controls in #20857 before claiming end-to-end coverage.

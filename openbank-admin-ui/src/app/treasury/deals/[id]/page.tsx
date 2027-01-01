@@ -110,7 +110,9 @@ function DealDetail({ id }: { id: string }) {
     if (needsReason && !reason.trim()) return
     setBusy(true)
     setNotice(null)
-    const res = await postJson(dealActionUrl(id, action), needsReason ? { reason: reason.trim() } : undefined, dealSchema)
+    const res = await postJson(
+      dealActionUrl(id, action, deal?.reviewRevision), needsReason ? { reason: reason.trim() } : undefined, dealSchema,
+    )
     setBusy(false)
     if (res.ok) {
       setDeal(res.data)

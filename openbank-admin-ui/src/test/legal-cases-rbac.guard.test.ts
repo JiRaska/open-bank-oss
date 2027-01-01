@@ -42,7 +42,7 @@ describe('legal cases access (#16324)', () => {
   // legal:elevate gates the admin elevation BFF and page, not a legal screen; checked in admin-legal-elevation.test.tsx.
   it('uses every declared legal permission in a gate, or lists it as pending', () => {
     const sources = ['src/lib/auth/roles.ts', 'src/app/api/legal-inbox/[[...segments]]/route.ts', 'src/app/legal-process/inbox/page.tsx',
-      'src/app/api/legal-process/[[...segments]]/route.ts', 'src/app/api/legal-protected-accounts/[[...segments]]/route.ts',
+      'src/app/api/legal-process/[[...segments]]/route.ts', 'src/lib/legal/protectedAccountHandler.ts',
       'src/app/api/legal-funds/[[...segments]]/route.ts', 'src/components/legal/ReceiptTriage.tsx', 'src/lib/legal/ui.ts',
       'src/app/legal-process/cases/page.tsx', 'src/app/legal-process/replies/page.tsx',
       'src/app/legal-process/protected-accounts/page.tsx', 'src/app/legal-process/funds-release/page.tsx']

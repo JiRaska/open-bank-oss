@@ -71,6 +71,7 @@ export const fxTermsSchema = z.object({
 
 export const dealSchema = z.object({
   dealId: z.string(),
+  reviewRevision: z.string().regex(/^(0|[1-9][0-9]{0,18})$/).nullish(),
   // ProductType is extensible on responses; unknown future products remain renderable.
   product: dealProductSchema,
   counterpartyId: z.string(),

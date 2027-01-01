@@ -18,6 +18,7 @@ import { useSession } from 'next-auth/react'
 import { CheckCircle2, XCircle, Clock, ClipboardCheck, RefreshCw, ShieldCheck, ShieldQuestion, AlertTriangle, Bot, ExternalLink, Search } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { QueueReview } from '@/components/agent/OperatorActions'
 import { AgentIdentityBadge } from '@/components/approvals/AgentIdentityBadge'
 import { resolveAgentIdentity, type AgentIdentityRegistry } from '@/lib/governance/agentIdentity'
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
@@ -393,6 +394,9 @@ export default function ApprovalsPage() {
             {workbenchHref && <Link href={workbenchHref} className="btn btn-secondary" aria-label={t('Otevřít řízenou kontrolu žádosti', 'Open governed review for this approval')} style={{ fontSize: 11, textDecoration: 'none' }}>
               {t('Otevřít řízenou kontrolu', 'Open governed review')} <ExternalLink aria-hidden="true" size={12} />
             </Link>}
+            {!loading && !domainLoadFailed && domainSources[item.domain] === 'ok' && (
+              <QueueReview key={item.action + ':' + item.proposedAt} domain={item.domain} id={item.id} />
+            )}
           </div>
         })}
       </div>

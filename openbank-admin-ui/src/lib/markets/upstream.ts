@@ -7,7 +7,7 @@ import { auth } from '@/auth'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import type { GrantFailure } from '@/lib/markets/grants'
 
-const BASE = process.env.PRODUCT_CATALOG_URL ?? 'http://openbank-product-catalog:8104'
+export const PASSPORT_CATALOG = process.env.PRODUCT_CATALOG_URL ?? 'http://openbank-product-catalog:8104'
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
 const fail = (error: GrantFailure, status: number) => NextResponse.json({ error }, { status, headers: NO_STORE })
@@ -28,7 +28,7 @@ export async function passportGrantUpstream(permission: Permission, path: string
 
   let response: Response
   try {
-    response = await fetch(`${BASE}${path}`, {
+    response = await fetch(`${PASSPORT_CATALOG}${path}`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
