@@ -4,7 +4,7 @@
 
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
-import { pathAllowedByRoles, permissionForPath } from "@/lib/auth/roles"
+import { pathAllowedByRoles } from "@/lib/auth/roles"
 import { serverEffectiveRoles } from "@/lib/legal/elevation-server"
 import { isPublicSurface } from "@/lib/auth/publicSurface"
 import { scriptSourceDirective } from "@/lib/security/contentSecurityPolicy"
@@ -119,7 +119,6 @@ export default auth((req) => {
   // ADR-0229 D3: one permission projection covers every authenticated console route instead
   // of seven hand-maintained role lists. The route map shares the UI permission matrix, so nav,
   // deep links and the initial response cannot disagree about a destination's visibility.
-  const permission = permissionForPath(pathname)
   const deny = () => {
     // Fetch callers get a JSON 403 rather than an HTML redirect they would try to parse.
     if (pathname.startsWith("/api/")) {
@@ -129,7 +128,9 @@ export default auth((req) => {
     forbidden.searchParams.set("path", pathname)
     return withCsp(NextResponse.redirect(forbidden))
   }
-  if (permission && !pathAllowedByRoles(pathname, roles)) {
+  // Unmapped authenticated APIs used to skip this guard, so ROLE_DEMO denies on
+  // session-only BFFs and leftover /api/svc relays never ran at the edge.
+  if (!pathAllowedByRoles(pathname, roles)) {
     // Admin legal elevation: only for a legal-area path an ADMIN's session alone cannot open,
     // re-read the admin's live elevation from legal-process-service (fail closed on any error).
     // Every other path stays synchronous.

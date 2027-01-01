@@ -12,6 +12,8 @@
 // a typed 502 the page degrades on (never a raw error leaked to the operator).
 
 import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@/auth'
+import { hasPermission, ROLES } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +26,15 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const session = await auth()
+  if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  const roles = session.user.roles ?? []
+  // Demo is denied the observability console; Tempo search/trace fetch is the
+  // same evidence class as arbitrary PromQL and must not stay reachable.
+  if (roles.includes(ROLES.DEMO) || !hasPermission(roles, 'system:view')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
+
   const { path: pathSegments } = await params
   const path = pathSegments.join('/')
   const search = req.nextUrl.search

@@ -23,6 +23,7 @@ import com.openbank.sepa.application.port.out.SepaPaymentRepository
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
+import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.domain.model.SepaReturnIntent
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -207,6 +208,26 @@ class SepaPaymentServiceTest {
     }
 
     @Test
+    fun `transitionStatus refuses the reason that only the scheme's answer may set`() {
+        val existing = payment(status = SepaPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(existing.id) } returns existing
+
+        assertThatThrownBy {
+            runBlocking {
+                service.transitionStatus(
+                    TransitionSepaPaymentStatusCommand(
+                        paymentId = existing.id,
+                        targetStatus = SepaPaymentStatus.REJECTED,
+                        rejectReason = SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED,
+                    ),
+                )
+            }
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("only by the scheme's answer")
+
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
     fun `transitionStatus rejects a disallowed state transition`() {
         val existing = payment(status = SepaPaymentStatus.COMPLETED)
         coEvery { paymentRepository.findById(existing.id) } returns existing
@@ -220,6 +241,27 @@ class SepaPaymentServiceTest {
         }
             .isInstanceOf(InvalidSepaPaymentStateTransitionException::class.java)
             .hasMessageContaining("Invalid SEPA payment status transition")
+
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
+    fun `transitionStatus neither sets nor ends a hold`() {
+        val received = payment(status = SepaPaymentStatus.RECEIVED)
+        val held = payment(status = SepaPaymentStatus.HELD)
+        coEvery { paymentRepository.findById(received.id) } returns received
+        coEvery { paymentRepository.findById(held.id) } returns held
+
+        val requests = SepaPaymentStatus.entries.map { held.id to it } + (received.id to SepaPaymentStatus.HELD)
+        for ((id, target) in requests) {
+            assertThatThrownBy {
+                runBlocking {
+                    service.transitionStatus(
+                        TransitionSepaPaymentStatusCommand(id, target, SepaRejectReason.TECHNICAL_ERROR),
+                    )
+                }
+            }.describedAs("$id -> $target").isInstanceOf(InvalidSepaPaymentStateTransitionException::class.java)
+        }
 
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }

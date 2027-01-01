@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'tok' } }) }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { accessToken: 'tok', roles: ['ROLE_OPERATOR'] } }) }))
 
 /**
  * The campaign-detail bundle fans out with `Promise.all` and names the results by POSITION. That is

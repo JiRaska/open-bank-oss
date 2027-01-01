@@ -680,8 +680,35 @@ disbursement controls (§7) are passed.
 | **D**oS | The read loads lending's database | One caller, one day of provisioning rows read through an index on the date (V42), a small aggregated answer. |
 | **T**ampering / misleading | An instance older than V42 serves a reschedule during a rollout and records no measure | The report counts loans with a `loan.rescheduled` event and no measure, and finrep turns the count into a data gap. |
 
+## 9j. Outstanding principal on the party's loan list — STRIDE supplement
+
+`GET /api/v1/lending/loans?partyId=` now also states what is still owed on each loan. The route, its roles and its
+OPA action `lending.list` are unchanged. The customer edge will subtract the figure from the customer's net worth.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **T**ampering / misleading | A debt that lending cannot state is read as zero, and the customer sees a net worth that is too high | The field is null, not zero, for a written-off loan and for a loan without a schedule, and the contract says null is unknown. The figure is the same sum the risk engine ties out against the ledger, not a second formula. |
+| **T**ampering / misleading | A finished loan is counted as a debt from the unpaid rows left in its schedule | Closed, settled, withdrawn and unwound loans answer zero without reading the schedule. A test covers every status. |
+| **I**nformation disclosure | A caller learns more about a borrower than before | Every role that can list loans can already read each loan's schedule, which gives the same figure. No new caller, role or route. |
+| **D**oS | The list costs more to serve | One more query per request, for the installments of one party's loans, whatever their number. |
+
+## 9k. Allowance-movement read for FINREP F 12.01 and F 12.02 (#9889) — STRIDE supplement
+
+`GET /api/v1/lending/reporting/allowance-movements?from=&to=` is a new route on the surface of §9i: the same caller, listener, roles and OPA action (`lending.exposureQuality.read`), so the policy does not change. It returns sums by currency and stage. A trigger on the outbox insert also records each released allowance in `loan_allowance_release` (V46); it moves no money.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another caller uses the route | The rule and the veto of §9i decide on the action, which this route shares. The readers and the underlying records are the same, so sharing it widens nobody's access. |
+| **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
+| **T**ampering / misleading | A release is posted but not recorded, or the reverse | The row is written by a database trigger in the transaction that queues the posting, also for a pod of the previous version. Ended loans with an allowance and no release are counted in the answer. |
+| **T**ampering / misleading | Releases from before V46 are missing | They are recovered from the events still in the outbox. Any that were purged show up in the same count. |
+| **D**oS | A failure in the trigger blocks repayment or write-off | It only inserts a row it can join to an existing assessment, and ignores a repeated one. A command it cannot read rolls the whole step back before anything is committed; the service builds the command itself, and the tests drive a write-off through it. |
+| **D**oS | A long period reads much of the provisioning history | One caller. Each loan is read through an index on loan and date (V46), three rows per loan. |
+
 ## 10. Change log
 
+- **2026-12-31** — **Allowance-movement read and recorded releases (#9889).** New inbound route `GET /api/v1/lending/reporting/allowance-movements` under the existing OPA action `lending.exposureQuality.read`, table `loan_allowance_release` and its outbox trigger (V46). STRIDE is in §9k. Rollback: revert the route; the table and trigger can stay.
+- **2026-12-31** — **Outstanding principal on the party's loan list.** Additive response field on `GET /api/v1/lending/loans?partyId=`; no new route, caller, role, event or migration. STRIDE is in §9j. Rollback: revert; a reader then sees the field missing and must treat the amount as unknown.
 - **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.
 - **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
 - **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit
@@ -1343,13 +1370,16 @@ attempts left the older amounts booked.
 
 Residual: an exit the ledger keeps refusing stays open until the cause is fixed, and there is no manual
 override. While older pods run, one from before V43 debits the borrower before it is refused, and an old
-write-off or reschedule may post before it is refused, so settle and withdraw only once they are gone. Failed
+write-off or reschedule may post before it is refused, so do not settle, withdraw, write off or reschedule
+until the rollout is fully promoted. A canary abort brings the old version back, and it cannot finish an open
+exit. Failed
 attempts of the previous version left no record; V45 lists the ledger references to check. If one is retried
 unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
 the reference and counts it, but does not stop. Write-off and
 reschedule still compute their amounts inside the transaction that posts them. A withdrawal counts an
-accrual that has begun on the loan as recognized and is recorded at once, so the borrower's deadline does not
-depend on the ledger. The accrual is finished, always with real origin, before the withdrawal can complete.
+accrual that has begun on the loan as recognized and is recorded at once, so an unfinished
+accrual does not affect the borrower's deadline. A pending repayment still does: it refuses the withdrawal
+without a record (#20511). The accrual is finished, always with real origin, before the withdrawal can complete.
 An accrual that recognizes more interest than the days drawn earned is booked in full and not reversed,
 whether it was finished before the withdrawal or by it.
 
@@ -1365,6 +1395,13 @@ complete after the loan closed, because `complete()` does not re-check the freez
   settlement principal or compensation.
 - **Concurrency.** The open exit still refuses a new accrual. A retry or the recovery job
   finishes the same stored intent, then the same settlement references.
+- **Denial of service.** A settlement now also waits for the ledger to accept the begun accrual. While the
+  ledger refuses it, the settlement answers 503, the exit stays open and the loan stays frozen.
+  `LendingExitOpenTooLong` reports it; there is no manual override.
+
+Residual: the finished accrual debits Interest Receivable, but the settlement credits the quoted
+principal and day interest to Loans Receivable, so the receivable stays open (#20510). An accrual completed before the settlement already
+did the same. Income is not booked twice.
 
 ## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
 

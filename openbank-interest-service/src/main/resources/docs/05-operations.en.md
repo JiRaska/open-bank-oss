@@ -17,6 +17,13 @@ The container image is assembled by `.github/workflows/Dockerfile.deploy`, which
 
 Image build is host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYs `quarkus-app/` onto the golden runtime. Generic build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
+## Tax profile fail-safe
+
+A failed tax profile read falls back to the CZ-resident-individual profile and increments
+`openbank_interest_tax_profile_resolution_fail_safe_total`. The counter is registered at startup and
+reads `0` on a cold pod. The `InterestTaxProfileFailSafe` alert fires on any increase; see the runbook
+`docs/runbooks/interest-tax-profile-fail-safe.md`.
+
 ## Endpoints & ports
 
 | Path | Port | Purpose |
@@ -302,6 +309,10 @@ interval. Skipped and failed units are counted in
 `openbank_workflow_units_total{workflow,outcome="failed",reason}`, with reasons
 `accrual_failed`, `balance_unavailable`, `listing_failed`, `capitalization_failed` and
 `refused_closed_day`. Capitalization refusals did not affect liveness before this change.
+
+`InterestAccrualBalanceUnavailable` alerts on any increase of the accrual's `balance_unavailable`
+count over 2 days. The service registers that series at zero at boot, so the first failure after a
+restart is visible to Prometheus.
 
 ## Schema management
 

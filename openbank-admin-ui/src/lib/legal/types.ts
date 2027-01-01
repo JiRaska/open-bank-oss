@@ -91,6 +91,9 @@ export const protectedRequestSchema = z.object({
   partyId: z.uuid(),
   status: z.enum(['AWAITING_COURT_NOTICE', 'READY', 'PENDING_APPROVAL', 'OPENING', 'ESTABLISHED', 'WITHDRAWN']),
   requestedOn: z.string(),
+  // Null on a request filed before the filer was recorded: shown as unknown, never left blank.
+  requestedBy: z.string().nullish(),
+  enforcedAccountId: z.string().nullish(),
   dueBy: z.string(),
   operationalDueBy: z.string(),
   courtNoticeReference: z.string().nullish(),

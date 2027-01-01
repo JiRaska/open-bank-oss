@@ -1,0 +1,30 @@
+# MobSF static analyzer for the customer app's release packages (APK/IPA). The app's own
+# repository refuses to publish a release without a completed scan from this service.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mobsf
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/mobsf
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mobsf
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - CreateNamespace=false

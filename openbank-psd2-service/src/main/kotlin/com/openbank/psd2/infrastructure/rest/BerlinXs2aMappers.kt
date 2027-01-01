@@ -147,16 +147,15 @@ object BerlinXs2aMappers {
 
     /**
      * 201 response to `POST /v1/payments/{payment-product}`. `transactionStatus` is the ISO 20022
-     * code (Berlin uses RCVD/ACTC/ACSC/RJCT… verbatim); `_links` carry self/status and the
-     * `scaRedirect` the PSU is sent to (redirect SCA, ADR-0021).
+     * code (Berlin uses RCVD/ACTC/ACSC/RJCT… verbatim); `_links` carry self, status and the
+     * `scaStatus` of the approval the PSU gives in the bank's app (decoupled SCA, ADR-0021).
      */
     fun paymentInitiated(product: PaymentProduct, resp: PaymentInitiationResponse): Map<String, Any?> {
         val seg = productSegment(product)
         val links = buildMap<String, Any> {
             put("self", href("$BASE/payments/$seg/${resp.paymentId}"))
             put("status", href("$BASE/payments/$seg/${resp.paymentId}/status"))
-            val sca = resp.links.scaRedirect ?: "$BASE/payments/$seg/${resp.paymentId}/authorisations"
-            put("scaRedirect", href(sca))
+            resp.links.scaStatus?.let { put("scaStatus", href(it)) }
         }
         return mapOf(
             "transactionStatus" to resp.transactionStatus.name,

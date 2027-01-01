@@ -21,7 +21,7 @@ function request(body: unknown) {
 describe('catalog review BFF', () => {
   beforeEach(() => {
     vi.resetModules()
-    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'operator-token' } } as never)
+    vi.mocked(auth).mockResolvedValue({ user: { accessToken: 'operator-token', roles: ['ROLE_OPERATOR'] } } as never)
   })
   afterEach(() => { vi.restoreAllMocks() })
 

@@ -30,13 +30,13 @@ Strong Customer Authentication is **not performed here**. The facade surfaces SC
 
 ### Payment initiation (PIS, Art. 66)
 
-Supported products: SEPA credit transfer, instant SEPA, Czech domestic, SIPO. Initiation is forwarded to `transaction-service`; `initiatePayment` has **no resilience fallback**, so a downstream failure surfaces as an error rather than a false success. Idempotency (`Idempotency-Key`) makes retries replay-safe.
+Supported products: SEPA credit transfer, instant SEPA and Czech domestic. The PSU approves each payment (exact amount and payee) in the bank's app before it is sent. An unknown result is a `503`, never a success. The payment is stored under the TPP's request id, so a retry cannot pay twice.
 
 ## GDPR mapping
 
 ### Controller / processor
 
-For the PSD2 access channel OpenBank is the **controller** of the underlying data; this service acts as a **pass-through** — it does not persist account holders' personal data. Personal data only transits in flight while serving an AIS read or PIS initiation, under an explicit PSU consent.
+For the PSD2 access channel OpenBank is the **controller** of the underlying data; this service acts as a **pass-through** — it persists personal data only in the payment orders of third parties. Other personal data only transits in flight, under an explicit PSU consent.
 
 ### Lawful basis (Art. 6)
 
@@ -47,7 +47,7 @@ For the PSD2 access channel OpenBank is the **controller** of the underlying dat
 
 | Right | Where served |
 |---|---|
-| Access (Art. 15) | owning services (`account-service`, `consent-service`, `party-service`) — this facade stores no PII |
+| Access (Art. 15) | owning services (`account-service`, `consent-service`, `party-service`) |
 | Rectification (Art. 16) | owning services |
 | Erasure (Art. 17) | owning services; AMLD overrides where applicable |
 | Restriction (Art. 18) | consent revocation (`DELETE /open-banking/v2/consents/{id}`) stops TPP access |
@@ -58,8 +58,11 @@ For the PSD2 access channel OpenBank is the **controller** of the underlying dat
 - → **tpp-registry-service** (REST): `tppId`, role — TPP authorization.
 - → **consent-service** (REST): `consentId`, `tppId`, scope, IBAN — consent validate / lifecycle.
 - → **account-service** (REST): `partyId`, `accountId` — AIS reads (accounts/balances/transactions returned in flight).
-- → **transaction-service** (REST): debtor/creditor IBAN, amount, remittance — PIS initiation.
-- → **Kafka** `openbank.psd2.events` (outbox): asynchronous notifications (consent revoked, payment status changed, transaction report) for audit and TPP-webhook delivery.
+- → **transaction-service** (REST): `accountId` — AIS transaction reads.
+- → **party-service** (REST): `partyId` — the payer's name for a payment.
+- → **sca-service** (REST): `partyId`, creditor IBAN and name, amount — the PSU's approval.
+- → **domestic-payment, sepa-payment, sepa-instant** (REST): payer and payee name and account, amount, remittance — the approved payment.
+- → **Kafka** `openbank.psd2.payment.events` (outbox): steps of third-party payments (`PSD2_PAYMENT_*`) for audit-service.
 
 No data leaves the EU/EEA region. The external boundary is the TPP, reached only after eIDAS authentication and consent validation.
 
@@ -81,8 +84,8 @@ No data leaves the EU/EEA region. The external boundary is the TPP, reached only
 - ✅ Idempotency: required on PIS and consent creation, Redis-backed, replay-safe.
 - ✅ Resilience: MicroProfile Fault Tolerance (timeout / retry / circuit breaker / bulkhead / fallback) on every outbound call.
 - ✅ Security response headers: CSP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
-- ✅ PII minimisation: IBANs masked in logs; no PII at rest.
+- ✅ PII minimisation: IBANs masked in logs; payee and payer names are kept only with a third-party payment.
 - ✅ Audit: notifications emitted via the outbox → Kafka for the audit pipeline.
 - ✅ TLS: mTLS in-cluster; QWAC terminated at the gateway.
-- ⚠️ **Payment initiation and consent changes are not connected (#15016):** they answer `503` until they reach the real services. The bank does not yet enforce the RTS Art. 10 limits on transaction history (90 days without a new SCA).
+- ⚠️ The bank does not yet enforce the RTS Art. 10 limits on transaction history (90 days without a new SCA).
 - ⚠️ **OpenAPI ↔ code drift:** header names and the server port differ between `openapi.yaml` and the resources (see [03 — API](./03-api.md)); reconcile before publishing the contract to TPPs.
