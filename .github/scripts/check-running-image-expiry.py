@@ -390,6 +390,8 @@ def check_wiring(cronjob: pathlib.Path = CRONJOB, app: pathlib.Path = APP) -> li
     needed = {"kind: CronJob": "declares no CronJob", SCRIPT_REL: "does not call the committed script",
               ".github/scripts/ecr-live-tags.py": "does not fetch the tagger the script reads main with",
               ".github/scripts/ecr-protected-images.txt": "does not fetch the list of protected images",
+              **{f" /{path}": f"does not check out {path}: git would fetch its files one by one and the Job time out"
+                 for path in load_tagger().SCAN_PATHS},
               '--shallow-since="10 days ago"': "does not fetch the history the script reads",
               "get pods -A": "does not capture pods", "get cronjobs -A": "does not capture CronJobs",
               "clusters.postgresql.cnpg.io -A": "does not capture database clusters",
@@ -616,6 +618,8 @@ def self_test() -> int:
             broken(">> /tmp/images.tsv", ">> /tmp/images.tsv || true"),
         "wiring: a checkout without history, tagger or list is reported":
             all(broken(x, "x") for x in ('--shallow-since="10 days ago"', "ecr-live-tags.py", "ecr-protected-images.txt")),
+        "wiring: a checkout without a searched path is reported":
+            all(broken(x, "") for x in (" /openbank-infra/gitops/", " /openbank-infra/aws/envs/sandbox-platform/arc-runners.tf")),
         "wiring: a shell that ignores errors is reported": broken('"-ec"', '"-c"'),
         "wiring: a suspended CronJob is reported": broken("  schedule:", "  suspend: true\n  schedule:"),
         "wiring: a dropped capture is reported":

@@ -121,11 +121,13 @@ spec:
                   value: eu-north-1
               args:
                 - |
-                  # Ten days of history: the script asks which images main named in the last seven.
+                  # Ten days of history: the script asks which images main named in the last seven. The
+                  # paths it searches are checked out, so git fetches them in one request, not one by one.
                   git clone --quiet --shallow-since="10 days ago" --filter=blob:none --sparse --branch main \
                     https://github.com/JiRaska/open-bank-oss.git /tmp/repo
                   git -C /tmp/repo sparse-checkout set --no-cone /.github/scripts/check-running-image-expiry.py \
-                    /.github/scripts/ecr-live-tags.py /.github/scripts/ecr-protected-images.txt
+                    /.github/scripts/ecr-live-tags.py /.github/scripts/ecr-protected-images.txt \
+                    /openbank-infra/gitops/ /openbank-infra/aws/envs/sandbox-platform/arc-runners.tf
 
                   # One "<user><TAB><image>" per line, image references only: pod specs also hold
                   # environment values, and those have no business in a file here. Each command is its

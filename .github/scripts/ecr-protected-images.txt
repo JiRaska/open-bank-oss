@@ -16,7 +16,7 @@
 # Extend: if it is still used, change the date. Check first whether the workload can move to a build
 #   that main pins; that is the better end for an entry.
 
-openbank-account-service sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5 2027-01-31 runs, not pinned on main
+openbank-account-service sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5 2027-01-31 rollback target of the running version
 openbank-admin-ui sha256:783b6580a6f6e00ec47df2829d6f64af24c3239c2249d3ec5cb6ab50459746ae 2027-01-31 runs, not pinned on main
 openbank-admin-ui sha256:a08cdc96798d757d4bb9d67f70f0f80e2b4dc2f74f3cae0940c5537d1e1860ff 2027-01-31 runs, not pinned on main
 openbank-agent-service sha256:85c03edde59844d7c0a08424b8593851feeb94cceb2a532bf95c16f446befac0 2027-01-31 runs, not pinned on main
