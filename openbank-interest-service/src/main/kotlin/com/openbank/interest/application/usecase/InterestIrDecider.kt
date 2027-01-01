@@ -21,7 +21,7 @@ import java.util.UUID
  * evidence about this code, not about a sibling implementation of it.
  *
  * Pure: no I/O, no clock. Whatever the comparator cannot map (a loyalty bonus, a multi-band tier, a
- * missing accrue/capitalise rule, a currency mismatch) or the interpreter refuses throws
+ * missing accrue rule, a missing capitalise rule when anything accrued, a currency mismatch) or the interpreter refuses throws
  * [ProductIrDecisionRefusedException]; nothing here returns a legacy amount.
  */
 class InterestIrDecider(private val comparator: InterestShadowComparator) {

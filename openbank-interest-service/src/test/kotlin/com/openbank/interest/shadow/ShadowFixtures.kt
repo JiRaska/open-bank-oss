@@ -24,12 +24,20 @@ import java.util.UUID
 object ShadowFixtures {
     val SAVINGS_CZK: String = Files.readString(Path.of("..", "openbank-products", "ir", "savings-czk.json")).trim()
 
+    private const val CAPITALISE_RULE =
+        ",{\"action\":{\"type\":\"CAPITALISE_INTEREST\"},\"ruleId\":\"scheduled.capitalise\"," +
+            "\"trigger\":\"CAPITALISATION\"}"
+
     const val SECRET = "test-only-ir-signing-secret-not-for-production"
     val signer = HmacIrSigner(SECRET.toByteArray(), "product-ir-publish")
 
     /** The reference IR with its annual rate replaced; [rate] is a canonical scale-10 decimal. */
     fun withRate(rate: String): String = SAVINGS_CZK.replace("\"rate\":\"0.0300000000\"", "\"rate\":\"$rate\"")
         .also { require(it != SAVINGS_CZK || rate == "0.0300000000") { "reference rate literal moved" } }
+
+    /** [ir] without its `CAPITALISE_INTEREST` rule: a product that accrues and never says what becomes of it. */
+    fun withoutCapitaliseRule(ir: String = SAVINGS_CZK): String =
+        ir.replace(CAPITALISE_RULE, "").also { require(it != ir) { "reference capitalise rule literal moved" } }
 
     fun withDayCount(dayCount: String): String =
         SAVINGS_CZK.replace("\"dayCount\":\"ACT_365_FIXED\"", "\"dayCount\":\"$dayCount\"")

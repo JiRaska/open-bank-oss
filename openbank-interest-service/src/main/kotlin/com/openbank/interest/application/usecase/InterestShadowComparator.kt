@@ -50,7 +50,10 @@ sealed interface InterestShadowResult {
  * - a **capitalisation** is the `scheduled` rule whose action is `CAPITALISE_INTEREST`, evaluated with
  *   `accruedInterest` = the claimed set's raw sum; the IR amount is the credit to the customer deposit,
  *   held to `interest_capitalizations.gross_amount` (currency scale) exactly. Withholding tax is not
- *   compared: IR v1 cannot express it.
+ *   compared: IR v1 cannot express it. A revision without that rule posts nothing at period end, so a
+ *   claimed set that accrued exactly ZERO is compared with an IR amount of zero, under
+ *   [NO_CAPITALISE_RULE] (#21046); a set that accrued anything stays unmapped, because the IR does not
+ *   say what becomes of it.
  *
  * Things the legacy path never does are [InterestShadowResult.Unmapped], never silently compared: a
  * loyalty bonus, and a TIERED rate with more than one band (legacy applies one rate to the whole
@@ -96,7 +99,11 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
 
     private fun capitalisation(revision: ProductRevisionIr, legacy: ShadowLegacyCapitalization): InterestShadowResult {
         val rule = scheduledRule(revision, Action.CapitaliseInterest)
-            ?: return InterestShadowResult.Unmapped("capitalise-rule")
+            ?: return if (legacy.totalAccrued.signum() == 0) {
+                compared(NO_CAPITALISE_RULE, legacy.grossAmount, BigDecimal.ZERO)
+            } else {
+                InterestShadowResult.Unmapped("capitalise-rule")
+            }
         val state = ProductState(
             currency = legacy.currency,
             balance = BigDecimal.ZERO,
@@ -138,4 +145,9 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
     /** Bit-exact: equal numerically, no tolerance (a stored NUMERIC(20,6) and a scale-6 result agree in scale too). */
     private fun compared(ruleId: String, legacy: BigDecimal, ir: BigDecimal) =
         InterestShadowResult.Compared(ruleId, legacy.compareTo(ir) != 0, legacy, ir)
+
+    companion object {
+        /** Stands in for the rule id of a zero capitalisation the revision has no rule for; never a real rule's id. */
+        const val NO_CAPITALISE_RULE = "no-capitalise-rule"
+    }
 }

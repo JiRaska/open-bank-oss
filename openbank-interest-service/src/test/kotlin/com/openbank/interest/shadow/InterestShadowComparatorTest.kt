@@ -59,6 +59,24 @@ class InterestShadowComparatorTest {
     }
 
     @Test
+    fun `without a capitalise rule only a zero total is comparable, and any accrued total stays unmapped`() {
+        val noRule = ShadowFixtures.parse(ShadowFixtures.withoutCapitaliseRule())
+        assertThat(comparator.compare(noRule, ShadowFixtures.capitalization("0.000000", "0.00")))
+            .containsExactly(
+                InterestShadowResult.Compared("no-capitalise-rule", false, BigDecimal("0.00"), BigDecimal.ZERO),
+            )
+        // The smallest accrual still has no home in the IR, even though its gross rounds to zero.
+        for (total in listOf("0.000001", "41.095900", "-0.000001")) {
+            assertThat(comparator.compare(noRule, ShadowFixtures.capitalization(total, "0.00")))
+                .containsExactly(InterestShadowResult.Unmapped("capitalise-rule"))
+        }
+        // Legacy paying out on a zero total is a divergence, not agreement.
+        val paid = comparator.compare(noRule, ShadowFixtures.capitalization("0.000000", "0.01"))
+            .single() as InterestShadowResult.Compared
+        assertThat(paid.diverged).isTrue()
+    }
+
+    @Test
     fun `an operator override rate is not the revision's decision and is never compared`() {
         assertThat(
             comparator.compare(

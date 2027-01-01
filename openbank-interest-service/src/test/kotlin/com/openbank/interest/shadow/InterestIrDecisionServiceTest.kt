@@ -58,13 +58,15 @@ class InterestIrDecisionServiceTest {
                 .minOfOrNull { it.identity!!.revisionNumber }
     }
 
-    private fun signed(id: String): StoredRevisionIr {
-        val identity = ShadowFixtures.identity(id)
+    private fun signed(id: String): StoredRevisionIr = signed(id, ShadowFixtures.SAVINGS_CZK)
+
+    private fun signed(id: String, ir: String): StoredRevisionIr {
+        val identity = ShadowFixtures.identity(id, ir)
         return StoredRevisionIr(
             id,
             true,
             identity.revisionHash,
-            ShadowFixtures.SAVINGS_CZK,
+            ir,
             ShadowFixtures.signer.sign(identity),
             identity = identity,
             contentHash = ShadowFixtures.CONTENT_HASH,
@@ -189,12 +191,16 @@ class InterestIrDecisionServiceTest {
             assertThat(accrual(service(Pins(null)))).isNull()
         }
 
-    private fun gross(svc: InterestIrDecisionService, configs: Set<UUID>) = svc.capitalisationGross(
+    private fun gross(
+        svc: InterestIrDecisionService,
+        configs: Set<UUID>,
+        total: BigDecimal = BigDecimal("12.345678"),
+    ) = svc.capitalisationGross(
         account,
         "savings",
         "CZK",
         LocalDate.of(2028, 2, 29),
-        BigDecimal("12.345678"),
+        total,
         configs,
     ).await().indefinitely()
 
@@ -203,6 +209,32 @@ class InterestIrDecisionServiceTest {
         val svc = service(pinned())
         svc.preload(request.accrualDate)
         assertThat(gross(svc, setOf(configId))).isEqualByComparingTo("12.35")
+    }
+
+    @Test
+    fun `a zero-rate revision without a capitalise rule is eligible, and still refuses a non-zero total`(): Unit =
+        runBlocking {
+            val ir = ShadowFixtures.withoutCapitaliseRule(ShadowFixtures.withRate("0.0000000000"))
+            val svc = service(pinned()) { signed(it, ir) }
+            assertThat(svc.preload(request.accrualDate)).isEqualTo(1)
+            assertThat(accrual(svc)).isEqualByComparingTo("0")
+            assertThat(gross(svc, setOf(configId), BigDecimal("0.000000"))).isEqualByComparingTo("0")
+            assertThatThrownBy { gross(svc, setOf(configId), BigDecimal("0.000001")) }
+                .isInstanceOfSatisfying(ProductIrDecisionRefusedException::class.java) {
+                    assertThat(it.reason).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:capitalise-rule")
+                    assertThat(it.deterministic).isTrue()
+                }
+        }
+
+    @Test
+    fun `a revision that pays any interest and has no capitalise rule is still not eligible`(): Unit = runBlocking {
+        // The second rate is so small that the probe accrual itself rounds to zero.
+        for (rate in listOf("0.0300000000", "0.0000000001")) {
+            val ir = ShadowFixtures.withoutCapitaliseRule(ShadowFixtures.withRate(rate))
+            val svc = service(pinned()) { signed(it, ir) }
+            assertThat(svc.preload(request.accrualDate)).isZero()
+            assertThat(svc.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:capitalise-rule")
+        }
     }
 
     @Test
