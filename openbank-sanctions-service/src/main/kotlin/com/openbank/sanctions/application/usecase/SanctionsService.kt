@@ -7,6 +7,7 @@ package com.openbank.sanctions.application.usecase
 import com.openbank.sanctions.application.port.`in`.*
 import com.openbank.sanctions.application.port.out.*
 import com.openbank.sanctions.domain.model.*
+import io.vertx.core.Context
 import io.vertx.core.Vertx
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CoroutineScope
@@ -16,8 +17,10 @@ import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlin.coroutines.intrinsics.intercepted
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @ApplicationScoped
 class SanctionsService(
@@ -384,10 +387,17 @@ internal suspend fun <T> onWorker(block: suspend CoroutineScope.() -> T): T {
     return try {
         withContext(Dispatchers.Default, block)
     } finally {
-        if (caller != null && Vertx.currentContext() != caller) {
-            suspendCoroutine { continuation -> caller.runOnContext { continuation.resume(Unit) } }
-        }
+        if (caller != null && Vertx.currentContext() != caller) resumeOn(caller)
     }
+}
+
+/**
+ * Continues on [context]. Always suspends: the continuation runs only from the context's own
+ * callback, however soon that comes, so nothing after this call runs on the calling thread.
+ */
+internal suspend fun resumeOn(context: Context): Unit = suspendCoroutineUninterceptedOrReturn { continuation ->
+    context.runOnContext { continuation.intercepted().resume(Unit) }
+    COROUTINE_SUSPENDED
 }
 
 private fun requireWithinBounds(cmd: ScreenEntityCommand) {
