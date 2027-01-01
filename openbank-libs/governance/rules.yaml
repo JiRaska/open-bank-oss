@@ -5636,6 +5636,13 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Pis*.kt"
       - "src/main/kotlin/**/*Consent*.kt"
     pii:
+      # psd2 stores the payer, the payee and the amount of third-party payments, and who read which account.
+      - "src/main/kotlin/**/persistence/**"
+      - "src/main/kotlin/**/outbox/**"
+      - "src/main/kotlin/**/*Payment*.kt"
+      - "src/main/kotlin/**/*Payer*.kt"
+      - "src/main/kotlin/**/*Consent*.kt"
+      - "src/main/kotlin/**/*AccountInformation*.kt"
       - "src/main/kotlin/**/*Party*.kt"
       - "src/main/kotlin/**/*Customer*.kt"
       - "src/main/kotlin/**/*Kyc*.kt"
