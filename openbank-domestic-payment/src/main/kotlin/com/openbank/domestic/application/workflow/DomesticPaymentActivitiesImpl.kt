@@ -22,6 +22,7 @@ import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementPort
 import com.openbank.domestic.application.port.out.SettlementRefusedException
@@ -36,8 +37,6 @@ import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.FraudVerdict
 import com.openbank.libs.fincrime.ScreeningDecision
 import com.openbank.libs.fincrime.ScreeningMatchStatus
-import com.openbank.libs.fincrime.ScreeningPolicy
-import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -108,7 +107,7 @@ open class DomesticPaymentActivitiesImpl(
             return@vtx ScreeningDecision.CLEAR
         }
 
-        val results = try {
+        val screened = try {
             listOf(
                 screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "$paymentId:debtor"),
                 screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "$paymentId:creditor"),
@@ -119,6 +118,7 @@ open class DomesticPaymentActivitiesImpl(
             return@vtx ScreeningDecision.REVIEW
         }
 
+        val results = screened.map { it.result }
         // Issue #5049: openbank_sanctions_screenings_total / openbank_sanctions_hits_total had NO
         // call site anywhere in this class -- see SepaPaymentActivitiesImpl.screenPayment for why
         // sanctions-service itself cannot record these (no "role" concept of its own).
@@ -132,31 +132,25 @@ open class DomesticPaymentActivitiesImpl(
             if (severity != null) metrics.sanctionsHit(result.role.name.lowercase(), severity)
         }
 
-        val decision = applySddPolicy(payment, ScreeningPolicy.decide(results), paymentId)
+        val decision = DomesticScreeningScope.decide(payment.transferScope, screened)
         if (decision == ScreeningDecision.BLOCK || decision == ScreeningDecision.REVIEW) {
-            openSanctionsCase(payment, results, decision)
+            openSanctionsCase(payment, screened, decision)
         }
         decision
     }
 
-    /** SDD for INTERNAL_CLIENT: bank holds full KYC on both parties — POTENTIAL_HIT is not
-     *  actionable and must not escalate to REVIEW hold (AMLD4 Art. 15–17). */
-    private fun applySddPolicy(payment: DomesticPayment, raw: ScreeningDecision, paymentId: UUID): ScreeningDecision =
-        DomesticScreeningScope.apply(payment.transferScope, raw).also {
-            if (it != raw) log.infof("INTERNAL_CLIENT payment %s: downgrading REVIEW → CLEAR under SDD", paymentId)
-        }
-
     private suspend fun openSanctionsCase(
         payment: DomesticPayment,
-        results: List<ScreeningResult>,
+        screened: List<ScreenedName>,
         decision: ScreeningDecision,
     ) {
-        val nonClear = results.filter {
+        val incomplete = if (screened.any { it.truncated == true }) "; match list incomplete" else ""
+        val nonClear = screened.map { it.result }.filter {
             it.status != ScreeningMatchStatus.CLEAR && it.status != ScreeningMatchStatus.WHITELISTED
         }
         val detail = nonClear
             .joinToString("; ") { "${it.role} '${it.subject}' ${it.status} score=${it.score}" }
-            .ifBlank { "no actionable matches" }
+            .ifBlank { "no actionable matches" } + incomplete
         val riskLevel = if (decision == ScreeningDecision.BLOCK) AmlCaseSeverity.CRITICAL else AmlCaseSeverity.HIGH
         openCaseQuietly(
             payment,

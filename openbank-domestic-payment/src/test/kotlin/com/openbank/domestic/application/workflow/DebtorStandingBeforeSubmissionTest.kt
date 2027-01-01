@@ -19,6 +19,7 @@ import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -112,7 +113,7 @@ class DebtorStandingBeforeSubmissionTest {
     private val lookup: AccountLookupPort = mockk { coEvery { findPartyByAccountId(any()) } returns owner }
     private val screening: SanctionsScreeningPort = mockk {
         coEvery { screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
     }
     private val fraud: FraudScoringPort = mockk {

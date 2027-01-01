@@ -24,6 +24,7 @@ import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
@@ -1594,7 +1595,7 @@ class FakeStanding(private val world: AdmissionWorld) : AccountStandingPort {
 @Alternative
 @ApplicationScoped
 class FakeScreening(private val world: AdmissionWorld) : SanctionsScreeningPort {
-    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult {
+    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName {
         if (world.screeningDown.get()) throw ScreeningUnavailableException(IllegalStateException("sanctions is down"))
         world.screened += idempotencyKey
         world.screenings.incrementAndGet()
@@ -1614,7 +1615,7 @@ class FakeScreening(private val world: AdmissionWorld) : SanctionsScreeningPort 
             status == ScreeningMatchStatus.CLEAR || name in world.unnamedMatches -> null
             else -> world.matchedEntry[name] ?: "list entry ${Integer.toHexString(name.hashCode())}"
         }
-        return ScreeningResult(name, role, status, score, matched)
+        return ScreenedName(ScreeningResult(name, role, status, score, matched))
     }
 }
 
