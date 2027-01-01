@@ -43,7 +43,7 @@ class LoanWithdrawalCashIT {
 
     @Inject lateinit var packs: CompliancePackRegistry
 
-    private class Fixture(val loan: UUID, val account: UUID)
+    private class Fixture(val loan: UUID, val account: UUID, val party: UUID)
 
     @BeforeEach
     fun activatePack() = ExitTestPack.activate(packs)
@@ -99,6 +99,20 @@ class LoanWithdrawalCashIT {
 
         assertThat(credit.debitAttempts.filter { f.loan.toString() in it }.distinct()).hasSize(1)
         assertThat(debits(f)).hasSize(1)
+        assertThat(loanStatus(f)).isEqualTo("UNWOUND")
+    }
+
+    @Test
+    fun `a retry uses the bound account even when it is no longer found`() {
+        val f = fixture()
+        credit.silent += f.account
+        withdraw(f, expected = 503)
+
+        credit.silent -= f.account
+        accounts.missing += f.party
+        withdraw(f, expected = 200)
+
+        assertThat(debits(f).map { it.account }).containsExactly(f.account)
         assertThat(loanStatus(f)).isEqualTo("UNWOUND")
     }
 
@@ -183,7 +197,7 @@ class LoanWithdrawalCashIT {
                 loan,
             )
         }
-        return Fixture(loan, account)
+        return Fixture(loan, account, party)
     }
 
     private fun update(statement: String, vararg args: Any) = db.connection.use { c ->

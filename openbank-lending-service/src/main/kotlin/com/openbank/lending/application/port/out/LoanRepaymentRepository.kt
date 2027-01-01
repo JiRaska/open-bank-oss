@@ -86,6 +86,9 @@ interface LoanRepaymentRepository {
     /** Whether the borrower is known to have received the disbursed cash of [loanId]. */
     fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean>
 
+    /** The debit already bound to the open exit of [loanId], or null. */
+    fun findCashDebit(loanId: LoanId): Uni<CashDebit?>
+
     /**
      * The account and attempt of the next cash debit of the open exit of [loanId]; binds [accountId] when
      * none is bound yet. Null when the exit is no longer open. Commits before it returns.

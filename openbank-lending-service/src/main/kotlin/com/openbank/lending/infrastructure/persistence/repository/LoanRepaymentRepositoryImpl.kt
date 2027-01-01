@@ -158,6 +158,16 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         s.createNativeQuery(RECEIPT, java.lang.Long::class.java).setParameter("loan", loanId.value).singleResult
     }.map { it.toLong() > 0 }
 
+    override fun findCashDebit(loanId: LoanId): Uni<CashDebit?> = sf.withSession { s ->
+        s.find(LoanExitEntity::class.java, loanId.value)
+    }.map { row ->
+        row?.takeIf { it.completedAt == null }?.let { exit ->
+            val account = exit.cashDebitAccountId
+            val nonce = exit.cashDebitNonce
+            if (account == null || nonce == null) null else CashDebit(account, nonce)
+        }
+    }
+
     override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> = sf.withTransaction { s ->
         s.createMutationQuery(BIND_CASH_ACCOUNT)
             .setParameter("loan", loanId.value).setParameter("account", accountId)

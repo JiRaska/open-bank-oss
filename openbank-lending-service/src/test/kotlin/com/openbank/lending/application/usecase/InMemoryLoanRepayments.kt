@@ -106,6 +106,9 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
 
     override fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean> = item(loanId !in unpaid)
 
+    override fun findCashDebit(loanId: LoanId): Uni<CashDebit?> =
+        item(cashDebits[loanId]?.takeIf { exits[loanId]?.completedAt == null })
+
     override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> {
         if (exits[loanId]?.completedAt != null) return item(null)
         return item(cashDebits.getOrPut(loanId) { CashDebit(accountId, UUID.randomUUID()) })

@@ -32,8 +32,11 @@ class TestBorrowerAccountLookupPort : BorrowerAccountLookupPort {
     /** Parties whose account a test needs to know; everyone else gets a random one. */
     val known: MutableMap<UUID, UUID> = java.util.concurrent.ConcurrentHashMap()
 
+    /** Parties who have no current account (any more). */
+    val missing: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     override fun findCurrentAccount(partyId: UUID, currency: String): Uni<UUID?> =
-        Uni.createFrom().item(known[partyId] ?: UUID.randomUUID())
+        Uni.createFrom().item(if (partyId in missing) null else known[partyId] ?: UUID.randomUUID())
 }
 
 @ApplicationScoped

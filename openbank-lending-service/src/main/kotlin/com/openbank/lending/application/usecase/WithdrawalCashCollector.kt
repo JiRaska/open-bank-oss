@@ -11,6 +11,7 @@ import com.openbank.lending.application.port.out.CashDebit
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanExit
+import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
@@ -32,7 +33,18 @@ class WithdrawalCashCollector(
     fun collect(loan: Loan, exit: LoanExit): Uni<Unit> {
         val owed = exit.principal.amount + exit.charge.amount
         if (owed.isZero()) return Uni.createFrom().item(Unit)
-        return repayments.isDisbursementConfirmed(loan.id).flatMap { confirmed ->
+        // A bound debit is sent again as it is: it may already have been taken, and then the account
+        // need not be found, or even be open, for the repeat to be answered.
+        return repayments.findCashDebit(loan.id).flatMap { bound ->
+            if (bound != null) Uni.createFrom().item(bound) else bind(loan, owed)
+        }.flatMap { debit ->
+            // Null: a concurrent caller finished the exit, which it can only after a confirmed debit.
+            if (debit == null) Uni.createFrom().item(Unit) else send(loan, exit, debit)
+        }
+    }
+
+    private fun bind(loan: Loan, owed: Money): Uni<CashDebit?> =
+        repayments.isDisbursementConfirmed(loan.id).flatMap { confirmed ->
             check(confirmed) {
                 "Disbursement of loan ${loan.id.value} to the borrower is not confirmed; nothing is debited"
             }
@@ -40,11 +52,7 @@ class WithdrawalCashCollector(
         }.flatMap { account ->
             checkNotNull(account) { "Borrower has no current account in ${owed.currency.code}" }
             repayments.startCashDebit(loan.id, account)
-        }.flatMap { debit ->
-            // Null: a concurrent caller finished the exit, which it can only after a confirmed debit.
-            if (debit == null) Uni.createFrom().item(Unit) else send(loan, exit, debit)
         }
-    }
 
     private fun send(loan: Loan, exit: LoanExit, debit: CashDebit): Uni<Unit> = credit.debitOn(
         reference(loan, debit.nonce),
