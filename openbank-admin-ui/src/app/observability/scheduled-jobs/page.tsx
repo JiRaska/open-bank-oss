@@ -131,7 +131,7 @@ function JobsView() {
   return (
     <>
       <PageHeader title={title} icon={<Clock size={20} aria-hidden="true" />}
-        subtitle={t('Pilot · Časy běhů v UTC', 'Pilot · Run times in UTC')}
+        subtitle={t('Časy běhů v UTC', 'Run times in UTC')}
         actions={<button type="button" className="btn btn-secondary btn-sm" disabled={loading}
           aria-busy={loading} onClick={() => { setEvidence(false); setLoading(true) }}>
           <RefreshCw size={14} aria-hidden="true" /> {loading ? t('Načítám…', 'Loading…') : t('Obnovit', 'Refresh')}
@@ -164,6 +164,8 @@ function JobsView() {
               </p>}
             </section>
           ) : <>
+          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
+          <h2>{t('Detailní monitoring vybraných úloh', 'Detailed monitoring for selected jobs')}</h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <label>{t('Doména', 'Domain')}{' '}
               <select value={domain} onChange={event => setDomain(event.target.value)} className="form-select">
@@ -187,7 +189,6 @@ function JobsView() {
               {lastObservedAt && <span> · {t('Poslední data', 'Last data')} {time(lastObservedAt)}</span>}
             </div>
           ))}
-          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
           {current.length > 0 && <JobTimeline jobs={current} now={now} canReconcile={snapshot.canReconcile} />}
           {current.length === 0 && visible.length > 0 && <p>{t('Časová osa čeká na aktuální data. Níže jsou poslední známé údaje.',
             'The timeline needs current data. Last known values appear below.')}</p>}

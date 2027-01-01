@@ -21,7 +21,28 @@ function values(field: string, maximum: number) {
 }
 
 export function calendarSlots(entry: BankPlan, from: number) {
+  if (entry.nextWindow !== undefined) {
+    return entry.nextWindow >= from && entry.nextWindow < from + 86400000 ? [entry.nextWindow] : []
+  }
   const parts = entry.schedule.trim().split(/\s+/)
+  let seconds = 0
+  let month = '*'
+  let dateOfMonth = '*'
+  if (entry.kind === 'Quarkus') {
+    if (entry.interval || parts.length !== 6 || !/^\d+$/.test(parts[0])) return null
+    seconds = Number(parts.shift())
+    if (seconds > 59) return null
+    dateOfMonth = parts[2] === '?' ? '*' : parts[2]
+    month = parts[3]
+    if (![dateOfMonth, month].every(field => field === '*' || /^\d+$/.test(field))) return null
+    parts[2] = parts[3] = '*'
+    if (parts[4] === '?') parts[4] = '*'
+    if (parts[4] !== '*') {
+      const weekday = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].indexOf(parts[4])
+      if (weekday < 0) return null
+      parts[4] = String(weekday)
+    }
+  }
   if (entry.kind === 'ScheduledBackup' && parts.shift() !== '0') return null
   if (parts.length !== 5 || parts[2] !== '*' || parts[3] !== '*') return null
   const minutes = values(parts[0], 59)
@@ -32,19 +53,24 @@ export function calendarSlots(entry: BankPlan, from: number) {
   const slots: number[] = []
   const zone = entry.zone ?? 'UTC'
   const local = zone === 'UTC' || zone === 'Etc/UTC' ? null :
-    new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   for (let i = 0; i < 1440; i++) {
-    const time = from + i * 60000
+    const time = from + i * 60000 + seconds * 1000
     const date = new Date(time)
     let day = date.getUTCDay()
     let hour = date.getUTCHours()
     let minute = date.getUTCMinutes()
+    let dom = date.getUTCDate()
+    let mon = date.getUTCMonth() + 1
     if (local) {
       const fields = Object.fromEntries(local.formatToParts(date).map(part => [part.type, part.value]))
       day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(fields.weekday)
+      dom = Number(fields.day)
+      mon = Number(fields.month)
       hour = Number(fields.hour)
       minute = Number(fields.minute)
     }
+    if ((month !== '*' && Number(month) !== mon) || (dateOfMonth !== '*' && Number(dateOfMonth) !== dom)) continue
     if (days.has(day) && hours.has(hour) && minutes.has(minute)) slots.push(time)
   }
   return slots

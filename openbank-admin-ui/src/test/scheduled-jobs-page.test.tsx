@@ -189,3 +189,53 @@ it('opens a specific attempt with keyboard focus and no manual action for a pass
   expect(dialog).toHaveTextContent('UTC')
   expect(screen.queryByText(/Spustit kontrolu znovu/)).toBeNull()
 })
+
+it('projects Quartz defaults, named weekdays, monthly and instance-relative schedules', () => {
+  const task = { name: 'task', file: 'scheduler', owner: 'demo', kind: 'Quarkus' as const,
+    schedule: '30 0 6 ? * SUN', paused: false, zone: 'Europe/Prague' }
+  expect(calendarSlots(task, observedAt)).toEqual([observedAt + 3630000])
+  expect(calendarSlots({ ...task, schedule: '0 0 6 1 * ?' }, observedAt)).toEqual([observedAt + 3600000])
+  expect(calendarSlots({ ...task, interval: true, schedule: '30s' }, observedAt)).toBeNull()
+  expect(calendarSlots({ ...task, nextWindow: observedAt + 2000 }, observedAt)).toEqual([observedAt + 2000])
+})
+
+it('isolates history by namespace and service and discards ambiguous metrics', async () => {
+  const { projectHistory } = await import('@/lib/observability/bankHistory')
+  const base = { owner: 'demo', name: 'nightly', file: 'demo', schedule: '', paused: false, zone: null }
+  const rows = projectHistory([
+    { ...base, kind: 'CronJob', namespace: 'bank' },
+    { ...base, kind: 'Temporal' },
+    { ...base, kind: 'Quarkus', metric: 'calc' },
+    { ...base, kind: 'Quarkus', metric: 'calc', name: 'other' },
+  ], {
+    start: [
+      { metric: { namespace: 'other', owner_name: 'nightly' }, values: [[110000, '109999']] },
+      { metric: { namespace: 'bank', owner_name: 'nightly' }, values: [[109000, '108000'], [110000, '108000']] },
+    ],
+    failure: [
+      { metric: { workflow_type: 'nightly' }, values: [[109000, '0'], [110000, '1']] },
+      { metric: { workflow: 'calc', service: 'demo' }, values: [[110000, '1']] },
+    ],
+  }, 110000)
+  expect(rows.map(row => row.history)).toEqual([[{ signal: 'start', at: 108000000 }],
+    [{ signal: 'failure', at: 110000000 }], undefined, undefined])
+  expect(rows[0].missingHistory).toBe(true)
+})
+
+it('follows a workflow trigger across lanes and loads authorized campaign windows', async () => {
+  const { BankCalendar } = await import('@/app/observability/scheduled-jobs/BankCalendar')
+  const base = { owner: 'demo', file: 'test', schedule: '', paused: false, zone: null }
+  render(<BankCalendar entries={[
+    { ...base, kind: 'Quarkus', name: 'Sweep', target: 'Worker', schedule: '0 0 5 * * ?' },
+    { ...base, kind: 'Temporal', name: 'Worker' },
+    { ...base, kind: 'Temporal', name: 'Unrelated' },
+  ]} now={observedAt} editable={false} />)
+  fireEvent.click(screen.getAllByText('Sweep → Worker')[0])
+  expect(screen.queryByText('Unrelated')).toBeNull()
+  fireEvent.click(screen.getByText('demo/Worker ×'))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ state: 'ok', items: [
+    { state: 'ACTIVE', entry: 'SCHEDULED', name: 'Launch', nextScheduledWindowAt: new Date(observedAt + 60000).toISOString() },
+  ] })))
+  fireEvent.click(screen.getByText('Načíst okna kampaní'))
+  expect(await screen.findByText('Launch')).toBeTruthy()
+})

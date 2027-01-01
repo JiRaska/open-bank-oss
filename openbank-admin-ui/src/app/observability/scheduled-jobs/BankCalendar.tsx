@@ -8,7 +8,7 @@ import { calendarSlots } from '@/lib/observability/bankCalendar'
 import type { BankPlan } from '@/lib/observability/scheduledJobs'
 import styles from './JobTimeline.module.css'
 
-const time = (ms: number) => new Date(ms).toISOString().slice(11, 16)
+const time = (ms: number) => new Date(ms).toISOString().slice(11, ms % 60000 ? 19 : 16)
 
 function PlanChange({ entry, from }: { entry: BankPlan; from: number }) {
   const { t } = useLanguage()
@@ -39,28 +39,64 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
   const [kind, setKind] = useState('all')
   const [day, setDay] = useState(0)
   const [hour, setHour] = useState<number>()
+  const [campaigns, setCampaigns] = useState<BankPlan[]>([])
+  const [state, setState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
+  async function loadCampaigns() {
+    setState('loading')
+    try {
+      const result = await fetch('/api/campaigns/planning', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+      if (!result.ok) throw new Error()
+      const data = await result.json()
+      if (data.state !== 'ok' || !Array.isArray(data.items)) throw new Error()
+      const rows: BankPlan[] = []
+      for (const item of data.items) {
+        const nextWindow = Date.parse(item.nextScheduledWindowAt)
+        if (item.state !== 'ACTIVE' || item.entry !== 'SCHEDULED' || !Number.isFinite(nextWindow)) continue
+        rows.push({ name: item.name, file: item.campaignId, owner: 'campaign-service', kind: 'Temporal',
+          nextWindow, zone: item.zone, paused: false, schedule: item.cadenceHumanForm ?? '' })
+      }
+      setCampaigns(rows)
+      setState('loaded')
+    } catch { setState('error') }
+  }
+  const [chain, setChain] = useState('')
+  const [failures, setFailures] = useState(false)
   const from = Math.ceil(now / 60000) * 60000 + day * 86400000
-  const plans = useMemo(() => entries.map(entry => ({ entry, times: calendarSlots(entry, from) }))
-    .sort((a, b) => (a.times?.[0] ?? Infinity) - (b.times?.[0] ?? Infinity)), [entries, from])
-  const matches = plans.filter(({ entry }) => (kind === 'all' || entry.kind === kind) && [entry.owner, entry.name, entry.kind].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const plans = useMemo(() => [...entries, ...campaigns].map(entry => {
+    const parent = entry.kind === 'Temporal' ? entries.find(row => row.owner === entry.owner && row.target === entry.name) : undefined
+    return { entry, parent, times: calendarSlots(entry, from) }
+  })
+    .sort((a, b) => (a.times?.[0] ?? Infinity) - (b.times?.[0] ?? Infinity)), [entries, campaigns, from])
+  const matches = plans.filter(({ entry, parent }) =>
+    (!failures || entry.history?.some(event => event.signal === 'failure' || event.signal === 'failedStart')) &&
+    (!chain || chain === entry.owner + '/' + (parent ? entry.name : entry.target)) && (kind === 'all' || entry.kind === kind) && [entry.owner, entry.name, entry.kind, entry.metric, entry.target, parent?.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const bucket = (ms: number) => Math.floor((ms - from) / 3600000)
   const counts = Array<number>(24).fill(0)
   for (const { times } of matches) for (const ms of times ?? []) counts[bucket(ms)]++
   const max = Math.max(1, ...counts)
   const shown = matches.filter(({ times }) => hour === undefined || times?.some(ms => bucket(ms) === hour))
   return (
-    <details className={styles.calendar}>
-      <summary>{t('Celá banka', 'Whole bank')} · {entries.length} {t('plánů z GitOps', 'GitOps schedules')}</summary>
-      <p>{t('Plány z manifestů této verze. Časy bez explicitní zóny předpokládají UTC. Skutečné běhy jsou na ose zvlášť.',
-        'Plans from this build’s manifests. UTC assumed for unspecified zones. Observed runs are shown separately.')}</p>
+    <details open className={styles.calendar}>
+      <summary>{t('Celá banka', 'Whole bank')} · {entries.length + campaigns.length} {t('úloh a typů workflow', 'jobs and workflow types')}</summary>
+      <p>{t('Vlevo jsou pozorování za 24 h, vpravo plán podle této verze. Časy bez zóny předpokládají UTC. Konfigurace v provozu se může lišit.',
+        'Last 24 hours of observations on the left, build defaults on the right. UTC assumed for unspecified zones. Runtime settings may differ.')}</p>
+      {entries.some(row => row.missingHistory) && <p role="status">{t('Část historie se nepodařilo načíst.', 'Some history could not be loaded.')}</p>}
       <div className={styles.tools}>
         <input type="search" aria-label={t('Vyhledat plán', 'Search plans')} placeholder={t('Název, tým, typ…', 'Name, team, type…')}
           value={query} onChange={event => { setQuery(event.target.value); setHour(undefined) }} />
         <select value={kind} aria-label={t('Typ plánu', 'Schedule kind')} onChange={event => { setKind(event.target.value); setHour(undefined) }}>
           <option value="all">{t('Všechny činnosti', 'All activities')}</option>
+          <option>Quarkus</option><option>Temporal</option>
           <option value="CronJob">{t('Provozní úlohy', 'Operational jobs')}</option>
           <option value="ScheduledBackup">{t('Zálohy', 'Backups')}</option>
         </select>
+        <button type="button" disabled={state === 'loading' || state === 'loaded'} onClick={loadCampaigns}>
+          {state === 'error' ? t('Kampaně nedostupné · opakovat', 'Campaigns unavailable · retry') :
+            state === 'loaded' ? t('Okna kampaní', 'Campaign windows') + ' · ' + campaigns.length :
+              state === 'loading' ? '…' : t('Načíst okna kampaní', 'Load campaign windows')}</button>
+        <button type="button" aria-pressed={failures} onClick={() => { setFailures(!failures); setHour(undefined) }}>
+          {t('Chyby za 24 h', 'Failures in 24 h')}</button>
+        {chain && <button type="button" onClick={() => setChain('')}>{chain} ×</button>}
         {[0, 1, 2].map(n => <button key={n} type="button" aria-pressed={day === n}
           onClick={() => { setDay(n); setHour(undefined) }}>{n ? '+' + n * 24 + ' h' : t('Dalších 24 h', 'Next 24 h')}</button>)}
       </div>
@@ -73,19 +109,53 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
       </div>
       <p>{t('Úlohy', 'Jobs')} · {shown.length} {hour !== undefined && <button type="button" onClick={() => setHour(undefined)}>
         {time(from + hour * 3600000)} UTC ×</button>}</p>
+      <p>{t('🟢 Potvrzení / úspěch　🔵 Start　🔴 Chyba　│　Barva služby označuje plán, čárkování interval. Prázdné místo znamená chybějící signál.', '🟢 Heartbeat / success　🔵 Start　🔴 Failure　│　Service color marks plans, dashed lines show intervals. Blank means no signal.')}</p>
       <div className={styles.plans}>
-        {shown.map(({ entry, times }) => (
-          <details key={entry.file + '/' + entry.name}>
-            <summary><span className={styles.kind} data-kind={entry.kind}>
-              {entry.kind === 'ScheduledBackup' ? t('Záloha', 'Backup') : t('Úloha', 'Job')}</span>
-              <strong>{entry.name}</strong> · {entry.owner} · {entry.paused ? t('Pozastaveno', 'Paused')
-              : times === null ? t('Neznámý plán', 'Unknown schedule') : times.length ? time(times.find(ms => hour === undefined || bucket(ms) === hour) ?? times[0]) + ' UTC' : t('Mimo okno', 'Outside window')}</summary>
-            <p>{entry.kind} · <code>{entry.schedule}</code> · {entry.zone ?? t('Zóna neuvedena', 'Zone unspecified')}</p>
+        <div className={styles.axis}><span>{t('Služba / úloha', 'Service / job')}</span>
+          <span>−24 h　 ·　 −12 h</span><strong>{t('Teď', 'Now')}{day ? ' / +' + day * 24 + ' h' : ''}</strong><span>+{24 * (day + 1)} h</span></div>
+        {shown.map(({ entry, times, parent }) => {
+          const linked = entry.target ?? parent?.name
+          const color = ['#7dd3fc', '#c4b5fd', '#5eead4', '#fcd34d', '#f9a8d4', '#a5b4fc'][
+            Array.from(entry.owner).reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 0) % 6]
+          const history = entry.history ?? []
+          const observed = (signal: string) => history.filter(h => h.signal === signal)
+            .map(h => 'M' + (500 + (h.at - now) / 172800) + ' 4v16').join('')
+          return (
+          <details key={entry.file + '/' + entry.name + '/' + entry.schedule}>
+            <summary className={styles.lane}>
+              <span><span className={styles.kind} data-kind={entry.kind}>{entry.kind}</span>{entry.owner}
+                <strong style={{ color }}>{entry.name}{linked ? ' ⇄' : ''}</strong></span>
+              <svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
+                <path d={observed('start')} stroke="#8acbff" strokeWidth="4" />
+                <path d={observed('heartbeat') + observed('success') + observed('completed')} stroke="#50eac5" strokeWidth="4" />
+                <path d={observed('failure') + observed('failedStart')} stroke="#ff617d" strokeWidth="7" />
+                <path d={times?.map(ms => 'M' + (500 + (ms - from) / 172800) + ' 4v16').join('')} stroke={color} strokeWidth="4" />
+                {entry.interval && !entry.paused && <path d="M500 12H1000" stroke={color} opacity=".6" strokeDasharray="5 6" strokeWidth="3" />}
+                <path d="M500 0v24" stroke="white" strokeWidth="2" />
+              </svg>
+              <span className={styles.when}>{entry.paused ? t('Pozastaveno', 'Paused')
+                : entry.interval ? '↻ ' + entry.schedule : times === null ? (parent ? '↳ Quarkus' : t('Dynamicky / neurčeno', 'Dynamic / unknown'))
+                : times.length ? time(times.find(ms => hour === undefined || bucket(ms) === hour) ?? times[0]) + ' UTC' : t('Mimo okno', 'Outside window')}</span>
+            </summary>
+            <p>{entry.kind} · <code>{entry.schedule || '—'}</code> · {entry.zone ?? t('Zóna neuvedena', 'Zone unspecified')}</p>
+            {entry.interval && <p>{t('Přesný čas závisí na spuštění instance.', 'Exact timing depends on instance startup.')}</p>}
+            {linked && <button type="button" onClick={() => {
+              setKind('all'); setQuery(''); setFailures(false); setHour(undefined)
+              setChain(entry.owner + '/' + (entry.target ?? entry.name))
+            }}>{parent ? linked + ' → ' + entry.name : entry.name + ' → ' + linked}</button>}
+            {parent && <p>{t('Plán spouštěče', 'Trigger schedule')} · {parent.schedule} {parent.zone}</p>}
             <p>{times?.filter(ms => hour === undefined || bucket(ms) === hour).map(time).join(' · ')}</p>
-            <p>{t('Historie vyžaduje napojení na zdroj běhů.', 'Run history requires a telemetry source.')}</p>
-            {editable && <PlanChange entry={entry} from={from} />}
+            <p>{t('Historie', 'History')} · {history.length ? t('Signály z metrik, nikoli úplný seznam běhů. Okna končí v uvedený čas UTC.', 'Metric samples, partial history. Windows end at the indicated UTC time.')
+              : t('Bez dat o běhu. Výsledek nelze určit.', 'No run data. Outcome unknown.')}</p>
+            {[...history].sort((a,b) => b.at - a.at).map(event => <div key={event.at + event.signal}>
+              {new Date(event.at).toISOString().slice(5, 19).replace('T', ' ')} · {{
+                success: t('Úspěch během 15 min', 'Success within 15 min'), failure: t('Chyba během 15 min', 'Failure within 15 min'),
+                failedStart: t('Start neúspěšné úlohy', 'Failed job start'), completed: t('Dokončení', 'Completed'),
+                start: t('Zachycený start', 'Observed start'), heartbeat: t('Poslední potvrzení služby', 'Service heartbeat'),
+              }[event.signal]}</div>)}
+            {editable && (entry.kind === 'CronJob' || entry.kind === 'ScheduledBackup') && <PlanChange entry={entry} from={from} />}
           </details>
-        ))}
+        )})}
       </div>
     </details>
   )

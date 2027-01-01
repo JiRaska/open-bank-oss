@@ -40,7 +40,14 @@ export type JobDomain = 'interest' | 'channels' | 'analytics' | 'controls'
 export interface BankPlan {
   owner: string
   name: string
-  kind: 'CronJob' | 'ScheduledBackup'
+  kind: 'CronJob' | 'ScheduledBackup' | 'Quarkus' | 'Temporal'
+  namespace?: string
+  nextWindow?: number
+  interval?: boolean
+  target?: string
+  metric?: string
+  history?: { at: number; signal: 'success' | 'failure' | 'start' | 'heartbeat' | 'completed' | 'failedStart' }[]
+  missingHistory?: boolean
   schedule: string
   zone: string | null
   paused: boolean

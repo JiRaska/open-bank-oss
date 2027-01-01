@@ -8,6 +8,7 @@ import { auth } from '@/auth'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { NextResponse } from 'next/server'
 import { jobAccess, jobSummaryState, projectJobs } from '@/lib/observability/jobAccess'
+import { readBankHistory } from '@/lib/observability/bankHistory'
 import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 
 export const dynamic = 'force-dynamic'
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
   if (view === 'operations' && request.headers.get('x-job-calendar') === 'include') {
     response.canReconcile = roles.includes('ROLE_ADMIN')
     const data = await readFile('bank-schedule.json', 'utf8').catch(() => undefined)
-    if (data) response.calendar = JSON.parse(data)
+    if (data) response.calendar = await readBankHistory(JSON.parse(data))
   }
   if (evidence) {
     // No operator response, delegated identity or owner report is ever in the shared snapshot.
