@@ -47,7 +47,7 @@ class BalanceTraceContractIT {
 
         Given {
             contentType("application/json")
-            body("""{"currency": "CZK", "initialAmount": "1000.00"}""")
+            body("""{"currency": "CZK"}""")
         } When {
             post("/api/v1/balances/$accountId/initialize")
         } Then {
