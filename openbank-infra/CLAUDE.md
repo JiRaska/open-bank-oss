@@ -8,6 +8,11 @@ out of it (they are path-scoped, not less important — several are live-inciden
 ## Engineering notes (common pitfalls)
 
 ### GitOps / Kubernetes
+- **A patched image pushed into a pull-through cache repository (`docker-hub/*`, `ghcr/*`, `quay/*`, `k8s/*`,
+  `ecr-public/*`) needs its build date in the tag: `<what>-YYYYMMDD`.** ECR expires cache entries after 60 days
+  on the assumption that upstream still has them, and upstream never had yours. The date is what the lifecycle
+  policy keeps (`*-202*`, 365 days). Never reuse an upstream tag for a patched build. The `image-expiry-watch`
+  CronJob fails 14 days before an image in use would become impossible to pull.
 - **ArgoCD reports `Synced / Healthy` when it cannot compute a diff at all, and will then apply
   NOTHING for as long as that lasts — measured at three weeks.** With `ServerSideApply=true` the
   controller runs a server-side dry-run to diff; if that dry-run is rejected the comparison ERRORS,

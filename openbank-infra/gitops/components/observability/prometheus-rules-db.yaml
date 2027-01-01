@@ -290,6 +290,14 @@ spec:
             description: "Buffer cache hit ratio below 90% for >30m — under-sized shared_buffers or a missing index causing heavy disk reads."
     - name: openbank.postgres.backup-exemptions
       rules:
+        # mobsf-db: scan reports and UI sessions; a report is reproduced by scanning the package
+        # again. The same exemption is declared on the Cluster itself.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: mobsf
+            cluster: mobsf-db
+            reason: reproducible-scan-reports
         # glitchtip-pg: crash-report events with a 30-day life, disposable by design; the
         # glitchtip chart's CNPG Cluster cannot carry the backup pod-identity role (#1444).
         - record: openbank:cnpg_backup_exempt
