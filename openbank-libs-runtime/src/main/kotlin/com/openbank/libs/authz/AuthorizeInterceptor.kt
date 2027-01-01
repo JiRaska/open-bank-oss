@@ -422,10 +422,18 @@ class AuthorizeInterceptor {
     private fun resolveApprovalIdHeader(action: String, review: Boolean): String? {
         val native = nativeFourEyes && action in NativeFourEyes.actions
         if ((!native && !review) || !httpHeaders.isResolvable) return null
-        val values = httpHeaders.get().getRequestHeader(APPROVAL_ID_HEADER) ?: return null
-        // Neither automation nor typed proposals can consume an operator's approval.
-        if (native && !review) approvalConflict()
-        return if (native) nativeApprovalId(values) else values.firstOrNull()
+        val headers = httpHeaders.get()
+        val values = headers.getRequestHeader(APPROVAL_ID_HEADER)
+        if (!native) return values?.firstOrNull()
+        // RESTEasy Reactive also returns an empty list for an absent field. Only a genuinely
+        // missing key starts a proposal. An explicit but empty retry must still fail closed.
+        val absent = values.isNullOrEmpty() &&
+            headers.requestHeaders.keys.none { it.equals(APPROVAL_ID_HEADER, ignoreCase = true) }
+        return when {
+            absent -> null
+            !review -> approvalConflict() // Automation cannot consume a staff approval.
+            else -> nativeApprovalId(values.orEmpty())
+        }
     }
 
     private fun buildQuery(ctx: InvocationContext, annotation: Authorize): AuthzQuery {

@@ -4,34 +4,41 @@
 
 package com.openbank.sepainstant.integration
 
-import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.ResourceArg
+import com.openbank.sepainstant.it.RecallClock
+import com.openbank.sepainstant.it.RecallProfile
+import com.openbank.sepainstant.it.RecallReview
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.ClaimType
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
+import org.junit.jupiter.api.MethodOrderer
+import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestMethodOrder
 import java.util.UUID
 import javax.sql.DataSource
 
 /** Real HTTP and PostgreSQL coverage of the PROCESSING → SETTLED path (#12181). */
 @QuarkusTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 @TestProfile(SctInstSettlementAtomicityIT.SchemeEnabledProfile::class)
-@QuarkusTestResource(
-    value = com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_sepa_instant_it")],
-)
 @Suppress("NestedBlockDepth") // JDBC xmin oracle and trigger cleanup need nested resource scopes.
 class SctInstSettlementAtomicityIT {
     @Inject lateinit var dataSource: DataSource
 
-    class SchemeEnabledProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
+    private lateinit var recall: RecallReview
+
+    class SchemeEnabledProfile : RecallProfile("openbank_sepa_instant_it") {
+        override fun getConfigOverrides() = super.getConfigOverrides() + mapOf(
             "openbank.sct-inst.scheme-submission.enabled" to "true",
             "openbank.outbox.dispatch-enabled" to "false",
         )
@@ -120,8 +127,21 @@ class SctInstSettlementAtomicityIT {
     }
 
     @Test
-    @TestSecurity(user = "operator-atomicity", roles = ["ROLE_OPERATOR"])
-    fun `recall commits changed payment and event together without duplicate on retry`() {
+    @Order(1)
+    @TestSecurity(user = "sct-maker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-maker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000101"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-maker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `a settled payment recall awaits independent review without a recalled event`() {
         val key = UUID.randomUUID().toString()
         val paymentId = given()
             .contentType(ContentType.JSON)
@@ -133,11 +153,49 @@ class SctInstSettlementAtomicityIT {
             .then().statusCode(201).body("status", equalTo("SETTLED"))
             .extract().path<String>("paymentId")
 
-        given()
-            .contentType(ContentType.JSON)
-            .body("""{"reason":"Customer requested"}""")
-            .`when`().post("/api/v1/sepa-instant/$paymentId/recall")
-            .then().statusCode(200).body("status", equalTo("RECALLED"))
+        recall = RecallReview(paymentId, "Customer requested")
+        recall.propose()
+        assertRecallCount(0)
+    }
+
+    @Test
+    @Order(2)
+    @TestSecurity(user = "sct-checker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-checker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000202"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-checker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `a different person approves the bound recall without executing it`() {
+        recall.approve()
+        assertRecallCount(0)
+    }
+
+    @Test
+    @Order(3)
+    @TestSecurity(user = "sct-maker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-maker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000101"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-maker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `approved recall commits changed payment and event together without duplicate on retry`() {
+        val paymentId = recall.paymentId
+        recall.retry().statusCode(200).body("status", equalTo("RECALLED"))
 
         dataSource.connection.use { connection ->
             connection.prepareStatement(
@@ -159,20 +217,20 @@ class SctInstSettlementAtomicityIT {
             }
         }
 
-        given()
-            .contentType(ContentType.JSON)
-            .body("""{"reason":"Customer requested"}""")
-            .`when`().post("/api/v1/sepa-instant/$paymentId/recall")
-            .then().statusCode(400)
+        recall.retry().statusCode(409)
+        assertRecallCount(1)
+    }
+
+    private fun assertRecallCount(expected: Int) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 "SELECT count(*) FROM sct_inst_outbox WHERE aggregate_id = ?::uuid " +
                     "AND event_type = 'SctInstPaymentRecalled'",
             ).use { statement ->
-                statement.setString(1, paymentId)
+                statement.setString(1, recall.paymentId)
                 statement.executeQuery().use { rows ->
                     assertThat(rows.next()).isTrue()
-                    assertThat(rows.getInt(1)).isEqualTo(1)
+                    assertThat(rows.getInt(1)).isEqualTo(expected)
                 }
             }
         }

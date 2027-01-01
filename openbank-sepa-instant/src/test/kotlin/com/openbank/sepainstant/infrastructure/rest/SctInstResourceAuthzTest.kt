@@ -9,6 +9,9 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.ClaimType
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -17,12 +20,8 @@ import java.util.UUID
 
 /**
  * Regression coverage for the `@Authorize(action = "sctInstPayment.*", ...)` additions
- * (ADR-0034 Phase 5, issue #266). `authz.enforce` defaults to `false` (advisory) and no
- * OPA sidecar runs in the test profile, so these assert the interceptor is a correct
- * no-op in that state — not that a real policy decision is enforced (that is the shared
- * `AuthorizeInterceptor`'s own suite in openbank-libs-runtime, plus the decision
- * assertions run against the composed bundle from
- * openbank-infra/gitops/components/payments/gen-sepa-instant-opa-bundle.sh).
+ * (ADR-0034 Phase 5, issue #266). Ordinary reads and writes remain advisory when OPA is
+ * unavailable. Recall additionally requires ownership of the original payment before any policy lookup.
  */
 @QuarkusTest
 @QuarkusTestResource(
@@ -96,17 +95,26 @@ class SctInstResourceAuthzTest {
     }
 
     @Test
-    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `advisory mode does not block an annotated recall - request reaches the handler`() {
-        // Unknown payment id -> SctInstPaymentNotFoundException 404, proving the pre-existing
-        // sctInstPayment.recall @Authorize check still doesn't interfere in advisory mode.
+    @TestSecurity(user = "sct-maker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-maker"),
+            Claim(key = "sub", value = "sct-maker"),
+            Claim(key = "person_id", value = "person-sct-maker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `advisory mode still denies recall when the payment cannot be bound to the staff tenant`() {
+        // Ownership is mandatory before the sidecar or the handler can see a recall.
         Given {
             contentType("application/json")
             body("""{"reason":"authz-advisory-regression"}""")
         } When {
             post("/api/v1/sepa-instant/${UUID.randomUUID()}/recall")
         } Then {
-            statusCode(404)
+            statusCode(403)
         }
     }
 }

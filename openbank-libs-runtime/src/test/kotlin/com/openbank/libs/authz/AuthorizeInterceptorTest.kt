@@ -25,6 +25,7 @@ import jakarta.interceptor.InvocationContext
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.HttpHeaders
+import jakarta.ws.rs.core.MultivaluedHashMap
 import jakarta.ws.rs.core.SecurityContext
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -1491,6 +1492,33 @@ class AuthorizeInterceptorTest {
     }
 
     private fun PendingApproval.binding() = ApprovalRequestBinding(requestFingerprint!!, summary)
+
+    @Test
+    fun `native proposal distinguishes a missing RESTEasy header from an empty or ambiguous retry`() {
+        val store = InMemoryApprovalStore()
+        wirePdpAndStore(store, enforce = true)
+        asOperator(interactiveOperator("maker", "person-1"))
+        val ctx = makeCtx(freezeMethod, UUID.randomUUID(), FreezeAccountRequest("case"))
+        val fields = MultivaluedHashMap<String, String>()
+        interceptor.httpHeaders = mockk {
+            every { isResolvable } returns true
+            every { get() } returns mockk {
+                every { getRequestHeader("X-Approval-Id") } returns emptyList()
+                every { requestHeaders } returns fields
+            }
+        }
+        held(ctx)
+        fields["x-approval-id"] = mutableListOf()
+        conflict(ctx)
+        listOf("", " ", "first,second", " padded ").forEach { invalid ->
+            withApprovalHeader(invalid)
+            conflict(ctx)
+        }
+        withApprovalHeader("first", "second")
+        conflict(ctx)
+        assertThat(store.created).hasSize(1)
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
 
     private fun withApprovalHeader(vararg approvalIds: String) {
         interceptor.httpHeaders = mockk {
