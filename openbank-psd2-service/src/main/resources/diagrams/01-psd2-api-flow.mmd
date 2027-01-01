@@ -25,6 +25,6 @@ sequenceDiagram
     ConsentSvc-->>PSD2: consent active
     PSD2->>PaymentSvc: POST /api/v1/payments (amount, creditor_iban)
     PaymentSvc-->>PSD2: payment_id, status=RECEIVED
-    PSD2->>Outbox: INSERT psd2_outbox (PAYMENT_INITIATED)
+    PSD2->>Outbox: INSERT payment_event_outbox (PSD2_PAYMENT_REQUESTED)
     Outbox->>Kafka: publish PAYMENT_INITIATED
     PSD2-->>TPP: 201 Created (payment_id, _links)

@@ -5,8 +5,11 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string; runId: string }> }) {
+  const access = await requireApiPermission('campaign:create')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
   const { id, runId } = await ctx.params

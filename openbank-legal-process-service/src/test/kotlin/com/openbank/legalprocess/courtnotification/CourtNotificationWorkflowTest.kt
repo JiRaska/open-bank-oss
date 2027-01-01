@@ -665,10 +665,14 @@ class CourtNotificationWorkflowTest {
         dueDate,
     )
 
-    private fun actor(subject: String, cleared: Boolean = false) =
-        ReplyActor(InboxOperator(subject, listOf("isds:$MAILBOX")), supervisor = false, restrictedClearance = cleared)
+    private fun actor(subject: String, cleared: Boolean = false) = ReplyActor(
+        InboxOperator(subject, listOf("isds:$MAILBOX")),
+        supervisor = false,
+        restrictedClearance = cleared,
+        personSub = "sub-$subject",
+    )
 
-    private val triage = ReplyActor(InboxOperator("intake-subject", listOf("isds:$MAILBOX")), false, true)
+    private val triage = actor("intake-subject", cleared = true)
 
     private val baseline = mutableMapOf<String, Double>()
 

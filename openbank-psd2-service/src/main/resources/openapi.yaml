@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: PSD2 Open Banking API
-  version: 2.12.0
+  version: 2.13.0
   description: |
     PSD2-compliant open banking — Account Information Service (AIS) and
     Payment Initiation Service (PIS) for Third Party Providers.
@@ -235,14 +235,14 @@ paths:
       operationId: berlinInitiatePayment
       parameters:
         - { name: paymentProduct, in: path, required: true, schema: { type: string, enum: [sepa-credit-transfers, instant-sepa-credit-transfers, domestic-cz, sipo] } }
-        - { name: Consent-ID, in: header, required: true, schema: { type: string } }
+        - { name: Consent-ID, in: header, required: false, schema: { type: string }, description: 'Optional: the PSU approves each payment by itself. A consent that is named must allow this payment.' }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
         - { name: Digest, in: header, required: false, schema: { type: string }, description: 'QSEAL — SHA-256=base64(sha256(body)); verified when signing is enforced' }
         - { name: Signature, in: header, required: false, schema: { type: string }, description: 'QSEAL — Berlin HTTP message signature (keyId/algorithm/headers/signature)' }
         - { name: TPP-Signature-Certificate, in: header, required: false, schema: { type: string }, description: 'QSEAL — TPP signing X.509 certificate (PEM)' }
       requestBody:
         required: true
-        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK.'
+        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK. A creditorAgent is refused with 400: the bank of the creditor follows from the IBAN.'
         content:
           application/json:
             schema:
@@ -250,11 +250,21 @@ paths:
                 - $ref: '#/components/schemas/PisPaymentRequest'
                 - $ref: '#/components/schemas/PisCzechPaymentRequest'
       responses:
-        '201': { description: 'Payment initiated — transactionStatus (ISO 20022), paymentId, _links (self, status, scaRedirect)' }
-        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, or non-CZK domestic-cz amount' }
-        '401': { description: Missing TPP credentials or Consent-ID }
+        '201':
+          description: |
+            The payment is recorded and the PSU was asked to approve it on their own device
+            (`ASPSP-SCA-Approach: DECOUPLED`). No money has moved: transactionStatus is `RCVD`.
+            Body: transactionStatus (ISO 20022), paymentId, _links (self, status, scaStatus).
+        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, a currency the product does not take (non-CZK for domestic-cz), a future execution date, or a debtor account that cannot pay; PRODUCT_INVALID — sipo has no payment rail' }
+        '401': { description: Missing TPP credentials, or a named consent that does not allow the payment }
         '404': { description: Unknown payment product }
         '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '429':
+          description: >-
+            `ACCESS_EXCEEDED` - in the last 24 hours the TPP asked this payer for ten payments that they did
+            not approve. Nothing was recorded and the PSU was not asked. Approved payments do not count.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503': { description: 'SERVICE_UNAVAILABLE — payment initiation is switched off in this deployment (nothing was recorded), or an upstream gave no authoritative answer; repeat the same request' }
   /v1/payments/{paymentProduct}/{paymentId}/status:
     get:
       tags: [Berlin-XS2A]
@@ -265,10 +275,33 @@ paths:
         - { name: paymentId, in: path, required: true, schema: { type: string } }
         - { name: X-Request-ID, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
-        '200': { description: '{ transactionStatus } — ISO 20022 code (RCVD/ACTC/ACSC/RJCT/CANC)' }
-        '400': { description: '`FORMAT_ERROR` - malformed PSU-IP-Address or query parameter; an afterCursor that is unknown, already used or expired' }
+        '200': { description: '{ transactionStatus } — ISO 20022 code (RCVD/PDNG/ACTC/ACSC/RJCT/CANC). RCVD: the PSU has not approved yet. ACSC only when the payment service reports the payment as settled.' }
         '401': { description: Missing TPP credentials }
-        '404': { description: Unknown payment product }
+        '404': { description: 'Unknown payment product, or RESOURCE_UNKNOWN — no such payment of this TPP and product' }
+        '503': { description: 'SERVICE_UNAVAILABLE — the result of the payment is not known; read the status again' }
+  /v1/payments/{paymentProduct}/{paymentId}/authorisations/{authorisationId}:
+    get:
+      tags: [Berlin-XS2A]
+      summary: Get the SCA status of a payment authorisation
+      operationId: berlinGetPaymentAuthorisation
+      parameters:
+        - { name: paymentProduct, in: path, required: true, schema: { type: string } }
+        - { name: paymentId, in: path, required: true, schema: { type: string } }
+        - { name: authorisationId, in: path, required: true, schema: { type: string } }
+        - { name: X-Request-ID, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: SCA status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scaStatus]
+                properties:
+                  scaStatus: { $ref: '#/components/schemas/ScaStatus' }
+        '401': { description: Missing TPP credentials }
+        '404': { description: 'Unknown payment product, or RESOURCE_UNKNOWN — no such authorisation of this payment' }
+        '503': { description: SERVICE_UNAVAILABLE }
 
 
   /open-banking/v2/accounts:
@@ -487,6 +520,10 @@ paths:
           description: Payment status
         '401':
           description: Missing or invalid TPP credentials
+        '404':
+          description: Unknown product, or no such payment of this TPP and product
+        '503':
+          description: The result of the payment is not known; read the status again
 
 components:
   responses:

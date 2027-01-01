@@ -38,7 +38,12 @@ The internal `GET /api/v1/factoring/customer/receivables` route is separate from
 the staff portfolio. The only intended machine caller is customer-edge. It needs
 a verified service token for this audience, the named client check in
 `ServiceAccountIdentity` and a dedicated `factoring.customerReceivables` OPA
-decision. The route has no production policy grant or mandate provider. Even when
+decision, granted to `service-account-openbank-edge` alone. The mandate provider,
+`ConfiguredFactoringReadMandate`, reads bank-issued grants from a deployment Secret. Each
+grant binds one person, one company, one facility and one KYB case, and KYB re-attests
+that company and case on every read. No grants exist by default. A malformed or ambiguous
+list refuses the read. Whoever can write that Secret can expose a seller's invoices, so
+treat it as an access-control change. Even when
 OPA enforcement is disabled for a local test, forged staff names and headers
 alone cannot authorize this read.
 
@@ -54,9 +59,10 @@ pagination. This also keeps another seller's rows out of the next-page signal.
 Only a small customer projection leaves the service. It excludes debtor identifiers,
 operator identities, accounting references and events. A new workflow state must
 be classified for disclosure before it can enter that projection. The read cannot
-approve, fund, assign or change a receivable. The two authorities, the edge's
-machine audience and an explicit internal policy decision remain activation
-dependencies. Tests: `CustomerReceivablesResourceTest` and `CustomerReceivablesQueryIT`.
+approve, fund, assign or change a receivable. Both grant Secrets and the edge's
+machine audience remain activation dependencies. The edge calls the HTTPS listener on
+8443. Tests: `CustomerReceivablesResourceTest`, `ConfiguredFactoringReadMandateTest` and
+`CustomerReceivablesQueryIT`.
 The [edge threat model](openbank-customer-edge.md) covers the customer's session.
 
 ## Buyer limit decisions and company exposure

@@ -60,13 +60,20 @@ data class ConsentAuthorisation(val authorisationId: UUID, val scaStatus: ScaSta
 
 data class InitiatePaymentCommand(
     val tppId: String,
-    val consentId: String,
+    /** Optional: the PSU approves each payment by itself. One that is named must allow the payment. */
+    val consentId: String?,
     val product: PaymentProduct,
     val payment: Any,
     val idempotencyKey: String,
 )
 
 data class GetPaymentStatusQuery(val paymentId: String, val tppId: String, val product: PaymentProduct)
+data class PaymentAuthorisationQuery(
+    val paymentId: String,
+    val authorisationId: String,
+    val tppId: String,
+    val product: PaymentProduct,
+)
 
 interface AccountInformationUseCase {
     suspend fun getAccounts(query: GetAccountsQuery): List<ObAccount>
@@ -97,4 +104,8 @@ interface ConsentManagementUseCase {
 interface PaymentInitiationUseCase {
     suspend fun initiatePayment(command: InitiatePaymentCommand): PaymentInitiationResponse
     suspend fun getPaymentStatus(query: GetPaymentStatusQuery): PaymentStatus
+    suspend fun getAuthorisation(query: PaymentAuthorisationQuery): ScaStatusOb
+
+    /** Moves an unfinished payment on, without anyone asking for its status. */
+    suspend fun advance(paymentId: UUID)
 }

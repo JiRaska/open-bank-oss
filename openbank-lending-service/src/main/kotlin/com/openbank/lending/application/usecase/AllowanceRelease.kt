@@ -5,12 +5,17 @@ import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
+import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
+import java.time.Clock
 import java.time.LocalDate
 
-/** Enqueue in the loan transaction; never reverse an external ledger before local commit. */
-internal fun ProvisioningRepository.releaseAllowance(loan: Loan, events: LoanEventEmitter, asOf: LocalDate): Uni<Unit> =
+/**
+ * Enqueue in the loan transaction; never reverse an external ledger before local commit. Dated by the
+ * bank's accounting day, as the assessment it releases: the UTC day would put it before that assessment.
+ */
+internal fun ProvisioningRepository.releaseAllowance(loan: Loan, events: LoanEventEmitter, clock: Clock): Uni<Unit> =
     findLatestByLoan(loan.id).flatMap { prior ->
         if (prior == null || !prior.expectedCreditLoss.isPositive()) {
             Uni.createFrom().item(Unit)
@@ -19,7 +24,7 @@ internal fun ProvisioningRepository.releaseAllowance(loan: Loan, events: LoanEve
                 loan,
                 "loan:${loan.id.value}:allowance-release:${prior.id}",
                 Money.zero(prior.expectedCreditLoss.currency.code).minus(prior.expectedCreditLoss),
-                asOf,
+                AccountingClock.bank(clock).today(),
             )
         }
     }

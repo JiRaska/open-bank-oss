@@ -4,6 +4,7 @@ package com.openbank.balance.integration
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -46,8 +47,7 @@ class LedgerProjectionDlqIT {
     fun `poison records are parked and the next projection consumes cover exactly once`() {
         val account = UUID.randomUUID()
         val transaction = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "100.00"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "100.00")
         given().contentType("application/json").body(
             mapOf("currency" to "CZK", "amount" to "40.00", "reason" to "settlement", "referenceId" to "$transaction"),
         ).post("/api/v1/balances/$account/holds").then().statusCode(201)

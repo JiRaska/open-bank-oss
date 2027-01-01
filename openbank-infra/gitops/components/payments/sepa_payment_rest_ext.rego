@@ -105,3 +105,13 @@ prohibited if {
 		"sepaPayment.approval.decide",
 	}
 }
+
+# #15016 — psd2-service, paying for a PSU who approved the payment at a third party, and reading that
+# payment back. Keycloak client `openbank-psd2`, ROLE_API only. SepaPaymentResource confines it further, to payments under
+# its own Idempotency-Key namespace, which this policy cannot see.
+allowed_reasons contains "service-psd2-sepa-payment" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-psd2")
+	input.action in {"sepaPayment.create", "sepaPayment.read"}
+}

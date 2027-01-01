@@ -6,6 +6,7 @@ package com.openbank.balance.integration
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -60,8 +61,7 @@ class BalanceConsumerMoneyDlqIT {
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_API"])
     fun `a ledger delta Money cannot hold is dead-lettered and moves nothing`() {
         val account = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "100.00"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "100.00")
         val poison = listOf(
             booked(account, "CZK", "-40.005"),
             booked(account, "XYZ", "-40.00"),

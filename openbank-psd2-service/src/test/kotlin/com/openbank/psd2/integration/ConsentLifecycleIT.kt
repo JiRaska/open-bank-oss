@@ -84,6 +84,23 @@ class ConsentLifecycleIT {
     }
 
     @Test
+    fun `with payment initiation off, a consent is still granted and withdrawn`() {
+        // This class runs with the service's own default, which is off.
+        listOf("/v1/payments/domestic-cz", "/open-banking/v2/payments/domestic-cz").forEach { path ->
+            request().contentType("application/json").header("Idempotency-Key", "${UUID.randomUUID()}")
+                .header("Consent-ID", "${UUID.randomUUID()}")
+                .body(PaymentUpstreams.order()).post(path).then().statusCode(503)
+                .body("tppMessages[0].text", equalTo("Payment initiation is not available"))
+        }
+        assertThat(STATE).doesNotContainKey("challenge.approvalRequestId")
+
+        val id = create().then().statusCode(201).extract().path<String>("consentId")
+        STATE["challenge.decision"] = "APPROVED"
+        request().get("/v1/consents/$id/status").then().statusCode(200).body("consentStatus", equalTo("valid"))
+        request().delete("/v1/consents/$id").then().statusCode(204)
+    }
+
+    @Test
     fun `a consent the PSU refuses is rejected`() {
         val id = create().then().statusCode(201).extract().path<String>("consentId")
         STATE["challenge.decision"] = "REFUSED"

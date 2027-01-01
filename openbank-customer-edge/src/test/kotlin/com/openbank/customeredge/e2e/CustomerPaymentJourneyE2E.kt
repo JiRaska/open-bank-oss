@@ -63,7 +63,7 @@ class CustomerPaymentJourneyE2E {
             "$ACCOUNTS/$ACCOUNT",
             body = """{"id":"$ACCOUNT","partyId":"$OWNER","accountNumber":"$DEBTOR_IBAN","currency":"CZK"}""",
         )
-        StubUpstreamResource.stub(BALANCE, body = """{"accountId":"$ACCOUNT","available":12500.00,"currency":"CZK"}""")
+        StubUpstreamResource.stub(BALANCE, body = BALANCES_JSON)
         StubUpstreamResource.stub("/api/v1/parties/$OWNER", body = """{"id":"$OWNER","legalName":"Jana Nova"}""")
         StubUpstreamResource.stub(consume(CHALLENGE), body = """{"consumed":true}""")
         StubUpstreamResource.stub(consume(REFUSED_CHALLENGE), status = 409, body = """{"error":"amount mismatch"}""")
@@ -85,7 +85,8 @@ class CustomerPaymentJourneyE2E {
     fun `a customer sees the account, is stopped twice by SCA, then pays exactly what was approved`() {
         given().get("/customer/v1/accounts").then().statusCode(200).body("data[0].id", equalTo(ACCOUNT))
         assertThat(partyHeader(ACCOUNTS)).containsExactly(OWNER)
-        given().get("/customer/v1/balances/$ACCOUNT").then().statusCode(200).body("currency", equalTo("CZK"))
+        given().get("/customer/v1/balances/$ACCOUNT").then().statusCode(200)
+            .body("balances[0].currency", equalTo("CZK"))
 
         // A payment the rail cannot carry is refused before it can spend a one-use challenge.
         pay(challenge = CHALLENGE, currency = "EUR").then().statusCode(400)
@@ -242,6 +243,8 @@ class CustomerPaymentJourneyE2E {
     private companion object {
         const val ACCOUNTS = "/api/v1/accounts"
         const val BALANCE = "/api/v1/balances/$ACCOUNT"
+        const val BALANCES_JSON =
+            """{"balances":[{"accountId":"$ACCOUNT","currency":"CZK","bookedAmount":12500.00}]}"""
         const val PAYMENTS = "/api/v1/domestic-payments"
         const val LOOKUP = "$PAYMENTS/submissions/lookup"
         const val DEBTOR_IBAN = "CZ6508000000192000145399"

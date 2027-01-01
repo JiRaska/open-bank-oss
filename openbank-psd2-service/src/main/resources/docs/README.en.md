@@ -20,10 +20,10 @@ This documentation is published directly by the service at the management endpoi
 - **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 / Hibernate Reactive (Panache) — only an outbox table; the service is otherwise stateless.
 - **Port:** 8107 (app), 8085 (management, root-path `/q`). *(Note: `openapi.yaml` currently lists `8122` as the local server — see [03 — API](./03-api.md).)*
 - **Persistence:** the AIS access ledger and transaction-list cursors (`V6__ais_access_ledger.sql`); accounts, balances, transactions and consents stay in the services that own them.
-- **Outbox:** `psd2_outbox` → Kafka topic `openbank.psd2.events` (dispatcher polls every 5 s).
+- **Outbox:** `payment_event_outbox` → Kafka topic `openbank.psd2.payment.events` (dispatcher polls every 5 s).
 - **Idempotency:** `Idempotency-Key` header on PIS (payments), `X-Request-ID` on consent creation → Redis (Valkey), 24 h TTL.
 - **Auth:** TPP authentication via eIDAS QWAC (client certificate verified by the TLS listener), validated against `tpp-registry-service` for the `AISP` / `PISP` role. Per-resource access is enforced by `consent-service`. (Keycloak OIDC is wired but does not gate the Open Banking paths.)
-- **Mode:** account information (AIS) reads the real `account-service` and `transaction-service`. Payment initiation and consent creation/revocation are not connected yet (#15016) and answer `503`.
+- **Mode:** account information (AIS), consents and payment initiation use the real services. A payment is sent to `domestic-payment`, `sepa-payment` or `sepa-instant` only after the PSU approves it in the bank's app. SIPO has no payment rail and is refused. Funds confirmation is not built yet (#15016).
 
 ## Mutation-test scope
 

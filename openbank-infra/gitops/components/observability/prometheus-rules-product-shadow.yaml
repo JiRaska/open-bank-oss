@@ -10,6 +10,27 @@
 #   openbank_product_shadow_not_comparable_total{consumer,reason}      could not be compared, by reason
 #   openbank_product_shadow_retried_total{consumer,reason}             attempts to be made again (lending, which
 #                                                                      counts not_comparable at the final outcome only)
+#   openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer,cause}  last time an input was closed
+#                                                                      without a verdict, or its outcome not written.
+#                                                                      A consumer without this series has no alert on
+#                                                                      lost evidence
+#
+# First events. increase() is 0 for a series Prometheus first scrapes at 1, and every pod starts new series. The
+# three windowed rules therefore also count the value of a series that had no sample in the hour before the window
+# began. That matters on both sides: an uncounted first comparison would raise a false "compared nothing". A lost
+# input and a divergence carry their time in a gauge instead.
+#
+# Scale-down. The sandbox stops the services at night and at weekends while the window keeps yesterday's events, so
+# Stalled and ComparedNothing hold only while the consumer still reports: its inputs series, or, where a consumer
+# does not register that at boot, the liveness gauge its scheduler registers.
+#
+# Nothing to compare. An input can finish well without counting as compared or not_comparable (no fee on either
+# side, no rule at opening, a source row that is gone). Only completed_total{outcome} shows it. Stalled therefore
+# also accepts that at least as many inputs finished as were queued. That is a comparison of counts, so it uses
+# exact differences: increase() extrapolates, and over a large batch the error alone would look like a stuck input.
+# An _EXHAUSTED outcome is not processing. completed_total carries every other finished input too, but where one of
+# those was compared or not_comparable the clause before has already answered. lending records no completed_total and
+# counts every finished input in one of the other two.
 #
 # ADR-0352 §6 asks for an alert when "the compared counter is flat while the legacy path posts". That
 # is split in two here, because the two causes need different people:
@@ -39,9 +60,32 @@ spec:
       rules:
         - alert: ProductShadowStalled
           expr: |
-            sum by (consumer) (increase(openbank_product_shadow_inputs_total[6h])) > 0
-            unless sum by (consumer) (increase(openbank_product_shadow_compared_total[6h])) > 0
-            unless sum by (consumer) (increase(openbank_product_shadow_not_comparable_total[6h])) > 0
+            sum by (consumer) (
+              increase(openbank_product_shadow_inputs_total[6h]) > 0
+              or (max_over_time(openbank_product_shadow_inputs_total[6h]) unless max_over_time(openbank_product_shadow_inputs_total[1h] offset 6h))
+            ) > 0
+            unless sum by (consumer) (
+              increase(openbank_product_shadow_compared_total[6h]) > 0
+              or (max_over_time(openbank_product_shadow_compared_total[6h]) unless max_over_time(openbank_product_shadow_compared_total[1h] offset 6h))
+            ) > 0
+            unless sum by (consumer) (
+              increase(openbank_product_shadow_not_comparable_total[6h]) > 0
+              or (max_over_time(openbank_product_shadow_not_comparable_total[6h]) unless max_over_time(openbank_product_shadow_not_comparable_total[1h] offset 6h))
+            ) > 0
+            unless (
+              sum by (consumer) (
+                last_over_time(openbank_product_shadow_completed_total{outcome!~".+_EXHAUSTED"}[6h])
+                - ((last_over_time(openbank_product_shadow_completed_total{outcome!~".+_EXHAUSTED"}[1h] offset 6h) unless resets(openbank_product_shadow_completed_total{outcome!~".+_EXHAUSTED"}[6h]) > 0) or last_over_time(openbank_product_shadow_completed_total{outcome!~".+_EXHAUSTED"}[6h]) * 0)
+              ) > 0
+              >= sum by (consumer) (
+                last_over_time(openbank_product_shadow_inputs_total[6h])
+                - ((last_over_time(openbank_product_shadow_inputs_total[1h] offset 6h) unless resets(openbank_product_shadow_inputs_total[6h]) > 0) or last_over_time(openbank_product_shadow_inputs_total[6h]) * 0)
+              )
+            )
+            and (
+              count by (consumer) (openbank_product_shadow_inputs_total)
+              or count by (consumer) (label_replace(openbank_workflow_last_success_age_seconds{workflow=~".+-product-shadow"}, "consumer", "$1", "workflow", "(.+)-product-shadow"))
+            )
           for: 30m
           labels:
             severity: warning
@@ -51,18 +95,34 @@ spec:
             summary: "{{ $labels.consumer }}: product-IR shadow queued decisions but processed none in 6h"
             description: >-
               The {{ $labels.consumer }} shadow comparator has neither compared nor classified any of the
-              legacy decisions queued in the last six hours. Either every attempt is being retried (then
-              openbank_product_shadow_retried_total grows, and its reason says what is down), or the scheduler
-              is dead, wedged or switched off; check its workflow-liveness gauge and the shadow input table's
-              oldest PENDING row. Nothing posts
-              differently because of this, but the switch evidence ADR-0352 §9 requires stops accruing.
+              legacy decisions queued in the last six hours, and at least one of them has not finished: inputs with
+              nothing to compare are not counted against it. Usually one of two things is wrong. Either the
+              scheduler runs and every attempt fails for a transient reason (database, catalog, OpenBao login): the
+              outcome on the shadow input rows and the service log name it, and for lending so does
+              openbank_product_shadow_retried_total. Or the scheduler is dead, wedged or switched off: its
+              workflow-liveness gauge is stale and the oldest PENDING row keeps ageing. Nothing posts
+              differently because of this, but the switch evidence ADR-0352 §9 requires stops accruing, and
+              inputs whose attempts run out are lost.
         - alert: ProductShadowComparedNothing
           expr: |
             (
-              sum by (consumer) (increase(openbank_product_shadow_not_comparable_total{reason!~"no_ir|pin_unknown|out_of_scope"}[24h])) > 0
-              or sum by (consumer) (increase(openbank_product_shadow_retried_total[24h])) > 0
+              sum by (consumer) (
+                increase(openbank_product_shadow_not_comparable_total{reason!~"no_ir|pin_unknown|out_of_scope"}[24h]) > 0
+                or (max_over_time(openbank_product_shadow_not_comparable_total{reason!~"no_ir|pin_unknown|out_of_scope"}[24h]) unless max_over_time(openbank_product_shadow_not_comparable_total{reason!~"no_ir|pin_unknown|out_of_scope"}[1h] offset 24h))
+              ) > 0
+              or sum by (consumer) (
+                increase(openbank_product_shadow_retried_total[24h]) > 0
+                or (max_over_time(openbank_product_shadow_retried_total[24h]) unless max_over_time(openbank_product_shadow_retried_total[1h] offset 24h))
+              ) > 0
             )
-            unless sum by (consumer) (increase(openbank_product_shadow_compared_total[24h])) > 0
+            unless sum by (consumer) (
+              increase(openbank_product_shadow_compared_total[24h]) > 0
+              or (max_over_time(openbank_product_shadow_compared_total[24h]) unless max_over_time(openbank_product_shadow_compared_total[1h] offset 24h))
+            ) > 0
+            and (
+              count by (consumer) (openbank_product_shadow_inputs_total)
+              or count by (consumer) (label_replace(openbank_workflow_last_success_age_seconds{workflow=~".+-product-shadow"}, "consumer", "$1", "workflow", "(.+)-product-shadow"))
+            )
           for: 1h
           labels:
             severity: warning
@@ -77,8 +137,14 @@ spec:
               never read as agreement (ADR-0352 §6).
         - alert: ProductShadowOnlyOutOfScope
           expr: |
-            sum by (consumer) (increase(openbank_product_shadow_not_comparable_total{reason="out_of_scope"}[7d])) > 0
-            unless sum by (consumer) (increase(openbank_product_shadow_compared_total[7d])) > 0
+            sum by (consumer) (
+              increase(openbank_product_shadow_not_comparable_total{reason="out_of_scope"}[7d]) > 0
+              or (max_over_time(openbank_product_shadow_not_comparable_total{reason="out_of_scope"}[7d]) unless max_over_time(openbank_product_shadow_not_comparable_total{reason="out_of_scope"}[1h] offset 7d))
+            ) > 0
+            unless sum by (consumer) (
+              increase(openbank_product_shadow_compared_total[7d]) > 0
+              or (max_over_time(openbank_product_shadow_compared_total[7d]) unless max_over_time(openbank_product_shadow_compared_total[1h] offset 7d))
+            ) > 0
           for: 6h
           labels:
             severity: info
@@ -108,3 +174,45 @@ spec:
               rule {{ $labels.rule_id }} in the last hour. The legacy decision is the one that posted. The
               consumer may switch to the IR only after this has been zero across a full cadence of every rule
               it owns (ADR-0352 §9); the shadow input table records the outcome per assessment.
+        # The input is closed for good and its row says so, so this keeps firing for the hour even if the process
+        # that closed it has stopped.
+        - alert: ProductShadowEvidenceLost
+          expr: |
+            max by (consumer, cause) (
+              max_over_time(openbank_product_shadow_last_evidence_lost_timestamp_seconds{cause=~".+_exhausted|facts_expired"}[1h])
+            ) > (time() - 3600)
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            subject_period: 5m
+            absence: "not-applicable:a consumer that reports losses registers every cause at 0 at boot; a lost target is ServiceScrapeTargetAbsent"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/product-ir.md#when-shadow-evidence-is-lost"
+            summary: "{{ $labels.consumer }}: product-IR shadow closed an input without a verdict ({{ $labels.cause }})"
+            description: >-
+              In the last hour the {{ $labels.consumer }} shadow comparator closed at least one input without a
+              verdict, because its attempts ran out or its facts reached their retention age first. The cause is
+              {{ $labels.cause }}: facts_expired is the retention age, claim_exhausted means that every worker that
+              claimed the input died or lost it, and any other names the last failure. That decision is
+              missing from the evidence ADR-0352 §9 asks for, and it is not agreement. Nothing posts differently.
+              Repair the cause first; a row whose attempts ran out can then be reopened while its source data exists.
+        # Both causes heal by themselves: the lease offers the input again. A pod that is being stopped can count one
+        # as its database connections close, so this reads the current sample and waits: a stopped pod has none.
+        # If the input is never written after all, it ends as claim_exhausted, which the alert above reports.
+        - alert: ProductShadowOutcomeNotWritten
+          expr: |
+            max by (consumer, cause) (
+              openbank_product_shadow_last_evidence_lost_timestamp_seconds{cause=~"persist_failed|lost_lease"}
+            ) > (time() - 3600)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            absence: "not-applicable:a consumer that reports losses registers every cause at 0 at boot; a lost target is ServiceScrapeTargetAbsent"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/product-ir.md#when-shadow-evidence-is-lost"
+            summary: "{{ $labels.consumer }}: a product-IR shadow outcome was not written ({{ $labels.cause }})"
+            description: >-
+              In the last hour the {{ $labels.consumer }} shadow comparator worked on an input and could not keep
+              the result. persist_failed: the database refused or lost the write. lost_lease: the run took longer
+              than the 15-minute lease and another one took the input over. The input is offered again, one attempt
+              older; when the attempts run out it is lost for good (ProductShadowEvidenceLost).

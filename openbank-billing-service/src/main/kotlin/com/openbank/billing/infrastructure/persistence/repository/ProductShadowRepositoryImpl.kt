@@ -4,10 +4,12 @@
 
 package com.openbank.billing.infrastructure.persistence.repository
 
+import com.openbank.billing.application.port.out.ErasedFacts
 import com.openbank.billing.application.port.out.ProductShadowQueuePort
 import com.openbank.billing.application.port.out.QueuedShadowInput
 import com.openbank.billing.application.port.out.RevisionIrCopyPort
 import com.openbank.billing.application.port.out.StoredRevisionIr
+import com.openbank.billing.application.usecase.ProductShadowService
 import com.openbank.billing.domain.ProductShadowInput
 import com.openbank.billing.domain.ShadowLegacyFee
 import com.openbank.billing.domain.ShadowRevisionIdentity
@@ -166,15 +168,16 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         row.nextAttemptAt = clock.instant().plus(backoff.multipliedBy(row.attempts.toLong()))
     }
 
-    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int {
+    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): ErasedFacts {
         val now = clock.instant()
         return sf.withTransaction { s ->
-            s.createNativeQuery<Int>(ERASE_EXPIRED_FACTS)
+            s.createNativeQuery(ERASE_EXPIRED_FACTS, String::class.java)
                 .setParameter("cutoff", now.minus(maxAge))
                 .setParameter("stale", now.minus(lease))
                 .setParameter("now", now)
                 .setParameter("limit", limit)
-                .executeUpdate()
+                .resultList
+                .map { outcomes -> ErasedFacts(outcomes.size, outcomes.count { it == OUTCOME_FACTS_EXPIRED }) }
         }.awaitSuspending()
     }
 
@@ -196,7 +199,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     companion object {
         private const val LEASE_MINUTES = 15L
         private const val BACKOFF_MINUTES = 10L
-        const val OUTCOME_FACTS_EXPIRED = "FACTS_EXPIRED"
+        const val OUTCOME_FACTS_EXPIRED = ProductShadowService.FACTS_EXPIRED
 
         // SKIP LOCKED so the purge never waits on, or races, a comparator holding the same rows.
         private val ERASE_EXPIRED_FACTS = """
@@ -219,6 +222,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 LIMIT :limit
                 FOR UPDATE SKIP LOCKED
             )
+            RETURNING outcome
         """.trimIndent()
     }
 }

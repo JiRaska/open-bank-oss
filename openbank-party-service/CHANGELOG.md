@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.39.0...party-service-v0.40.0) (2027-01-01)
+
+
+### Features
+
+* **party:** alert on failed tax id encryption and on mismatches ([#20923](https://github.com/JiRaska/open-bank-oss/issues/20923)) ([04bf1cb](https://github.com/JiRaska/open-bank-oss/commit/04bf1cb13d0018810432132e860924a30cd8d010))
+
+## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.2...party-service-v0.39.0) (2026-12-31)
+
+
+### Features
+
+* **party:** give psd2-service the payer name of an active individual ([#20888](https://github.com/JiRaska/open-bank-oss/issues/20888)) ([8def685](https://github.com/JiRaska/open-bank-oss/commit/8def685070fc5dcffec4cf85284f6fe2aa67ce80))
+
 ## [0.38.2](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.1...party-service-v0.38.2) (2026-12-30)
 
 
