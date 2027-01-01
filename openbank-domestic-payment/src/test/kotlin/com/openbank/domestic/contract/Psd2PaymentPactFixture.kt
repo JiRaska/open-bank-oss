@@ -4,7 +4,9 @@
 
 package com.openbank.domestic.contract
 
+import io.quarkus.arc.Arc
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
+import io.quarkus.test.security.TestIdentityAssociation
 import io.restassured.RestAssured.given
 import org.eclipse.microprofile.jwt.JsonWebToken
 import java.util.UUID
@@ -20,14 +22,18 @@ object Psd2PaymentPactFixture {
     val STATES = setOf(CREATE_STATE, READ_STATE)
 
     /** Must equal PAYMENT in the consumer test. */
-    private val paymentId = UUID.fromString("c5016001-0000-4000-8000-000000000002")
+    val paymentId: UUID = UUID.fromString("c5016001-0000-4000-8000-000000000002")
     private const val KEY = "psd2-payment:c5016001-0000-4000-8000-000000000003"
 
     val identity: QuarkusSecurityIdentity =
         QuarkusSecurityIdentity.builder().setPrincipal(Psd2Token).addRole("ROLE_API").build()
 
-    /** Created over HTTP as psd2-service, then given the id the pact asks for. Runs twice per interaction. */
+    /**
+     * Created over HTTP as psd2-service, then given the id the pact asks for. Runs twice per interaction, and
+     * before the test body, so it takes the identity itself; `@TestSecurity` sets it anew for the next test.
+     */
     fun seedPayment(dataSource: DataSource) {
+        Arc.container().instance(TestIdentityAssociation::class.java).get().setTestIdentity(identity)
         dataSource.connection.use { connection ->
             val exists = connection.prepareStatement("SELECT 1 FROM domestic_payments WHERE payment_id = ?").use {
                 it.setObject(1, paymentId)

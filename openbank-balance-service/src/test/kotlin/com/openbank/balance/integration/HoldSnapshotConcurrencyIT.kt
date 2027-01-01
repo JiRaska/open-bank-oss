@@ -11,6 +11,7 @@ import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.balance.domain.model.BalanceEventType
 import com.openbank.balance.domain.model.BalanceHold
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import com.openbank.libs.domain.money.Money
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -49,8 +50,7 @@ class HoldSnapshotConcurrencyIT {
     @Test
     fun `hold prepared before a projection cannot overwrite the newly booked funds`() {
         val account = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "1000"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "1000")
         val original = onContext { requireNotNull(balances.findByAccountIdAndCurrency(account, "CZK")) }
         val reserved = original.withReservation(BigDecimal("100"))
         val hold = BalanceHold(
@@ -86,8 +86,7 @@ class HoldSnapshotConcurrencyIT {
     @Test
     fun `overdraft prepared before projection cannot overwrite the newly booked funds`() {
         val account = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "1000"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "1000")
         val original = onContext { requireNotNull(balances.findByAccountIdAndCurrency(account, "CZK")) }
         val updated = original.copy(arrangedOverdraftLimit = BigDecimal("100"), version = original.version + 1)
         onContext {
@@ -114,8 +113,7 @@ class HoldSnapshotConcurrencyIT {
     fun `release prepared across projection cannot release another holds funds`() {
         val account = UUID.randomUUID()
         val transaction = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "1000"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "1000")
         fun reserve(reference: UUID): UUID {
             val id = given().contentType("application/json").body(
                 mapOf(
@@ -244,8 +242,7 @@ class HoldSnapshotConcurrencyIT {
     }
 
     private fun initialize(account: UUID) {
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "200"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "200")
     }
 
     private fun reserve(account: UUID, reference: String): Response = given().contentType("application/json").body(

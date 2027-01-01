@@ -33,8 +33,9 @@ info:
   # 1.19 -> 1.20 (#15016): additive, GET /third-party/{initiationId} for psd2-service.
   # 1.20 -> 1.21 (#15724): additive — SepaPaymentResponse documents rejectReason and rejectDetail, with the
   # new values DEBTOR_ACCOUNT_BLOCKED, BENEFICIARY_ACCOUNT_CLOSED and DECLINED.
-  # 1.21 -> 1.23 (#20857): additive, unsigned staff proposal and independent disposition, isolated
-  # from payment creation (1.22 is claimed by #21089).
+  # 1.21 -> 1.22 (#15724, ADR-0374): additive — the status HELD, for a payment parked before it is sent.
+  # 1.22 -> 1.23 (#20857): additive, unsigned staff proposal and independent disposition, isolated
+  # from payment creation.
   version: 1.23.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
@@ -96,7 +97,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [RECEIVED, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
+            enum: [RECEIVED, HELD, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         - name: debtorAccountId
           in: query
           schema:
@@ -810,9 +811,10 @@ components:
       properties:
         targetStatus:
           type: string
-          # A DELIBERATE SUBSET of SepaPaymentStatus: every value `canTransitionTo` can reach.
+          # A DELIBERATE SUBSET of SepaPaymentStatus: every value a caller may ask for.
           # RECEIVED is the entry state only — no transition targets it — so it is absent here
-          # while being present on the read filter above.
+          # while being present on the read filter above. HELD is absent because a hold begins and
+          # ends without this endpoint: a payment that is HELD answers 409 to every target.
           enum: [VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         reason:
           type: string
@@ -863,6 +865,9 @@ components:
           type: string
         status:
           type: string
+          description: >-
+            The lifecycle status. HELD is a payment parked before it is sent; it becomes VALIDATED or
+            REJECTED. The customer edge and psd2-service read RECEIVED in place of HELD.
         rejectReason:
           type: [string, 'null']
           description: >-

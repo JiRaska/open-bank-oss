@@ -6,17 +6,35 @@ package com.openbank.sepa.domain.model
 
 import com.openbank.libs.domain.money.Money
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 enum class SepaPaymentStatus {
     RECEIVED,
+
+    /**
+     * Parked before the payment was sent (ADR-0374 D3): a control wants a human, or could not answer.
+     * It ends only as VALIDATED or REJECTED, never through the operator status endpoint.
+     */
+    HELD,
     VALIDATED,
     PROCESSING,
     COMPLETED,
     REJECTED,
     RETURNED,
     CANCELLED,
+    ;
+
+    /**
+     * What a customer or a third party reads. That a payment is held is not theirs to learn (ADR-0374 D13).
+     * Exhaustive without `else`, so a new status does not compile until it is decided.
+     */
+    val customerFacing: SepaPaymentStatus
+        get() = when (this) {
+            RECEIVED, HELD -> RECEIVED
+            VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED -> this
+        }
 }
 
 enum class SepaPaymentType { SCT, SCT_INST }
@@ -95,6 +113,8 @@ data class SepaPayment(
     /** The account that created the payment and its person. Null when no creator is stored. */
     val initiator: PaymentInitiator? = null,
     val returnIntent: SepaReturnIntent? = null,
+    /** When the payment was HELD, kept after the hold ends. Null for a payment that was never held. */
+    val heldAt: Instant? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
     val currency: String get() = amount.currency.code
@@ -130,7 +150,7 @@ data class SepaPayment(
                 SepaPaymentStatus.RETURNED,
                 SepaPaymentStatus.CANCELLED,
                 -> submittedAt ?: now
-                SepaPaymentStatus.RECEIVED -> submittedAt
+                SepaPaymentStatus.RECEIVED, SepaPaymentStatus.HELD -> submittedAt
             },
             completedAt = when (targetStatus) {
                 SepaPaymentStatus.COMPLETED,
@@ -141,7 +161,17 @@ data class SepaPayment(
             },
             updatedAt = now,
             revision = revision + 1,
+            heldAt = if (targetStatus == SepaPaymentStatus.HELD) now else heldAt,
         )
+    }
+
+    /** When this hold ends in rejection unless it was released before, [term] after it began. Null when not HELD. */
+    fun holdExpiresAt(term: Duration): Instant? = if (status ==
+        SepaPaymentStatus.HELD
+    ) {
+        checkNotNull(heldAt) { "HELD payment $id has no start" }.plus(term)
+    } else {
+        null
     }
 
     /** Pending returns retain recovery states; only a known original identity permits completion. */
@@ -162,9 +192,16 @@ data class SepaPayment(
         }
         return when (status) {
             SepaPaymentStatus.RECEIVED -> targetStatus in setOf(
+                SepaPaymentStatus.HELD,
                 SepaPaymentStatus.VALIDATED,
                 SepaPaymentStatus.REJECTED,
                 SepaPaymentStatus.CANCELLED,
+            )
+
+            // Nothing left the bank yet, so a hold is either admitted or refused.
+            SepaPaymentStatus.HELD -> targetStatus in setOf(
+                SepaPaymentStatus.VALIDATED,
+                SepaPaymentStatus.REJECTED,
             )
 
             SepaPaymentStatus.VALIDATED -> targetStatus in setOf(

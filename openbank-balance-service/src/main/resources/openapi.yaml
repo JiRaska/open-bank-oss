@@ -21,7 +21,9 @@ info:
   # 1.22.0 -> 1.23.0: CORRECTION. GET /balances/{accountId} answers {"balances": [...]}, and
   # BalanceResponse lists the fields the service sends (bookedAmount, availableAmount, ...), not
   # availableBalance/currentBalance/lastUpdatedAt, which it never sent. No served behaviour changed.
-  version: 1.23.0
+  # 1.23.0 -> 1.23.1: initialize opens an empty pocket only; a non-zero initialAmount or
+  # arrangedOverdraftLimit answers 400.
+  version: 1.23.1
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -701,7 +703,9 @@ paths:
       summary: Initialize balance for a new account
       description: >-
         Idempotent on the natural key (accountId, currency): a repeat call for an already
-        initialized pair returns the existing balance unchanged (ADR-0287).
+        initialized pair returns the existing balance unchanged (ADR-0287). Opens an empty pocket
+        only: initialAmount and arrangedOverdraftLimit must be zero or omitted, otherwise 400.
+        Funds arrive through booked movements; the overdraft limit has its own operation.
       operationId: initializeBalance
       parameters:
         - $ref: '#/components/parameters/accountId'
