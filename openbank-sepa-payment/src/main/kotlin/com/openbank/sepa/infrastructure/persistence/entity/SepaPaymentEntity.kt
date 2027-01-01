@@ -160,4 +160,8 @@ class SepaPaymentEntity : PanacheEntity() {
 
     @Column(name = "scheme_dispatch_tracked")
     var schemeDispatchTracked: Boolean? = null
+
+    /** ADR-0374 D3: when the payment was HELD; the 48 hours of the hold count from here. */
+    @Column(name = "held_at")
+    var heldAt: Instant? = null
 }
