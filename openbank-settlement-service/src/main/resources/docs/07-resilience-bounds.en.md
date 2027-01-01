@@ -17,6 +17,13 @@ services away from its cause.
 | `balance-api` | 2000 | 5000 |
 | `ledger-api` | 2000 | 5000 |
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`SettlementOutboxDispatcher` uses separate custom profiles for draining
+and publishing. Each instance admits one scheduled drain at a time with a
+30 s timeout and one in-flight publish with a 3 s timeout. Both stages allow
+up to two retries.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

@@ -19,6 +19,16 @@ services away from its cause.
 | `ledger-service` | 2000 | 5000 |
 | `product-catalog` | 2000 | 5000 |
 
+## Ledger posting and reversal (ADR-0321)
+
+`LedgerPostingAdapter` applies a two-second timeout per attempt to both legacy
+and typed fee postings and reversals. Each method permits three retries with
+a 500 ms delay and 100 ms jitter. Its circuit breaker evaluates five calls
+at a 50% failure threshold and waits ten seconds before probing again.
+
+The outbox can retry after that inner budget is exhausted. When reconciling
+a timeout, look up the original idempotency key before issuing another command.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

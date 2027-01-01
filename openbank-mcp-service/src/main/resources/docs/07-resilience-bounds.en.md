@@ -22,6 +22,14 @@ services away from its cause.
 The hosted bank MCP client applies a five-second Vert.x response-idle timeout and a
 separate five-second coroutine deadline covering request acquisition and the full response.
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`McpAuditOutboxDispatcher` and `McpToolCallOutboxDispatcher` each admit one
+scheduled drain at a time per instance, with a 30 s timeout. Their custom send
+profiles both set a 5 s timeout per attempt. Audit claims one row at a time to
+preserve chain order. Tool calls can publish up to 16 different aggregates
+concurrently (`OutboxDispatch.SEND_CONCURRENCY`).
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

@@ -14,6 +14,13 @@ services away from its cause.
 
 This service declares no url-carrying REST clients.
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`CardProcessingOutboxDispatcher` uses a custom profile for each stage. The
+scheduled drain admits one batch at a time per instance with a 30 s timeout.
+Publishing has its own single slot and a 3 s timeout per attempt. Both stages
+allow up to two retries.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

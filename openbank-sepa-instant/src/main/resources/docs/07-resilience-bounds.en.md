@@ -20,6 +20,13 @@ services away from its cause.
 | `sanctions-service` | 2000 | 5000 |
 | `transaction-service` | 2000 | 5000 |
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`SctInstOutboxDispatcher` admits one scheduled drain at a time per instance
+with a 30 s timeout. Its custom publish profile allows up to 16 simultaneous
+sends for distinct aggregates (`OutboxDispatch.SEND_CONCURRENCY`). The 3 s
+timeout applies to each publish attempt, with up to two retries.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

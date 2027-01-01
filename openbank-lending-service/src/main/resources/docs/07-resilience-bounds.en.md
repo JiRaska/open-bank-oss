@@ -16,6 +16,14 @@ services away from its cause.
 |---|---|---|
 | `ledger-service` | 2000 | 3000 |
 
+## Repayment after a timeout
+
+The custom profiles in `BorrowerCreditClient` (ADR-0321) give `credit` and
+`debit` up to three retries with the same loan reference and a 3 s timeout
+per attempt. The dated repayment path `debitOn` makes one 3 s attempt. A timeout
+leaves the repayment pending. Use the same reference to recover the stored
+outcome because the first debit may already have posted.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

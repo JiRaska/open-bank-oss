@@ -19,6 +19,13 @@ services away from its cause.
 | `fraud-service` | 2000 | 5000 |
 | `sanctions-service` | 2000 | 5000 |
 
+## Rate feeds and screening lookups
+
+The two custom profiles (ADR-0321) give each CNB feed fetch up to four attempts
+of 8 s each. A party lookup for screening gets up to three attempts of 5 s each.
+A 404 ends the lookup immediately. Without a screening subject, the adapter
+raises `PartyNameUnavailableException` and screening fails closed.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

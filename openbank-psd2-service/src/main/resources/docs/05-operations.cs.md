@@ -53,6 +53,24 @@ Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeo
 
 Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
+### Časové limity a opakování volání (ADR-0321)
+
+Brány používají `ResilienceProfiles.CUSTOM`, protože opakované čtení a opakované odeslání platby mají různé důsledky. Časový limit platí pro každý pokus zvlášť. Počet opakování nezahrnuje první pokus.
+
+| Operace | Limit na pokus | Nejvýše automatických opakování |
+|---|---|---|
+| Vyhledání účtu, zjištění zůstatku nebo načtení souhlasu | 3 s | 2 |
+| Ověření platnosti souhlasu | 2 s | 2 |
+| Vyhledání v historii transakcí | 5 s | 1 |
+| Vyhledání jména plátce, vytvoření nebo uplatnění výzvy SCA | 3 s | 0 |
+| Vytvoření, aktivace, zamítnutí nebo odvolání souhlasu | 5 s | 0 |
+| Odeslání platby do platebního systému | 10 s | 0 |
+| Dotaz na stav platby nebo vyhledání podle ID iniciace | 3 s | 0 |
+
+Po vypršení limitu pro odeslání není jasné, zda platební systém platbu přijal. Při obnově služba nejprve vyhledá platbu podle původního ID iniciace. Pokud ji platební systém eviduje, služba uloží její ID. Každé povolené opakování používá stejný klíč `psd2-payment:<initiationId>`. Po vypršení limitu nikdy nezakládejte novou iniciaci pro opakování téže platby.
+
+Každá instance zpracovává vždy jednu dávku z outboxu (30 s na pokus). V ní může souběžně publikovat události až pro 16 nezávislých plateb (3 s na pokus o odeslání). Zpracování dávky i odeslání jednotlivé události lze automaticky opakovat nejvýše dvakrát.
+
 ## Health checky
 
 - **Liveness:** `/q/health/live` — JVM + ArC běží.

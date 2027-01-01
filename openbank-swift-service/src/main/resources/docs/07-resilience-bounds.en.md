@@ -17,6 +17,16 @@ services away from its cause.
 | `clearing-simulator` | 2000 | 5000 |
 | `account-service` | 1000 | 2000 |
 
+## Scheme submissions and status checks
+
+The custom profiles in `SchemeGatewayAdapter` (ADR-0321) give each pacs.008
+or pacs.009 submission one 5 s attempt. If the institution transfer outcome
+is uncertain, query its status by UETR. That lookup allows two retries with
+a 5 s timeout per attempt. A `WebApplicationException` stops retries immediately.
+
+Sanctions screening and AML case creation each allow two retries with the
+original idempotency key and a 5 s timeout per attempt.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

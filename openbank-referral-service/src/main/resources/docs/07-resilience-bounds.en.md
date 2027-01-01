@@ -14,6 +14,13 @@ services away from its cause.
 
 This service declares no url-carrying REST clients.
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`ReferralOutboxDispatcher` admits one scheduled drain at a time per instance
+with a 30 s timeout. Its custom publish profile allows up to 16 concurrent
+sends for different aggregates (`OutboxDispatch.SEND_CONCURRENCY`). Each send
+attempt has a 3 s timeout and the publisher allows up to two retries.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

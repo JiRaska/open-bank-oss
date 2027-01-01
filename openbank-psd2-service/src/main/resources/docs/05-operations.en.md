@@ -53,6 +53,24 @@ Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}
 
 Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
+### Call timeouts and retries (ADR-0321)
+
+The gateways declare `ResilienceProfiles.CUSTOM` because replaying a read and repeating a payment have different consequences. Each timeout applies to one attempt. The retry count excludes the first attempt.
+
+| Operation | Timeout per attempt | Maximum automatic retries |
+|---|---|---|
+| Account lookup, balance or consent lookup | 3 s | 2 |
+| Consent validation | 2 s | 2 |
+| Transaction history search | 5 s | 1 |
+| Payer name lookup, SCA challenge creation or consumption | 3 s | 0 |
+| Create, activate, reject or revoke consent | 5 s | 0 |
+| Submit a payment to the rail | 10 s | 0 |
+| Poll rail status or look up a payment by initiation ID | 3 s | 0 |
+
+A submission timeout leaves the payment outcome uncertain. On recovery, the service looks up the original initiation ID first. If the rail already has the payment, the service records its ID. Any permitted resubmission uses the same key, `psd2-payment:<initiationId>`. Never create a new initiation to retry a timed-out submission.
+
+The outbox dispatcher runs one batch at a time per instance (30 s per attempt). It can publish events for up to 16 independent payments concurrently (3 s per send attempt). Both the batch and the individual send allow two retries.
+
 ## Health checks
 
 - **Liveness:** `/q/health/live` — JVM + ArC up.

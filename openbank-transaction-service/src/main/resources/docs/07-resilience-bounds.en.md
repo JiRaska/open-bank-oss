@@ -18,6 +18,18 @@ services away from its cause.
 | `fx-service` | 2000 | 3000 |
 | `ledger-service` | 2000 | 3000 |
 
+## Ledger call budgets (ADR-0321)
+
+`LedgerCallGuard` applies a two-second timeout per attempt. Journal and booked
+journal posts permit three retries with a 500 ms delay and 100 ms jitter.
+Each breaker evaluates five calls at a 50% failure threshold and waits ten
+seconds before probing again. Branch payments use the same retry timing
+without those journal breakers.
+
+Journal lookup and reversal allow two retries at 300 ms. Refund posting leaves
+retries to the workflow so it can distinguish a refusal from an uncertain
+outcome. Check the original posting key before replaying a timed-out operation.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a
