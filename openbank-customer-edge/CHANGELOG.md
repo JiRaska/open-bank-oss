@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.26.1...customer-edge-v1.27.0) (2027-01-01)
+
+
+### Features
+
+* **factoring-service:** let a granted company read its own invoices ([#20951](https://github.com/JiRaska/open-bank-oss/issues/20951)) ([c00a319](https://github.com/JiRaska/open-bank-oss/commit/c00a31922df1c63f399c5a2613a4a70de98f00d3))
+
+
+### Bug Fixes
+
+* **customer-edge:** read cash in net worth from what the services send ([#20937](https://github.com/JiRaska/open-bank-oss/issues/20937)) ([ea284b3](https://github.com/JiRaska/open-bank-oss/commit/ea284b39f6608adeaf7a19bc13d78a98755eebbd))
+
 ## [1.26.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.26.0...customer-edge-v1.26.1) (2026-12-30)
 
 
