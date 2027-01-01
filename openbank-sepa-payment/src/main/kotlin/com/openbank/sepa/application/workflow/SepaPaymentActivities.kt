@@ -19,6 +19,9 @@ interface SepaPaymentActivities {
     /**
      * ADR-0104 D3: submit a VALIDATED payment's real ISO 20022 `pacs.008` to the scheme gateway and
      * advance it on the `pacs.002` verdict — `ACSC` → PROCESSING, `RJCT` → REJECTED (mapped reason).
+     * The debtor account must allow a debit first (ADR-0374): if it does not, the payment is REJECTED.
+     * Without an answer the attempt fails and is repeated; the last one ends as REJECTED too.
+     * A payment that may already have been sent is not checked.
      * Fails closed: an unreachable gateway leaves the payment VALIDATED (held, never silently released).
      * No-op (returns the current status) unless the pilot flag is on and the payment is VALIDATED.
      * Returns the resulting [SepaPaymentStatus] so the workflow can report the terminal-ish state.

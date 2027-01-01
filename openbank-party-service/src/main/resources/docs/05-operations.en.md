@@ -101,6 +101,13 @@ Check service availability, key configuration and access before retrying. Do not
 verified by hand. During a run, five consecutive service failures stop the batch without refreshing
 the success heartbeat. Use runbook 0038 to check the remaining rows before changing storage mode.
 
+### A tax id cannot be encrypted or decrypted
+
+`openbank_party_tax_id_request_failed_total` counts failed calls to the key service that a caller saw, by `operation`
+(`seal`, `open`) and `reason`: `rejected` means that a stored ciphertext was refused for its own party, `unavailable`
+that the service gave no usable answer. The alerts are `PartyTaxIdMismatch` and `PartyTaxIdEncryptionFailed`; runbook
+0038 says what to do. The counters carry no party id.
+
 ## Deploy / release
 
 - Per-service path-scoped CI (only builds when `openbank-party-service/**` changes).

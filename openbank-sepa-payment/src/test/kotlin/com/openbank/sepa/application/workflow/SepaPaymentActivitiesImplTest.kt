@@ -11,10 +11,13 @@ import com.openbank.libs.fincrime.ScreeningDecision
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreOutcome
 import com.openbank.sepa.application.port.out.FraudScoringPort
+import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -37,6 +40,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.temporal.failure.ApplicationFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -45,6 +49,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -409,7 +414,10 @@ class SepaPaymentActivitiesImplTest {
         assertThat(result).isEqualTo(SepaPaymentStatus.REJECTED)
         coVerify {
             paymentRepository.update(
-                match { it.status == SepaPaymentStatus.REJECTED && it.rejectReason == SepaRejectReason.ACCOUNT_CLOSED },
+                match {
+                    it.status == SepaPaymentStatus.REJECTED &&
+                        it.rejectReason == SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED
+                },
                 any(),
             )
         }
@@ -425,6 +433,123 @@ class SepaPaymentActivitiesImplTest {
         val result = activities.submitToScheme(paymentId)
 
         assertThat(result).isEqualTo(SepaPaymentStatus.VALIDATED)
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    private fun checkedActivities(
+        standing: StandingAnswers,
+        dispatch: InMemorySchemeDispatch = InMemorySchemeDispatch(paymentRepository),
+        progress: ActivityProgress = FIRST_ATTEMPT,
+        rejectedNotice: PaymentRejectedNoticePort = PaymentRejectedNoticePort {},
+    ) = TestableActivities(
+        paymentRepository, screeningPort, amlCasePort, fraudScoringPort, schemeGatewayPort, settlementPort,
+        Clock.systemUTC(), metrics, schemeSubmissionEnabled = true,
+        schemeDispatch = dispatch, debtorStanding = standing.check(), progress = progress,
+        rejectedNotice = rejectedNotice,
+    )
+
+    @Test
+    fun `submitToScheme rejects before the claim when the debtor account may not be debited`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        val dispatch = InMemorySchemeDispatch(paymentRepository)
+        val standing = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
+
+        val result = checkedActivities(standing, dispatch).submitToScheme(paymentId)
+
+        assertThat(result).isEqualTo(SepaPaymentStatus.REJECTED)
+        assertThat(dispatch.current.claimedAt).isNull()
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        coVerify(exactly = 0) { settlementPort.settle(any(), any()) }
+        coVerify(exactly = 1) {
+            paymentRepository.update(
+                match { it.rejectReason == SepaRejectReason.DEBTOR_ACCOUNT_BLOCKED },
+                match { "reason" !in it.payload && "DEBTOR" !in it.payload },
+            )
+        }
+    }
+
+    @Test
+    fun `submitToScheme hands over the notice only for a rejection, and again when it is repeated`() {
+        val told = mutableListOf<UUID>()
+        val refused = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
+        val waiting = StandingAnswers { AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN) }
+
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        assertThatThrownBy { checkedActivities(waiting, rejectedNotice = { told += it }).submitToScheme(paymentId) }
+            .isInstanceOf(ApplicationFailure::class.java)
+        assertThat(told).isEmpty()
+
+        checkedActivities(refused, rejectedNotice = { told += it }).submitToScheme(paymentId)
+        assertThat(told).containsExactly(paymentId)
+
+        // The attempt that rejected the payment ended before it could hand the notice over.
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.REJECTED)
+        checkedActivities(refused, rejectedNotice = { told += it }).submitToScheme(paymentId)
+        assertThat(told).containsExactly(paymentId, paymentId)
+    }
+
+    @Test
+    fun `a notice that cannot be handed over does not change the rejection`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        val refused = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
+
+        val result = checkedActivities(refused, rejectedNotice = { error("synthetic outage") })
+            .submitToScheme(paymentId)
+
+        assertThat(result).isEqualTo(SepaPaymentStatus.REJECTED)
+    }
+
+    @Test
+    fun `submitToScheme fails with its own delay and changes nothing without a standing answer`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        val dispatch = InMemorySchemeDispatch(paymentRepository)
+        val standing = StandingAnswers { AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN) }
+
+        assertThatThrownBy { checkedActivities(standing, dispatch).submitToScheme(paymentId) }
+            .isInstanceOfSatisfying(ApplicationFailure::class.java) {
+                assertThat(it.nextRetryDelay).isEqualTo(Duration.ofMinutes(1))
+            }
+
+        assertThat(dispatch.current.claimedAt).isNull()
+        assertThat(standing.givenUp).isZero()
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
+    fun `submitToScheme ends the payment as a technical failure when no further attempt can follow`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        val limit = Duration.ofMinutes(10)
+        val lastByCount = ActivityProgress(DebtorStandingRetry.MAX_ATTEMPTS, Duration.ofMinutes(7), limit)
+        val lastByDeadline = ActivityProgress(attempt = 1, elapsed = Duration.ofMinutes(9), limit = limit)
+
+        for (progress in listOf(lastByCount, lastByDeadline)) {
+            val dispatch = InMemorySchemeDispatch(paymentRepository)
+            val standing = StandingAnswers { AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN) }
+
+            val result = checkedActivities(standing, dispatch, progress).submitToScheme(paymentId)
+
+            assertThat(result).isEqualTo(SepaPaymentStatus.REJECTED)
+            assertThat(dispatch.current.claimedAt).isNull()
+            assertThat(standing.givenUp).isEqualTo(1)
+        }
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        coVerify(exactly = 2) {
+            paymentRepository.update(match { it.rejectReason == SepaRejectReason.TECHNICAL_ERROR }, any())
+        }
+    }
+
+    @Test
+    fun `submitToScheme does not ask for the standing of a payment that is already claimed`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.VALIDATED)
+        val dispatch = InMemorySchemeDispatch(paymentRepository)
+        dispatch.current = dispatch.current.copy(claimedAt = Instant.now())
+        val standing = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
+
+        val result = checkedActivities(standing, dispatch).submitToScheme(paymentId)
+
+        assertThat(result).isEqualTo(SepaPaymentStatus.VALIDATED)
+        assertThat(standing.lookups).isZero()
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }
 
@@ -630,6 +755,9 @@ private class TestableActivities(
         override suspend fun pendingBookingDueAt(paymentId: UUID): Instant? = null
     },
     schemeDispatch: InMemorySchemeDispatch = InMemorySchemeDispatch(paymentRepository),
+    debtorStanding: DebtorStandingCheck = fixedStanding(mayDebit = true),
+    rejectedNotice: PaymentRejectedNoticePort = PaymentRejectedNoticePort {},
+    private val progress: ActivityProgress = FIRST_ATTEMPT,
 ) : SepaPaymentActivitiesImpl(
     paymentRepository,
     bookingWrites,
@@ -639,12 +767,17 @@ private class TestableActivities(
     fraudScoringPort,
     schemeGatewayPort,
     schemeDispatch,
+    debtorStanding,
+    rejectedNotice,
     settlementPort,
     clock,
     metrics,
     schemeSubmissionEnabled,
 ) {
     override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
+    override fun progress(): ActivityProgress = progress
 }
+
+private val FIRST_ATTEMPT = ActivityProgress(attempt = 1, elapsed = Duration.ZERO, limit = Duration.ofMinutes(10))
 
 private val DUE_AT: Instant = Instant.parse("2026-02-27T23:30:00Z")

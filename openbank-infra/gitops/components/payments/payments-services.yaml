@@ -486,7 +486,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-eef874dc@sha256:5881d5410e05b0b30928580e41a80fa190f31d22dc87b05a4e54dff5083013f8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-16e1cb52@sha256:529d2dd6c426bed1236058d98eec8fa707c76fbdc4dca1fe924e097d725aa66e
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1313,7 +1313,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-1240d299@sha256:c4b4ec4eeb6f7c59a5e0f3f46387bd970bd02b3d79bcb5d5cf941dbc3a7df60a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-16e1cb52@sha256:662a2b6773ad926be8ce84f18ad010892f82e772e3560f978194ecae42d1812f
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -2634,7 +2634,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-3f31304b@sha256:11a0013803b3c11afb4088fe20db0a40ad307f1f47d247332cf2a4dd5cbc48d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-16e1cb52@sha256:6402327403c23bf36fb42e6f4db58c64fe84844ba7e1c0c957204be4b695f40c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

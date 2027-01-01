@@ -31,7 +31,9 @@ info:
   # 1.18 -> 1.19 (#19423): additive — the status transition documents its 409, including a payment that
   # may already have been sent to the scheme.
   # 1.19 -> 1.20 (#15016): additive, GET /third-party/{initiationId} for psd2-service.
-  version: 1.20.0
+  # 1.20 -> 1.21 (#15724): additive — SepaPaymentResponse documents rejectReason and rejectDetail, with the
+  # new values DEBTOR_ACCOUNT_BLOCKED, BENEFICIARY_ACCOUNT_CLOSED and DECLINED.
+  version: 1.21.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -580,6 +582,29 @@ components:
           type: string
         status:
           type: string
+        rejectReason:
+          type: [string, 'null']
+          description: >-
+            Why the payment is REJECTED, otherwise null. The customer edge reads DECLINED in place of a
+            reason the customer cannot act on. psd2-service always reads null. BENEFICIARY_ACCOUNT_CLOSED
+            comes only from the scheme's answer; a status transition that names it is refused with 400.
+          enum:
+            - INSUFFICIENT_FUNDS
+            - INVALID_IBAN
+            - ACCOUNT_CLOSED
+            - BENEFICIARY_ACCOUNT_CLOSED
+            - ACCOUNT_FROZEN
+            - INVALID_BIC
+            - AMOUNT_LIMIT_EXCEEDED
+            - AML_HOLD
+            - SANCTIONS_HIT
+            - DEBTOR_ACCOUNT_BLOCKED
+            - TECHNICAL_ERROR
+            - DECLINED
+            - null
+        rejectDetail:
+          type: [string, 'null']
+          description: Detail of the reason. Always null for the customer edge and psd2-service.
         createdAt:
           type: string
           format: date-time

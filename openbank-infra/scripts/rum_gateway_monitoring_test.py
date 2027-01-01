@@ -118,6 +118,22 @@ class RumMonitoringTest(unittest.TestCase):
         self.values = helm_values(load(APP))
         self.policy = load(POLICY)
 
+    def test_mobile_release_is_derived_after_redaction(self):
+        config = self.values["config"]
+        processors = config["processors"]
+        allowed = processors["redaction"]["allowed_keys"]
+        self.assertIn("app.version", allowed)
+        self.assertNotIn("service.version", allowed)
+        pipeline = config["service"]["pipelines"]["traces"]["processors"]
+        self.assertLess(pipeline.index("redaction"), pipeline.index("transform"))
+        resource = next(group for group in processors["transform"]["trace_statements"]
+                        if group["context"] == "resource")
+        self.assertIn(
+            'set(attributes["service.version"], attributes["app.version"]) '
+            'where attributes["service.name"] == "openbank-app" and attributes["app.version"] != nil',
+            resource["statements"],
+        )
+
     def test_native_chart_monitoring_is_enabled(self):
         self.assertTrue(self.values["ports"].get("metrics", {}).get("enabled", False))
         self.assertTrue(self.values.get("serviceMonitor", {}).get("enabled", False))

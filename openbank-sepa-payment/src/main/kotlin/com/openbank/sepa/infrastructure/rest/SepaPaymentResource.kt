@@ -24,6 +24,7 @@ import com.openbank.sepa.application.usecase.SepaPaymentNotFoundException
 import com.openbank.sepa.domain.model.InitiationOrigin
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
+import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.infrastructure.rest.dto.CreateSepaPaymentRequest
 import com.openbank.sepa.infrastructure.rest.dto.InitiationOriginRequest
 import com.openbank.sepa.infrastructure.rest.dto.SepaPaymentResponse
@@ -145,7 +146,7 @@ class SepaPaymentResource(
                 }
             }
         }
-        val responseBody = payment.forCaller()
+        val responseBody = payment.forCaller(identity)
         idempotencyStore.save(
             scope,
             idempotencyKey,
@@ -181,12 +182,7 @@ class SepaPaymentResource(
         if (ThirdPartyInitiator.isCaller(identity) && !ThirdPartyInitiator.owns(payment.idempotencyKey)) {
             throw SepaPaymentNotFoundException(paymentId)
         }
-        return Response.ok(payment.forCaller()).build()
-    }
-
-    /** A third party learns that a payment was rejected, not which control or finding rejected it. */
-    private fun SepaPayment.forCaller(): SepaPaymentResponse = toResponse().let { shown ->
-        if (ThirdPartyInitiator.isCaller(identity)) shown.copy(rejectReason = null, rejectDetail = null) else shown
+        return Response.ok(payment.forCaller(identity)).build()
     }
 
     @GET
@@ -226,7 +222,7 @@ class SepaPaymentResource(
                 offset = offset,
             ),
         )
-        return Response.ok(payments.map { it.toResponse() }).build()
+        return Response.ok(payments.map { it.forCaller(identity) }).build()
     }
 
     @PATCH
@@ -273,4 +269,18 @@ class SepaPaymentResource(
         )
         return Response.ok(payment.toResponse()).build()
     }
+}
+
+/**
+ * The payment as this caller may see it. The customer edge serves the customer: a withheld reason reads as
+ * DECLINED, and the detail is always left out because it can carry the scheme's own code. A third party learns
+ * that a payment was rejected, not which control or finding rejected it. Every other caller reads the recorded
+ * reason and detail.
+ */
+internal fun SepaPayment.forCaller(identity: SecurityIdentity): SepaPaymentResponse {
+    val recorded = toResponse()
+    if (ThirdPartyInitiator.isCaller(identity)) return recorded.copy(rejectReason = null, rejectDetail = null)
+    if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) return recorded
+    val shown = rejectReason?.let { if (it.withheldFromCustomer) SepaRejectReason.DECLINED else it }
+    return recorded.copy(rejectReason = shown, rejectDetail = null)
 }

@@ -123,7 +123,9 @@ RECEIVED ──► VALIDATED ──► PROCESSING ──► COMPLETED
 (COMPLETED / REJECTED / RETURNED / CANCELLED jsou terminální)
 ```
 
-`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · TECHNICAL_ERROR`.
+`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · BENEFICIARY_ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · DEBTOR_ACCOUNT_BLOCKED · TECHNICAL_ERROR · DECLINED`.
+
+`BENEFICIARY_ACCOUNT_CLOSED` znamená, že schéma odpovědělo AC04. Nastaví ho jen tato odpověď; změna stavu s tímto důvodem dostane 400. `ACCOUNT_CLOSED` neříká, čí účet je zrušený, a mohou ho zapsat zaměstnanci. `DEBTOR_ACCOUNT_BLOCKED` znamená, že account-service před odesláním nepovolil odepsání z účtu plátce. Zákaznické rozhraní (customer-edge) vidí jen `INSUFFICIENT_FUNDS`, `INVALID_IBAN`, `INVALID_BIC`, `BENEFICIARY_ACCOUNT_CLOSED`, `AMOUNT_LIMIT_EXCEEDED` a `TECHNICAL_ERROR`; místo jiného důvodu vidí `DECLINED` a `rejectDetail` má vždy null; `DECLINED` se k platbě nikdy neukládá. Ostatní volající vidí uložený důvod.
 
 ## Model chyb
 
