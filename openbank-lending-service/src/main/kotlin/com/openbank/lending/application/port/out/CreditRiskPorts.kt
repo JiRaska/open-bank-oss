@@ -125,6 +125,10 @@ interface LedgerPostingPort {
      */
     fun postReportingReplay(posting: LedgerPosting): Uni<LedgerPostResult> =
         post(posting).map { LedgerPostResult.UNCONFIRMED }
+
+    /** [postReportingReplay], also saying what the ledger holds under the reference, if the backend can tell. */
+    fun postForReceipt(posting: LedgerPosting): Uni<LedgerReceipt> =
+        postReportingReplay(posting).map { LedgerReceipt(it) }
 }
 
 /** What the ledger did with one posting, from its `Idempotent-Replayed` response header (#10904). */
@@ -138,6 +142,12 @@ enum class LedgerPostResult {
     /** Accepted, but the ledger did not say which (no header, e.g. a ledger older than API 1.20.0). */
     UNCONFIRMED,
 }
+
+/**
+ * The ledger's answer to a posting. [booked] is the amount of the journal it holds under the reference, which
+ * for a replay may differ from the one requested: the ledger does not compare them. Null when not reported.
+ */
+data class LedgerReceipt(val result: LedgerPostResult, val booked: Money? = null)
 
 /** Creditworthiness signal from an external bureau / scoring source (EBA/GL/2020/06). */
 data class CreditAssessment(

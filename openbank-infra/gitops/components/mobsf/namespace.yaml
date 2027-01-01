@@ -1,0 +1,11 @@
+# Own namespace on the infra plane (ADR-0037): the scanner parses untrusted archive formats, so it
+# shares a namespace with nothing.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mobsf
+  labels:
+    open-bank.tech/plane: infra
+    app.kubernetes.io/part-of: platform
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

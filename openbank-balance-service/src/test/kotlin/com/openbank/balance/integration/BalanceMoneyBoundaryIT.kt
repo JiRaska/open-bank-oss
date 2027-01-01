@@ -4,6 +4,7 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -245,14 +246,7 @@ class BalanceMoneyBoundaryIT {
 
     private fun initialize(currency: String, amount: String): UUID {
         val account = UUID.randomUUID()
-        Given {
-            contentType("application/json")
-            body("""{"currency":"$currency","initialAmount":$amount}""")
-        } When {
-            post("/api/v1/balances/$account/initialize")
-        } Then {
-            statusCode(201)
-        }
+        seedPocket(account, amount, currency)
         return account
     }
 

@@ -162,3 +162,24 @@ for (const { failure, title } of [
     await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled()
   })
 }
+
+// The editor is keyed by operator, so anything it loads before the session is known is thrown away
+// when the session arrives. A failure panel shown in that window was detached mid-click and replaced
+// by the second load's result, which is why the recovery test above could time out on "Try again".
+test('the editor loads nothing and shows no failure until the operator is known', async ({ page, context, baseURL }) => {
+  await signInWithRoles(context, baseURL!, ['ROLE_COMMS_EDITOR'])
+  let releaseSession!: () => void
+  const sessionHeld = new Promise<void>(resolve => { releaseSession = resolve })
+  await page.route('**/api/auth/session', async route => { await sessionHeld; await route.continue() })
+  let editorStateLoads = 0
+  await page.route(EDITOR_STATE, route => { editorStateLoads += 1; return route.abort('failed') })
+
+  await page.goto('/communication/edit/branch-assistant')
+  await expect(page.getByText('Verifying identity…')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).not.toBeVisible()
+  expect(editorStateLoads).toBe(0)
+
+  releaseSession()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  expect(editorStateLoads).toBeGreaterThan(0)
+})

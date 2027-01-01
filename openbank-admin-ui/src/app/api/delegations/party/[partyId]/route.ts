@@ -19,6 +19,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { serverSvcUrl } from '@/lib/services/bff'
 
 export const dynamic = 'force-dynamic'
@@ -52,6 +53,8 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ partyId: string }> },
 ) {
+  const access = await requireApiPermission('delegations:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

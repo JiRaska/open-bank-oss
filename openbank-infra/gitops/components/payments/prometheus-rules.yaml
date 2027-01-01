@@ -36,6 +36,26 @@ spec:
             absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "transaction outbox backlog stuck"
             description: "transaction-service outbox has >100 unrelayed rows for >15m — payment events are not being dispatched."
+        - alert: TransactionOutboxNotDispatching
+          # The rule above needs volume. This one needs time: rows wait and not one event was
+          # dispatched for an hour, whatever the row count. The `unless` keeps steady traffic quiet,
+          # where a sample nearly always finds a fresh row. max by (service), because the retained
+          # Temporal workers export the same gauge with a constant 0. The [10m] window bridges
+          # claimed rows: the gauge does not count them while they wait for a reclaim after an open
+          # circuit breaker (two minutes), and each such dip would restart the `for:`.
+          expr: |
+            max by (service) (max_over_time(openbank_outbox_backlog{service="transaction"}[10m])) > 0
+              unless on (service)
+            sum by (service) (increase(openbank_outbox_dispatched_total{service="transaction"}[1h])) > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
+            subject_period: continuous
+            summary: "transaction outbox is not dispatching"
+            description: "{{ $value }} transaction event(s) wait in the outbox and none was dispatched for >1h. Check OPENBANK_OUTBOX_DISPATCH_ENABLED on the API Rollout, then the Kafka producer."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/transaction-outbox-v2-cutover.md"
         - alert: TransactionSagaStuck
           # A saga stuck >5m = payment is in a terminal-unknown state.
           #
@@ -315,6 +335,38 @@ spec:
               {{ $value }} domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing
               automatic will move them. Find out why admission or screening never finished for each,
               then end it through the operator status endpoint (REJECTED or CANCELLED).
+        - alert: DomesticPaymentLimitUnavailable
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_limit_answers_total{rail="DOMESTIC", outcome="unavailable"}[15m])
+            ) > 1.5
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+            summary: "Domestic payments are waiting for limit reservations"
+            description: >-
+              At least two reservation attempts have had no usable answer in 15 minutes. Check account-service, its configured currency limits and the domestic payment identity.
+        - alert: DomesticPaymentLimitSettlementFailed
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_limit_settlement_failures_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+            summary: "A domestic payment limit reservation needs reconciliation"
+            description: >-
+              A confirmation or release failed in the last 15 minutes. Check the stored payment and scheme outcome before reconciling its reservation.
         - alert: DomesticDebtorStandingUnavailable
           # Every payment is checked against its debtor account right before submission. Without an
           # answer it is not sent; it waits and asks again at about 1 and 7 minutes. Every series is

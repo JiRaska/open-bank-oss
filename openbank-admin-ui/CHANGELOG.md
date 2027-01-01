@@ -1,5 +1,42 @@
 # Changelog
 
+## [6.20.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.19.0...admin-ui-v6.20.0) (2027-01-01)
+
+
+### Features
+
+* **infra:** sign people into the MobSF web UI through Keycloak ([#20969](https://github.com/JiRaska/open-bank-oss/issues/20969)) ([cc6be4b](https://github.com/JiRaska/open-bank-oss/commit/cc6be4b6daa01a8f16a7854b41b9bcf945869bf9))
+
+## [6.19.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.18.0...admin-ui-v6.19.0) (2027-01-01)
+
+
+### Features
+
+* **admin-ui:** show who filed a protected-account request and the entered account ([#21043](https://github.com/JiRaska/open-bank-oss/issues/21043)) ([628734f](https://github.com/JiRaska/open-bank-oss/commit/628734ff730c1294adb836202287ea2139df9c19))
+
+
+### Bug Fixes
+
+* **admin-ui:** deny demo access to SBOM, C7, and Pyrra evidence ([#20828](https://github.com/JiRaska/open-bank-oss/issues/20828)) ([2297ec7](https://github.com/JiRaska/open-bank-oss/commit/2297ec761c5bc3376792af4117d4fb9fadd743cc))
+* **admin-ui:** load the style editor only once the operator is known ([#20971](https://github.com/JiRaska/open-bank-oss/issues/20971)) ([dfc9eca](https://github.com/JiRaska/open-bank-oss/commit/dfc9eca4e7b72b158f26b49187ccd69800aebd66))
+* **admin-ui:** unblock the glob security update for Sentry tooling ([#20880](https://github.com/JiRaska/open-bank-oss/issues/20880)) ([c85ac69](https://github.com/JiRaska/open-bank-oss/commit/c85ac696e9653e965dfecadbb8501abd5d3ed4d7))
+* **infra:** declare the litellm-db ingress policy including the metrics port ([#20917](https://github.com/JiRaska/open-bank-oss/issues/20917)) ([42497b8](https://github.com/JiRaska/open-bank-oss/commit/42497b801c6a99a85d6d73e6221db1d0bf4adda1))
+
+## [6.18.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.17.0...admin-ui-v6.18.0) (2026-12-31)
+
+
+### Features
+
+* **infra:** declare the key and identity that seal the party tax id ([#20335](https://github.com/JiRaska/open-bank-oss/issues/20335)) ([4f500b1](https://github.com/JiRaska/open-bank-oss/commit/4f500b11993d5c3983c75a9bc4f70ea59fde245f))
+* **infra:** run MobSF for the app's release binary scan ([#20881](https://github.com/JiRaska/open-bank-oss/issues/20881)) ([16e1cb5](https://github.com/JiRaska/open-bank-oss/commit/16e1cb52d43ce9b66b81968f28d3e1c982eb8790))
+
+## [6.17.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.16.0...admin-ui-v6.17.0) (2026-12-31)
+
+
+### Features
+
+* **lending:** compare repayment splits with the signed product IR ([#20425](https://github.com/JiRaska/open-bank-oss/issues/20425)) ([ae8a9c4](https://github.com/JiRaska/open-bank-oss/commit/ae8a9c4eaf71faa30059d9d7fb93eb2a58770246))
+
 ## [6.16.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.3...admin-ui-v6.16.0) (2026-12-30)
 
 

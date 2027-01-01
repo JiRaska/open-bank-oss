@@ -126,7 +126,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const roles: string[] = session.user.roles ?? []
-  if (!roles.some(r => ALLOWED_ROLES.includes(r))) {
+  if (roles.includes('ROLE_DEMO') || !roles.some(r => ALLOWED_ROLES.includes(r))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

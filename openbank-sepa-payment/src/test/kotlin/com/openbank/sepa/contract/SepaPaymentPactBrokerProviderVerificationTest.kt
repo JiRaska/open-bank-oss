@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.extension.ExtendWith
+import javax.sql.DataSource
 
 /**
  * Broker-sourced twin of [SepaPaymentPactProviderVerificationTest]: the half whose verification
@@ -49,6 +50,9 @@ class SepaPaymentPactBrokerProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
+    @Inject
+    lateinit var dataSource: DataSource
+
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
         context?.target = HttpTestTarget("localhost", testPort.toInt())
@@ -63,6 +67,9 @@ class SepaPaymentPactBrokerProviderVerificationTest {
         if (context != null && context.interaction.providerStates.any { it.name == NEGATIVE_AUTH_STATE }) {
             testIdentityAssociation.setTestIdentity(null)
         }
+        if (context?.interaction?.providerStates?.any { it.name in Psd2PaymentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2PaymentPactFixture.identity)
+        }
         context?.verifyInteraction()
     }
 
@@ -75,4 +82,11 @@ class SepaPaymentPactBrokerProviderVerificationTest {
     fun stateCanAcceptNewTransfer() {
         // Deliberately empty — see the folder twin's KDoc.
     }
+
+    /** #15016: psd2-service's payments; see [Psd2PaymentPactFixture]. */
+    @State(Psd2PaymentPactFixture.CREATE_STATE)
+    fun statePsd2MayInitiate() = Unit
+
+    @State(Psd2PaymentPactFixture.READ_STATE)
+    fun statePsd2PaymentExists() = Psd2PaymentPactFixture.seedPayment(dataSource)
 }

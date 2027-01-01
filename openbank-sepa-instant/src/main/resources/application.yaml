@@ -57,6 +57,11 @@ quarkus:
       grant:
         type: client
   rest-client:
+    account-service:
+      url: ${ACCOUNT_SERVICE_URL:http://localhost:8100}
+      connect-timeout: 1000
+      read-timeout: 2000
+      scope: jakarta.inject.Singleton
     sanctions-service:
       url: ${SANCTIONS_SERVICE_URL:http://localhost:8123}
       connect-timeout: 2000
@@ -174,6 +179,8 @@ openbank:
   sct-inst:
     execution-timeout-seconds: 10
     recall-window-days: 10
+    payment-limits:
+      enabled: ${SCT_INST_PAYMENT_LIMITS_ENABLED:false}
     scheme-submission:
       # ADR-0104 D4 (SCT Inst). OFF by default: behaviour unchanged (screening → PROCESSING) until on.
       enabled: ${SCT_INST_SCHEME_SUBMISSION_ENABLED:false}

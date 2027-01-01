@@ -754,3 +754,27 @@ labels a production deployment `sandbox`.
 | legal-process is slow or down and takes ordinary admin work with it | **Accepted cost.** With the flag on, each ADMIN request makes one call to legal-process and an elevated one two, with short timeouts. Without an answer an ADMIN keeps their ordinary access; only a request already verified as elevated gets 503. Non-admin and machine callers never make the call. | `AdminElevationGuardTest` |
 | A READ elevation is used to write, or takes away the admin's ordinary reads | OPA refuses every write under READ. An action named `.read`, `.list` or `.search` that the same person may perform without the elevated role stays allowed; other unlisted actions are refused, even if they only read; legal and protected actions never take that exception. | `balance_rest_ext_test.rego`, `rest_test.rego` |
 | An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | `LegalFundsIT` (SAME_OPERATOR) |
+
+## 2026-12-31 — Legal debit release compares the token subject (#18908)
+
+**S/E:** the two operators who release a permitted legal debit that never booked are compared by the
+verified token `sub` as well as by username. Either match means the same person, so a username change does
+not make one person two, and the next holder of a former username is refused too. A token without a `sub`
+neither requests nor approves (403). **T:** V20 stores the `sub` next to each username; a CHECK refuses equal
+subjects and the row guard freezes the requester's. **R:** a request recorded before V20 has no `sub` and is
+not backfilled. It is not approved (409); it is requested once more, and the row keeps who asked first, who stays excluded by username.
+During a rolling update, and after a rollback, a replica on the earlier version still compares usernames only.
+**I:** the `sub` is in no API response, event or log. No new endpoint, role or network edge. **Residual:** two
+staff accounts of one human have two subjects and count as two people; issuing one account per person stays
+an identity-administration control; the verified `person_id` claim is not compared here.
+A person excluded by username only, because their request was recorded without a `sub`,
+is not recognised after a rename.
+Evidence: `LegalFundsIT`.
+
+## 2026-12-31: initialize opens an empty pocket only
+
+`POST /api/v1/balances/{accountId}/initialize` now refuses a non-zero `initialAmount` or
+`arrangedOverdraftLimit` with 400, for every caller. **Risk class:** integrity. A pocket's opening
+state is always zero; booked funds change only through movements and the arranged overdraft limit
+only through its supervisory operation. account-service, the in-repo HTTP caller, already sends
+zero for both. Covered over HTTP by `BalanceInitializeFundingIT`.

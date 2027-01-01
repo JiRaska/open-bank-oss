@@ -131,6 +131,64 @@
       "response": {
         "status": 401
       }
+    },
+    {
+      "description": "GET the loans of a party with what is still owed on each",
+      "providerStates": [
+        {
+          "name": "the pact borrower still owes 2009.95 CZK of a 3000.00 CZK loan"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/loans",
+        "query": {
+          "partyId": [
+            "0190a4c0-0000-7000-8000-0000000c0001"
+          ]
+        }
+      },
+      "response": {
+        "body": [
+          {
+            "contractNumber": "UV-2020-000001",
+            "outstandingPrincipal": {
+              "amount": 2009.95,
+              "currency": {
+                "code": "CZK"
+              }
+            }
+          }
+        ],
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$[0].contractNumber": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "UV-[0-9]{4}-[0-9]{6,}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
     }
   ],
   "metadata": {

@@ -27,13 +27,19 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-edeba10a@sha256:b476c8397844623371a846a13b5d9f7bfd6fb166dbb37cb05fb8d95caa14ac37
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-ad0926f3@sha256:09b4779f8c653082ecd0ded4213d857f3f85dad9d4592efacd37f5c28fa71413
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
             - {name: https, containerPort: 8443}
             - {name: management, containerPort: 8085}
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - {name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS, value: "true"}
             - {name: JDBC_URL, value: jdbc:postgresql://legal-process-db-rw.legal-process.svc:5432/openbank_legal_process}
             - name: POSTGRES_PASSWORD
               valueFrom: {secretKeyRef: {name: legal-process-db-app, key: password}}

@@ -128,7 +128,7 @@ sequenceDiagram
   R-->>C: 201 Created (final status in body)
 ```
 
-`ScreeningPolicy.decide()` is a pure function: **BLOCK** dominates **REVIEW** dominates **CLEAR**. BLOCK = any `HIT`/`ESCALATED` or a `POTENTIAL_HIT` strictly above `POTENTIAL_HIT_BLOCK_THRESHOLD` (0.85); REVIEW = any other `POTENTIAL_HIT`; CLEAR = `CLEAR`/`WHITELISTED` or empty. Opening the AML case is best-effort — a case-store outage must not flip the screening verdict.
+`ScreeningPolicy.decide()` is a pure function: **BLOCK** dominates **REVIEW** dominates **CLEAR**. BLOCK = any `HIT`/`ESCALATED` or a `POTENTIAL_HIT` strictly above `POTENTIAL_HIT_BLOCK_THRESHOLD` (0.85); REVIEW = any other `POTENTIAL_HIT`; CLEAR = `CLEAR`/`WHITELISTED` or empty. A result whose match list is incomplete (`truncated: true`) holds the payment in every screened transfer scope, unless it is a BLOCK. Opening the AML case is best-effort — a case-store outage must not flip the screening verdict.
 
 ## Outbox flow
 

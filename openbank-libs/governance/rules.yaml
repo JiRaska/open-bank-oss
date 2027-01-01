@@ -27,14 +27,11 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
-    openbank-domestic-payment:
+    openbank-sanctions-service:
       issue: "#15724"
-      reason: "Images built from 128bf95a3c or later read account standing from account-service before submission. That answer is verified in sandbox first"
-      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayDebit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
-    openbank-balance-service:
-      issue: "#15724"
-      reason: "Images built from 6fdae8a0aa or later read account standing from account-service before a direct credit. That answer is verified in sandbox first"
-      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayCredit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
+      reason: "The next image is rolled out in a planned order with the services that call it, and is measured during its canary"
+      release_condition: "The planned callers are live in sandbox and a rollout time is agreed, both recorded on #15724. Remove this entry in its own reviewed change"
+      approved_image: "openbank-sanctions-service:sandbox-1240d299@sha256:d079c19ab65814e959aadd703ed68563226476ce790dec94fe4466153936828e"
 # ---------------------------------------------------------------------------------------
 # Conventional Commits — the vocabulary (mirrors CONTRIBUTING.md, authoritative here).
 # ---------------------------------------------------------------------------------------
@@ -4992,6 +4989,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-sepa-instant:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/sepainstant/infrastructure/client/PaymentLimitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5209,6 +5207,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-domestic-payment:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/domestic/infrastructure/client/PaymentLimitClient.kt"
       - "src/main/kotlin/**/BusinessPaymentBatchDraftResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
@@ -5847,6 +5846,11 @@ demo_only_flags:
       service: openbank-kyb-service
       config_property: openbank.kyb.demo-entity.enabled
       reason: "Makes the company register answer for a fictitious company, an onboarding bypass anywhere but a sandbox."
+      permitted_environments: [sandbox]
+    - env_var: OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE
+      service: openbank-kyb-service
+      config_property: openbank.kyb.demo-entity.factoring-evidence
+      reason: "Attests the fictitious company to factoring-service as if a register had verified it; synthetic data only."
       permitted_environments: [sandbox]
     - env_var: CARD_SANDBOX_ACQUIRER_ENABLED
       service: openbank-card-processing-service

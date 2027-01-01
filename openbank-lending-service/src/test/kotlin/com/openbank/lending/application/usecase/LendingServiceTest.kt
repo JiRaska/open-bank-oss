@@ -127,6 +127,8 @@ class LendingServiceTest {
         }
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
             override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
+            override fun findUnfinished(loanId: LoanId) =
+                Uni.createFrom().item(emptyList<com.openbank.lending.application.port.out.AccrualIntent>())
             override fun begin(
                 i: LoanInstallment,
                 day: LocalDate,
@@ -1310,6 +1312,7 @@ class LendingServiceTest {
             }
         }
 
+        clock.now = Instant.parse("2024-06-30T22:30:00Z") // already 1 July for the bank
         val written = service.writeOff(
             loanId,
             WriteOffRequest(writtenOffBy = "carol", reason = "insolvency"),
@@ -1319,6 +1322,7 @@ class LendingServiceTest {
         // The loss is booked for the remaining exposure, not the original principal.
         assertThat(postingSlot.captured.amount).isEqualTo(eur("11053.81"))
         assertThat(postingSlot.captured.kind).isEqualTo(PostingKind.WRITE_OFF)
+        assertThat(postingSlot.captured.accountingDate).isEqualTo(LocalDate.parse("2024-07-01"))
         verify(exactly = 1) { ledger.post(any()) }
         verify(exactly = 1) { events.emit(match { it.eventType == "loan.written_off" }) }
         verify(exactly = 1) { events.emit(match { it.eventType == LOAN_EXPOSURE_FACT_EVENT }) }

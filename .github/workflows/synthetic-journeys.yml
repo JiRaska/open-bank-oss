@@ -13,6 +13,7 @@ on:
       - ".github/scripts/collect-test-run-evidence.py"
       - ".github/scripts/check-journey-catalog.py"
       - ".github/scripts/check-journey-coverage.py"
+      - ".github/scripts/test-journey-account-overview.mjs"
       - ".github/workflows/synthetic-journeys.yml"
       - "openbank-libs/governance/journeys.yaml"
       - "openbank-libs/governance/rules.yaml"
@@ -24,6 +25,7 @@ on:
       # changes; manifest merges remain the actual post-GitOps call site.
       - ".github/scripts/check-journey-catalog.py"
       - ".github/scripts/check-journey-coverage.py"
+      - ".github/scripts/test-journey-account-overview.mjs"
       - ".github/scripts/collect-test-run-evidence.py"
       - ".github/workflows/synthetic-journeys.yml"
       - "openbank-libs/governance/journeys.yaml"
@@ -75,6 +77,9 @@ jobs:
           # from their scheduled sandbox Job, not a misleading hosted-runner substitute.
           python3 .github/scripts/check-journey-catalog.py \
             --root . --extract public-edge --out synthetic-evidence/journey.js
+
+      - name: Prove account-overview rejects an unlisted funded account
+        run: node .github/scripts/test-journey-account-overview.mjs
 
       - name: Prove the exact public-edge monitor fails closed
         run: |

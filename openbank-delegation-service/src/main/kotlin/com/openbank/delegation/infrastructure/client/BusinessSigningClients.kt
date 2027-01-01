@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.delegation.application.port.out.ActingForEntity
 import com.openbank.delegation.application.port.out.ApprovalLink
 import com.openbank.delegation.application.port.out.ApprovalScaVerifier
+import com.openbank.delegation.application.port.out.InitiatorLink
 import com.openbank.delegation.application.port.out.MandateDirectory
 import com.openbank.delegation.application.port.out.MandateDirectoryUnavailableException
 import com.openbank.delegation.application.port.out.PartyEligibilityClient
@@ -161,6 +162,17 @@ data class ApprovalScaChallengeResponse(
     val purpose: String? = null,
     val status: String? = null,
     val consumedAt: String? = null,
+    val linking: SignedLinking? = null,
+)
+
+/** What the device signed, as sca-service reports it. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class SignedLinking(
+    val amount: String? = null,
+    val currency: String? = null,
+    val creditorIban: String? = null,
+    val approvalRequestId: String? = null,
+    val payloadSha256: String? = null,
 )
 
 /**
@@ -199,14 +211,29 @@ interface ApprovalScaRestClient {
 class RestApprovalScaVerifier(@RestClient private val client: ApprovalScaRestClient) : ApprovalScaVerifier {
 
     @Suppress("TooGenericExceptionCaught")
-    override suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID): ScaVerdict = try {
+    override suspend fun verifyConsumedInitiatorChallenge(
+        challengeId: UUID,
+        partyId: UUID,
+        link: InitiatorLink,
+    ): ScaVerdict = try {
         val c = client.getChallenge(challengeId)
-        val ok =
+        val spent =
             c.partyId == partyId &&
                 c.purpose in INITIATOR_PURPOSES &&
                 c.status == COMPLETED &&
                 !c.consumedAt.isNullOrBlank()
-        if (ok) ScaVerdict.VERIFIED else ScaVerdict.REFUSED
+        when {
+            !spent -> ScaVerdict.REFUSED
+            // sca-service spends a challenge that signed nothing only on an operation that states nothing,
+            // so here a missing linking means that this sca-service does not report it. Nothing is held;
+            // the customer authenticates again.
+            c.linking == null -> {
+                Log.warnf("sca-service reports no linking for initiator challenge %s", challengeId)
+                ScaVerdict.UNAVAILABLE
+            }
+            InitiatorLinking.covers(c.purpose, c.linking, link) -> ScaVerdict.VERIFIED
+            else -> ScaVerdict.REFUSED
+        }
     } catch (e: WebApplicationException) {
         verdictFor(e)
     } catch (e: Exception) {
@@ -248,7 +275,7 @@ class RestApprovalScaVerifier(@RestClient private val client: ApprovalScaRestCli
         /**
          * The initiator's own payment authentication. APPROVAL is how a SEPA payment is authenticated
          * once payee verification is bound into it (#15759): the edge consumed it over the amount, the
-         * creditor and the hash of the verified result.
+         * creditor and the hash of the verified result. [InitiatorLinking] compares what it signed.
          */
         val INITIATOR_PURPOSES = setOf(PAYMENT_PURPOSE, APPROVAL_PURPOSE)
         const val COMPLETED = "COMPLETED"
