@@ -21,6 +21,7 @@ import com.openbank.lending.infrastructure.persistence.entity.LoanRepaymentEntit
 import com.openbank.lending.infrastructure.persistence.entity.LoanRepaymentLineId
 import com.openbank.lending.infrastructure.persistence.mapper.toAllocationOrder
 import com.openbank.lending.infrastructure.persistence.mapper.toColumn
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.product.ir.RepaymentComponent
@@ -171,7 +172,7 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
     override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> = sf.withTransaction { s ->
         s.createMutationQuery(BIND_CASH_ACCOUNT)
             .setParameter("loan", loanId.value).setParameter("account", accountId)
-            .setParameter("nonce", UUID.randomUUID()).executeUpdate()
+            .setParameter("nonce", Ids.randomId()).executeUpdate()
             .flatMap { s.find(LoanExitEntity::class.java, loanId.value) }
     }.map { row ->
         row?.takeIf { it.completedAt == null }
