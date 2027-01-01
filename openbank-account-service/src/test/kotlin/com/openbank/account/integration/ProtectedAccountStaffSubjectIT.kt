@@ -218,6 +218,65 @@ class ProtectedAccountStaffSubjectIT {
     }
 
     @Test
+    @TestSecurity(user = "front-desk", roles = [INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-desk"),
+            Claim(key = "sub", value = FILER_SUBJECT),
+        ],
+    )
+    fun `the detail names the filer and the entered account, and no answer or event carries the subject`() {
+        val party = UUID.randomUUID()
+        val account = db.seedAccount(party)
+
+        val created = json().body(requestBody(party) + ("enforcedAccountId" to account)).post(PATH)
+            .then().statusCode(201).extract()
+        val id = UUID.fromString(created.jsonPath().getString("id"))
+        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
+        val detail = protectedRequest().get("$PATH/$id").then().statusCode(200).extract()
+
+        listOf(created, detail).forEach {
+            assertThat(it.jsonPath().getString("requestedBy")).isEqualTo("front-desk")
+            assertThat(it.jsonPath().getString("enforcedAccountId")).isEqualTo(account.toString())
+            assertThat(it.asString()).doesNotContain(FILER_SUBJECT)
+        }
+        // Positive control: the subject was stored, so its absence above means it was withheld.
+        assertThat(db.query("SELECT court_notice_recorded_by_sub FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo(FILER_SUBJECT)
+        assertThat(db.query("SELECT string_agg(payload::text, ' ') FROM account_outbox WHERE aggregate_id = ?", id))
+            .contains("front-desk").doesNotContain(FILER_SUBJECT)
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `an approver reads who filed a pending request, and null for one stored without a filer`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        fun detail() = protectedRequest().get("$PATH/$id").then().statusCode(200).extract().jsonPath()
+
+        assertThat(detail().getString("requestedBy")).isNull()
+        assertThat(detail().getString("enforcedAccountId")).isNull()
+
+        val account = db.seedAccount(party)
+        db.sql(
+            "UPDATE protected_account_requests SET requested_by = 'front-desk', debtor_enforced_account_id = ? " +
+                "WHERE id = ?",
+            account,
+            id,
+        )
+        assertThat(detail().getString("requestedBy")).isEqualTo("front-desk")
+        assertThat(detail().getString("enforcedAccountId")).isEqualTo(account.toString())
+    }
+
+    @Test
     fun `the database refuses one subject on both sides and drops a subject left behind by a username change`() {
         val id = db.seedPending(UUID.randomUUID(), today)
         listOf(
@@ -285,4 +344,8 @@ class ProtectedAccountStaffSubjectIT {
         "enforcedAccount" to "456/0300",
         "sourceMessageId" to "dm-${UUID.randomUUID()}",
     )
+
+    private companion object {
+        const val FILER_SUBJECT = "0c9d1f5e-filer-subject"
+    }
 }

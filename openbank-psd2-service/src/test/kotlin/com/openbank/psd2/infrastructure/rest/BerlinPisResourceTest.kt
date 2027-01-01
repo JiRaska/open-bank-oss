@@ -91,9 +91,15 @@ class BerlinPisResourceTest {
     }
 
     @Test
-    fun `initiate returns 401 CONSENT_INVALID when Consent-ID missing`(): Unit = runBlocking {
-        val response = resource.initiate("sepa-credit-transfers", sepaBody(), null, "req-1", ctxWithTpp("tpp-1"))
-        assertThat(response.status).isEqualTo(401)
+    fun `initiate needs no Consent-ID`(): Unit = runBlocking {
+        val cacheKey = "psd2:v1:payment:tpp-1:SEPA_CREDIT_TRANSFERS:req-1"
+        coEvery { idempotencyStore.reserve(cacheKey, any(), any()) } returns ReserveResult.Reserved
+        coEvery { pis.initiatePayment(match { it.consentId == null }) } returns sampleResponse("p-1")
+        coEvery { idempotencyStore.save(cacheKey, any<String>(), 201, any(), any()) } returns Unit
+
+        val response = resource.initiate("sepa-credit-transfers", sepaBody(), " ", "req-1", ctxWithTpp("tpp-1"))
+
+        assertThat(response.status).isEqualTo(201)
     }
 
     @Test

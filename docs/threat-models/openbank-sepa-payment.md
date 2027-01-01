@@ -146,6 +146,7 @@ simply stops existing).
 ## 6. Change log
 
 - **2026-12-27** — **psd2-service may initiate and read back its own payments (#15016).** `service-account-openbank-psd2` (`ROLE_API`) is granted create and read by name; no other `ROLE_API` holder gains anything. It acts for a PSU who approved the payment on their own device, so it may name any debtor account; that approval is checked in psd2-service, not here.
+  - Ingress admits namespace `psd2`, where psd2-service runs. The policy above still decides what it may do. psd2-service's payment initiation is off by default.
   - `GET /api/v1/sepa-payments/third-party/{initiationId}` tells psd2-service alone whether an initiation already became a payment, and its id. It reveals no payment made under any other key.
   - Confinement: only under keys `psd2-payment:<uuid>`, a namespace refused to everybody else, and it reads only payments carrying such a key (`404` otherwise). Enforced in the resource as well as by the policy, so an advisory policy does not open the endpoint to other machines.
   - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account, and the stated account id, IBAN and name are that account's; its standing permits a debit; only the owner, an individual, pays, so accounts that need several signatures and delegates are refused; a single-use SCA is bound to amount, currency and payee. This rail screens the payment against the sanctions lists; it checks none of the above.
@@ -797,3 +798,17 @@ moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPoli
 
 Tests: `PaymentInitiatorsTest`, `SepaPaymentMapperTest` and `SepaPaymentInitiatorIT` on the stored row. Rollback: the
 previous image; the two nullable columns and the trigger can stay.
+
+## 2027-01-01 — The status HELD (#15724, ADR-0374)
+
+A payment can carry the status `HELD`: parked before it is sent, with the time in `held_at`. This change
+adds the status, its column and its rules. Nothing writes the status yet.
+
+- **Tampering / elevation:** the operator status endpoint can neither set nor end a hold; both requests
+  answer 409, whatever the role. `HELD` leads only to `VALIDATED` or `REJECTED`.
+- **Payment sent without a marker:** a payment that leaves a hold as `VALIDATED` gets the same dispatch
+  tracking as one that comes from `RECEIVED`, so the single-submission rule (#19423) covers it.
+- **Information disclosure:** the customer edge and psd2-service read `RECEIVED` in place of `HELD`. Staff
+  read the real status.
+- **Availability:** a release that does not know `HELD` cannot read such a row. Nothing may write the status
+  until every pod runs a release that knows it, and a rollback needs a check that no payment is `HELD`.

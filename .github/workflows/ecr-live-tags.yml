@@ -4,7 +4,7 @@
 # Tag every deployed openbank-* image `live-<digest12>` so the ECR lifecycle policy never expires
 # it (#14189). Rationale and the fail-closed rules live in .github/scripts/ecr-live-tags.py.
 #
-# Triggers: a gitops or runner-pin change on main (a new deploy), a daily tick (a digest leaving
+# Triggers: a gitops, runner-pin or protected-list change on main, a daily tick (a digest leaving
 # the 14-day window loses its tag), and manual dispatch. It runs only from main because the role
 # it assumes trusts only main.
 name: ECR live tags
@@ -15,6 +15,8 @@ on:
     paths:
       - "openbank-infra/gitops/**"
       - "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf"
+      - ".github/scripts/ecr-protected-images.txt"
+      - ".github/scripts/ecr-live-tags.py"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:

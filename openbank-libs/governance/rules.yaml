@@ -26,7 +26,12 @@ deploy_holds:
   # held, as <service>:<tag>@sha256:<digest> or a bare sha256:<digest>. check-deploy-holds.py fails
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
-  services: {}
+  services:
+    openbank-sanctions-service:
+      issue: "#15724"
+      reason: "The next image is rolled out in a planned order with the services that call it, and is measured during its canary"
+      release_condition: "The planned callers are live in sandbox and a rollout time is agreed, both recorded on #15724. Remove this entry in its own reviewed change"
+      approved_image: "openbank-sanctions-service:sandbox-1240d299@sha256:d079c19ab65814e959aadd703ed68563226476ce790dec94fe4466153936828e"
 # ---------------------------------------------------------------------------------------
 # Conventional Commits — the vocabulary (mirrors CONTRIBUTING.md, authoritative here).
 # ---------------------------------------------------------------------------------------
@@ -5623,6 +5628,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/**/*Payment*.kt"
       - "src/main/kotlin/**/*Pis*.kt"
       - "src/main/kotlin/**/*Consent*.kt"
     pii:

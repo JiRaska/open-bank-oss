@@ -1,9 +1,7 @@
 # Kafka mTLS identity + ACLs for openbank-psd2-service (ADR-0137 #2665 Tier 2c).
 #
-# The service publishes nothing since #8510 (the psd2_outbox apparatus had zero writers
-# and was deleted, together with the openbank.psd2.events KafkaTopic CR); no locked-down
-# ACL topics are consumed, so no consumer-group ACL is needed —
-# the KafkaUser exists purely to establish the mTLS client identity (TLS:9093).
+# The service publishes openbank.psd2.payment.events (outbox, #15016) and consumes nothing, so it
+# needs no consumer-group ACL.
 #
 # Identity model (ADR-0137): one KafkaUser = one mTLS client cert = one
 # principal for all of this service's Kafka traffic. ACLs are only needed for
@@ -32,7 +30,13 @@ spec:
     type: tls
   authorization:
     type: simple
-    acls: []
+    acls:
+      - resource:
+          type: topic
+          name: openbank.psd2.payment.events
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
 ---
 # ── ExternalSecret: psd2-service keystore ───────────────────────────────────
 # Projects the Strimzi-minted psd2-service Secret from `messaging` into `psd2`.
