@@ -35,7 +35,7 @@ spec:
           registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
           repository: docker-hub/grafana/alloy
           tag: v1.22.1
-          digest: sha256:117cc2d35f4d40e3ac16b7c11c2c3eed761143767d8a2b293e053176380754ee
+          digest: sha256:4584795752b46794c6b8e55e263a08df56c2d00f91678dc1752da715f0bd7ad9
         # Pin the config-reloader sidecar straight at the ECR pull-through cache rather
         # than letting Kyverno's rewrite-ghcr rule do it. That policy is a mutating
         # webhook with failurePolicy: Ignore — it FAILS OPEN, so a pod admitted while

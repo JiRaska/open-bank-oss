@@ -247,6 +247,24 @@ describe('POST /api/iaops/rca', () => {
     expect(body).toEqual({ error: 'upstream_error' })
   })
 
+  it('does not record a shadow case for a demo session that also holds admin', async () => {
+    process.env.HOLMES_URL = 'http://holmes-mock'
+    process.env.CASE_COORDINATOR_URL = 'http://case-coordinator-mock'
+    vi.resetModules()
+    vi.mocked(auth).mockResolvedValue({
+      user: { roles: ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_DEMO'], accessToken: 'demo-token' },
+    } as never)
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ analysis: 'Demo RCA stays read-only.' }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/iaops/rca/route')
+    const body = await (await POST(makeReq({ ask: 'A demo operator alert check' }))).json()
+    expect(body.shadowCase).toEqual({ recorded: false, reason: 'not_authorized' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('returns 502 on network failure', async () => {
     process.env.HOLMES_URL = 'http://holmes-mock'
     vi.resetModules()

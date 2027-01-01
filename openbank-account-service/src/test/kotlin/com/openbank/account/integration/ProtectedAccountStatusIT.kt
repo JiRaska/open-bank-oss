@@ -78,6 +78,7 @@ class ProtectedAccountStatusIT {
         val request = db.seedPending(party, today)
         db.sql(
             "UPDATE protected_account_requests SET status = 'ESTABLISHED', approved_by = 'legal-checker', " +
+                "approved_by_sub = 'legal-checker', " +
                 "opened_account_id = ?, account_id = ?, established_on = ? WHERE id = ?",
             account,
             account,
@@ -214,7 +215,9 @@ class ProtectedAccountStatusIT {
         // the party read says that a withdrawal awaits its second identity, and nothing about it
         db.sql(
             "UPDATE protected_account_requests SET withdrawal_requested_by = 'front-op', " +
-                "withdrawal_reason = 'r-secret', withdrawal_document_ref = 'd-secret', withdrawal_requested_at = now() WHERE id = ?",
+                "withdrawal_requested_by_sub = 'front-op', " +
+                "withdrawal_reason = 'r-secret', withdrawal_document_ref = 'd-secret', " +
+                "withdrawal_requested_at = now() WHERE id = ?",
             pending,
         )
         given().get("/api/v1/parties/$pendingParty/protection").then().statusCode(200).extract().also {

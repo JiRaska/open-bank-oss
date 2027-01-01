@@ -7,7 +7,7 @@
 - **Transaction aggregate** — reference number, type (DEBIT / CREDIT / TRANSFER / FEE / INTEREST / REVERSAL / ADJUSTMENT), source/target account, amount + currency, FX rate and settlement (base) amount, status (PENDING / PROCESSING / COMPLETED / FAILED / REVERSED), value/booking dates, and a rich set of BIAN / ISO 20022 search fields (IBAN, BBAN, end-to-end id, counterparty, purpose code, …).
 - **PaymentSaga** — the per-transaction orchestration state machine (STARTED → PAYMENT_INITIATED → FUNDS_RESERVED → LEDGER_POSTING → FUNDS_CAPTURED → COMPLETED, with COMPENSATING / COMPENSATED / FAILED paths) that drives the distributed "money movement" across balance-service and ledger-service.
 
-When a transaction is initiated it runs the saga synchronously: place a hold on the source pocket (balance-service), post the double-entry journal (ledger-service), capture the debit, credit the beneficiary pocket, and mark the transaction COMPLETED — or compensate (reverse the journal, refund the pocket, release the hold) on any failure.
+When a transaction is initiated it runs the saga synchronously: place a hold on the source pocket (balance-service), post the double-entry journal (ledger-service), capture the debit, credit the beneficiary pocket, and mark the transaction COMPLETED — or, when the ledger holds no journal for it, release the hold and mark it FAILED. A payment whose ledger state is unknown stays PENDING.
 
 ## What the service **does NOT** do
 

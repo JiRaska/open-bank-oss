@@ -47,6 +47,8 @@ erDiagram
     varchar scheme_verdict "V17: ACCEPTED|REJECTED"
     varchar scheme_reason_code "V17"
     boolean scheme_dispatch_tracked "V17: null = možná odesláno"
+    varchar initiated_by_account "V20: účet, který platbu vytvořil"
+    varchar initiator_person_id "V20: osoba, které účet patří"
   }
 
   SEPA_PAYMENT_OUTBOX {
@@ -75,6 +77,7 @@ Flyway, neměnné historické skripty, forward-only (`migrate-at-start: true`):
 | `V3__create_sepa_payment_outbox.sql` | Tabulka `sepa_payment_outbox` (transakční outbox) + indexy | `DROP TABLE sepa_payment_outbox` |
 | `V4__hibernate_sequences.sql` | `sepa_payments_seq`, `sepa_payment_outbox_seq` (INCREMENT BY 50) — vyžadováno Hibernate Reactive + Panache (generování schématu `none`) | `DROP SEQUENCE sepa_payments_seq, sepa_payment_outbox_seq` |
 | `V17__sepa_scheme_dispatch_marker.sql`, `V18__validate_sepa_scheme_dispatch_checks.sql`, `V19__index_sepa_scheme_dispatch.sql` | Značka odeslání do schématu (#19423): `scheme_dispatched_at`, `scheme_verdict`, `scheme_reason_code`, `scheme_dispatch_tracked`, dva CHECK a částečný index | Při rollbacku aplikace sloupce ponechat; nejdřív vyřešit čekající platby (viz hlavička V17) |
+| `V20__sepa_payment_initiator.sql` | `initiated_by_account`, `initiator_person_id`: účet, který platbu vytvořil, a osoba, které patří, z ověřeného tokenu (ADR-0374). Trigger brání změně. Null, když tvůrce není uložený; API platby je nevrací | Vrátit aplikaci; sloupce i trigger mohou zůstat |
 
 > V4 opravuje runtime defekt: BIGSERIAL vytvoří jen `<table>_id_seq`, ale Hibernate alokuje id ze `<table>_seq`. Hlídáno CI gate `hibernate-sequence-guard`. Nikdy nepřepisuj již aplikovanou migraci (checksum mismatch → pád při startu; použij `QUARKUS_FLYWAY_REPAIR_AT_START`, pokud je zasažena živá DB).
 

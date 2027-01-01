@@ -107,7 +107,7 @@ sequenceDiagram
     Saga->>Bal: placeHold(zdroj, baseAmount, TTL 1500s)
   end
   Saga->>Saga: → LEDGER_POSTING
-  Saga->>Led: postJournal(idempotencyKey=saga-{id}-ledger)
+  Saga->>Led: postJournal(idempotencyKey=workflow-{id}-ledger)
   opt zdrojový účet přítomen
     Saga->>Saga: → FUNDS_CAPTURED
     Saga->>Bal: debit(zdroj) + releaseHold
@@ -116,13 +116,13 @@ sequenceDiagram
     Saga->>Bal: credit(cíl, amount)
   end
   Saga->>Saga: → COMPLETED
-  Note over Saga,Led: Při jakékoli výjimce → COMPENSATING:<br/>reverze journalu, vrácení zachyceného debetu,<br/>uvolnění holdu → COMPENSATED
+  Note over Saga,Led: Při neúspěšném zaúčtování dotaz do ledgeru:<br/>journal platí → COMPLETED<br/>žádný journal → uvolnění holdu → COMPENSATED<br/>bez odpovědi → nový dotaz, zůstává PENDING
 ```
 
 Klíčové invarianty:
-- **Idempotentní vstup** — `startSaga` vrátí existující ságu pro známý `idempotencyKey`; zaúčtování v ledgeru má klíč `saga-{id}-ledger`.
+- **Idempotentní vstup** — `startSaga` vrátí existující ságu pro známý `idempotencyKey`; zaúčtování v ledgeru má klíč `workflow-{id}-ledger`.
 - **TTL holdu jako pojistka** — nebranchový hold nese TTL 1500 s, déle než 10minutové okno placeHold plus 10minutové okno retry journalu, takže balance-service jej expiruje i když `releaseHold` selže a neuvolní krytí, dokud booking ještě může retryovat.
-- **Kompenzace vrací na kapsu** — samotná reverze journalu by peníze na zaúčtovaný zůstatek nevrátila, proto se zachycený debet explicitně připíše zpět (idempotency tag `compensation-{txId}`).
+- **Kompenzace jen uvolní hold** — běží, když ledger nemá platný journal, takže není co vracet. Workflow journal nikdy nereverzuje.
 - **Příchozí kredit bez zdrojového účtu** přeskočí etapy rezervace prostředků a zaúčtuje rovnou do ledgeru.
 
 ## Outbox tok
@@ -180,7 +180,7 @@ Outbox v2 (ADR-0327) nárokuje nejstarší neodeslanou událost každého agreg�
 1. **Hranice agregátu = Transaction** — jedna transakce, jedna sága, jedno referenční číslo.
 2. **Synchronní sága, asynchronní události** — pohyb peněz je v rámci požadavku a konzistentní; události životního cyklu se šíří přes outbox + Kafku.
 3. **Žádné podvojné účetnictví zde** — GL žije v ledger-service; tato služba zaúčtovává a reverzuje journaly přes fault-tolerant klienta.
-4. **Idempotence end-to-end** — `idempotencyKey` volajícího, unique DB constraint, klíč zaúčtování v ledgeru, tag kompenzačního vrácení.
+4. **Idempotence end-to-end** — `idempotencyKey` volajícího, unique DB constraint, klíč zaúčtování v ledgeru.
 5. **Čistota domény** — přechody ságy a pravidla datumu zúčtování jsou čistá doménová logika bez frameworku.
 
 ## Heartbeat naplánované úlohy

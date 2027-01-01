@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { accessToken: 'token', roles: ['ROLE_OPERATOR'] } })) }))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -25,7 +25,7 @@ describe('referral program publish BFF', () => {
 
     const response = await POST(new Request('http://localhost/api/referral-programs/x/publish', { method: 'POST' }), publishParams(PROGRAM_ID))
     expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'unauthenticated' })
+    expect(await response.json()).toEqual({ error: 'unauthorized' })
     expect(upstream).not.toHaveBeenCalled()
   })
 
@@ -37,6 +37,24 @@ describe('referral program publish BFF', () => {
     const response = await POST(new Request('http://localhost/api/referral-programs/not-a-uuid/publish', { method: 'POST' }), publishParams('not-a-uuid'))
     expect(response.status).toBe(400)
     expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it('refuses a marketing author and a demo session before calling the service', async () => {
+    const { POST } = await import('@/app/api/referral-programs/[id]/publish/route')
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_MARKETING'] } } as never)
+    const marketingUpstream = vi.fn()
+    vi.stubGlobal('fetch', marketingUpstream)
+    const marketing = await POST(new Request('http://localhost/api/referral-programs/x/publish', { method: 'POST' }), publishParams(PROGRAM_ID))
+    expect(marketing.status).toBe(403)
+    expect(marketingUpstream).not.toHaveBeenCalled()
+
+    vi.mocked(auth).mockResolvedValueOnce({ user: { accessToken: 'token', roles: ['ROLE_ADMIN', 'ROLE_DEMO'] } } as never)
+    const demoUpstream = vi.fn()
+    vi.stubGlobal('fetch', demoUpstream)
+    const demo = await POST(new Request('http://localhost/api/referral-programs/x/publish', { method: 'POST' }), publishParams(PROGRAM_ID))
+    expect(demo.status).toBe(403)
+    expect(demoUpstream).not.toHaveBeenCalled()
   })
 
   it('forwards the publish with the operator bearer and passes the published program through', async () => {

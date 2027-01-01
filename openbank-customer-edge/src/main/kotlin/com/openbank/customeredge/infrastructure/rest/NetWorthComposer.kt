@@ -115,34 +115,41 @@ class NetWorthComposer {
 
     /** On-platform cash: the caller's accounts, then one balance read per account. */
     private fun cashBranch(partyId: UUID): ObjectNode {
-        val accounts = fetchArray("$accountServiceUrl/api/v1/accounts", partyId)
-            ?: return branch(CASH, BranchStatus.UNAVAILABLE, "account-service did not answer")
+        // account-service refuses a list without `partyId` and answers a page, `{data, pagination}`.
+        val page = fetchNode("$accountServiceUrl/api/v1/accounts?partyId=$partyId&limit=$maxAccounts", partyId)
+        val accounts = page?.path("data") as? ArrayNode
+        if (page == null || accounts == null) {
+            return branch(CASH, BranchStatus.UNAVAILABLE, "account-service did not answer")
+        }
 
         val leaves = objectMapper.createArrayNode()
-        var truncated = false
+        var truncated = page.path("pagination").path("hasNextPage").asBoolean(false)
         var anyBalanceFailed = false
         accounts.forEachIndexed { index, account ->
             if (index >= maxAccounts) {
                 truncated = true
                 return@forEachIndexed
             }
-            val accountId = account.path("id").asText(null)
-                ?: account.path("accountId").asText(null)
-                ?: return@forEachIndexed
-            val balance = fetchNode("$balanceServiceUrl/api/v1/balances/$accountId", partyId)
-            if (balance == null) {
+            val pockets = account.path("id").asText(null)?.let { fetchPockets(it, partyId) }
+            if (pockets == null) {
                 // One account's balance missing does not zero it — the branch says so instead.
                 anyBalanceFailed = true
                 return@forEachIndexed
             }
-            balance.path("balances").forEach { pocket ->
+            pockets.forEach { pocket ->
+                val amount = DecimalBounds.ANY.parse(pocket.get("bookedAmount"))
+                val currency = pocket.path("currency").asText(null)
+                if (amount == null || currency == null) {
+                    anyBalanceFailed = true
+                    return@forEach
+                }
                 leaves.add(
                     leaf(
                         owningService = "balance-service",
                         kind = "CASH",
-                        label = account.path("iban").asText(accountId),
-                        amount = pocket.path("bookedBalance").decimalValue(),
-                        currency = pocket.path("currency").asText(null) ?: return@forEach,
+                        label = account.path("accountNumber").asText(account.path("id").asText()),
+                        amount = amount,
+                        currency = currency,
                         liability = false,
                     ),
                 )
@@ -159,21 +166,31 @@ class NetWorthComposer {
         return b
     }
 
-    /** Outstanding loans, as liabilities. */
+    /** balance-service wraps its list: `{"balances": [...]}`. Null when it did not answer with one. */
+    private fun fetchPockets(accountId: String, partyId: UUID): ArrayNode? =
+        fetchNode("$balanceServiceUrl/api/v1/balances/$accountId", partyId)?.path("balances") as? ArrayNode
+
+    /**
+     * Outstanding loans, as liabilities.
+     *
+     * A loan whose outstanding amount cannot be read makes the branch UNAVAILABLE. lending-service
+     * lists `principal` as a money object, the amount originally lent, and no outstanding figure;
+     * read as a number that object is zero, and a zero debt is the one answer this class must not give.
+     */
     private fun loansBranch(partyId: UUID): ObjectNode {
         val loans = fetchArray("$lendingServiceUrl/api/v1/lending/loans?partyId=$partyId", partyId)
             ?: return branch(LOANS, BranchStatus.UNAVAILABLE, "lending-service did not answer")
 
         val leaves = objectMapper.createArrayNode()
         loans.forEach { loan ->
-            val amount = loan.path("outstandingPrincipal").takeIf { !it.isMissingNode }
-                ?: loan.path("principal")
+            val amount = DecimalBounds.ANY.parse(loan.get("outstandingPrincipal"))
+                ?: return branch(LOANS, BranchStatus.UNAVAILABLE, "a loan has no readable outstanding amount")
             leaves.add(
                 leaf(
                     owningService = "lending-service",
                     kind = "LOAN",
                     label = loan.path("productCode").asText(loan.path("id").asText("loan")),
-                    amount = amount.decimalValue(),
+                    amount = amount,
                     currency = loan.path("currency").asText("CZK"),
                     liability = true,
                 ),

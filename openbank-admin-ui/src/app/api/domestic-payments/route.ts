@@ -46,6 +46,9 @@ export async function POST(req: NextRequest) {
     if (!session?.user?.accessToken) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    if ((session.user.roles ?? []).includes('ROLE_DEMO')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
 
     const payload = await req.json()
     const idempotencyKey = req.headers.get('Idempotency-Key') || crypto.randomUUID()

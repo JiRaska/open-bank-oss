@@ -258,7 +258,7 @@ spec:
               # langfuse-postgres.yaml), pulled through the ECR cache (#1290) — psql client only,
               # no server role, so the small size difference from a dedicated psql-only image is
               # not worth a second pinned image to track.
-              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-libxml2-20261223@sha256:649f7b3ba4ba5e11f74636738fc6bec236643e4a6e219abd4aa5d183c94212c4
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "/scripts/sweep.sh"]
               env:

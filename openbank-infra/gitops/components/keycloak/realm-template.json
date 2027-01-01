@@ -1160,6 +1160,20 @@
         "profile",
         "roles"
       ],
+      "protocolMappers": [
+        {
+          "name": "factoring-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-factoring-service",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
       "secret": "__EDGE_CLIENT_SECRET__"
     },
     {
