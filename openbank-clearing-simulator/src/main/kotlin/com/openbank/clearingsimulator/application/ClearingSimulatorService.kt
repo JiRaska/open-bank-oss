@@ -178,14 +178,12 @@ class ClearingSimulatorService {
      * XSD-validates then reads an inbound message; `null` when either fails. The readers throw
      * only their typed parse exceptions, which is the one failure this swallows into a reject.
      */
-    private fun <T> parseWith(xml: String, read: (String) -> T): T? {
-        return try {
-            read(xml)
-        } catch (_: Pacs008ParseException) {
-            null
-        } catch (_: Pacs009ParseException) {
-            null
-        }
+    private fun <T> parseWith(xml: String, read: (String) -> T): T? = try {
+        read(xml)
+    } catch (_: Pacs008ParseException) {
+        null
+    } catch (_: Pacs009ParseException) {
+        null
     }
 
     private fun rejectInvalid(now: Instant): String {

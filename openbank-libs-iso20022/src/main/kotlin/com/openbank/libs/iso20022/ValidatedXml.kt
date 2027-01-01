@@ -5,6 +5,7 @@
 package com.openbank.libs.iso20022
 
 import com.openbank.libs.xml.SecureXml
+import com.openbank.libs.xml.saxReader
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
