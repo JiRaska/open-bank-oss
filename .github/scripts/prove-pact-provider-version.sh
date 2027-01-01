@@ -18,7 +18,7 @@
 #    states were reviewed and run on main against the very code the broker result attests to.
 #    Why a whole subtree and not a file list: new @State handlers routinely arrive with new
 #    seed helpers in sibling files (#11071, #11113), so a one-file allowlist cannot compile.
-# 2. NAMED-FIXTURE OVERLAY. When mode 1 is refused, Ledger, Balance, Account and Party may
+# 2. NAMED-FIXTURE OVERLAY. When mode 1 is refused, Ledger, Balance, Account, Party and Customer Edge may
 #    replace one broker-state fixture; Transaction, Clearing, SEPA Instant and Sanctions also take
 #    their named seed helper from F — the narrower overlay imports only the fixed reviewed paths below;
 #    runtime stays P. Clearing and SEPA Instant may import their whole named bundle when it did
@@ -54,6 +54,8 @@ SEPA_INSTANT_SEED='openbank-sepa-instant/src/test/kotlin/com/openbank/sepainstan
 SANCTIONS_SERVICE='openbank-sanctions-service'
 SANCTIONS_FIXTURE='openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/SanctionsPactBrokerProviderVerificationTest.kt'
 SANCTIONS_SEED='openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/AgentSanctionsPactSeed.kt'
+CUSTOMER_EDGE_SERVICE='openbank-customer-edge'
+CUSTOMER_EDGE_FIXTURE='openbank-customer-edge/src/test/kotlin/com/openbank/customeredge/contract/CustomerEdgeContractBrokerProviderVerificationTest.kt'
 
 refuse() { printf 'REFUSE\t%s\n' "$1" >&2; exit 1; }
 commit_exists() { git rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1; }
@@ -135,6 +137,7 @@ prepare_overlay() {
     "$CLEARING_SERVICE") approved_fixtures=("$CLEARING_FIXTURE" "$CLEARING_SEED"); allow_missing_bundle=true ;;
     "$SEPA_INSTANT_SERVICE") approved_fixtures=("$SEPA_INSTANT_FIXTURE" "$SEPA_INSTANT_SEED"); allow_missing_bundle=true ;;
     "$SANCTIONS_SERVICE") approved_fixtures=("$SANCTIONS_FIXTURE" "$SANCTIONS_SEED") ;;
+    "$CUSTOMER_EDGE_SERVICE") approved_fixtures=("$CUSTOMER_EDGE_FIXTURE") ;;
   esac
   [ "$provider" = "$(canonical_commit "$provider")" ] \
     || refuse "provider version must be a canonical 40-character SHA"
@@ -190,7 +193,7 @@ selftest() {
     git config user.email selftest@example.invalid
     git config user.name selftest
     git config commit.gpgsign false
-    mkdir -p "$(dirname "$LEDGER_FIXTURE")" "$(dirname "$BALANCE_FIXTURE")" "$(dirname "$ACCOUNT_FIXTURE")" "$(dirname "$TRANSACTION_FIXTURE")" "$(dirname "$PARTY_FIXTURE")" \
+    mkdir -p "$(dirname "$LEDGER_FIXTURE")" "$(dirname "$BALANCE_FIXTURE")" "$(dirname "$ACCOUNT_FIXTURE")" "$(dirname "$TRANSACTION_FIXTURE")" "$(dirname "$PARTY_FIXTURE")" "$(dirname "$CUSTOMER_EDGE_FIXTURE")" openbank-customer-edge/src/main \
       openbank-clearing-service/src/test/kotlin/com/openbank/clearing/contract \
       openbank-sepa-instant/src/test/kotlin/com/openbank/sepainstant/contract \
       openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract \
@@ -202,6 +205,8 @@ selftest() {
     printf 'old account fixture\n' > "$ACCOUNT_FIXTURE"
     printf 'old transaction fixture\n' > "$TRANSACTION_FIXTURE"
     printf 'old party fixture\n' > "$PARTY_FIXTURE"
+    printf 'old edge fixture\n' > "$CUSTOMER_EDGE_FIXTURE"
+    printf 'edge runtime P\n' > openbank-customer-edge/src/main/Edge.kt
     printf 'old sanctions fixture\n' > openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/SanctionsPactBrokerProviderVerificationTest.kt
     printf 'old sanctions seed\n' > openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/AgentSanctionsPactSeed.kt
     printf 'provider runtime P\n' > openbank-ledger-service/src/main/Ledger.kt
@@ -217,7 +222,7 @@ selftest() {
       > .github/workflows/auto-deploy.yml
     printf 'config P\n' > config/detekt.yml
     printf 'plugins {}\n' > openbank-ledger-service/build.gradle.kts
-    git add openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-party-service openbank-clearing-service openbank-sepa-instant openbank-sanctions-service openbank-libs-domain pacts .github config
+    git add openbank-customer-edge openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-party-service openbank-clearing-service openbank-sepa-instant openbank-sanctions-service openbank-libs-domain pacts .github config
     git commit -qm provider
   ) || { echo 'selftest FAIL: fixture setup failed' >&2; return 1; }
   provider="$(git -C "$tmp" rev-parse HEAD)"
@@ -233,6 +238,9 @@ selftest() {
     printf 'approved account fixture F\n' > "$ACCOUNT_FIXTURE"
     printf 'approved transaction fixture F\n' > "$TRANSACTION_FIXTURE"
     printf 'approved party fixture F\n' > "$PARTY_FIXTURE"
+    printf 'approved edge fixture F\n' > "$CUSTOMER_EDGE_FIXTURE"
+    printf 'edge sibling F must not enter P\n' > "$(dirname "$CUSTOMER_EDGE_FIXTURE")/Sibling.kt"
+    printf 'edge runtime F must not enter P\n' > openbank-customer-edge/src/main/Edge.kt
     printf 'new transaction seed F\n' > "$TRANSACTION_SEED"
     printf 'new clearing fixture F\n' > openbank-clearing-service/src/test/kotlin/com/openbank/clearing/contract/ClearingPactBrokerProviderVerificationTest.kt
     printf 'new clearing seed F\n' > openbank-clearing-service/src/test/kotlin/com/openbank/clearing/contract/AgentClearingPactSeed.kt
@@ -249,7 +257,7 @@ selftest() {
     printf 'libs F must not enter P\n' > openbank-libs-domain/src/main/Domain.kt
     printf 'workflow F must not enter P\n' > .github/workflows/provider.yml
     printf 'config F must not enter P\n' > config/detekt.yml
-    git add openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-party-service openbank-clearing-service openbank-sepa-instant openbank-sanctions-service openbank-libs-domain pacts .github config
+    git add openbank-customer-edge openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-party-service openbank-clearing-service openbank-sepa-instant openbank-sanctions-service openbank-libs-domain pacts .github config
     git commit -qm fixture
   )
   fixture="$(git -C "$tmp" rev-parse HEAD)"
@@ -274,15 +282,18 @@ selftest() {
   ln -s /tmp/not-a-fixture "$tmp/$TRANSACTION_SEED"
   rm "$tmp/$PARTY_FIXTURE"
   ln -s /tmp/not-a-fixture "$tmp/$PARTY_FIXTURE"
+  rm "$tmp/$CUSTOMER_EDGE_FIXTURE"
+  ln -s /tmp/not-a-fixture "$tmp/$CUSTOMER_EDGE_FIXTURE"
   rm "$tmp/openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/AgentSanctionsPactSeed.kt"
   ln -s /tmp/not-a-fixture "$tmp/openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/AgentSanctionsPactSeed.kt"
-  git -C "$tmp" add "$TRANSACTION_SEED" "$PARTY_FIXTURE" openbank-sanctions-service
+  git -C "$tmp" add "$TRANSACTION_SEED" "$PARTY_FIXTURE" "$CUSTOMER_EDGE_FIXTURE" openbank-sanctions-service
   git -C "$tmp" commit -qm bad-seed
   bad_seed="$(git -C "$tmp" rev-parse HEAD)"
   rm "$tmp/$TRANSACTION_SEED"
   rm "$tmp/$PARTY_FIXTURE"
+  rm "$tmp/$CUSTOMER_EDGE_FIXTURE"
   rm "$tmp/openbank-sanctions-service/src/test/kotlin/com/openbank/sanctions/contract/AgentSanctionsPactSeed.kt"
-  git -C "$tmp" add "$TRANSACTION_SEED" "$PARTY_FIXTURE" openbank-sanctions-service
+  git -C "$tmp" add "$TRANSACTION_SEED" "$PARTY_FIXTURE" "$CUSTOMER_EDGE_FIXTURE" openbank-sanctions-service
   git -C "$tmp" commit -qm missing-seed
   missing_seed="$(git -C "$tmp" rev-parse HEAD)"
   git -C "$tmp" checkout -q "$provider"
@@ -391,6 +402,20 @@ selftest() {
   expect 'missing Sanctions seed is denied before any import' fail --prepare-overlay openbank-sanctions-service "$provider" "$missing_seed" main
   [ -z "$(git -C "$tmp" diff --name-only)$(git -C "$tmp" ls-files --others --exclude-standard)" ] \
     || { echo 'selftest FAIL: refused Sanctions bundle imported a partial fixture' >&2; fail=1; }
+  expect 'approved Customer Edge fixture' pass --prepare-overlay "$CUSTOMER_EDGE_SERVICE" "$provider" "$fixture" main
+  [ "$(<"$tmp/$CUSTOMER_EDGE_FIXTURE")" = 'approved edge fixture F' ] \
+    || { echo 'selftest FAIL: Customer Edge fixture not overlaid' >&2; fail=1; }
+  [ "$(<"$tmp/openbank-customer-edge/src/main/Edge.kt")" = 'edge runtime P' ] \
+    || { echo 'selftest FAIL: Customer Edge runtime from F entered P' >&2; fail=1; }
+  [ "$(git -C "$tmp" diff --name-only)$(git -C "$tmp" ls-files --others --exclude-standard)" = "$CUSTOMER_EDGE_FIXTURE" ] \
+    || { echo 'selftest FAIL: Customer Edge overlay changed paths outside its fixture' >&2; fail=1; }
+  [ "$(git -C "$tmp" rev-parse HEAD)" = "$provider" ] \
+    || { echo 'selftest FAIL: Customer Edge overlay moved provider HEAD' >&2; fail=1; }
+  git -C "$tmp" checkout -f -q "$provider"
+  expect 'symlink Customer Edge fixture is denied' fail --prepare-overlay "$CUSTOMER_EDGE_SERVICE" "$provider" "$bad_seed" main
+  expect 'missing Customer Edge fixture is denied' fail --prepare-overlay "$CUSTOMER_EDGE_SERVICE" "$provider" "$missing_seed" main
+  [ -z "$(git -C "$tmp" diff --name-only)$(git -C "$tmp" ls-files --others --exclude-standard)" ] \
+    || { echo 'selftest FAIL: refused Customer Edge fixture was partially imported' >&2; fail=1; }
   expect 'other provider is denied' fail --prepare-overlay openbank-swift-service "$provider" "$fixture" main
   expect 'fixture off main is denied' fail --prepare-overlay "$LEDGER_SERVICE" "$provider" "$side" main
   expect 'reversed ancestry is denied' fail --prepare-overlay "$LEDGER_SERVICE" "$fixture" "$provider" main
@@ -484,7 +509,7 @@ PYTHON
   # filter to reach the forwarded-property allowlist (grep-only wiring checks passed while inert).
   (cd "$repo_root" && python3 -m unittest discover -s .github/scripts/tests -p test_service_ci_provider_task_discovery.py -k test_scoped_consumer_filter_reaches_test_jvm) \
     >/dev/null 2>&1 || { echo 'selftest FAIL: targeted consumer filter does not reach the pact test JVM' >&2; fail=1; }
-  [ "$fail" -eq 0 ] && echo 'selftest OK: equivalent-tree overlay takes F test tree wholesale (changed/added/deleted) and only it; src/main, libs, version.txt, symlink and reversed ancestry refuse; Named Ledger, Balance, Account, Transaction, Party, Clearing, SEPA Instant and Sanctions fixture fallbacks preserve P runtime, pacts, libs and workflow; wrong provider, ancestry, symlink and missing fixture reject; short SHA/ref canonicalize; trusted runner + equivalence stay outside P; optional consumer filter reaches pact-jvm.'
+  [ "$fail" -eq 0 ] && echo 'selftest OK: equivalent-tree overlay takes F test tree wholesale (changed/added/deleted) and only it; src/main, libs, version.txt, symlink and reversed ancestry refuse; Named Ledger, Balance, Account, Transaction, Party, Clearing, SEPA Instant, Sanctions and Customer Edge fixture fallbacks preserve P runtime, pacts, libs and workflow; wrong provider, ancestry, symlink and missing fixture reject; short SHA/ref canonicalize; trusted runner + equivalence stay outside P; optional consumer filter reaches pact-jvm.'
   return "$fail"
 }
 
