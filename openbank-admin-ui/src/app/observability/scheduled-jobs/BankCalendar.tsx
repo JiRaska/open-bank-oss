@@ -8,6 +8,8 @@ import { calendarSlots } from '@/lib/observability/bankCalendar'
 import type { BankPlan } from '@/lib/observability/scheduledJobs'
 import { Maintenance } from './Maintenance'
 import { dependencies } from '@/lib/observability/jobTraces'
+import type { RunRecord } from '@/lib/observability/runJournal'
+import { RunJournal } from './RunJournal'
 import styles from './JobTimeline.module.css'
 
 const time = (ms: number) => new Date(ms).toISOString().slice(11, ms % 60000 ? 19 : 16)
@@ -78,11 +80,24 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
     } catch { setState('error') }
   }
   const [maintenance, setMaintenance] = useState(false)
-  const inventory = useMemo(() => [...entries, ...campaigns], [entries, campaigns])
+  const [journal, setJournal] = useState<Record<string, RunRecord[]>>({})
+  const inventory = useMemo(() => [...entries, ...campaigns].map(entry => {
+    const rows = journal[entry.file + '/' + entry.name]
+    if (!rows?.length) return entry
+    const history = [...(entry.history ?? [])]
+    for (const row of rows) {
+      if (row.status === 'SKIPPED') continue
+      history.push({ at: row.start, signal: 'start' })
+      if (row.end && ['FAILED', 'TIMED_OUT', 'TERMINATED'].includes(row.status)) history.push({ at: row.end, signal: 'failure' })
+      if (row.end && ['SUCCEEDED', 'COMPLETED'].includes(row.status)) history.push({ at: row.end, signal: 'completed' })
+    }
+    const latest = rows.reduce((a,b) => a.start > b.start ? a : b)
+    return { ...entry, history, liveNext: latest.next >= now ? latest.next : undefined }
+  }), [entries, campaigns, journal, now])
   const [chain, setChain] = useState('')
   const [failures, setFailures] = useState(false)
   const from = Math.ceil(now / 60000) * 60000 + day * 86400000
-  const plans = useMemo(() => [...entries, ...campaigns].map(entry => {
+  const plans = useMemo(() => inventory.map(entry => {
     const parent = entry.kind === 'Temporal' ? entries.find(row => row.owner === entry.owner && row.target === entry.name) : undefined
     const slots = calendarSlots(entry, from)
     const next = entry.liveNext
@@ -90,7 +105,7 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
       [...(next >= from && next < from + 86400000 ? [next] : []), ...(slots ?? []).filter(time => time > next)]
     return { entry, parent, times }
   })
-    .sort((a, b) => (a.times?.[0] ?? Infinity) - (b.times?.[0] ?? Infinity)), [entries, campaigns, from])
+    .sort((a, b) => (a.times?.[0] ?? Infinity) - (b.times?.[0] ?? Infinity)), [entries, inventory, from])
   const matches = plans.filter(({ entry, parent }) =>
     (!failures || entry.history?.some(event => event.signal === 'failure' || event.signal === 'failedStart')) &&
     (!chain || chain === entry.owner + '/' + (parent ? entry.name : entry.target)) && (kind === 'all' || entry.kind === kind) && [entry.owner, entry.name, entry.kind, entry.metric, entry.target, parent?.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -147,7 +162,7 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
           const color = ['#7dd3fc', '#c4b5fd', '#5eead4', '#fcd34d', '#f9a8d4', '#a5b4fc'][
             Array.from(entry.owner).reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 0) % 6]
           const history = entry.history ?? []
-          const observed = (signal: string) => history.filter(h => h.signal === signal)
+          const observed = (signal: string) => history.filter(h => h.signal === signal && h.at >= now - 86400000 && h.at <= now)
             .map(h => 'M' + (500 + (h.at - now) / 172800) + ' 4v16').join('')
           return (
           <details key={entry.file + '/' + entry.name + '/' + entry.schedule}>
@@ -169,9 +184,11 @@ export function BankCalendar({ entries, now, editable }: { entries: BankPlan[]; 
                 : times.length ? time(times.find(ms => hour === undefined || bucket(ms) === hour) ?? times[0]) + ' UTC' : t('Mimo okno', 'Outside window')}</span>
             </summary>
             <p>{entry.kind} · <code>{entry.schedule || '—'}</code> · {entry.zone ?? t('Zóna neuvedena', 'Zone unspecified')}</p>
+            {entry.nextWindow === undefined && (entry.kind === 'Quarkus' || entry.kind === 'Temporal') && <RunJournal entry={entry}
+              onRecords={rows => setJournal(previous => ({ ...previous, [entry.file + '/' + entry.name]: rows }))} />}
             {entry.nextWindow === undefined && <TraceLinks entry={entry} />}
             {entry.livePaused && <p>{t('Pozastaveno v Kubernetes', 'Suspended in Kubernetes')}</p>}
-            {entry.liveNext && <p>{t('Další termín podle Kubernetes', 'Next Kubernetes schedule')} · {new Date(entry.liveNext).toISOString()}</p>}
+            {entry.liveNext && <p>{t('Termín podle plánovače', 'Scheduler-reported time')} · {new Date(entry.liveNext).toISOString()}</p>}
             {entry.runs?.map((run, i) => <p key={i}>{new Date(run.start).toISOString()} → {run.failed ? t('Chyba', 'Failed') :
               run.active ? t('Běží', 'Active') : run.end ? new Date(run.end).toISOString() : t('Bez výsledku', 'Unknown outcome')}</p>)}
             {entry.interval && <p>{t('Přesný čas závisí na spuštění instance.', 'Exact timing depends on instance startup.')}</p>}

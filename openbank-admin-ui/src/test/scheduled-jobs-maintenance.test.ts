@@ -49,3 +49,14 @@ it('compares equally long prospective windows without suggesting retrospective m
   expect(assessWindow(hourly, now, 15, now)?.alternative).toEqual({ from: now + 900000, starts: 0 })
   expect(assessWindow(hourly, now, 15, now + 1)?.alternative).toBeUndefined()
 })
+
+it('joins repeated journal samples, retains parent IDs and discards unrelated log content', async () => {
+  const { records } = await import('@/lib/observability/runJournal')
+  const id = '11111111-2222-4333-8444-555555555555'
+  const parent = '22222222-3333-4444-8555-666666666666'
+  const row = 'OBRUN1 T - SyncWorkflow ' + id + ' ' + parent
+  const items = records([row + ' COMPLETED 0 100 200 0 END private', row + ' RUNNING 0 100 0 0 END',
+    row.replace('SyncWorkflow', 'other') + ' FAILED 0 100 200 0 END'],
+  [{ ...base, kind: 'Temporal', name: 'SyncWorkflow' }])
+  expect(items).toEqual([{ id, parent, status: 'COMPLETED', name: 'SyncWorkflow', start: 100, end: 200, next: 0, scheduled: 0 }])
+})

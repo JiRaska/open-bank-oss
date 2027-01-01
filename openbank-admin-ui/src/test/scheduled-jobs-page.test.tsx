@@ -239,3 +239,22 @@ it('follows a workflow trigger across lanes and loads authorized campaign window
   fireEvent.click(screen.getByText('Načíst okna kampaní'))
   expect(await screen.findByText('Launch')).toBeTruthy()
 })
+
+it('opens observed Temporal runs and follows the parent without resubmitting the workflow', async () => {
+  const { RunJournal } = await import('@/app/observability/scheduled-jobs/RunJournal')
+  const parent = '11111111-2222-4333-8444-555555555555'
+  const run = { name: 'Child', id: '22222222-2222-4333-8444-555555555555', status: 'COMPLETED', parent,
+    start: observedAt, scheduled: 0, end: observedAt + 5000, next: 0 }
+  const lookup = vi.fn().mockResolvedValueOnce(Response.json({ items: [run] }))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...run, name: 'Parent', id: parent, parent: undefined }] }))
+  vi.stubGlobal('fetch', lookup)
+  const onRecords = vi.fn()
+  render(<RunJournal entry={{ kind: 'Temporal', name: 'Child', owner: 'demo', file: 'demo', schedule: '', paused: false, zone: null }}
+    onRecords={onRecords} />)
+  fireEvent.click(screen.getByText('Načíst běhy z provozních záznamů'))
+  fireEvent.click(await screen.findByText(/Child · COMPLETED/))
+  fireEvent.click(screen.getByText(/Rodič ·/))
+  expect(await screen.findByText(/Parent · COMPLETED/)).toBeTruthy()
+  expect(lookup.mock.calls[1][0]).toContain('related=' + parent)
+  expect(onRecords).toHaveBeenCalledTimes(1)
+})

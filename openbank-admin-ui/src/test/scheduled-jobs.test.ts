@@ -350,3 +350,11 @@ it('only forwards a fixed manual comparison and projects the outcome', async () 
   expect(fetchSource).toHaveBeenLastCalledWith('https://example.test/api/v1/analytics/reconciliation/run',
     expect.objectContaining({ method: 'POST', redirect: 'error' }))
 })
+
+it('requires the operations projection before any run journal lookup', async () => {
+  vi.mocked(auth).mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'], accessToken: 'test' } } as never)
+  fetchSource.mockResolvedValueOnce(Response.json({ result: 'audit' }))
+  const response = await request('?journal=Sweep&kind=Temporal&owner=demo')
+  expect(response.status).toBe(403)
+  expect(fetchSource).toHaveBeenCalledTimes(1)
+})

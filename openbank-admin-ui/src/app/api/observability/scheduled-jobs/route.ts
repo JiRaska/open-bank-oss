@@ -8,6 +8,8 @@ import { auth } from '@/auth'
 import { pathAllowedByRoles } from '@/lib/auth/roles'
 import { NextResponse } from 'next/server'
 import { jobAccess, jobSummaryState, projectJobs } from '@/lib/observability/jobAccess'
+import { readJournal } from '@/lib/observability/runJournal'
+import type { BankPlan } from '@/lib/observability/scheduledJobs'
 import { readBankHistory } from '@/lib/observability/bankHistory'
 import { readJobSnapshot } from '@/lib/observability/scheduledJobReaders'
 
@@ -46,6 +48,17 @@ export async function GET(request: Request) {
 
   const evidence = new URL(request.url).searchParams.has('evidence')
   if (evidence && view !== 'audit') return reply({ error: 'forbidden' }, 403)
+  const params = new URL(request.url).searchParams
+  if (params.has('journal')) {
+    if (view !== 'operations') return reply({ error: 'forbidden' }, 403)
+    try {
+      const inventory: BankPlan[] = JSON.parse(await readFile('bank-schedule.json', 'utf8'))
+      const plan = inventory.find(row => (row.kind === 'Temporal' || row.kind === 'Quarkus') &&
+        row.kind === params.get('kind') && row.name === params.get('journal') && row.owner === params.get('owner'))
+      if (!plan) return reply({ error: 'unknown_job' }, 404)
+      return reply(await readJournal(plan, params.get('before'), params.get('related'), inventory))
+    } catch { return reply({ error: 'journal_unavailable' }, 503) }
+  }
   const snapshot = await readJobSnapshot()
   const response = projectJobs(snapshot, view)
   if (view === 'operations' && request.headers.get('x-job-calendar') === 'include') {
