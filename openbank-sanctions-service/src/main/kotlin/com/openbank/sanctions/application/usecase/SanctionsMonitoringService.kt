@@ -202,8 +202,14 @@ class SanctionsMonitoringService(
         val due = subjects.claimDueForSweep(settings.sweepInterval, settings.claimLease, settings.sweepBatchSize)
         for (subject in due) {
             try {
-                sweep(subject)
-                subjects.markSwept(subject.id)
+                if (sweep(subject)) {
+                    subjects.markSwept(subject.id)
+                } else {
+                    // Never swept: entries of this subject were not read. Recorded on its own.
+                    subjects.markIncomplete(subject.id)
+                    failed = true
+                    Log.errorf("Sanctions monitoring sweep incomplete for registry row %s", subject.id)
+                }
             } catch (e: Exception) {
                 // Not marked swept: the lease expires and the subject is retried.
                 failed = true
@@ -213,14 +219,17 @@ class SanctionsMonitoringService(
         return if (failed) MonitoringRunOutcome.FAILED else MonitoringRunOutcome.COMPLETED
     }
 
-    private suspend fun sweep(subject: MonitoredSubject) {
+    /** @return false when the candidate search was cut, so the subject was not fully evaluated. */
+    private suspend fun sweep(subject: MonitoredSubject): Boolean {
         val detection =
             if (subject.lastSweptAt == null) MonitoringDetection.BASELINE_SWEEP else MonitoringDetection.PERIODIC_SWEEP
         // uncoveredMatches has already applied the clearance rule to the whole match set.
-        for (match in screening.uncoveredMatches(subject.toScreenCommand())) {
+        val uncovered = screening.uncoveredMatches(subject.toScreenCommand())
+        for (match in uncovered.matches) {
             // No version means the entry stopped being active between the two reads: nothing to raise.
             versionOf(match)?.let { raise(subject, match, it, detection) }
         }
+        return !uncovered.candidatesCut
     }
 
     private suspend fun versionOf(match: SanctionsMatch): String? = if (match.matchKind == MatchKind.JURISDICTION) {

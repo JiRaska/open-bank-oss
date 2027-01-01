@@ -17,10 +17,8 @@
 # cluster DNS. Basic-auth gates every path except the heartbeat; humans can also
 # port-forward (openbank-infra/scripts/pact-broker-local.sh).
 #
-# Image: pinned multi-arch tag (amd64 + arm64) — the cluster runs Graviton nodes,
-# so an amd64-only tag would CrashLoop / fail to schedule. Verified arm64 in the
-# Docker Hub manifest for this tag. (Legacy `-multi` suffix is no longer needed;
-# dated tags are multi-arch by default.)
+# The platform-images workflow opens a separate PR for a signed ARM64 build.
+# Review the broker heartbeat and provider verification before promoting a new digest.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

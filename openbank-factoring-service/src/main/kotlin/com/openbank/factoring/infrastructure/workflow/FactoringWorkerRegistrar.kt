@@ -29,6 +29,9 @@ class FactoringWorkerRegistrar(
     @Suppress("UnusedParameter")
     fun onStart(@Observes event: StartupEvent) {
         if (!config.enabled() || !workerEnabled || !accounting.enabled()) return
+        // A missing chart binding is a startup error. Claiming an operation first would
+        // turn a configuration problem into a final business refusal on that operation.
+        accounting.ledger()
         val factory = WorkerFactory.newInstance(client.get())
         workerFactory = factory
         factory.newWorker(config.taskQueue()).apply {

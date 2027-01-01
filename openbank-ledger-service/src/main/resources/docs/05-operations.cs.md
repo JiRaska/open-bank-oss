@@ -165,8 +165,15 @@ endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
 
 Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
 a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
-(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky hlavní knihy, které `subAccountId` nemají, se
-nekontrolují. Ostatních volajících se to netýká. V obou následujících případech se nic nezaúčtuje:
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Kontrola vazeb se vztahuje na řádky zákazníků.
+U nového zápisu factoringu musí mít každý řádek na kontrolním účtu vkladů podúčet zákazníka.
+Platí to pro vyhrazený endpoint, rezervované klíče i ověřeného klienta factoringu. Shodné opakování
+vrátí uložený zápis bez dalšího zaúčtování. Při chybě zkontrolujte účet dodavatele nebo odběratele
+a přiřazení závazku z rezervy. Před nasazením vypořádejte nevyřízené požadavky starších verzí.
+Chybějící podúčet na řádku kontrolního účtu vkladů vrací 503 místo 422, takže starší factoringový
+worker požadavek opakuje a operaci neoznačí za neúspěšnou. Opakování ukončí jeho aktualizace.
+
+V obou následujících případech se nic nezaúčtuje:
 
 - **503, lze opakovat:** nastavení chybí, je prázdné nebo chybné. Hledejte při startu podu ERROR
   s názvem `openbank.ledger.factoring-bindings`; vypíše chybné položky a jediná z nich zastaví všechny
@@ -263,6 +270,8 @@ než žurnál vznikne, obě operace se liší:
   nikdy neopakujte ve snaze zápis vynutit.
 
 Úmysl, ke kterému existuje žurnál, své datum nikdy nemění.
+
+U nových zápisů faktoringu v CZK ověřuje hlavní kniha účtový rozvrh. Pohledávky používají 1200, klientské vklady 2100 a poplatky 4003. Rezervu lze zaúčtovat jen jako závazek na 2210. Financování jej zvyšuje, dobropis, regres a uvolnění rezervy jej snižují.
 
 ## Nezávislá kontrola čekající žádosti
 
