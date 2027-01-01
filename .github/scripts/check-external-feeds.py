@@ -288,6 +288,8 @@ FEEDS = [
 # Each needs a reason. This list is the thing a human has to justify, not the coverage.
 NOT_PROBED = [
     ("https://resilience-evidence.invalid", "reserved inert default for a disabled internal client; no external feed exists"),
+    ("https://sepa-payment.invalid", "reserved inert default of an internal client until the deployment sets its address; no external feed exists"),
+    ("https://sepa-instant.invalid", "reserved inert default of an internal client until the deployment sets its address; no external feed exists"),
     ("https://dora.dev/guides/dora-metrics/", "human-facing methodology reference in Grafana dashboards; no application fetches it"),
     ("https://api.github.com", "authenticated API, not a data feed; failure is loud at call time"),
     ("https://api.osv.dev", "OSV base URL; vuln-intel-watcher reads it only through the fetch broker per CVE id (ADR-0408 D4), and an unreadable record is reported UNVERIFIED in-run"),
@@ -394,6 +396,7 @@ NOT_PROBED = [
     ("https://glitchtip.open-bank.tech", "our own GlitchTip ingress"),
     ("https://langfuse.open-bank.tech", "our own Langfuse ingress"),
     ("https://pact.open-bank.tech", "our own Pact Broker ingress"),
+    ("https://mobsf.open-bank.tech", "our own MobSF ingress (release scanner API and SSO UI); SAML entry point and OIDC redirect, not a feed"),
     ("https://posture-sandbox.open-bank.tech", "our own sandbox report site; admin-ui only compares its origin and never fetches it"),
     ("https://status.open-bank.tech", "our own public status page and API, covered by dedicated blackbox probes"),
 ]

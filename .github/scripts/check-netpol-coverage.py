@@ -47,6 +47,7 @@ KNOWN_UNCOVERED = {
     "external-secrets": "controller, outbound-only (secrets API)",
     "finops-scaledown": "CronJob actuator, no inbound traffic",
     "gradle-build-cache": "build infrastructure, not a runtime service",
+    "image-expiry-watch": "read-only detector job, no inbound traffic",
     "infra-vuln-scanner": "scanner job, no inbound traffic",
     "ingress-nginx": "controller ConfigMaps only (the Helm app owns the workload), no pods of its own",
     "keycloak-realm-drift": "drift detector job, no inbound traffic",

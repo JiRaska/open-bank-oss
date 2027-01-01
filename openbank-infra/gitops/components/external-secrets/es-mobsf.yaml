@@ -1,8 +1,10 @@
 # MobSF credentials from OpenBao (KV openbank/mobsf). `api-key` authenticates the REST API and is
 # also the MOBSF_API_KEY Actions secret of the app repository; `password` replaces the image's
-# built-in mobsf/mobsf UI account.
+# built-in mobsf/mobsf UI account. `secret-key` signs UI sessions. The secret of the Keycloak client
+# `mobsf-edge`, which guards the UI route, is at openbank/keycloak/mobsf-edge.
 #
-# Seed once, out of band (values never in git): openbank-infra/scripts/seed-mobsf.sh
+# Seed once, out of band (values never in git): openbank-infra/scripts/seed-mobsf.sh, then
+# openbank-infra/scripts/setup-mobsf-sso.sh
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -27,3 +29,29 @@ spec:
       remoteRef:
         key: mobsf
         property: password
+    - secretKey: secret-key
+      remoteRef:
+        key: mobsf
+        property: secret-key
+---
+# Envoy Gateway reads the client secret from a key with this exact name.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mobsf-edge-oidc
+  namespace: mobsf
+  annotations:
+    open-bank.tech/rotation-deadline: "2027-09-30"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault-kv
+    kind: ClusterSecretStore
+  target:
+    name: mobsf-edge-oidc
+    creationPolicy: Owner
+  data:
+    - secretKey: client-secret
+      remoteRef:
+        key: keycloak/mobsf-edge
+        property: client_secret

@@ -114,6 +114,9 @@ potvrzený offset, první odběr ho proto čte od začátku retence.
 
 ## Změny registru TPP v auditním proudu
 
+`openbank.psd2.payment.events` nese každý krok platby zadané třetí stranou (`PSD2_PAYMENT_*`): TPP, souhlas,
+schválení a výslednou platbu. Zdrojem je psd2-service.
+
 Consumer odebírá také `openbank.tpp.registry.event` (`TPP_REGISTERED` / `TPP_BLACKLISTED`, připsané
 tpp-registry-service). Auditní KafkaUser má na topiku oprávnění Read. Nové odebírání nemá uložený offset,
 takže poprvé čte topik od začátku retence (#13177).

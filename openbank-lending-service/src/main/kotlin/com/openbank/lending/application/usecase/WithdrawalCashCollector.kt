@@ -73,6 +73,6 @@ class WithdrawalCashCollector(
         }
     }
 
-    // Not derivable from the loan: a key someone else already used would be answered as this debit.
+    // The random part ties a stored transaction to this debit.
     private fun reference(loan: Loan, nonce: UUID) = "withdraw-cash-${loan.id.value}-$nonce"
 }

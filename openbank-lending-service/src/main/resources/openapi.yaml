@@ -63,8 +63,10 @@ info:
   #        operation while a settlement or withdrawal is unfinished.
   # 1.53.0 -> 1.54.0: additive — outstandingPrincipal on each row of GET /loans?partyId=, the principal
   #        the customer still owes. Null when lending cannot state it; never zero in its place.
-  # 1.54.0 -> 1.54.1: description only — withdrawal collects the disbursed cash before it unwinds the loan.
-  version: 1.54.1
+  # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
+  #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
+  # 1.55.0 -> 1.55.1: description only — withdrawal collects the disbursed cash before it unwinds the loan.
+  version: 1.55.1
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -757,6 +759,41 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ExposureQualityReport' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/lending/reporting/allowance-movements:
+    get:
+      tags: [Lending]
+      operationId: allowanceMovements
+      summary: Recorded movements of the loss allowance over a period, by stage (FINREP F 12.01, F 12.02)
+      description: >-
+        READ-ONLY aggregates of the provisioning records and of the releases recorded when loans left the
+        book. Opening is the end of the day before from, closing the end of to. The amounts are those
+        queued for the ledger, not a statement of what it booked. Dates can differ from the ledger in three
+        cases: ledger backfill postings carry the cut-over date there; a release made just after midnight
+        before 1.55.0 was posted one day before the assessment it releases and counts here from the day of
+        that assessment; a voided backfill finished under a second request counts from the date of the
+        first. Nothing is assessed on read, and no loan, party or contract identifier is returned. What the records cannot tell apart
+        is counted. Read by finrep-service under its own service account, and by the credit desk.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: ISO date, first day of the period.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: ISO date, last day of the period; not before from.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The recorded movements of the period
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowanceMovementReport' }
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -2993,6 +3030,76 @@ components:
         guaranteesReceived:
           type: number
           description: Approved, unreleased guarantees, capped at the carrying amount left after collateral.
+    AllowanceMovementReport:
+      type: object
+      required: [from, to, unassessedLoans, endedLoansWithoutRelease, loansWithModelChange, loansModified,
+        loansOnDemonstrationModel, lines, transfers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        cycleStatus:
+          type: [string, 'null']
+          enum: [MISSED, RUNNING, COMPLETE, INCOMPLETE, null]
+          description: The provisioning cycle's own evidence for to; null when no run was recorded.
+        unassessedLoans:
+          type: integer
+          format: int64
+          description: Loans on the book at to without an assessment for that day; the latest earlier one stands.
+        endedLoansWithoutRelease:
+          type: integer
+          format: int64
+          description: Ended loans whose allowance has no recorded release; it stays in the closing balance.
+        loansWithModelChange:
+          type: integer
+          format: int64
+          description: Loans whose latest assessment used another model than their opening or first one; in creditRiskChange.
+        loansModified:
+          type: integer
+          format: int64
+          description: Loans granted a forbearance measure in the period; the effect is in creditRiskChange.
+        loansOnDemonstrationModel:
+          type: integer
+          format: int64
+          description: Loans whose latest assessment used demonstration risk parameters.
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/AllowanceMovementLine' }
+        transfers:
+          type: array
+          items: { $ref: '#/components/schemas/StageTransferLine' }
+    AllowanceMovementLine:
+      type: object
+      description: >-
+        One currency and stage. Opening and closing are balances. The other amounts are signed, positive
+        when they raise the allowance, and sum to closing minus opening.
+      required: [currency, stage, opening, origination, firstAssessment, creditRiskChange, derecognition,
+        writeOff, closing]
+      properties:
+        currency: { type: string }
+        stage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        opening: { type: number }
+        origination: { type: number, description: First assessment of loans disbursed in the period. }
+        firstAssessment:
+          type: number
+          description: First assessment of loans disbursed earlier that had no allowance record at opening.
+        creditRiskChange:
+          type: number
+          description: >-
+            Change after the opening or first assessment. A loan that changed stage leaves its old stage
+            and enters its new one here.
+        derecognition: { type: number, description: 'Released on repayment, settlement, unwinding or voiding.' }
+        writeOff: { type: number, description: Released on write-off. }
+        closing: { type: number }
+    StageTransferLine:
+      type: object
+      description: Loans assessed on the last day in another stage than at opening, or than when first assessed.
+      required: [currency, fromStage, toStage, loans, outstandingPrincipal]
+      properties:
+        currency: { type: string }
+        fromStage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        toStage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        loans: { type: integer, format: int64 }
+        outstandingPrincipal: { type: number, description: Principal only; accrued interest is not included. }
     LoanBook:
       type: object
       required: [asOf, loans]

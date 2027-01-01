@@ -87,7 +87,11 @@ the gitops App**, and the strict up-to-date policy is turned off. Concretely:
    head sha in order; a member that conflicts or is empty is dropped. The generator paths are
    overlaid from `origin/main` — the generators only: a trainable data file under an overlay root
    (a baseline, an ADR) keeps the member's content — then `regen-derived.sh --all` and `gen-index.sh` run under an
-   allowlisted environment and any diff becomes one regeneration commit. The train goes to
+   allowlisted environment and any diff becomes one regeneration commit. A batch of several members
+   that would carry one (while `main` alone regenerates clean) can never land, so `build` bisects the
+   batch's prefixes locally and ships the longest clean prefix, or the first member alone when it is
+   the one that drifts; the rest are deferred. This only selects members. Naming still needs a green
+   one-member carrier in `settle`. The train goes to
    `publish` as one git bundle; it is untrusted.
 5. **Verification (`publish`).** `build` hands over its declared batch (`members.txt`: number and
    head sha per member) with the bundle; publish admits it only if every entry is a live train

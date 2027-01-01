@@ -149,6 +149,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP INDEX idx_loan_provisioning_as_of; " +
                 "DROP INDEX idx_lending_outbox_rescheduled; " +
                 dropCashCollection() +
+                dropAllowanceRelease() +
                 dropLoanExit() +
                 dropProductIrShadow() +
                 dropRepaymentAllocation() +
@@ -168,7 +169,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44', '45', '47'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44', '45', '46', '47'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
@@ -206,6 +207,12 @@ class AllowanceDeliveryRetentionIT {
         "DROP TRIGGER loan_disbursement_receipt_from_outbox ON lending_outbox; " +
             "DROP FUNCTION record_loan_disbursement_receipt(); " +
             "DROP TABLE loan_disbursement_receipt; "
+
+    /** Takes away what V46 added. */
+    private fun dropAllowanceRelease(): String = "DROP TRIGGER record_loan_allowance_release ON lending_outbox; " +
+        "DROP FUNCTION record_loan_allowance_release(); " +
+        "DROP TABLE loan_allowance_release; " +
+        "DROP INDEX idx_loan_provisioning_loan_as_of; "
 
     /** Takes away what V45 added, before the V43 tables its triggers are on. */
     private fun dropLoanExit(): String = "DROP TRIGGER loan_frozen_during_exit ON loan; " +

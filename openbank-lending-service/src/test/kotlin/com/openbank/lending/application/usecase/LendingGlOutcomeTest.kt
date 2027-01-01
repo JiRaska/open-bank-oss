@@ -364,6 +364,7 @@ class LendingGlOutcomeTest {
         assertThat(postings.map { it.reference })
             .contains("loan:${loanId.value}:inst:2:writeoff-interest")
             .doesNotContain("loan:${loanId.value}:writeoff:interest")
+        assertThat(postings.map { it.accountingDate }.distinct()).containsExactly(LocalDate.parse("2026-04-01"))
     }
 
     @Test

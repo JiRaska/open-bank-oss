@@ -32,8 +32,7 @@ INSERT INTO loan_disbursement_receipt (loan_id, confirmed_at)
     ON CONFLICT (loan_id) DO NOTHING;
 
 -- The account and a random reference part are bound before a debit request and kept until it is refused.
--- transaction-service answers a known key with whatever it stored under it, so a reference that could be
--- derived from the loan id would not prove that this debit was made.
+-- The random part ties a stored transaction to this debit.
 ALTER TABLE loan_exit
     ADD COLUMN cash_debit_account_id UUID,
     ADD COLUMN cash_debit_nonce      UUID;

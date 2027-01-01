@@ -3,6 +3,7 @@
 
 package com.openbank.finrep.infrastructure.client
 
+import com.openbank.libs.domain.error.UpstreamFailure
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -36,7 +37,7 @@ class LedgerAdapterTest {
             valid.copy(sourcePeriods = listOf("MONTH:2026-02")),
         )
         assertThatThrownBy { runBlocking { LedgerAdapter(client).getYearToDateMovements(asOf) } }
-            .isInstanceOf(IllegalStateException::class.java)
+            .isInstanceOf(UpstreamFailure::class.java)
         Unit
     }
 
