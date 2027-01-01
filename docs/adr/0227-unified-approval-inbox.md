@@ -2,16 +2,26 @@
 date: 2026-07-30
 decision-status: accepted
 delivery-status: partial
-followup: "#5679 — 14 of 16 services expose no pending list, so the federated inbox cannot see them"
+followup: "#5679 — track pending-list coverage independently of the shared ApprovalItem projection"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [governance, admin-ui, authz]
-summary: "Sixteen per-service ApprovalResources become one canonical ApprovalItem contract and one supervisor inbox; disposal happens only in the governed UI with SCA for money-path, never in a chat."
+summary: "The inbox design covers 16 ApprovalResources. Today 19 resources project pending approvals into ApprovalItem with payloadRef set to null. The inbox is read-only. D4 calls for governed UI decisions with SCA for money-path actions."
 ---
 
 # ADR-0227 — Unified approval inbox: one disposition point for human and agent proposals
+
+**Current implementation.** The original decision counted 16 resources. The
+[shared projection](../../openbank-libs-domain/src/main/kotlin/com/openbank/libs/approval/ApprovalItem.kt)
+now covers 19. `PendingApproval.toApprovalItem` sets `payloadRef` to `null` because
+the stored fingerprint cannot retrieve the maker's request. The
+[inbox route](../../openbank-admin-ui/src/app/api/approvals/pending/route.ts)
+federates pending lists separately. A common response shape alone does not establish
+which queues the supervisor can see.
+<!-- summary-requires: 19 resources -->
+<!-- summary-requires: payloadRef set to null -->
 
 **Delivery note (2026-10-06, branch `agent/adr-0227-inbox-contract`).** D1 and D3 are
 shipped; D4 remains, deliberately.
@@ -47,7 +57,7 @@ shipped; D4 remains, deliberately.
   (action-class-based enforcement) before the disposal endpoint can require the
   approver's own UI session plus SCA for money-path classes.
 
-Decision status stays `proposed`; delivery status stays `partial` (D4 outstanding).
+This delivery note predates acceptance. D4 was outstanding at the time of the note.
 
 **Delivery note (2026-08-19).** Phase 1 exists and the ADR's premise about D1 is stale: the
 sixteen `ApprovalResource`s do **not** carry sixteen item shapes — they all sit on the shared

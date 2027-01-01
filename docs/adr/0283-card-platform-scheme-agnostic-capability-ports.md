@@ -7,11 +7,20 @@ supersedes: [0190]
 superseded-by: []
 delivery-repos: []
 tags: [cards, architecture, payments, ai-agents]
-summary: "The platform becomes a scheme-agnostic card platform: each network capability is a port with an in-repo simulator and a real adapter, card-processing is a new money-path context, and the bank picks the network per product."
-followup: "#8808 — phases 1-4 (#8809 card-processing, #8810 Visa/Mastercard adapters, #8811 Card Center, #8812 card AI agents) are unbuilt; phase 0 governance shipped with this ADR"
+summary: "Card processing uses scheme-independent ports so the bank can select a network per product. The domain library defines six ports, including BinLookupPort and MerchantDataPort. Real network bindings vary by capability."
+followup: "#8808 — track outstanding network capabilities and certification separately from implemented simulators and adapters"
 ---
 
 # ADR-0283 — Card platform: scheme-agnostic capability ports and card-processing as a bounded context
+
+**Current implementation.** The [domain library](../../openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/cards/scheme/CardSchemePorts.kt)
+defines six ports in `com.openbank.libs.domain.cards.scheme` through `AccountUpdaterPort`.
+The [simulator](../../openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheme/SimulatedSchemeAdapter.kt)
+implements `BinLookupPort` and `MerchantDataPort`. The same module contains
+[Visa](../../openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheme/VisaBinLookupAdapter.kt)
+and [Mastercard](../../openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheme/MastercardBinLookupAdapter.kt)
+BIN lookup adapters. Decision 1 below describes the full target set of capabilities.
+<!-- summary-requires: six ports -->
 
 ## Context
 
@@ -58,7 +67,7 @@ We will build a **scheme-agnostic card platform**: one card domain, N network ad
 choice of network made per product in one control plane. Concretely:
 
 1. **Capability ports, not a "Visa integration".** Every network capability is a port in
-   `openbank-libs-domain` (`com.openbank.libs.cards.scheme`): `BinLookupPort`, `MerchantDataPort`,
+   `openbank-libs-domain` (`com.openbank.libs.domain.cards.scheme`): `BinLookupPort`, `MerchantDataPort`,
    `TokenisationPort`, `PushPaymentPort`, `DisputePort`, `AccountUpdaterPort`,
    `NetworkControlsPort`, `FxRatePort`, `ThreeDsPort`. Each port ships with an **in-repo sandbox
    simulator** (the default binding, the same idea as synthetic PANs) and a **real adapter** per
