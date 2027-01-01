@@ -9,7 +9,7 @@ reversible until the last one. Do not start a step before the check of the previ
 | 2 | Create the Transit key `party-tax-id`, its policy and the Kubernetes role (stack `sandbox-openbao`, runbook 0027), and store the index pepper (at least 32 random characters) | The role is bound to ServiceAccount `party-service` in namespace `party`; the policy grants only `update` on `encrypt` and `decrypt`. It must not grant `create`: with it, a mistyped key name creates a new key instead of failing |
 | 3 | In one change set `PARTY_TAX_ID_OPENBAO_ADDRESS`, `PARTY_TAX_ID_OPENBAO_CA_FILE`, `PARTY_TAX_ID_INDEX_PEPPER` (from the secret store) and `PARTY_TAX_ID_STORAGE_MODE=dual` | A new party has a ciphertext; `openbank_party_tax_id_seal_failed_total` stays 0 |
 | 4 | Take a database backup and confirm it restores. Set `PARTY_TAX_ID_BACKFILL_ENABLED=true` | `openbank_party_tax_id_unverified_rows` is reported and reaches 0; no `outcome="mismatch"` |
-| 5 | Set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
+| 5 | Only while the daily OpenBao snapshot runs and after a passed restore test (runbook 0044), because a database backup does not contain the key: set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
 | 6 | Release the contract change, which removes the plaintext | Its migration refuses to run while any plaintext lacks `tax_id_verified_at` |
 
 In step 3 the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
