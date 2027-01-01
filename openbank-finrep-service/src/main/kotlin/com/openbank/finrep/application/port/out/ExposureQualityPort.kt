@@ -31,7 +31,7 @@ data class ExposureQualityLine(
     val nonPerforming: Boolean get() = stage == NON_PERFORMING_STAGE
 
     companion object {
-        const val NON_PERFORMING_STAGE = "STAGE_3"
+        const val NON_PERFORMING_STAGE = LoanStage.STAGE_3
     }
 }
 
