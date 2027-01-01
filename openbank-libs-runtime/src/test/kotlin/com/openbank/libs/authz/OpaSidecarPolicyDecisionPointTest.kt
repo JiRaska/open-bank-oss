@@ -28,6 +28,24 @@ class OpaSidecarPolicyDecisionPointTest {
     )
 
     @Test
+    fun `a bound tenant is serialized separately on the principal and the resource`(): Unit = runBlocking {
+        val mapper = spyk(ObjectMapper())
+        val serialized = slot<Any>()
+        every { mapper.writeValueAsString(capture(serialized)) } answers { callOriginal() }
+        stubResponse(200, """{"result":true}""")
+        val subject = OpaSidecarPolicyDecisionPoint(httpClient = httpClient, mapper = mapper)
+        subject.allow(
+            sampleQuery.copy(
+                principal = sampleQuery.principal.copy(attributes = mapOf("tenant" to "a")),
+                resource = ResourceRef("transaction", "proposal", tenant = "b"),
+            ),
+        )
+        val input = (serialized.captured as Map<*, *>)["input"] as Map<*, *>
+        assertThat((input["principal"] as Map<*, *>)["attributes"]).isEqualTo(mapOf("tenant" to "a"))
+        assertThat((input["resource"] as Map<*, *>)["attributes"]).isEqualTo(mapOf("tenant" to "b"))
+    }
+
+    @Test
     fun `boolean result shape allow=true is parsed`(): Unit = runBlocking {
         stubResponse(200, """{"result":true}""")
         val decision = pdp.allow(sampleQuery)

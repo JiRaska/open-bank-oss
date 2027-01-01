@@ -6,6 +6,7 @@ import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.hasCutSummary
+import com.openbank.libs.authz.ApprovalTenant
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.StaffIdentities
 import io.quarkus.security.identity.SecurityIdentity
@@ -58,6 +59,7 @@ class ReviewedApprovals(private val store: ApprovalStore, private vararg val act
         if (row.id != id || row.action !in actions || row.status != ApprovalStatus.PENDING) {
             throw ClientErrorException(Response.Status.CONFLICT)
         }
+        ApprovalTenant.checkAccess(row, identity)
         row.requireIndependentStaff(identity.principal.name, person)
         row.requireReviewEvidence()
         return row

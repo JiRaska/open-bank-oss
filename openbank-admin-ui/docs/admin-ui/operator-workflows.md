@@ -142,6 +142,28 @@ responses at the source before acting again. Keep command data out of chat.
 | billing | `billing.post`, `billing.reverse` | `admin.approvals.billingDisposition` |
 
 
+### Kdy lze zkontrolovat storno a odvolání platby
+
+Před zahájením musí správce identit ověřit, že přístupové tokeny obou pracovníků
+vydávají pro danou službu spravované jednoznačné údaje `person_id` a `tenant`.
+Přiřazení k instituci smí spravovat pouze její správce. Zkontrolujte také token
+po delegování, pokud ji daná cesta používá. Klient oba údaje přebírá z ověřené
+relace. Nepřidávejte identifikátor instituce do formuláře ani do hlaviček.
+
+- U `transaction.reverse` provádí nezávislé rozhodnutí operátor téže instituce
+  jako zadavatel návrhu. Podpora fronty ověřuje instituci uloženou u návrhu.
+  Schvalovatel musí být jiná fyzická osoba i při použití dalšího účtu.
+- U `sctInstPayment.recall` rozhoduje o příslušnosti instituce záznam původní platby.
+  Pro pozitivní zkoušku použijte novou syntetickou platbu zadanou ověřeným
+  pracovníkem a počkejte na její vypořádání. U historické platby bez doložené
+  vazby má služba odvolání zamítnout.
+
+Chybějící vazbu řešte u správce zdroje údajů. Při změně instituce po podání
+se zastavte a ověřte stav návrhu. Při vrácení chyby 403 nevytvářejte nový hlas.
+Pro návrh, rozhodnutí i opakování dál platí kontrola oprávnění, silné ověření
+a přesná shoda původního příkazu s nezávisle schváleným návrhem.
+
+
 ## Ověření nasazení / Release verification
 
 U 13 zdrojů v tabulce vyžaduje všech 17 příkazů pracovníka nezávislé schválení.

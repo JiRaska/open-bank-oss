@@ -420,3 +420,12 @@ A vote cannot invoke the original handler. The maker must resubmit the exact
 command under native policy. See the shared ReviewedApprovalsTest and the
 Admin UI disposition tests. Audit references only, keeping evidence and staff
 identifiers out of client logs. Rollout depends on the domain gate in #15748.
+
+### Recall isolation (#20857)
+
+A caller-supplied tenant could redirect an existing payment into a different approval
+scope. Only the authenticated human submitter's verified tenant and staff provenance
+can establish scope at insert. Flyway V8 prevents reassignment, including from NULL.
+The resolver projects only the stored tenant by payment UUID. Legacy, unassigned and
+missing payments fail closed for recall. Tenant matching supplements native OPA and
+independent human review. See `RecallTenantResolverIT` and `SctInstWriteBoundaryTest`.

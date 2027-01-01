@@ -143,7 +143,14 @@ class OpaSidecarPolicyDecisionPoint(
         // openbank-libs-DOMAIN, and Kotlin refuses to smart-cast across a module boundary
         // (the declaring module could change it). Only surfaced once this adapter moved out
         // of libs-domain in #3670 — a same-module compile cannot see it.
-        resource?.let { put("resource", mapOf("type" to it.type, "id" to it.id)) }
+        resource?.let { ref ->
+            val resourceInput = buildMap<String, Any> {
+                put("type", ref.type)
+                put("id", ref.id)
+                ref.tenant?.let { put("attributes", mapOf("tenant" to it)) }
+            }
+            put("resource", resourceInput)
+        }
         put("attributes", attributes)
     }
 

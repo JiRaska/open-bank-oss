@@ -183,6 +183,12 @@ and a verified person identity. Both the account and the person must differ
 from the human maker. The service authorizes GET with `transaction.approval.read` and
 PATCH with `transaction.approval.decide`. The role alone cannot authorize either call.
 
+For a reversal, the queue and both PATCH routes require the tenant recorded by this service
+from the verified human maker's session. An unscoped legacy proposal cannot be decided.
+The existing own-tenant operator rule additionally needs ROLE_OPERATOR on the independent
+checker's session and an exact tenant match. ROLE_ADMIN alone does not satisfy this rule.
+A vote concerns only that proposal. It cannot run the reversal or replace the maker's retry.
+
 1. Use GET to inspect one `PENDING` request. Verify the target and complete
    instruction in `approval.summary`. Stop if fields are missing, cut or masked.
 2. In Admin MCP, `admin.approvals.transactionDisposition` prepares the vote. Its staff session

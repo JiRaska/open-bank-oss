@@ -32,6 +32,7 @@ internal suspend fun ApprovalStore.consumeNativeRetry(
 ) {
     val maker = verifiedProposer(identity, clock)
     val row = find(id) ?: approvalConflict()
+    if (!ApprovalTenant.visible(row, VerifiedTenant.from(identity))) approvalConflict()
     val checker = row.decidedBy?.trim()
     val bound = row.id == id &&
         row.satisfies(query.action, query.resource?.id, query.principal.id, fingerprint) &&
@@ -66,6 +67,7 @@ internal suspend fun ApprovalStore.consumeLegacyRetry(
     identity: SecurityIdentity,
 ): Boolean {
     val approval = find(id)
+    if (approval != null && !ApprovalTenant.visible(approval, VerifiedTenant.from(identity))) return false
     return approval.satisfies(query.action, query.resource?.id, query.principal.id, fingerprint) &&
         NativeFourEyes.matchesVerifiedMaker(approval, identity) &&
         markExecuted(id) != null

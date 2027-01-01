@@ -1,5 +1,18 @@
 # Provoz
 
+## Schvalování odvolání platby
+
+Migrace V8 ukládá při prvním vložení platby údaj `tenant` z ověřeného tokenu pracovníka,
+kterého vydavatel identifikuje také pomocí `person_id`. Opakované podání zachová původní
+přiřazení. Platby před V8, podání služeb a platby bez těchto údajů zůstanou bez přiřazení.
+Při návratu ke starší verzi ponechte sloupec v databázi a pozastavte odvolávání plateb.
+
+Pro nový test zadejte přes nativní API novou syntetickou platbu pod oprávněným pracovníkem
+testovacího tenantu. Po vypořádání použijte její ID. Návrh i schválení vyžadují dvě různé
+oprávněné osoby ze stejného tenantu. Schvalovatel se silně ověří a po schválení navrhovatel
+zopakuje původní příkaz. Pokud tenant chybí, prověřte údaje u vydavatele identity a původní
+podání. Tenant nelze odvodit z IBAN, těla požadavku, schválení ani současného operátora.
+
 ## Build
 
 ```

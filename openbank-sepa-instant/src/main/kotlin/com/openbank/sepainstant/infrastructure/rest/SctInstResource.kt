@@ -5,6 +5,7 @@
 package com.openbank.sepainstant.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.VerifiedTenant
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.web.SyntheticTaintContext
 import com.openbank.sepainstant.application.port.`in`.GetSctInstPaymentUseCase
@@ -89,6 +90,7 @@ class SctInstResource @Inject constructor(
             remittanceInfo = body.remittanceInfo,
             endToEndId = body.endToEndId,
             synthetic = taintContext.tainted,
+            originatingTenant = VerifiedTenant.from(identity),
         )
         return submitUseCase.submit(cmd).map { p ->
             Response.status(Response.Status.CREATED).entity(toResponse(p)).build()

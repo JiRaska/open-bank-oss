@@ -1,5 +1,19 @@
 # Operations
 
+## Recall approvals
+
+Flyway V8 records the verified human submitter’s issuer-managed `tenant` on first insert
+when the token also identifies a staff person (`person_id`). A replay keeps the original
+scope. Payments predating V8, service submissions and payments without this evidence
+remain unassigned. Keep the column during rollback and pause recalls on old binaries.
+
+For a new test case, submit a fresh synthetic payment through the native API with an
+authorised staff identity in the test tenant. Wait for settlement and use its payment ID.
+The maker and a distinct authorised checker must both belong to that tenant. The checker
+uses strong authentication. The maker retries the original command after approval.
+If the tenant is absent, verify issuer provisioning and the original submission.
+Never infer ownership from an IBAN, a request body, an approval or the current operator.
+
 ## Build
 
 ```

@@ -388,6 +388,7 @@ public final class com/openbank/libs/approval/web/ApprovalEndpointSupport {
 	public static final field REQUIRE_PERSON_CONFIG_KEY Ljava/lang/String;
 	public fun <init> (Lcom/openbank/libs/approval/ApprovalStore;)V
 	public final fun decide (Ljava/lang/String;Lcom/openbank/libs/approval/web/DecideApprovalRequest;Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun listPending (ILio/quarkus/security/identity/SecurityIdentity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun listPending (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -696,6 +697,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun getMetrics ()Ljakarta/enterprise/inject/Instance;
 	public final fun getNativeFourEyes ()Z
 	public final fun getPdp ()Ljakarta/enterprise/inject/Instance;
+	public final fun getResourceTenants ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityContext ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSecurityTelemetry ()Ljakarta/enterprise/inject/Instance;
 	public final fun getSummaryRenderer ()Ljakarta/enterprise/inject/Instance;
@@ -709,6 +711,7 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setMetrics (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setNativeFourEyes (Z)V
 	public final fun setPdp (Ljakarta/enterprise/inject/Instance;)V
+	public final fun setResourceTenants (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityContext (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSecurityTelemetry (Ljakarta/enterprise/inject/Instance;)V
 	public final fun setSummaryRenderer (Ljakarta/enterprise/inject/Instance;)V
@@ -851,6 +854,10 @@ public final class com/openbank/libs/authz/RemoteAdminElevation {
 	public final fun verified (Lio/quarkus/security/identity/SecurityIdentity;)Lcom/openbank/libs/authz/VerifiedAdminElevation;
 }
 
+public abstract interface class com/openbank/libs/authz/ResourceTenantResolver {
+	public abstract fun resolve (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class com/openbank/libs/authz/ServiceAccountIdentity {
 	public static final field INSTANCE Lcom/openbank/libs/authz/ServiceAccountIdentity;
 	public static final field PRINCIPAL_PREFIX Ljava/lang/String;
@@ -883,6 +890,11 @@ public final class com/openbank/libs/authz/VerifiedAdminElevation {
 	public final fun getSubject ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/authz/VerifiedTenant {
+	public static final field INSTANCE Lcom/openbank/libs/authz/VerifiedTenant;
+	public final fun from (Lio/quarkus/security/identity/SecurityIdentity;)Ljava/lang/String;
 }
 
 public final class com/openbank/libs/close/AccountingDayClosed {

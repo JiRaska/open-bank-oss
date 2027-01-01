@@ -100,12 +100,13 @@ class RedisApprovalStore(
             summary = binding?.summary,
             makerActorKind = makerActorKind,
             makerPersonId = makerPersonId?.ifBlank { null },
+            tenant = binding?.tenant,
         )
         val created = redis.eval(
             CREATE_SCRIPT,
             listOf(key(approval.id), pendingIndex, makerIndex(prefix, action, makerId)),
             listOf(approval.id, clock.millis().toString(), ttlSeconds.toString(), maxPendingPerMakerAction.toString()) +
-                fields(approval) + approval.makerPersonId.orEmpty(),
+                fields(approval) + listOf(approval.makerPersonId.orEmpty(), approval.tenant.orEmpty()),
         )
         if (created?.toInteger() != 1) throw ApprovalLimitExceededException(action, maxPendingPerMakerAction)
         return approval
@@ -222,7 +223,7 @@ class RedisApprovalStore(
 
         // KEYS: item, pending index, maker index.
         // ARGV: id, nowMs, ttlSeconds, limit, action, resourceId, makerId, status, createdAt, fp, summary, actorKind,
-        // makerPerson (empty when unknown).
+        // makerPerson and tenant (empty when unknown).
         private const val CREATE_SCRIPT = """
             local now = tonumber(ARGV[2])
             local ttl = tonumber(ARGV[3])
@@ -230,7 +231,7 @@ class RedisApprovalStore(
             if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[4]) then return 0 end
             redis.call('HSET', KEYS[1], 'action', ARGV[5], 'resourceId', ARGV[6], 'makerId', ARGV[7],
                 'status', ARGV[8], 'createdAt', ARGV[9], 'fp', ARGV[10], 'summary', ARGV[11],
-                'actorKind', ARGV[12], 'makerPerson', ARGV[13],
+                'actorKind', ARGV[12], 'makerPerson', ARGV[13], 'tenant', ARGV[14],
                 'makerIndex', KEYS[3])
             redis.call('EXPIRE', KEYS[1], ttl)
             local expiry = now + ttl * 1000
@@ -342,6 +343,7 @@ private fun decodeHash(id: String, f: Map<String, String>): PendingApproval? {
         makerActorKind = f["actorKind"]?.let { value -> MakerActorKind.entries.firstOrNull { it.name == value } }
             ?: MakerActorKind.UNKNOWN,
         makerPersonId = f["makerPerson"]?.ifEmpty { null },
+        tenant = f["tenant"]?.ifEmpty { null },
     )
 }
 

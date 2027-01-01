@@ -73,6 +73,7 @@ class InMemoryApprovalStore(
             summary = binding?.summary,
             makerActorKind = makerActorKind,
             makerPersonId = makerPersonId,
+            tenant = binding?.tenant,
         )
         created += approval
         backing[key(approval.id)] = approval

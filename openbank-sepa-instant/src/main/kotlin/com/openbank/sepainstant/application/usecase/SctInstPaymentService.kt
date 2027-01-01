@@ -195,6 +195,7 @@ class SctInstPaymentService(
     private fun applyScreening(command: SubmitSctInstCommand): Uni<SctInstPayment> {
         val base = SctInstPayment(
             idempotencyKey = command.idempotencyKey,
+            originatingTenant = command.originatingTenant,
             synthetic = command.synthetic,
             status = SctInstStatus.PENDING,
             debtorAccountId = command.debtorAccountId,

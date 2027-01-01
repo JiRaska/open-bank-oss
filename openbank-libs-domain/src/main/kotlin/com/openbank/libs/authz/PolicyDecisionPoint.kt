@@ -69,7 +69,12 @@ data class Principal(
  *   - `id` is the textual form already returned by the typesafe ID's
  *     `toString()` — opaque to the policy.
  */
-data class ResourceRef(val type: String, val id: String)
+data class ResourceRef(
+    val type: String,
+    val id: String,
+    /** Set only after matching the authenticated staff tenant to the service-owned resource. */
+    val tenant: String? = null,
+)
 
 /** The decision-point query — serialized as `input` to OPA. */
 data class AuthzQuery(

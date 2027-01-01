@@ -1204,8 +1204,8 @@ class AuthorizeInterceptorTest {
         @Authorize(action = "lending.collateralRegister")
         fun lendingCollateralRegister() = Unit
 
-        @Authorize(action = "sctInstPayment.recall")
-        fun sctInstPaymentRecall() = Unit
+        @Authorize(action = "sctInstPayment.recall", resource = "#paymentId")
+        fun sctInstPaymentRecall(paymentId: UUID) = paymentId
 
         @Authorize(action = "sepaPayment.transitionStatus")
         fun sepaPaymentTransitionStatus() = Unit
@@ -1224,13 +1224,21 @@ class AuthorizeInterceptorTest {
         wirePdp(allowingPdp())
         interceptor.enforce = false
         assertThat(interceptor.nativeFourEyes).isTrue()
-        asOperator(interactiveOperator("maker", "person-1"))
+        val maker = interactiveOperator("maker", "person-1")
+        every { maker.getClaim<Any?>("tenant") } returns "bank-a"
+        asOperator(maker)
         val commands = NativeCommands::class.java.declaredMethods.filter {
             it.isAnnotationPresent(Authorize::class.java)
         }
-        commands.forEach { held(makeCtx(it)) }
+        interceptor.resourceTenants = mockk {
+            every { isResolvable } returns true
+            every { get() } returns ResourceTenantResolver { _, _ -> "bank-a" }
+        }
+        val paymentId = UUID.randomUUID()
+        val contexts = commands.map { if (it.parameterCount == 0) makeCtx(it) else makeCtx(it, paymentId) }
+        contexts.forEach { held(it) }
         withApprovalHeader(UUID.randomUUID().toString())
-        commands.forEach { conflict(makeCtx(it)) }
+        contexts.forEach { conflict(it) }
         assertThat(store.created.map { it.action }).containsExactlyInAnyOrderElementsOf(NativeFourEyes.actions)
         assertThat(store.created).hasSize(17)
     }

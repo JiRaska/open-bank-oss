@@ -134,6 +134,9 @@ class AuthorizeInterceptor {
     @Inject
     lateinit var httpHeaders: Instance<HttpHeaders>
 
+    @Inject
+    var resourceTenants: Instance<ResourceTenantResolver>? = null
+
     /** Records which approval this request consumed, for a resource that binds to it. */
     @Inject
     var fourEyesConsumption: Instance<FourEyesConsumption>? = null
@@ -226,7 +229,7 @@ class AuthorizeInterceptor {
         }
         val decisionPoint = pdp.get()
 
-        val query = buildQuery(ctx, annotation)
+        val query = ApprovalTenant.bind(buildQuery(ctx, annotation), identity.get(), resourceTenants)
         val decision: AuthzDecision = run {
             runCatching { decisionPoint.allow(query) }
                 .getOrElse { ex ->
@@ -535,7 +538,11 @@ private suspend fun ApprovalStore.createFor(
     query.resource?.id,
     query.principal.id,
     makerPersonId = StaffIdentities.personOf(maker),
-    binding = binding,
+    binding = if (ApprovalTenant.scoped(action)) {
+        binding.copy(tenant = ApprovalTenant.requireStaffTenant(maker))
+    } else {
+        binding
+    },
     makerActorKind = makerActorKind(query, maker),
 )
 

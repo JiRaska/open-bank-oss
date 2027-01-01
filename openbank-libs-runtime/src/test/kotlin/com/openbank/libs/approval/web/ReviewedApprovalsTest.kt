@@ -20,13 +20,19 @@ class ReviewedApprovalsTest {
     private val store = InMemoryApprovalStore()
     private val reviewed = ReviewedApprovals(store, ACTION)
 
-    private fun staff(account: String, person: String?, strong: Boolean = true): SecurityIdentity {
+    private fun staff(
+        account: String,
+        person: String?,
+        strong: Boolean = true,
+        tenant: String? = null,
+    ): SecurityIdentity {
         val token = mockk<JsonWebToken>(relaxed = true) {
             every { name } returns account
             every { subject } returns "subject-$account"
             every { getClaim<Any?>("preferred_username") } returns account
             every { getClaim<Any?>("azp") } returns "openbank-admin-ui"
             every { getClaim<Any?>("person_id") } returns person
+            every { getClaim<Any?>("tenant") } returns tenant
             every { getClaim<Any?>("amr") } returns if (strong) listOf("otp") else listOf("pwd")
             every { getClaim<Any?>("client_id") } returns null
             every { getClaim<Any?>("clientId") } returns null
@@ -39,14 +45,45 @@ class ReviewedApprovalsTest {
         action: String = ACTION,
         summary: String = SUMMARY,
         channel: MakerActorKind = MakerActorKind.HUMAN,
+        tenant: String? = null,
     ) = store.createByPerson(
         action,
         "target",
         "maker",
         person,
-        binding = ApprovalRequestBinding("a".repeat(64), summary),
+        binding = ApprovalRequestBinding("a".repeat(64), summary, tenant),
         makerActorKind = channel,
     )
+
+    @Test
+    fun `native review requires a tenant bound at issue time and a different checker`() = runBlocking {
+        for (action in listOf("transaction.reverse", "sctInstPayment.recall")) {
+            val api = ReviewedApprovals(store, action)
+            val same = staff("checker", "p2", tenant = "bank-a")
+            val missing = draft(action = action)
+            assertThatThrownBy { runBlocking { api.inspect(missing.id, same) } }
+                .isInstanceOf(ForbiddenException::class.java)
+            val row = draft(action = action, tenant = "bank-a", summary = SUMMARY.replace(ACTION, action))
+            val vote = ReviewedDisposition(true, row.requestFingerprint!!, action, row.createdAt.toString())
+            for (who in listOf(staff("checker", "p2"), staff("checker", "p2", tenant = "bank-b"))) {
+                assertThatThrownBy {
+                    runBlocking { api.inspect(row.id, who) }
+                }.isInstanceOf(ForbiddenException::class.java)
+                assertThatThrownBy {
+                    runBlocking { api.decide(row.id, vote, who) }
+                }.isInstanceOf(ForbiddenException::class.java)
+                assertThatThrownBy {
+                    runBlocking { ApprovalEndpointSupport(store).decide(row.id, DecideApprovalRequest(true)) { who } }
+                }.isInstanceOf(ForbiddenException::class.java)
+            }
+            val alias = staff("maker-alias", "p1", tenant = "bank-a")
+            assertThatThrownBy {
+                runBlocking { api.decide(row.id, vote, alias) }
+            }.isInstanceOf(ForbiddenException::class.java)
+            assertThat(api.inspect(row.id, same).status).isEqualTo(200)
+            assertThat(api.decide(row.id, vote, same).status).isEqualTo(200)
+        }
+    }
 
     @Test
     fun `a bound disposition records a vote only and cannot be changed or replayed`(): Unit = runBlocking {

@@ -173,6 +173,12 @@ zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
 lišit účet i fyzická osoba. Služba pro GET ověřuje `transaction.approval.read`
 a pro PATCH `transaction.approval.decide`. Samotná role k vyřízení nestačí.
 
+Pro storno vyžaduje fronta i obě cesty PATCH příslušnost k tenantovi uloženou službou
+z ověřeného přihlášení člověka, který příkaz zadal. O starším návrhu bez této vazby
+nelze rozhodnout. Stávající pravidlo pro vlastní organizaci vyžaduje u nezávislého
+kontrolora roli ROLE_OPERATOR a přesnou shodu tenanta. Samotná ROLE_ADMIN nestačí.
+Rozhodnutí se týká jen návrhu. Storno provede původní zadavatel opakováním příkazu.
+
 1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
    a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
    skrytých údajích kontrolu zastavte.

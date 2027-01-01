@@ -1002,3 +1002,22 @@ identifiers out of client logs. Rollout depends on the domain gate in #15748.
 - **Cost:** a payment the ledger refuses for good fails about 30 seconds later than before, because an earlier attempt may have landed and the empty answer has to be repeated.
 - **Residual:** a lost answer to `placeHold` leaves the hold in place; the workflow does not know its id. No money moves. Releasing expired holds is tracked in #19254.
 - **Rollout:** running payments keep the behavior of the worker version they are pinned to (ADR-0355), and `Workflow.getVersion` keeps older histories replayable. The change takes effect only when new payments are routed to a worker built from it.
+
+## Institution evidence for native reversals (#20857)
+
+**Spoofing and disclosure.** The checker cannot set an institution in a request.
+For either decision route the service loads the pending proposal by its own ID
+and requires a human reversal maker, verified person and original resource. The
+maker's staff issuer must supply a protected, single-valued tenant claim before
+the record is issued. Redis stores that tenant with the immutable approval fields.
+An unscoped historical proposal cannot be decided. List and detail enforce this
+boundary before disclosing evidence. The queue filters only the bounded page it reads.
+
+**Tampering and repudiation.** Only a matching institution may reach the existing
+operator policy for disposition. The domain still requires an independent human
+checker and strong authentication. An alias cannot decide for the maker. The
+store transitions once. An approved reversal can be consumed only by the same
+verified maker in the original institution, against the exact transaction and
+request. The decision never executes a reversal. Confirm the trusted issuer
+mapping and staff transfers with the identity owner before rollout. Verify
+the negative cases in TransactionApprovalTenantResolverTest and ReviewedApprovalsTest.

@@ -57,3 +57,32 @@ The person id is not part of the approval API response and is never logged.
 A call site becomes person-bound when it calls `propose` with a `StaffIdentity` and
 stores the person id and expiry with the proposal. Call sites that still use the
 account-only API behave exactly as before until they adopt it.
+
+## Staff tenant evidence for native financial commands (#20857)
+
+Two resource-scoped decisions use the existing own-tenant operator rule. The staff
+issuer must manage the scalar `tenant` claim as an administrator-only, single-valued
+institution assignment. Verify issuer, audience, session and person evidence on the
+staff service token, including after any delegation. Reject a missing, blank, malformed
+or multiple assignment. Never derive membership from a role, customer field, request
+header, a realm default or a user-editable profile. Deployment requires the identity
+owner to attest the claim source and its lifecycle, including transfers and revocation.
+No existing staff role by itself proves membership.
+
+For `sctInstPayment.recall` the local payment lookup supplies the originating institution.
+For `transaction.approval.decide` the protected object is the pending reversal
+proposal. The issuer tenant of its authenticated maker is recorded at issue time.
+This does not change the maker's original transaction permissions. The resolver
+confirms the stored action and proposal before publishing resource attributes.
+The interceptor attaches both attributes only for these exact verbs. No role,
+agent, client or policy matrix changes are required. Absence of the claim, an
+ambiguous resolver, missing ownership or a mismatch denies the operation.
+
+Deploy schema changes before the issuer-aware services. Verify staff attributes
+and immutable source provenance before activation. Restart submissions only after
+pre-upgrade pending reversals have expired or been reconciled. A legacy record
+without tenant evidence cannot be decided or consumed. During rollback, suspend
+new proposals and reconcile pending and consumed entries before restoring versions
+that cannot check this evidence. Retain the immutable audit history. Test the
+same-tenant, cross-tenant, second-account, stale proposal and one-use retry cases
+with synthetic data and separate staff sessions.

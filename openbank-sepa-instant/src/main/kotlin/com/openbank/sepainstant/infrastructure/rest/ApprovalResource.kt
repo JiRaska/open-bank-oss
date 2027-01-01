@@ -63,7 +63,8 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "sctInstPayment.approval.read", resource = "")
     @Operation(summary = "List pending four-eyes approvals, oldest first (ADR-0227 D2)")
-    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response = support.listPending(limit)
+    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response =
+        support.listPending(limit, identity)
 
     @PATCH
     @Path("/{id}")
