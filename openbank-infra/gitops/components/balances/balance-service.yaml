@@ -46,7 +46,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-42497b80@sha256:143fcbad219970afba53221cb2c8d3488ed7750bded81c6b5b1b9fe477bcda8b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-ed77b420@sha256:7b9b2f265283f108fab4bc83c16b43d5497e4febfbbdfd2db46b2db7a9c527e7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
