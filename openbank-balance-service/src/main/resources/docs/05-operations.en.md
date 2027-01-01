@@ -153,3 +153,41 @@ fixture. Before binding them, finish existing payments and drain active holds on
 `OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` only with the approved fixture. To roll back, first
 disable new placements, keep the same account binding until existing reservations drain, then remove
 the binding or roll back the image. Keep the additive hold origin column for replay and audit.
+
+## Independent review of a pending request
+
+**Scope.** `balance.credit`, `balance.debit`.
+
+Cross-check the direction, amount, currency and affected balance. Verify the settlement and balance-move machine callers separately before rollout.
+
+Use `/api/v1/balances/approvals/{id}/review` with the approval UUID from this service. The checker
+needs a service role (`ROLE_OPERATOR`, `ROLE_ADMIN`), an interactive staff session with strong authentication
+and a verified person identity. Both the account and the person must differ
+from the human maker. The service authorizes GET with `balance.approval.read` and
+PATCH with `balance.approval.decide`. The role alone cannot authorize either call.
+
+1. Use GET to inspect one `PENDING` request. Verify the target and complete
+   instruction in `approval.summary`. Stop if fields are missing, cut or masked.
+2. In Admin MCP, `admin.approvals.balanceDisposition` prepares the vote. Its staff session
+   needs an operator or admin seat, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` and the service role. During human review,
+   the checker inspects the evidence, retypes the approval
+   UUID and confirms once in the stepped-up console (ADR-0224 D7).
+3. PATCH binds an explicit Boolean `approve` to the exact `requestFingerprint`,
+   `action` and `createdAt` from GET. The service records one terminal vote
+   and repeats the identity checks. After `APPROVED`, only the original maker
+   may retry the identical command with `X-Approval-Id` and its usual signing,
+   SCA, authorization and idempotency checks where applicable. `REJECTED` ends this proposal.
+
+For 401/403 check authentication, authority and independence. For 404/409
+refresh the service queue. After a timeout, reconcile the approval record and
+request ID before acting again. Keep evidence and fingerprints out of logs.
+
+**Runtime check.** With `AUTHZ_FOUR_EYES_NATIVE=true` (the runtime default), staff commands
+in scope require a positive authorization decision, strong authentication and two distinct
+people. A `202` response contains `status: PENDING_APPROVAL` and `approvalId`.
+Keep the request unchanged. After an independent vote, submit the same command under the
+original staff identity with `X-Approval-Id: <approvalId>`. Preserve the original idempotency
+key where applicable. Confirm the final business status before any further attempt.
+The service-wide `AUTHZ_FOUR_EYES_ENFORCE` setting governs the other actions.
+Verify the store, queue, self-review denial, independent vote and single-use retry after rollout.
