@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { ROLES } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -28,9 +29,19 @@ async function relay(path: string, token: string, body?: unknown) {
   }
 }
 
-export async function GET(request: NextRequest) {
-  const token = (await auth())?.user?.accessToken
+async function officerToken(): Promise<string | NextResponse> {
+  const session = await auth()
+  const token = session?.user?.accessToken
   if (!token) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+  if ((session.user.roles ?? []).includes(ROLES.DEMO)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
+  return token
+}
+
+export async function GET(request: NextRequest) {
+  const token = await officerToken()
+  if (typeof token !== 'string') return token
   const briefId = request.nextUrl.searchParams.get('briefId')
   const applicationId = request.nextUrl.searchParams.get('applicationId')
   if (briefId !== null && !validUuid(briefId)) return NextResponse.json({ error: 'invalid briefId' }, { status: 400 })
@@ -41,8 +52,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const token = (await auth())?.user?.accessToken
-  if (!token) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+  const token = await officerToken()
+  if (typeof token !== 'string') return token
   const body = await request.json().catch(() => null) as {
     action?: unknown; applicationId?: unknown; model?: unknown; briefId?: unknown; feedback?: unknown; editedMemo?: unknown
   } | null

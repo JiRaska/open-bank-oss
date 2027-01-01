@@ -37,6 +37,16 @@ describe('FX external rate fetch authorization', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('does not contact external rate sources for a demo session', async () => {
+    auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER', 'ROLE_DEMO'] } })
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { POST } = await import('@/app/api/fx/refresh/route')
+
+    expect((await POST(request('all'))).status).toBe(403)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('rejects an unknown source before any external request', async () => {
     auth.mockResolvedValue({ user: { roles: ['ROLE_OPERATOR'] } })
     const fetch = vi.fn()

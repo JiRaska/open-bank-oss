@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { hasPermission } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,8 +20,12 @@ function agentBase(): string {
  */
 export async function GET() {
   try {
-    const accessToken = (await auth())?.user?.accessToken
+    const session = await auth()
+    const accessToken = session?.user?.accessToken
     if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
     const response = await fetch(`${agentBase()}/agent/catalog-reviews`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(10_000),
@@ -39,8 +44,12 @@ export async function POST(request: NextRequest) {
     if (typeof body.offeringId !== 'string' || typeof body.revisionId !== 'string') {
       return NextResponse.json({ error: 'offeringId and revisionId are required' }, { status: 400 })
     }
-    const accessToken = (await auth())?.user?.accessToken
+    const session = await auth()
+    const accessToken = session?.user?.accessToken
     if (!accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+    if (!hasPermission(session.user?.roles ?? [], 'agent:view')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+    }
 
     const response = await fetch(`${agentBase()}/agent/catalog-reviews`, {
       method: 'POST',
