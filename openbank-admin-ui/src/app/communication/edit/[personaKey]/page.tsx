@@ -70,6 +70,10 @@ export default function CommunicationStyleEditorPage() {
     hasPermission(session.user.roles ?? [], 'communication:style:propose')
   const scope = maker && personaKey ? styleOperator(session.user.accessToken) : null
 
+  // The operator is part of the key below, so anything loaded before the session is known would be
+  // thrown away on arrival, taking a failure panel (and its retry button) with it mid-click.
+  if (status === 'loading' && !session) return <AuthGuard>{null}</AuthGuard>
+
   // Reset form, pending approvals and recovery together before rendering a different operator.
   return <ScopedEditor key={JSON.stringify([personaKey, session?.user?.id, scope])} personaKey={personaKey} scope={scope} />
 }

@@ -92,6 +92,13 @@ class SepaPaymentEntity : PanacheEntity() {
     @Column(name = "origin_mandate_revision", updatable = false)
     var originMandateRevision: Long? = null
 
+    // The creator of the payment; immutable once written (V20 trigger).
+    @Column(name = "initiated_by_account", length = 255, updatable = false)
+    var initiatedByAccount: String? = null
+
+    @Column(name = "initiator_person_id", length = 255, updatable = false)
+    var initiatorPersonId: String? = null
+
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
 

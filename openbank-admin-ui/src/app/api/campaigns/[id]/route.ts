@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
 import { resolvePartyNames } from '@/lib/campaigns/party-names'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 
@@ -137,6 +138,8 @@ async function readIncentives(headers: HeadersInit, id: string): Promise<Part> {
 }
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const access = await requireApiPermission('campaign:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
@@ -239,6 +242,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
  * original maker, so a browser cannot turn an edit into an impersonation claim.
  */
 export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const access = await requireApiPermission('campaign:create')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

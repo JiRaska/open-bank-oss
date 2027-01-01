@@ -123,7 +123,9 @@ RECEIVED ──► VALIDATED ──► PROCESSING ──► COMPLETED
 (COMPLETED / REJECTED / RETURNED / CANCELLED jsou terminální)
 ```
 
-`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · TECHNICAL_ERROR`.
+`SepaRejectReason` ∈ `INSUFFICIENT_FUNDS · INVALID_IBAN · ACCOUNT_CLOSED · BENEFICIARY_ACCOUNT_CLOSED · ACCOUNT_FROZEN · INVALID_BIC · AMOUNT_LIMIT_EXCEEDED · AML_HOLD · SANCTIONS_HIT · DEBTOR_ACCOUNT_BLOCKED · TECHNICAL_ERROR · DECLINED`.
+
+`BENEFICIARY_ACCOUNT_CLOSED` znamená, že schéma odpovědělo AC04. Nastaví ho jen tato odpověď; změna stavu s tímto důvodem dostane 400. `ACCOUNT_CLOSED` neříká, čí účet je zrušený, a mohou ho zapsat zaměstnanci. `DEBTOR_ACCOUNT_BLOCKED` znamená, že account-service před odesláním nepovolil odepsání z účtu plátce. Zákaznické rozhraní (customer-edge) vidí jen `INSUFFICIENT_FUNDS`, `INVALID_IBAN`, `INVALID_BIC`, `BENEFICIARY_ACCOUNT_CLOSED`, `AMOUNT_LIMIT_EXCEEDED` a `TECHNICAL_ERROR`; místo jiného důvodu vidí `DECLINED` a `rejectDetail` má vždy null; `DECLINED` se k platbě nikdy neukládá. Ostatní volající vidí uložený důvod.
 
 ## Model chyb
 
@@ -153,3 +155,15 @@ Události jsou append-only; korekce se provádějí kompenzačním stavovým př
 
 - **Verze API v URL** (`/api/v1/...`); breaking změna ⇒ `/api/v2/...` (ADR-0048, klasifikováno z `oasdiff`).
 - **Evoluce událostí** je aditivní (jen volitelná pole); breaking změna ⇒ nový topic.
+
+## Platby třetích stran (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) zakládá platby za klienta, který je schválil u třetí
+strany, a čte je zpět. Žádný jiný volající s `ROLE_API` tato práva nezískává.
+
+- Jeho `Idempotency-Key` má vždy tvar `psd2-payment:<uuid>`. Každý jiný volající s touto předponou dostane 403.
+- `GET /api/v1/sepa-payments/{paymentId}` vrátí 404 pro platbu založenou pod jiným klíčem. Důvod zamítnutí platby se nedozví.
+- `GET /api/v1/sepa-payments/third-party/{initiationId}` vrátí `FOUND` a id platby, nebo `UNKNOWN`. `UNKNOWN` není konečná
+  odpověď: běžící podání se může ještě uložit, volající proto opakuje se stejným klíčem, nebo čeká.
+
+Vlastnictví a stav účtu a schválení klientem ověřuje psd2-service před voláním; účty, které nevlastní fyzická osoba, odmítá. Před povolením klienta je nutné na tyto platby uplatnit zákaznické platební limity.

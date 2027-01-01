@@ -295,6 +295,18 @@ class ProviderTaskDiscoveryTests(unittest.TestCase):
                 self.assertNotIn(".classpath", configuration_time[0])
                 self.assertIn("task.classpath.files", configuration_time[1].split("\n    }\n", 1)[0])
 
+    def test_scoped_replay_allows_exactly_the_pact_version_the_repository_uses(self):
+        import re
+        catalog = (ROOT / "openbank-libs/gradle/libs.versions.toml").read_text()
+        used = re.findall(r'^pact = "([^"]+)"$', catalog, re.M)
+        self.assertEqual(len(used), 1, "expected one pact version in the catalog")
+        helper = (ROOT / ".github/scripts/service-ci-steps/verify-provider.sh").read_text()
+        allowed = re.findall(r'pactJars\*\.name\.sort\(\) != \[([^\]]*)\]', helper)
+        self.assertEqual(
+            allowed, [f'"pactbroker-{used[0]}.jar", "provider-{used[0]}.jar"'],
+            "Run TransactionPactConsumerSelectorTest on the new Pact JVM version, then move the allowed version",
+        )
+
     def test_scoped_transaction_replay_requires_reviewed_provider_fixture(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, historical, calls, env = self.make_workspaces(tmp)

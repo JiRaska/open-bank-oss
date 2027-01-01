@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,6 +64,8 @@ const nextBoundary = (grants: Record<string, unknown>[], now: number): string | 
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ partyId: string }> }) {
+  const access = await requireApiPermission('delegations:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
   const { partyId } = await params
