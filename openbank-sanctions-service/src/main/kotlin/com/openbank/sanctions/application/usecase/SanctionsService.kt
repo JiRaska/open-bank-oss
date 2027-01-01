@@ -7,10 +7,17 @@ package com.openbank.sanctions.application.usecase
 import com.openbank.sanctions.application.port.`in`.*
 import com.openbank.sanctions.application.port.out.*
 import com.openbank.sanctions.domain.model.*
+import io.vertx.core.Vertx
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 @ApplicationScoped
 class SanctionsService(
@@ -65,47 +72,72 @@ class SanctionsService(
 
     /**
      * Query [SanctionsEntryRepository] using pg_trgm similarity for each name in the command.
-     * Returns (status, matches) based on DB results — no hardcoded data.
+     *
+     * The name-structure score drops candidates only AFTER the search returned them, so every
+     * candidate at or above the floor has to be read. [CANDIDATE_LIMIT] bounds that; one row
+     * beyond it is requested to tell a complete list from a cut one.
      */
     private suspend fun performScreening(
         cmd: ScreenEntityCommand,
         targetLists: List<SanctionsListType>,
         searchFloor: Double,
-    ): Pair<SanctionsCheckStatus, List<SanctionsMatch>> {
+    ): NameScreening {
         val allNames = listOf(cmd.name) + cmd.aliases.filterNotNull()
         val matchMap = mutableMapOf<String, SanctionsEntryMatch>() // key=listType+externalId, keep best
 
-        for (name in allNames) {
-            val normalized = importer.normalizeForSearch(name)
+        var candidatesCut = false
+        var budget = REQUEST_CANDIDATE_BUDGET
+        val work = NameTokenScore.Work(REQUEST_SCORING_BUDGET)
+        // Names that normalize alike would run the same search, so they are searched once.
+        for ((normalized, name) in allNames.map { importer.normalizeForSearch(it) to it }.distinctBy { it.first }) {
+            val query = NameTokenScore.Query(listOf(name), work)
+            val limit = minOf(CANDIDATE_LIMIT, budget)
+            if (limit == 0) {
+                candidatesCut = true
+                break
+            }
             val results = entryRepo.search(
                 normalizedQuery = normalized,
                 listTypes = targetLists,
                 threshold = searchFloor,
-                limit = 10,
+                limit = limit + 1,
             )
-            for (found in results) {
-                // The trigram search finds candidates; the name-structure score decides how close
-                // they are, so a shared given name alone cannot make a match (NameTokenScore).
-                val score = NameTokenScore.decide(
-                    trigramScore = found.score,
-                    queryNames = listOf(name),
-                    entryNames = found.entry.names(),
-                    searchFloor = searchFloor,
-                    reviewFloor = ScreeningProfileEvaluator.POTENTIAL_HIT_THRESHOLD,
-                    hitFloor = ScreeningProfileEvaluator.HIT_THRESHOLD,
-                ) ?: continue
-                val m = found.copy(score = score)
-                val key = "${m.entry.listType}:${m.entry.externalId ?: m.entry.primaryName}"
-                val existing = matchMap[key]
-                if (existing == null || m.score > existing.score) matchMap[key] = m
+            val read = results.take(limit)
+            if (results.size > limit || query.overPartLimit) candidatesCut = true
+            budget -= read.size
+            // The trigram search finds candidates; the name-structure score decides how close they
+            // are, so a shared given name alone cannot make a match (NameTokenScore). CPU only, and
+            // proportional to the candidates read, so it runs off the event loop.
+            onWorker {
+                for (found in read) {
+                    ensureActive()
+                    val score = query.decide(
+                        trigramScore = found.score,
+                        entryNames = found.entry.names(),
+                        searchFloor = searchFloor,
+                        reviewFloor = ScreeningProfileEvaluator.POTENTIAL_HIT_THRESHOLD,
+                        hitFloor = ScreeningProfileEvaluator.HIT_THRESHOLD,
+                    ) ?: continue
+                    val m = found.copy(score = score)
+                    val key = "${m.entry.listType}:${m.entry.externalId ?: m.entry.primaryName}"
+                    val existing = matchMap[key]
+                    if (existing == null || m.score > existing.score) matchMap[key] = m
+                }
             }
+            if (work.exceeded) candidatesCut = true
         }
 
         val hits = matchMap.values.sortedByDescending { it.score }.map { m ->
             nameMatch(m.entry.listType, m.entry.externalId, m.entry.primaryName, m.entry.programs, m.score)
         }
-        return profiles.statusOf(hits) to hits
+        return NameScreening(profiles.statusOf(hits), hits, candidatesCut)
     }
+
+    private class NameScreening(
+        val status: SanctionsCheckStatus,
+        val matches: List<SanctionsMatch>,
+        val candidatesCut: Boolean,
+    )
 
     /** The inputs of a screen after parsing: the profile, the country data and the lists it reads. */
     internal class ScreenedInputs(
@@ -123,6 +155,8 @@ class SanctionsService(
         val clearable: List<SanctionsMatch>,
         val nameClearance: SanctionsCheck?,
         val checkedAt: Instant,
+        /** The candidate search was cut: entries exist that nothing here has looked at. */
+        val candidatesCut: Boolean,
     )
 
     /**
@@ -136,13 +170,15 @@ class SanctionsService(
         val country = profiles.parseCountry(cmd.country)
         val bankIdentifier = profiles.parseBankIdentifier(cmd.bankIdentifier)
         val targetLists = resolveTargetLists(cmd, profile)
-        val (nameStatus, nameMatches) = performScreening(cmd, targetLists, profiles.nameSearchFloor(profile))
-        val outcome = profiles.combine(
+        val names = performScreening(cmd, targetLists, profiles.nameSearchFloor(profile))
+        val combined = profiles.combine(
             profile,
-            nameStatus,
-            nameMatches,
+            names.status,
+            names.matches,
             profiles.screenJurisdictions(country, bankIdentifier, targetLists),
         )
+        // A cut search establishes nothing about the entries it did not return: never CLEAR.
+        val outcome = if (names.candidatesCut) combined.needingReview() else combined
         val checkedAt = Instant.now(clock)
         // A clearance dismisses a NAME false positive ("this subject is not the listed person").
         // A jurisdiction match is a fact about the country, with no identity to be mistaken
@@ -150,7 +186,9 @@ class SanctionsService(
         // is then whatever the jurisdiction matches alone make it — never WHITELISTED.
         val (jurisdiction, clearable) = outcome.matches.filterNot { it.matchKind == MatchKind.PEP }
             .partition { it.matchKind == MatchKind.JURISDICTION }
-        val nameClearance = if (outcome.status == SanctionsCheckStatus.CLEAR || clearable.isEmpty()) {
+        // No clearance covers a cut list: it was granted on identities, and some are unknown here.
+        val nothingToClear = outcome.status == SanctionsCheckStatus.CLEAR || clearable.isEmpty()
+        val nameClearance = if (nothingToClear || names.candidatesCut) {
             null
         } else {
             findCoveringClearance(cmd, clearable, checkedAt)
@@ -162,6 +200,7 @@ class SanctionsService(
             clearable,
             nameClearance,
             checkedAt,
+            names.candidatesCut,
         )
     }
 
@@ -178,6 +217,7 @@ class SanctionsService(
             requireNotNull(listType) { "listTypes[$index] must not be null" }
         }
         repo.findByIdempotencyKey(cmd.idempotencyKey)?.let { return it }
+        requireWithinBounds(cmd)
         val evaluation = evaluate(cmd)
         val profile = evaluation.inputs.profile
         val country = evaluation.inputs.country
@@ -185,7 +225,7 @@ class SanctionsService(
         val targetLists = evaluation.inputs.targetLists
         val outcome = evaluation.outcome
         val status = outcome.status
-        val matches = outcome.matches
+        val matches = outcome.matches.reportable()
         val checkedAt = evaluation.checkedAt
         val jurisdiction = evaluation.jurisdiction
         val nameClearance = evaluation.nameClearance
@@ -214,6 +254,7 @@ class SanctionsService(
             country = country,
             bankIdentifier = bankIdentifier,
             pepStatus = outcome.pepStatus,
+            truncated = evaluation.candidatesCut || matches.size < outcome.matches.size,
         )
         return repo.saveWithEvent(check, EVENT_SCREENED)
     }
@@ -270,6 +311,30 @@ class SanctionsService(
          */
         const val EVENT_REVIEWED = "SanctionReviewed"
         private const val CLEARANCE_DAYS = 90L
+        private const val INCOMPLETE_NOT_RELEASABLE =
+            "CLEAR and WHITELISTED are not available for a check whose match list is incomplete"
+
+        /** The same input bounds as a monitoring registration; over them a screen is refused. */
+        const val MAX_NAME_LENGTH = 500
+        const val MAX_ALIASES = 50
+
+        /** Candidates read per request over all names; used up means the result is truncated. */
+        const val REQUEST_CANDIDATE_BUDGET = 15_000
+
+        /**
+         * Scoring work per request, see [NameTokenScore.Work]. Candidates beyond it keep their
+         * trigram score, and the result is truncated.
+         */
+        const val REQUEST_SCORING_BUDGET = 1_000_000
+
+        /** Candidates read per screened name; a result at this bound is marked truncated. */
+        const val CANDIDATE_LIMIT = 10_000
+
+        /**
+         * Matches stored and returned per check, which also bounds the outbox event size. The
+         * status is decided over every match; only the reported list is bounded.
+         */
+        const val REPORTED_MATCH_LIMIT = 1_000
     }
 
     override suspend fun review(cmd: ReviewCommand): SanctionsCheck {
@@ -281,6 +346,13 @@ class SanctionsService(
             require(check.matches.isNotEmpty()) {
                 "WHITELISTED requires at least one reviewed match identity"
             }
+            require(check.truncated != true) {
+                INCOMPLETE_NOT_RELEASABLE
+            }
+        }
+        // CLEAR releases as much as WHITELISTED does, and one person can set it: same refusal.
+        if (cmd.newStatus == SanctionsCheckStatus.CLEAR) {
+            require(check.truncated != true) { INCOMPLETE_NOT_RELEASABLE }
         }
         val reviewedAt = Instant.now(clock)
         val updated = check.copy(
@@ -304,6 +376,56 @@ class SanctionsService(
     override suspend fun listHits() = repo.findByStatus(SanctionsCheckStatus.HIT)
     override suspend fun listPending() = repo.findByStatus(SanctionsCheckStatus.POTENTIAL_HIT)
     override suspend fun listChecks() = repo.listChecks()
+}
+
+/** Runs CPU work on a worker thread and returns to the caller's Vert.x context, where it has one. */
+internal suspend fun <T> onWorker(block: suspend CoroutineScope.() -> T): T {
+    val caller = Vertx.currentContext()
+    return try {
+        withContext(Dispatchers.Default, block)
+    } finally {
+        if (caller != null && Vertx.currentContext() != caller) {
+            suspendCoroutine { continuation -> caller.runOnContext { continuation.resume(Unit) } }
+        }
+    }
+}
+
+private fun requireWithinBounds(cmd: ScreenEntityCommand) {
+    require(cmd.name.length <= SanctionsService.MAX_NAME_LENGTH) {
+        "name must be at most ${SanctionsService.MAX_NAME_LENGTH} characters"
+    }
+    require(cmd.aliases.size <= SanctionsService.MAX_ALIASES) {
+        "aliases must hold at most ${SanctionsService.MAX_ALIASES} names"
+    }
+    cmd.aliases.forEachIndexed { index, alias ->
+        require((alias?.length ?: 0) <= SanctionsService.MAX_NAME_LENGTH) {
+            "aliases[$index] must be at most ${SanctionsService.MAX_NAME_LENGTH} characters"
+        }
+    }
+}
+
+/** Never CLEAR: the outcome of a screen whose candidate search was cut. */
+private fun ScreeningProfileEvaluator.Outcome.needingReview() = ScreeningProfileEvaluator.Outcome(
+    status = status.atLeastPotentialHit(),
+    pepStatus = pepStatus?.atLeastPotentialHit(),
+    matches = matches,
+    overallScore = overallScore,
+)
+
+private fun SanctionsCheckStatus.atLeastPotentialHit() =
+    if (this == SanctionsCheckStatus.CLEAR) SanctionsCheckStatus.POTENTIAL_HIT else this
+
+/**
+ * At most [SanctionsService.REPORTED_MATCH_LIMIT] matches, in their original order. PEP matches
+ * are dropped first: they neither decide the status nor are ever covered by a clearance.
+ * So a CUSTOMER check whose only matches are PEP can be CLEAR with `truncated = true`: the status
+ * and `pepStatus` were decided over all of them, only the reported list is shorter.
+ */
+private fun List<SanctionsMatch>.reportable(): List<SanctionsMatch> {
+    if (size <= SanctionsService.REPORTED_MATCH_LIMIT) return this
+    val (pep, deciding) = partition { it.matchKind == MatchKind.PEP }
+    val kept = (deciding + pep).take(SanctionsService.REPORTED_MATCH_LIMIT).toHashSet()
+    return filter { it in kept }
 }
 
 internal fun matchIdentity(match: SanctionsMatch): Pair<SanctionsListType, String> =
