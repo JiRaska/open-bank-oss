@@ -51,7 +51,7 @@ class RetentionJob(
         if (settings.deletes) liveness = metrics.registerWorkflowLiveness(WORKFLOW, EXPECTED_INTERVAL)
     }
 
-    /** Records past their period that a deletion would remove, as of the last run; null before it or after a failure. */
+    /** Records past their period that a deletion would remove, at the last run; null before it and after a failure. */
     fun due(record: RetainedRecord): Long? = dueNow[record]
 
     /** Records past their period that stay because they are not final, likewise. */

@@ -49,7 +49,8 @@ abstract class RetentionJobScenario {
         change(
             """
             INSERT INTO $ORDERS (id, tpp_id, product, request_id, instruction, instruction_sha256, payer_account_id,
-                                 payer_party_id, payer_name, state, rail_payment_id, approved_at, touched_at, created_at)
+                                 payer_party_id, payer_name, state, rail_payment_id, approved_at, touched_at,
+                                 created_at)
             VALUES ('$it', 'PSDCZ-CNB-SYNTHETIC', 'DOMESTIC_CZ', '$it', '{}', repeat('0', 64), gen_random_uuid(),
                     'party', 'Synthetic Payer', '$state', $rail, $approved,
                     clock_timestamp() - interval '$age', clock_timestamp() - interval '$created')
@@ -60,7 +61,8 @@ abstract class RetentionJobScenario {
     protected fun access(age: String): UUID = UUID.randomUUID().also {
         change(
             "INSERT INTO $ACCESSES (id, consent_id, tpp_id, resource, psu_present, accessed_at) VALUES " +
-                "('$it', gen_random_uuid(), 'PSDCZ-CNB-SYNTHETIC', 'accounts', FALSE, clock_timestamp() - interval '$age')",
+                "('$it', gen_random_uuid(), 'PSDCZ-CNB-SYNTHETIC', 'accounts', FALSE, " +
+                "clock_timestamp() - interval '$age')",
         )
     }
 
