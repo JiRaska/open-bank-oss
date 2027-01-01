@@ -543,5 +543,7 @@ decimal and of either sign, is still unmapped in the shadow and refused under `i
 can never be dropped because the product forgot to say what becomes of it. The preload accepts a
 revision without the rule only when its signed rate is FIXED and zero; the rate is read from the
 revision, because a probe accrual also rounds a tiny positive rate to zero. Such comparisons carry the
-rule label `no-capitalise-rule`, so they can be told apart from evidence about a real rule. No new
+rule label `_no-capitalise-rule`, which no product can use as a rule id, so they can be told apart from
+evidence about a real rule. A capitalise rule with a `when` condition is now unmapped and not eligible
+for `ir`: a false condition would have posted nothing while the accruals were claimed as capitalised. No new
 input, role, network call or stored data.

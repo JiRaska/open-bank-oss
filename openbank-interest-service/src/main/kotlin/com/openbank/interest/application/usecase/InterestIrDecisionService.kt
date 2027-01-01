@@ -32,8 +32,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *   every pinned revision through [VerifiedRevisionResolver], keyed by revision id and checked against the
  *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
  *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
- *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a currency
- *   mismatch, an evaluation error) is recorded as not
+ *   a missing accrue rule, a missing capitalise rule on a revision that can accrue anything, a capitalise
+ *   rule with a `when` condition, a currency mismatch, an evaluation error) is recorded as not
  *   eligible for `ir` and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`
  *   with the specific construct in the reason. Each revision is isolated: one that throws is counted
  *   (`PRELOAD_ERROR`) and the others still load.
@@ -123,16 +123,6 @@ class InterestIrDecisionService(
         e.reason
     }
 
-    /**
-     * What a period can accrue under [revision]: a zero-rate revision only ever zero, so it needs no capitalise
-     * rule (#21046). Read from the signed rate and not from the probe accrual, which also rounds a tiny rate to zero.
-     */
-    private fun probeAccrued(revision: ProductRevisionIr): BigDecimal {
-        val terms = revision.interest
-        val zeroRate = terms?.rateType == RateType.FIXED && terms.rate?.signum() == 0
-        return if (zeroRate) BigDecimal.ZERO else PROBE_ACCRUED
-    }
-
     override fun accrualAmount(request: AccrualRequest, configId: UUID): Uni<BigDecimal?> =
         pins.find(request.accountId, request.productId, request.currency).map { ref ->
             // Not the revision's decision: an operator override wins over a pin (ADR-0341), and an unpinned
@@ -215,6 +205,16 @@ class InterestIrDecisionService(
         private val PROBE_ACCOUNT: UUID = UUID(0, 0)
         private val PROBE_BALANCE = BigDecimal("1000.00")
         private val PROBE_ACCRUED = BigDecimal("1.000000")
+
+        /**
+         * What a period can accrue under [revision]: a zero-rate revision only ever zero, so it needs no capitalise
+         * rule (#21046). Read from the signed rate and not from the probe accrual, which also rounds a tiny rate to zero.
+         */
+        private fun probeAccrued(revision: ProductRevisionIr): BigDecimal {
+            val terms = revision.interest
+            val zeroRate = terms?.rateType == RateType.FIXED && terms.rate?.signum() == 0
+            return if (zeroRate) BigDecimal.ZERO else PROBE_ACCRUED
+        }
 
         private fun newSet(): MutableSet<String> = ConcurrentHashMap.newKeySet()
     }

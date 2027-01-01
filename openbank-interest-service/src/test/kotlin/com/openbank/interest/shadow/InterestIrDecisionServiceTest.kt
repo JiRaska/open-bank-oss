@@ -238,6 +238,18 @@ class InterestIrDecisionServiceTest {
     }
 
     @Test
+    fun `a conditional capitalise rule makes the revision not eligible instead of dropping accrued interest`(): Unit =
+        runBlocking {
+            val svc = service(pinned()) { signed(it, ShadowFixtures.withConditionalCapitalise("1000000.0000")) }
+            assertThat(svc.preload(request.accrualDate)).isZero()
+            assertThatThrownBy { gross(svc, setOf(configId)) }
+                .isInstanceOfSatisfying(ProductIrDecisionRefusedException::class.java) {
+                    assertThat(it.reason).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:conditional-capitalise")
+                    assertThat(it.deterministic).isTrue()
+                }
+        }
+
+    @Test
     fun `a set holding any operator-override accrual is not the revision's to capitalise and stays legacy`(): Unit =
         runBlocking {
             val svc = service(pinned())

@@ -39,6 +39,13 @@ object ShadowFixtures {
     fun withoutCapitaliseRule(ir: String = SAVINGS_CZK): String =
         ir.replace(CAPITALISE_RULE, "").also { require(it != ir) { "reference capitalise rule literal moved" } }
 
+    /** The reference IR whose capitalise rule applies only from [threshold] CZK of balance. */
+    fun withConditionalCapitalise(threshold: String): String = SAVINGS_CZK.replace(
+        "\"trigger\":\"CAPITALISATION\"}",
+        "\"trigger\":\"CAPITALISATION\",\"when\":{\"attribute\":\"BALANCE\",\"currency\":\"CZK\"," +
+            "\"operator\":\"GTE\",\"threshold\":\"$threshold\",\"type\":\"comparison\"}}",
+    ).also { require(it != SAVINGS_CZK) { "reference capitalise rule literal moved" } }
+
     fun withDayCount(dayCount: String): String =
         SAVINGS_CZK.replace("\"dayCount\":\"ACT_365_FIXED\"", "\"dayCount\":\"$dayCount\"")
 

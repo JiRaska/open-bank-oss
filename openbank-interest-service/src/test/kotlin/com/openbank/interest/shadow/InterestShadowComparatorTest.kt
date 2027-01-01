@@ -7,6 +7,7 @@ package com.openbank.interest.shadow
 import com.openbank.interest.application.usecase.InterestShadowComparator
 import com.openbank.interest.application.usecase.InterestShadowResult
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.IrLimits
 import com.openbank.libs.product.ir.ProductInterpreter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -60,10 +61,11 @@ class InterestShadowComparatorTest {
 
     @Test
     fun `without a capitalise rule only a zero total is comparable, and any accrued total stays unmapped`() {
+        assertThat(InterestShadowComparator.NO_CAPITALISE_RULE).doesNotMatch(IrLimits.RULE_ID_PATTERN.toPattern())
         val noRule = ShadowFixtures.parse(ShadowFixtures.withoutCapitaliseRule())
         assertThat(comparator.compare(noRule, ShadowFixtures.capitalization("0.000000", "0.00")))
             .containsExactly(
-                InterestShadowResult.Compared("no-capitalise-rule", false, BigDecimal("0.00"), BigDecimal.ZERO),
+                InterestShadowResult.Compared("_no-capitalise-rule", false, BigDecimal("0.00"), BigDecimal.ZERO),
             )
         // The smallest accrual still has no home in the IR, even though its gross rounds to zero.
         for (total in listOf("0.000001", "41.095900", "-0.000001")) {
@@ -74,6 +76,17 @@ class InterestShadowComparatorTest {
         val paid = comparator.compare(noRule, ShadowFixtures.capitalization("0.000000", "0.01"))
             .single() as InterestShadowResult.Compared
         assertThat(paid.diverged).isTrue()
+    }
+
+    @Test
+    fun `a conditional capitalise rule is unmapped whether or not its condition would hold`() {
+        for (threshold in listOf("0.0000", "1000000.0000")) {
+            val conditional = ShadowFixtures.parse(ShadowFixtures.withConditionalCapitalise(threshold))
+            for (total in listOf("41.095900", "0.000000")) {
+                assertThat(comparator.compare(conditional, ShadowFixtures.capitalization(total, "0.00")))
+                    .containsExactly(InterestShadowResult.Unmapped("conditional-capitalise"))
+            }
+        }
     }
 
     @Test

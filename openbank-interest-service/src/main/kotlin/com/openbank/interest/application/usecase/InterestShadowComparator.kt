@@ -53,7 +53,8 @@ sealed interface InterestShadowResult {
  *   compared: IR v1 cannot express it. A revision without that rule posts nothing at period end, so a
  *   claimed set that accrued exactly ZERO is compared with an IR amount of zero, under
  *   [NO_CAPITALISE_RULE] (#21046); a set that accrued anything stays unmapped, because the IR does not
- *   say what becomes of it.
+ *   say what becomes of it. A capitalise rule with a `when` condition is unmapped as well: the legacy path
+ *   always capitalises, and a condition that is false would post nothing for interest already accrued.
  *
  * Things the legacy path never does are [InterestShadowResult.Unmapped], never silently compared: a
  * loyalty bonus, and a TIERED rate with more than one band (legacy applies one rate to the whole
@@ -104,6 +105,7 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
             } else {
                 InterestShadowResult.Unmapped("capitalise-rule")
             }
+        if (rule.whenPredicate != null) return InterestShadowResult.Unmapped("conditional-capitalise")
         val state = ProductState(
             currency = legacy.currency,
             balance = BigDecimal.ZERO,
@@ -147,7 +149,10 @@ class InterestShadowComparator(private val interpreter: ProductInterpreter) {
         InterestShadowResult.Compared(ruleId, legacy.compareTo(ir) != 0, legacy, ir)
 
     companion object {
-        /** Stands in for the rule id of a zero capitalisation the revision has no rule for; never a real rule's id. */
-        const val NO_CAPITALISE_RULE = "no-capitalise-rule"
+        /**
+         * Stands in for the rule id of a zero capitalisation the revision has no rule for. The leading underscore
+         * is outside `IrLimits`' rule id pattern, so no product can use it for a rule of its own.
+         */
+        const val NO_CAPITALISE_RULE = "_no-capitalise-rule"
     }
 }
