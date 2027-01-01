@@ -4,6 +4,7 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.balance.it.seedPocket
 import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -71,10 +72,10 @@ class BalanceApiIT {
     @Test
     @Order(4)
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_API"])
-    fun `POST initialize creates a CZK pocket with opening balance`() {
+    fun `POST initialize creates an empty CZK pocket`() {
         Given {
             contentType("application/json")
-            body("""{"currency": "CZK", "initialAmount": "1000.00"}""")
+            body("""{"currency": "CZK"}""")
         } When {
             post("/api/v1/balances/$accountId/initialize")
         } Then {
@@ -83,6 +84,7 @@ class BalanceApiIT {
             body("accountId", equalTo(accountId.toString()))
             body("currency", equalTo("CZK"))
         }
+        seedPocket(accountId, "1000.00")
     }
 
     @Test
@@ -93,7 +95,7 @@ class BalanceApiIT {
         val replay = (
             Given {
                 contentType("application/json")
-                body("""{"currency": "CZK", "initialAmount": "9999.00"}""")
+                body("""{"currency": "CZK"}""")
             } When {
                 post("/api/v1/balances/$accountId/initialize")
             } Then {

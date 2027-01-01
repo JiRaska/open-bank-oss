@@ -4,6 +4,7 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -28,8 +29,7 @@ class HoldLockTimeoutIT {
     @Test
     fun `a pocket lock held past the timeout answers 503 and a later retry places the hold`() {
         val account = UUID.randomUUID()
-        given().contentType("application/json").body(mapOf("currency" to "CZK", "initialAmount" to "200"))
-            .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        seedPocket(account, "200")
         val reference = UUID.randomUUID().toString()
         val executor = Executors.newSingleThreadExecutor()
         try {

@@ -5,6 +5,7 @@
 package com.openbank.balance.integration
 
 import com.openbank.balance.it.TestAccountStanding
+import com.openbank.balance.it.seedPocket
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -96,14 +97,7 @@ class BalanceCreditStandingIT {
 
     private fun openPocket(): UUID {
         val accountId = UUID.randomUUID()
-        Given {
-            contentType("application/json")
-            body("""{"currency":"CZK","initialAmount":"100.00"}""")
-        } When {
-            post("/api/v1/balances/$accountId/initialize")
-        } Then {
-            statusCode(201)
-        }
+        seedPocket(accountId, "100.00")
         return accountId
     }
 
