@@ -13,6 +13,7 @@ import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
 import jakarta.transaction.Transactional
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Instant
@@ -59,6 +60,8 @@ class FactoringTimestampIT {
         service.fund(invoice.id, "bob", "timestamp-fund-$seed")
         val accountingCreatedAt = timestamp("factoring_accounting_operations", invoice.id, "created_at")
         service.completeFixtureAccounting(invoice.id)
+        // Read back from the database: where the reserve was posted must survive the transaction.
+        assertTrue(service.receivable(invoice.id).reserveOnPayable)
         assertEquals(
             accountingCreatedAt,
             timestamp("factoring_accounting_operations", invoice.id, "created_at"),

@@ -17,17 +17,22 @@ import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.customeredge.infrastructure.rest.ActingForResolver
+import com.openbank.customeredge.infrastructure.rest.BusinessPaymentApprovals
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityPage
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnections
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpMandateResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
+import com.openbank.customeredge.infrastructure.rest.DelegationSigningAdapter
+import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.ws.rs.core.HttpHeaders
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -37,7 +42,9 @@ import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.time.Clock
 import java.time.OffsetDateTime
+import java.util.Optional
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Consumer-driven contract for customer-edge's calls to delegation-service's payment-proposal store
@@ -541,4 +548,217 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
         val response = mandateResource(mockServer.getUrl(), party = STRANGER_ID).getMandate(UUID.fromString(GRANT_ID))
         assertThat(response.status).isEqualTo(404)
     }
+
+    // #15759: a company payment to a payee known only by a payment session, held for co-signature.
+    // Provider replay: DelegationHeldPaymentPactFolderProviderVerificationTest.
+    private fun PactDslWithState.heldPaymentCall(description: String, path: String) = this
+        .uponReceiving(description)
+        .path("/api/v1/entities/${HeldPayment.COMPANY}/$path")
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json", "X-Customer-Party-Id" to HeldPayment.COMPANY))
+
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
+    fun holdSessionPaymentPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(HeldPayment.TWO_SIGNATURES)
+        .heldPaymentCall("POST bind a held payment to its submission key", "approval-requests/submissions/claim")
+        .body(
+            newJsonBody { o ->
+                o.stringValue("initiatorPartyId", HeldPayment.INITIATOR)
+                o.booleanValue("enforceApprovalPolicy", true)
+                o.heldSubmission()
+            }.build(),
+        )
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(newJsonBody { it.stringValue("mode", "HELD") }.build())
+        .given(HeldPayment.TWO_SIGNATURES)
+        .heldPaymentCall("POST evaluate the signatures a held payment needs", "signing/evaluate")
+        .body(
+            newJsonBody { o ->
+                o.stringValue("kind", "PAYMENT")
+                o.stringValue("amount", HeldPayment.AMOUNT)
+                o.stringValue("currency", "CZK")
+                o.stringValue("creditorIban", HeldPayment.CREDITOR_IBAN)
+                o.stringValue("rail", "DOMESTIC")
+            }.build(),
+        )
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(newJsonBody { it.numberValue("required", 2) }.build())
+        .given(HeldPayment.CLAIMED_AND_SIGNED)
+        .heldPaymentCall("POST hold a payment whose payee came from a payment session", "approval-requests")
+        .body(
+            newJsonBody { o ->
+                o.stringValue("kind", "PAYMENT")
+                o.heldSubmission()
+                o.`object`("initiatorSignature") { signature ->
+                    signature.stringValue("partyId", HeldPayment.INITIATOR)
+                    signature.stringValue("scaChallengeId", HeldPayment.CHALLENGE)
+                }
+                o.booleanValue("creditorFromPaymentSession", true)
+            }.build(),
+        )
+        .willRespondWith()
+        .status(201)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.uuid("id")
+                o.stringValue("status", "PENDING")
+                o.numberValue("required", 2)
+                o.numberValue("collected", 1)
+                o.stringMatcher("payloadSha256", SHA, "d".repeat(64))
+                o.stringMatcher("expiresAt", ISO_INSTANT, "2099-01-01T00:00:00Z")
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "holdSessionPaymentPact")
+    fun `the edge holds a company payment to a payee from a payment session`(mockServer: MockServer) {
+        HeldPaymentEdge(mockServer.getUrl()).use { edge ->
+            val held = edge.pay()
+            assertThat(held.status).describedAs("answer: ${held.entity}").isEqualTo(202)
+
+            // The customer signed the mask that the session showed them, not the resolved account.
+            val signed = ObjectMapper().readTree(edge.consumed.single())
+            assertThat(signed.path("creditor").asText()).isEqualTo(HeldPayment.MASK)
+            assertThat(signed.path("amount").asText()).isEqualTo(HeldPayment.AMOUNT)
+            assertThat(signed.path("currency").asText()).isEqualTo("CZK")
+        }
+    }
+}
+
+/**
+ * One held payment, the same in every contract it passes through. INITIATOR, CHALLENGE, MASK and AMOUNT
+ * are what sca-service reports in DelegationScaChallengePactConsumerTest (delegation-service).
+ */
+private object HeldPayment {
+    const val INITIATOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    const val CHALLENGE = "c1575900-0000-4000-8000-000000000002"
+    const val COMPANY = "c1575900-1111-4000-8000-000000000001"
+    const val DEBTOR_ACCOUNT = "c1575900-2222-4000-8000-000000000001"
+    const val PAYEE_ACCOUNT = "c1575900-3333-4000-8000-000000000001"
+    const val PAYEE_PARTY = "c1575900-4444-4000-8000-000000000001"
+    const val CREDITOR_IBAN = "CZ6508000000192000145399"
+    const val MASK = "CZ\u20265399"
+    const val AMOUNT = "120000.00"
+    const val IDEMPOTENCY_KEY = "held-payment-contract"
+
+    // Digests that customer-edge derives from the synthetic values above.
+    const val CORRELATION = "91f7e5c17807827a96b15ecb8112c6a9739e23c7f469667ebe724788f7749916"
+    const val SCOPE = "09aec354d13b0b18fbae3722d2b98de4547192c563e6b5823ef469b55003fa7a"
+
+    const val TWO_SIGNATURES = "a company needs two signatures for a held payment"
+    const val CLAIMED_AND_SIGNED = "a held payment is bound to its submission and signed by its initiator"
+}
+
+private fun LambdaDslJsonBody.heldSubmission() {
+    stringMatcher("submissionKeyDigest", "[0-9a-f]{64}", "a".repeat(64))
+    stringValue("submissionCorrelation", HeldPayment.CORRELATION)
+    `object`("payload") { payload ->
+        payload.stringValue("rail", "DOMESTIC")
+        payload.stringValue("amount", HeldPayment.AMOUNT)
+        payload.stringValue("currency", "CZK")
+        payload.stringValue("creditorIban", HeldPayment.CREDITOR_IBAN)
+        payload.stringValue("creditorName", "Dodavatel s.r.o.")
+        payload.stringValue("debtorAccountId", HeldPayment.DEBTOR_ACCOUNT)
+        payload.`object`("railRequest") { rail ->
+            rail.stringValue("debtorAccountId", HeldPayment.DEBTOR_ACCOUNT)
+            rail.stringValue("debtorAccountNumber", "123456789")
+            rail.stringValue("debtorBankCode", "0100")
+            rail.stringValue("debtorName", "Firma s.r.o.")
+            rail.stringValue("creditorAccountNumber", "19-2000145399")
+            rail.stringValue("creditorBankCode", "0800")
+            rail.stringValue("customerSubmissionScope", HeldPayment.SCOPE)
+            rail.stringValue("creditorName", "Dodavatel s.r.o.")
+            rail.numberValue("amount", BigDecimal(HeldPayment.AMOUNT))
+            rail.stringValue("currency", "CZK")
+            rail.stringValue("priority", "STANDARD")
+        }
+    }
+}
+
+/** The real payment handler acting for a company; everything except delegation-service is a loopback stub. */
+private class HeldPaymentEdge(delegationBaseUrl: String) : AutoCloseable {
+    val consumed = CopyOnWriteArrayList<String>()
+
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val request = exchange.requestBody.use { it.readBytes().decodeToString() }
+            if (path == "/api/v1/sca/challenges/${HeldPayment.CHALLENGE}/consume") consumed += request
+            val body = answer(path)
+            val bytes = (body ?: "{}").toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(if (body == null) 404 else 200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        start()
+    }
+
+    private val stub = "http://127.0.0.1:${server.address.port}"
+    private val sessions = inMemoryPaymentSessionStore()
+    private val upstream = UpstreamClient().apply {
+        tlsConfigurationName = Optional.empty()
+        tokenEndpointBase = stub
+        clientId = "openbank-edge"
+        clientSecret = "pact"
+        tlsTrustCertificateFile = Optional.empty()
+    }
+    private val resource = CustomerEdgeResource(
+        upstream,
+        mockk(relaxed = true),
+        sessions,
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        Clock.systemUTC(),
+    ).apply {
+        jwt = mockk(relaxed = true) {
+            every { getClaim<String>("party_id") } returns HeldPayment.INITIATOR
+            every { subject } returns HeldPayment.INITIATOR
+        }
+        requestHeaders = mockk { every { getHeaderString("X-Acting-For") } returns HeldPayment.COMPANY }
+        actingForResolver = ActingForResolver(upstream, ObjectMapper(), Clock.systemUTC(), stub, true)
+        partyMergeResolver = mockk { every { resolve(any()) } answers { firstArg() } }
+        objectMapper = ObjectMapper()
+        accountServiceUrl = stub
+        partyServiceUrl = stub
+        scaServiceUrl = stub
+        domesticPaymentServiceUrl = stub
+        val signing = DelegationSigningAdapter(upstream, ObjectMapper()).apply {
+            delegationServiceUrl = delegationBaseUrl
+        }
+        businessApprovals =
+            BusinessPaymentApprovals(signing, upstream, ObjectMapper(), mockk(relaxed = true), enforce = true)
+    }
+
+    fun pay(): Response {
+        val token = sessions.create(
+            HeldPayment.PAYEE_ACCOUNT,
+            HeldPayment.PAYEE_PARTY,
+            "Dodavatel s.r.o.",
+            null,
+            PaymentSessionStore.maskIban(HeldPayment.CREDITOR_IBAN),
+        )
+        val body = """{"debtorAccountId":"${HeldPayment.DEBTOR_ACCOUNT}","amount":"${HeldPayment.AMOUNT}",""" +
+            """"paymentSessionToken":"$token","creditorName":"Dodavatel s.r.o."}"""
+        return resource.createDomesticPayment(body, HeldPayment.IDEMPOTENCY_KEY, HeldPayment.CHALLENGE)
+    }
+
+    private fun answer(path: String): String? = when (path) {
+        "/api/v1/parties/${HeldPayment.INITIATOR}/acting-for" ->
+            """[{"partyId":"${HeldPayment.COMPANY}","partyType":"COMPANY","status":"ACTIVE"}]"""
+        "/api/v1/parties/${HeldPayment.COMPANY}" -> """{"legalName":"Firma s.r.o."}"""
+        "/api/v1/accounts/${HeldPayment.DEBTOR_ACCOUNT}" ->
+            """{"partyId":"${HeldPayment.COMPANY}","accountNumber":"CZ1801000000000123456789"}"""
+        "/api/v1/accounts/${HeldPayment.PAYEE_ACCOUNT}" ->
+            """{"partyId":"${HeldPayment.PAYEE_PARTY}","accountNumber":"${HeldPayment.CREDITOR_IBAN}"}"""
+        "/api/v1/sca/challenges/${HeldPayment.CHALLENGE}/consume" -> """{"status":"COMPLETED"}"""
+        else -> """{"access_token":"pact-token","expires_in":300}""".takeIf { path.endsWith("/openid-connect/token") }
+    }
+
+    override fun close() = server.stop(0)
 }

@@ -36,7 +36,7 @@ data class SepaSchemeDispatch(
         if (verdict != null && answer != null && verdict != answer) {
             refuse("The scheme's recorded answer cannot be replaced")
         }
-        val beforeScheme = from == SepaPaymentStatus.RECEIVED
+        val beforeScheme = from == SepaPaymentStatus.RECEIVED || from == SepaPaymentStatus.HELD
         if (beforeScheme || !mayHaveBeenSent) return
         val allowed = when (to) {
             SepaPaymentStatus.REJECTED -> (verdict ?: answer) == SchemeVerdict.REJECTED

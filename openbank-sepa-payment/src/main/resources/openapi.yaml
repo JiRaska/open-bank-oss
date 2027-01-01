@@ -33,7 +33,8 @@ info:
   # 1.19 -> 1.20 (#15016): additive, GET /third-party/{initiationId} for psd2-service.
   # 1.20 -> 1.21 (#15724): additive — SepaPaymentResponse documents rejectReason and rejectDetail, with the
   # new values DEBTOR_ACCOUNT_BLOCKED, BENEFICIARY_ACCOUNT_CLOSED and DECLINED.
-  version: 1.21.0
+  # 1.21 -> 1.22 (#15724, ADR-0374): additive — the status HELD, for a payment parked before it is sent.
+  version: 1.22.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -94,7 +95,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [RECEIVED, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
+            enum: [RECEIVED, HELD, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         - name: debtorAccountId
           in: query
           schema:
@@ -554,9 +555,10 @@ components:
       properties:
         targetStatus:
           type: string
-          # A DELIBERATE SUBSET of SepaPaymentStatus: every value `canTransitionTo` can reach.
+          # A DELIBERATE SUBSET of SepaPaymentStatus: every value a caller may ask for.
           # RECEIVED is the entry state only — no transition targets it — so it is absent here
-          # while being present on the read filter above.
+          # while being present on the read filter above. HELD is absent because a hold begins and
+          # ends without this endpoint: a payment that is HELD answers 409 to every target.
           enum: [VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         reason:
           type: string
@@ -582,6 +584,9 @@ components:
           type: string
         status:
           type: string
+          description: >-
+            The lifecycle status. HELD is a payment parked before it is sent; it becomes VALIDATED or
+            REJECTED. The customer edge and psd2-service read RECEIVED in place of HELD.
         rejectReason:
           type: [string, 'null']
           description: >-

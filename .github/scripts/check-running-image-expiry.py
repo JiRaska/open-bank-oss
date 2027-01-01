@@ -11,8 +11,10 @@ image-expiry-watch CronJob. For every reference into this account's registry:
 
   1. read when the image was pushed and the LIVE lifecycle policy of its repository;
   2. take the first rule by priority whose tag selection matches the image (ECR's own semantics: a
-     lower-priority rule can never expire it). An age rule gives a date. A count rule gives none:
-     those repositories are covered by ecr-live-tags.py;
+     lower-priority rule can never expire it). An age rule gives a date. A count rule gives none,
+     so the image's place among the images of that rule is compared with the count: fewer than
+     COUNT_MARGIN newer builds left before it expires is a finding. ecr-live-tags.py is what
+     protects such an image, from a manifest on main or from ecr-protected-images.txt;
   3. if the date is within --days, or the image is already gone, ask the upstream registry for the
      same digest when the repository is a pull-through cache. Upstream has it: ECR fetches it again,
      no finding. Upstream does not, or cannot be asked: finding.
@@ -64,6 +66,11 @@ KNOWN_MISSING = {
 }
 
 
+# Builds left before a count rule expires an image in use. Three days at the busiest repositories'
+# usual pace (about three builds a day), so a daily run reports it with time to act.
+COUNT_MARGIN = 10
+
+
 class CheckFailed(Exception):
     """The check could not do its work."""
 
@@ -92,16 +99,50 @@ def rule_matches(selection: dict, tags: list[str]) -> bool:
     return bool(tags and patterns) and all(any(re.fullmatch(p, t) for t in tags) for p in patterns)
 
 
+def governing_rule(policy: dict | None, tags: list[str]) -> dict | None:
+    """The selection of the first rule by priority that matches the image."""
+    for rule in sorted((policy or {}).get("rules", []), key=lambda r: r["rulePriority"]):
+        if rule["action"]["type"] == "expire" and rule_matches(rule["selection"], tags):
+            return rule["selection"]
+    return None
+
+
 def expiry_date(policy: dict | None, tags: list[str], pushed: dt.datetime) -> dt.datetime | None:
     """When the policy expires the image; None when no age rule governs it."""
-    for rule in sorted((policy or {}).get("rules", []), key=lambda r: r["rulePriority"]):
-        sel = rule["selection"]
-        if rule["action"]["type"] != "expire" or not rule_matches(sel, tags):
-            continue
-        if sel["countType"] == "sinceImagePushed":
-            return pushed + dt.timedelta(days=sel["countNumber"])
-        return None
+    sel = governing_rule(policy, tags)
+    if sel and sel["countType"] == "sinceImagePushed":
+        return pushed + dt.timedelta(days=sel["countNumber"])
     return None
+
+
+def count_governed(policy: dict | None, tags: list[str]) -> bool:
+    return (governing_rule(policy, tags) or {}).get("countType") == "imageCountMoreThan"
+
+
+def near_count_limit(images, details, policies, inventory, margin=COUNT_MARGIN) -> list[str]:
+    """Images in use that a count rule expires after fewer than `margin` newer builds.
+
+    inventory: repo -> every image of it as {tags, pushed}. An image a higher-priority rule protects
+    still takes a place in the count, so all images the rule selects are counted.
+    """
+    found: dict[tuple[str, str], tuple[int, int, set[str]]] = {}
+    for key, users in images.items():
+        repo, detail = key[0], details[key]
+        if detail is None or not count_governed(policies[repo], detail["tags"]):
+            continue
+        sel = governing_rule(policies[repo], detail["tags"])
+        place = 1 + sum(i["pushed"] > detail["pushed"] and rule_matches(sel, i["tags"]) for i in inventory[repo])
+        if sel["countNumber"] - place < margin:
+            # A tag and a digest may name the same image: one finding, all users.
+            old = found.get((repo, detail["digest"]), (0, 0, set()))[2]
+            found[(repo, detail["digest"])] = (place, sel["countNumber"], old | users)
+    out = []
+    for (repo, digest), (place, limit, users) in sorted(found.items(), key=lambda x: (-x[1][0], x[0])):
+        names = sorted(users)
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        out.append(f"{repo}@{digest} is number {place} of the newest {limit} that are kept; "
+                   f"used by {', '.join(names[:3])}{more}")
+    return out
 
 
 def evaluate(images, details, policies, upstream_has, now, days, known=None):
@@ -177,6 +218,12 @@ def read_detail(key: tuple[str, str]) -> dict | None:
             "pushed": parse_time(d["imagePushedAt"])}
 
 
+def read_inventory(repo: str) -> list[dict]:
+    """Every image of the repository; the CLI follows the pages itself."""
+    return [{"tags": d.get("imageTags", []), "pushed": parse_time(d["imagePushedAt"])}
+            for d in aws("ecr", "describe-images", "--repository-name", repo)["imageDetails"]]
+
+
 def upstream_probe(cache_rules: dict[str, str]):
     """Ask the upstream registry, anonymously, whether it serves the manifest."""
     def head(url: str, token: str | None) -> int:
@@ -224,21 +271,28 @@ def run(path: str, days: int) -> int:
     with ThreadPoolExecutor(4) as pool:
         policies = dict(zip(repos, pool.map(read_policy, repos), strict=True))
         details = dict(zip(images, pool.map(read_detail, images), strict=True))
+        counted = sorted({k[0] for k, d in details.items() if d and count_governed(policies[k[0]], d["tags"])})
+        inventory = dict(zip(counted, pool.map(read_inventory, counted), strict=True))
     findings, refetchable = evaluate(images, details, policies, upstream_probe(rules),
                                      dt.datetime.now(dt.timezone.utc), days, KNOWN_MISSING)
+    findings["near"] = near_count_limit(images, details, policies, inventory)
     print(f"{len(images)} images in use from {len(repos)} repositories; window {days} days.")
     print(f"{len(refetchable)} due or gone, but upstream still serves them.")
     for kind, title in (("excepted", "already missing, known, with a dated exception"),
                         ("missing", "ALREADY MISSING, the next pull fails"),
-                        ("expiring", f"IN USE and cannot be pulled again after expiry within {days} days")):
+                        ("expiring", f"IN USE and cannot be pulled again after expiry within {days} days"),
+                        ("near", f"IN USE, without a live- tag and fewer than {COUNT_MARGIN} builds from expiry")):
         if findings[kind]:
             print(f"{len(findings[kind])} image(s) {title}:")
             for f in findings[kind]:
                 print(f"  - {f}")
-    if not (findings["missing"] or findings["expiring"]):
+    if not (findings["missing"] or findings["expiring"] or findings["near"]):
         print("OK: no other image in use is missing or about to become impossible to pull.")
         return 0
-    print("Fix: rebuild the image with a new build date in its tag and roll the workload.")
+    if findings["missing"] or findings["expiring"]:
+        print("Fix: rebuild the image with a new build date in its tag and roll the workload.")
+    if findings["near"]:
+        print("Fix: add the digest to .github/scripts/ecr-protected-images.txt, or roll the workload to a newer build.")
     return 1
 
 
@@ -287,11 +341,18 @@ def exit_codes(reg: str, digest: str) -> dict[str, bool]:
         "describe-images": {"imageDetails": [{"imageDigest": digest, "imagePushedAt": 0}]},
     }
 
-    def code(upstream, denied=None, error="AccessDeniedException", capture=f"ns/p\t{reg}/ghcr/x@{digest}\n"):
+    def count_rule(limit: int) -> dict:
+        return {"lifecyclePolicyText": json.dumps({"rules": [{
+            "rulePriority": 1, "action": {"type": "expire"},
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": limit}}]})}
+
+    def code(upstream, denied=None, error="AccessDeniedException", capture=f"ns/p\t{reg}/ghcr/x@{digest}\n",
+             policy=None):
         def fake_run(cmd, **_):
             if cmd[2] == denied:
                 return types.SimpleNamespace(returncode=254, stdout="", stderr=f"An error occurred ({error})")
-            return types.SimpleNamespace(returncode=0, stdout=json.dumps(replies[cmd[2]]), stderr="")
+            reply = policy if policy and cmd[2] == "get-lifecycle-policy" else replies[cmd[2]]
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(reply), stderr="")
 
         def fake_open(*_a, **_k):
             if upstream == 200:
@@ -308,6 +369,9 @@ def exit_codes(reg: str, digest: str) -> dict[str, bool]:
     return {
         "exit 1: expired and upstream answers 404": code(404) == 1,
         "exit 1: expired and upstream answers 500": code(500) == 1,
+        "exit 1: a count rule is about to expire it, although upstream serves it":
+            code(200, policy=count_rule(COUNT_MARGIN)) == 1,
+        "exit 0: a count rule with room left": code(200, policy=count_rule(COUNT_MARGIN + 1)) == 0,
         "exit 1: gone from ECR and from upstream": code(404, "describe-images", "ImageNotFoundException") == 1,
         "exit 0: expired but upstream serves it": code(200) == 0,
         "exit 2: empty capture": code(200, capture="") == 2,
@@ -354,6 +418,19 @@ def self_test() -> int:
     many = {"rulePriority": 1, "action": {"type": "expire"},
             "selection": {"tagStatus": "tagged", "tagPrefixList": ["live-"],
                           "countType": "imageCountMoreThan", "countNumber": 9}}
+    builds = {**many, "rulePriority": 10,
+              "selection": {**many["selection"], "tagPrefixList": ["sandbox-"], "countNumber": 50}}
+
+    live = {**many, "selection": {**many["selection"], "countNumber": 1000}}
+
+    def near(newer: int, tags=("sandbox-old",), newer_tags=("sandbox-n", "live-n")):
+        """Findings for one running image with `newer` later builds in a keep-50 repository."""
+        key = ("openbank-x", a)
+        stock = [{"tags": list(newer_tags), "pushed": now}] * newer + [{"tags": list(tags), "pushed": pushed}]
+        by_tag = ("openbank-x", "sandbox-old")
+        return near_count_limit({key: {"ns/p"}, by_tag: {"ns/q"}},
+                                {k: {"tags": list(tags), "digest": a, "pushed": pushed} for k in (key, by_tag)},
+                                {"openbank-x": {"rules": [builds, live]}}, {"openbank-x": stock})
     both = rule(1, 1, tagStatus="tagged", tagPatternList=["a*", "*z"])["selection"]
     missing = pathlib.Path("/nonexistent/x.yaml")
 
@@ -389,6 +466,11 @@ def self_test() -> int:
         "exception: every real entry has a reason and a date":
             all(isinstance(d, dt.date) and why for d, why in KNOWN_MISSING.values()),
         "count rule has no date": expiry_date({"rules": [many, cache]}, ["live-1"], pushed) is None,
+        "count rule: 9 builds left -> one finding with its place and every user":
+            len(near(40)) == 1 and all(x in near(40)[0] for x in ("number 41 of", "ns/p, ns/q")),
+        "count rule: 10 builds left -> no finding": near(39) == [],
+        "count rule: a live- tag protects at any place": near(300, ("sandbox-old", "live-a")) == [],
+        "count rule: builds the rule does not select take no place": near(300, newer_tags=("v1",)) == [],
         "no policy has no date": expiry_date(None, [], pushed) is None,
         "untagged rule ignores tagged images":
             expiry_date({"rules": [rule(1, 1, tagStatus="untagged")]}, ["t"], pushed) is None,

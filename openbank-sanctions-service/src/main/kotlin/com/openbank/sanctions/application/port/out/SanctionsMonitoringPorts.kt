@@ -16,7 +16,12 @@ class MonitoredSubjectUpsert(val subject: MonitoredSubject, val created: Boolean
 class MonitoredSubjectCandidate(val subject: MonitoredSubject, val score: Double)
 
 /** Registry figures for the gauges; [oldestSweepAgeSeconds] is 0 for an empty registry. */
-class MonitoringRegistryStats(val subjects: Long, val oldestSweepAgeSeconds: Long)
+class MonitoringRegistryStats(
+    val subjects: Long,
+    val oldestSweepAgeSeconds: Long,
+    /** Subjects whose last sweep could not read every candidate. */
+    val incompleteSweeps: Long = 0,
+)
 
 /** Persistence of the monitored-subject registry. */
 interface MonitoredSubjectRepository {
@@ -43,6 +48,12 @@ interface MonitoredSubjectRepository {
 
     /** Record the sweep at the instant the lease was taken, i.e. before the lists were read. */
     suspend fun markSwept(id: UUID)
+
+    /**
+     * Record a sweep that could not evaluate the whole subject. It is not a sweep: [markSwept]
+     * state is unchanged, and the subject is offered again after the sweep interval.
+     */
+    suspend fun markIncomplete(id: UUID)
 
     suspend fun stats(): MonitoringRegistryStats
 }

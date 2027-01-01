@@ -217,6 +217,7 @@ class FactoringService @Inject constructor(
             val current = getReceivable(receivableId)
             requireOpenForAccounting(current)
             require(amount > Money.ZERO) { "Credit note must be positive" }
+            requireReserveOnPayable(current)
             conflict { ReceivableLifecycle.creditNote(current, amount, reserveBalance(current)) }
             val operation = accounting(AccountingKind.CREDIT_NOTE, id(), receivableId, amount, identity)
             store.saveAccounting(operation)
@@ -234,6 +235,7 @@ class FactoringService @Inject constructor(
             store.lockReceivable(receivableId)
             val current = getReceivable(receivableId)
             requireOpenForAccounting(current)
+            requireReserveOnPayable(current)
             val requested = conflict { ReceivableLifecycle.requestRecourse(current) }
             store.saveReceivable(requested)
             val operation =
@@ -299,6 +301,9 @@ class FactoringService @Inject constructor(
     /** Keeps immutable ledger proof, including late success, without reopening an operation stopped for reconciliation. */
     @Transactional
     fun journalPosted(operationId: String, journalId: String, transactionId: String): AccountingOperation {
+        val requested = findAccounting(operationId)
+        // Receivable before operation, the lock order completeAccounting uses.
+        if (requested.kind == AccountingKind.FUNDING) store.lockReceivable(requested.receivableId)
         val operation = lockAccounting(operationId)
         conflict {
             require(operation.transactionId == transactionId) { "Ledger returned another transaction id" }
@@ -311,6 +316,11 @@ class FactoringService @Inject constructor(
             }
         }
         if (operation.status == AccountingStatus.RECORDED || operation.journalId == journalId) return operation
+        // Only a proof first stored here shows that this version built the posted funding journal.
+        // A journal id saved by the previous version returns above and leaves the flag unset.
+        if (operation.kind == AccountingKind.FUNDING) {
+            store.saveReceivable(getReceivable(operation.receivableId).copy(reserveOnPayable = true))
+        }
         val status = if (operation.status == AccountingStatus.FAILED) {
             AccountingStatus.FAILED
         } else {
@@ -382,6 +392,19 @@ class FactoringService @Inject constructor(
             throw FactoringConflictException("Another accounting operation on this receivable is not finished")
         }
         reserveBalance(receivable)
+    }
+
+    /**
+     * Refuses to debit the reserve payable for a reserve that was never credited to it. Moving such a
+     * reserve is an accounting correction this service does not make on its own.
+     */
+    fun requireReserveOnPayable(receivable: Receivable) {
+        if (!receivable.reserveOnPayable && reserveBalance(receivable) > Money.ZERO) {
+            throw FactoringConflictException(
+                "The retained reserve of this receivable is not on the reserve payable; " +
+                    "it needs an approved accounting reclassification first",
+            )
+        }
     }
 
     private fun reserveBalance(receivable: Receivable): Money {

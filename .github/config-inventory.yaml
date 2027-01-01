@@ -388,6 +388,7 @@ openbao:
     - mobsf
     - notification-service
     - pact-broker
+    - party-tax-id
     - pid-service
     - pricing-console
     - pricing-service

@@ -18,10 +18,13 @@ import io.restassured.path.json.JsonPath
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -77,6 +80,10 @@ class BusinessSigningApiIT {
         val original = paymentBody(alice, challenge)
         val created = post("/approval-requests", original).then().statusCode(HTTP_CREATED).extract().jsonPath()
         val id = created.getString("id")
+        val compared = sca.initiatorLinks.getValue(challenge)
+        assertThat(compared.amount?.amount).isEqualByComparingTo("120000")
+        assertThat(compared.amount?.currency).isEqualTo("CZK")
+        assertThat(compared.creditor).isEqualTo(CREDITOR)
 
         val replay = post("/approval-requests", original).then().statusCode(HTTP_CREATED).extract().jsonPath()
         assertThat(replay.getString("id")).isEqualTo(id)
@@ -132,12 +139,31 @@ class BusinessSigningApiIT {
 
         val claim = claim(id)
         assertThat(claim.statusCode).isEqualTo(HTTP_OK)
-        assertThat(claim.jsonPath().getString("payload.railRequest.creditorAccount.iban")).isEqualTo(CREDITOR)
+        assertThat(claim.jsonPath().getString("payload.railRequest.creditorAccountNumber")).isEqualTo("19-2000145399")
 
         val result = post("/approval-requests/$id/release-result", mapOf("ok" to true, "releaseRef" to "DOM-123"))
         assertThat(result.statusCode).isEqualTo(HTTP_OK)
         assertThat(result.jsonPath().getString("releaseRef")).isEqualTo("DOM-123")
         assertThat(outboxCount(id, "PAYMENT_RELEASED")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a payment that is already held is signed and released without checking the initiator again`() {
+        register.joint(entity, 2, alice, bob)
+        val original = paymentBody(alice, sca.initiator(alice))
+        val created = post("/approval-requests", original).then().statusCode(HTTP_CREATED).extract().jsonPath()
+        val id = UUID.fromString(created.getString("id"))
+        // From here on the initiator's challenge would no longer pass.
+        sca.initiatorChallenges.clear()
+
+        val replay = post("/approval-requests", original).then().statusCode(HTTP_CREATED).extract().jsonPath()
+        assertThat(replay.getString("id")).isEqualTo(id.toString())
+        // The replay reads the stored value: the database keeps microseconds, the first answer nanoseconds.
+        assertThat(Instant.parse(replay.getString("expiresAt")))
+            .isCloseTo(Instant.parse(created.getString("expiresAt")), within(1, ChronoUnit.MILLIS))
+        val signed = sign(id, bob, sca.approval(bob, id, created.getString("payloadSha256")))
+        assertThat(signed.jsonPath().getString("status")).isEqualTo("APPROVED")
+        assertThat(claim(id).statusCode).isEqualTo(HTTP_OK)
     }
 
     // ------------------------------------------------------------------ guard: initiator-not-cosigner
@@ -548,7 +574,28 @@ class BusinessSigningApiIT {
         assertThat(post("/approval-requests", body).statusCode).isEqualTo(HTTP_BAD_REQUEST)
     }
 
+    @Test
+    fun `an instruction whose rail request states something else is refused before any authentication is read`() {
+        register.joint(entity, 2, alice, bob)
+        val challenge = sca.initiator(alice)
+        val payment = paymentBody(alice, challenge)
+        val order = standingOrderBody(alice, challenge)
+        val otherRail = mapOf("creditorAccountNumber" to "2000145399")
+        listOf(
+            withRail(payment, otherRail),
+            withRail(order, mapOf("amountMinorUnits" to SO_MINOR + 1)),
+            withRail(sddBody(alice, challenge), mapOf("umr" to "UMR-OTHER")),
+            order + ("kind" to "PAYMENT"),
+        ).forEach { assertThat(post("/approval-requests", it).statusCode).`as`("$it").isEqualTo(HTTP_BAD_REQUEST) }
+        assertThat(sca.initiatorLinks).doesNotContainKey(challenge)
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private fun withRail(body: Map<String, Any?>, change: Map<String, Any?>): Map<String, Any?> {
+        val payload = body.getValue("payload") as Map<*, *>
+        return body + ("payload" to payload + ("railRequest" to (payload["railRequest"] as Map<*, *>) + change))
+    }
 
     private fun standingOrderBody(initiator: UUID, challenge: UUID) = mapOf(
         "kind" to "STANDING_ORDER",
@@ -560,7 +607,13 @@ class BusinessSigningApiIT {
             "creditorIban" to CREDITOR,
             "creditorName" to "Pronajímatel",
             "frequency" to "MONTHLY",
-            "railRequest" to mapOf("amountMinorUnits" to SO_MINOR, "currency" to "CZK", "creditorIban" to CREDITOR),
+            "debtorAccountId" to DEBTOR,
+            "railRequest" to mapOf(
+                "debitAccountId" to DEBTOR,
+                "amountMinorUnits" to SO_MINOR,
+                "currency" to "CZK",
+                "creditorIban" to CREDITOR,
+            ),
         ),
     )
 
@@ -572,7 +625,12 @@ class BusinessSigningApiIT {
             "creditorName" to "Energie a.s.",
             "creditorIdentifier" to "CZ12ZZZ12345678",
             "mandateReference" to "UMR-TEST0001",
-            "railRequest" to mapOf("umr" to "UMR-TEST0001", "creditorIdentifier" to "CZ12ZZZ12345678"),
+            "debtorAccountId" to DEBTOR,
+            "railRequest" to mapOf(
+                "accountId" to DEBTOR,
+                "umr" to "UMR-TEST0001",
+                "creditorIdentifier" to "CZ12ZZZ12345678",
+            ),
         ),
     )
 
@@ -627,8 +685,14 @@ class BusinessSigningApiIT {
                 "creditorIban" to CREDITOR,
                 "creditorName" to "Dodavatel s.r.o.",
                 "reference" to "INV-2026-09",
-                "railRequest" to
-                    mapOf("amount" to amount, "currency" to "CZK", "creditorAccount" to mapOf("iban" to CREDITOR)),
+                "debtorAccountId" to DEBTOR,
+                "railRequest" to mapOf(
+                    "debtorAccountId" to DEBTOR,
+                    "amount" to amount,
+                    "currency" to "CZK",
+                    "creditorAccountNumber" to "19-2000145399",
+                    "creditorBankCode" to "0800",
+                ),
             ),
         )
         expiresInSeconds?.let { put("expiresInSeconds", it) }
@@ -709,6 +773,7 @@ class BusinessSigningApiIT {
 
     private companion object {
         const val CREDITOR = "CZ6508000000192000145399"
+        const val DEBTOR = "d1575900-0000-4000-8000-000000000001"
         const val HTTP_OK = 200
         const val HTTP_CREATED = 201
         const val HTTP_ACCEPTED = 202

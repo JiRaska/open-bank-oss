@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 
 private const val LAST_DIVERGED_TIMESTAMP_SECONDS = "openbank_product_shadow_last_diverged_timestamp_seconds"
+private const val LAST_LOST = "openbank_product_shadow_last_evidence_lost_timestamp_seconds"
 
 class ProductShadowRecorderTest {
 
@@ -74,12 +75,48 @@ class ProductShadowRecorderTest {
     }
 
     @Test
+    fun `lost evidence is registered at zero and then carries the time of the latest loss, per cause`() {
+        fun lost(cause: String) = registry.find(LAST_LOST).tags("consumer", "billing", "cause", cause).gauge()?.value()
+        recorder.registerLosses(listOf("CLAIM_EXHAUSTED", ProductShadowRecorder.CAUSE_LOST_LEASE))
+        assertThat(lost("claim_exhausted")).isEqualTo(0.0)
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.evidenceLost("CLAIM_EXHAUSTED")
+        assertThat(lost("claim_exhausted")).isEqualTo(clock.wallTime() / 1000.0)
+        assertThat(lost("lost_lease")).isEqualTo(0.0)
+
+        clock.add(Duration.ofMinutes(1))
+        recorder.evidenceLost("CLAIM_EXHAUSTED")
+        // A cause nobody registered is still recorded.
+        recorder.evidenceLost("NEW_EXHAUSTED")
+        assertThat(lost("claim_exhausted")).isEqualTo(clock.wallTime() / 1000.0)
+        assertThat(lost("new_exhausted")).isEqualTo(clock.wallTime() / 1000.0)
+    }
+
+    @Test
+    fun `registering a series leaves it at zero and does not reset one that has counted`() {
+        recorder.retried("TRANSIENT_FAILURE")
+        recorder.registerRetried(listOf("TRANSIENT_FAILURE", "VERIFIER_UNAVAILABLE"))
+        recorder.registerEagerly(ShadowNotComparable.OUT_OF_SCOPE)
+        assertThat(count(ProductShadowRecorder.RETRIED, "reason", "transient_failure")).isEqualTo(1.0)
+        listOf(
+            ProductShadowRecorder.RETRIED to "verifier_unavailable",
+            ProductShadowRecorder.NOT_COMPARABLE to "out_of_scope",
+        ).forEach { (name, reason) ->
+            assertThat(registry.find(name).tags("reason", reason).counter()?.count()).isEqualTo(0.0)
+        }
+        assertThat(registry.find(ProductShadowRecorder.INPUTS).counter()?.count()).isEqualTo(0.0)
+    }
+
+    @Test
     fun `no registry is a no-op and a malformed consumer name is refused`() {
         val silent = ProductShadowRecorder(null, "interest")
         silent.inputQueued()
         silent.compared("P", "r", diverged = true)
         silent.notComparable(ShadowNotComparable.NO_IR)
         silent.retried("TRANSIENT_FAILURE")
+        silent.registerLosses(listOf("CLAIM_EXHAUSTED"))
+        silent.evidenceLost("CLAIM_EXHAUSTED")
         assertThatThrownBy { ProductShadowRecorder(registry, "Billing Service") }
             .isInstanceOf(IllegalArgumentException::class.java)
     }

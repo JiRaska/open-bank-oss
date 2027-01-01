@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.PsuApprovalClient
 import com.openbank.psd2.application.port.out.PsuDecision
+import com.openbank.psd2.domain.model.Initiation
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -51,10 +52,27 @@ interface ScaServiceRestClient {
 data class ScaInitiateRequest(val partyId: String, val purpose: String, val dynamicLinkingData: ScaLinking)
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-data class ScaLinking(val approvalRequestId: String, val reference: String? = null)
+data class ScaLinking(
+    val approvalRequestId: String,
+    val reference: String? = null,
+    val amount: String? = null,
+    val currency: String? = null,
+    val creditorIban: String? = null,
+    val creditorName: String? = null,
+    val payloadSha256: String? = null,
+)
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-data class ScaConsumeRequest(val partyId: String, val approvalRequestId: String, val reference: String? = null)
+data class ScaConsumeRequest(
+    val partyId: String,
+    val approvalRequestId: String,
+    val reference: String? = null,
+    val amount: String? = null,
+    val currency: String? = null,
+    /** The creditor IBAN; the initiate request names the same value `creditorIban`. */
+    val creditor: String? = null,
+    val payloadSha256: String? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ScaChallengeRestResponse(val id: UUID? = null, val status: String? = null, val consumedAt: String? = null)
@@ -114,6 +132,38 @@ class RestPsuApprovalClient(private val gateway: ScaServiceGateway) : PsuApprova
             val id = consentApproval(consentId)
             gateway.consume(challengeId, ScaConsumeRequest(partyId, id, reference = id))
         }
+
+    // The PSU's device shows the amount and the payee, and signs them together with the payload hash.
+    override suspend fun requestPaymentApproval(initiation: Initiation): UUID = authoritative(UPSTREAM) {
+        val order = initiation.instruction
+        val linking = ScaLinking(
+            approvalRequestId = paymentApproval(initiation),
+            amount = order.amount.toPlainString(),
+            currency = order.currency,
+            creditorIban = order.creditorIban,
+            creditorName = order.creditorName,
+            payloadSha256 = order.sha256(),
+        )
+        gateway.initiate(ScaInitiateRequest(initiation.payer.partyId, "APPROVAL", linking))
+    }
+
+    override suspend fun spendPaymentApproval(challengeId: UUID, initiation: Initiation): PsuDecision =
+        authoritative(UPSTREAM) {
+            val order = initiation.instruction
+            gateway.consume(
+                challengeId,
+                ScaConsumeRequest(
+                    partyId = initiation.payer.partyId,
+                    approvalRequestId = paymentApproval(initiation),
+                    amount = order.amount.toPlainString(),
+                    currency = order.currency,
+                    creditor = order.creditorIban,
+                    payloadSha256 = order.sha256(),
+                ),
+            )
+        }
+
+    private fun paymentApproval(initiation: Initiation) = "psd2-payment:${initiation.id}"
 
     private fun consentApproval(consentId: String) = "psd2-consent:$consentId"
 
