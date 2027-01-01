@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Strategic merge input for offline review only. Never apply this patch to an active worker.
+# Merge against a newly reviewed inactive test target, preserving every other ledger binding.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factoring-service
+  namespace: factoring
+spec:
+  template:
+    spec:
+      containers:
+        - name: factoring-service
+          env:
+            - name: FACTORING_ACCOUNTING_ENABLED
+              value: "false"
+            - name: OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE
+              value: a0000000-0000-0000-0000-000000002210
