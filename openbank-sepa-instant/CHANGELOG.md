@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/JiRaska/open-bank-oss/compare/sepa-instant-v0.13.2...sepa-instant-v0.14.0) (2027-01-01)
+
+
+### Features
+
+* **sepa-instant:** reserve payment limits before scheme dispatch ([#20705](https://github.com/JiRaska/open-bank-oss/issues/20705)) ([4691ca1](https://github.com/JiRaska/open-bank-oss/commit/4691ca1bd4f3e9f216b4a6e07681da2c45404336))
+* **sepa-payment:** let psd2-service initiate and read its own SEPA payments ([#20897](https://github.com/JiRaska/open-bank-oss/issues/20897)) ([50d68f7](https://github.com/JiRaska/open-bank-oss/commit/50d68f7e54611c0031169565caa94ba234e28013))
+
 ## [0.13.2](https://github.com/JiRaska/open-bank-oss/compare/sepa-instant-v0.13.1...sepa-instant-v0.13.2) (2026-12-23)
 
 

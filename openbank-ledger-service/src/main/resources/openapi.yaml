@@ -27,7 +27,7 @@ info:
   # the factoring client while its accounts are not configured.
   # 1.43.0 -> 1.43.1: clarify the opt-in, fixture-scoped Transaction synthetic relay.
   # Additive: dedicated Factoring posting intent route, with the generic journal contract unchanged.
-  version: 1.44.0
+  version: 1.45.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -1392,6 +1392,42 @@ paths:
         '422':
           description: The business date is in the future
 
+  /api/v1/ledger/accounting-days/{businessDate}/adjusted-close:
+    post:
+      tags: [AccountingDay]
+      summary: Resolve a synthetic cutoff against approved forward corrections
+      description: >
+        Operator with ledger.approve only. Enabled in isolated synthetic sandboxes after
+        independent accounting and risk review. The event records ADJUSTED and the historical
+        status stays CUTOFF with adjusted=true. The decision is terminal. A replay returns the same committed decision. A concurrent version conflict can be retried.
+      operationId: adjustedClose
+      parameters:
+        - $ref: '#/components/parameters/BusinessDatePath'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The literal adjusted-close followed by a colon and the ISO business date.
+          schema:
+            type: string
+            pattern: '^adjusted-close:[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      responses:
+        '200':
+          description: Closed with reviewed forward evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountingDayResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Disabled, invalid state, stale evidence, incomplete participants or missing approvals.
+
   /api/v1/ledger/accounting-days/{businessDate}/transitions/{to}:
     post:
       tags: [AccountingDay]
@@ -1409,7 +1445,7 @@ paths:
         - name: to
           in: path
           required: true
-          description: The target status; must be the immediate successor of the current one.
+          description: The target status; must be a permitted successor of the current state.
           schema:
             type: string
             enum: [CUTOFF, TIED_OUT, LOCKED]
@@ -2678,6 +2714,9 @@ components:
           nullable: true
           enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
           description: Null when the day has not been opened.
+        adjusted:
+          type: boolean
+          description: Terminal forward resolution of a historical CUTOFF in the synthetic sandbox.
         opened:
           type: boolean
 
@@ -2695,6 +2734,9 @@ components:
         status:
           type: string
           enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
+        adjusted:
+          type: boolean
+          description: True for terminal ADJUSTED. The historical status stays CUTOFF and tiedOutAt stays null.
         acceptsPostings:
           type: boolean
           description: True only for OPEN — the day lock's input.

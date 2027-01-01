@@ -31,23 +31,39 @@ export const dynamic = "force-dynamic"
  * property the nginx `?tool=` had — and the remainder is the browser's URI, used only as
  * the post-login destination and only when it stays under that tool's own prefix.
  *
- * Envoy issues the check with the ORIGINAL method (and no body), so every method answers.
+ * Envoy issues the check with the ORIGINAL method. The Grafana and Pyrra policies also
+ * forward the request body (`bodyToExtAuth`) so ROLE_DEMO query inspection can read
+ * Grafana `/api/ds/query` and Pyrra `PrometheusService` PromQL.
+ * Every method answers.
  * Matched by `src/proxy.ts` but selectively passed through before console authentication
  * and trailing-slash canonicalization: the middleware's own redirect would not carry the
  * deep link, and the gate runs the same session check itself.
  */
 async function gate(req: NextRequest, ctx: { params: Promise<{ tool: string; uri?: string[] }> }): Promise<NextResponse> {
   const { tool } = await ctx.params
-  const decision = await decideToolAccess(tool)
+  // Strip `/api/gate/<tool>` to recover the URI the browser asked for. Decide with
+  // that URI so a ROLE_DEMO Grafana allow can still refuse a security dashboard.
+  const prefix = `/api/gate/${encodeURIComponent(tool)}`
+  const path = req.nextUrl.pathname.startsWith(prefix) ? req.nextUrl.pathname.slice(prefix.length) : ""
+  const originalUri = `${path}${req.nextUrl.search}`
+  // Envoy forwards the original body only when the Grafana SecurityPolicy sets
+  // bodyToExtAuth. ROLE_DEMO query inspection needs that body for POST /api/ds/query.
+  let requestBody: string | null = null
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    try {
+      requestBody = await req.text()
+    } catch {
+      // Fail closed: a body the gate cannot read cannot be inspected for a demo deny.
+      return new NextResponse(null, { status: 403, headers: { "Cache-Control": "no-store" } })
+    }
+  }
+  const decision = await decideToolAccess(tool, originalUri, requestBody)
   const headers = { "Cache-Control": "no-store" }
 
   if (decision === "allow") return new NextResponse(null, { status: 200, headers })
   if (decision === "forbidden") return new NextResponse(null, { status: 403, headers })
 
-  // Strip `/api/gate/<tool>` to recover the URI the browser asked for.
-  const prefix = `/api/gate/${encodeURIComponent(tool)}`
-  const path = req.nextUrl.pathname.startsWith(prefix) ? req.nextUrl.pathname.slice(prefix.length) : ""
-  const callback = toolCallbackPath(tool, `${path}${req.nextUrl.search}`)
+  const callback = toolCallbackPath(tool, originalUri)
   const location = callback
     ? `/auth/login?callbackUrl=${encodeURIComponent(callback)}`
     : "/auth/login"

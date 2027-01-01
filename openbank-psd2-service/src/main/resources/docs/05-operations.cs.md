@@ -41,13 +41,15 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | dovolí start s CA syntetických TPP v úložišti důvěry; **pouze sandbox** |
+| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínka zapnutí: na tyto platby se vztahují zákaznické platební limity |
+| `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | vedle přepínače výše je nutný pro `sepa-credit-transfers` a `instant-sepa-credit-transfers`; zapne ho jen hodnota `true`. Podmínky zapnutí: platební služby SEPA umějí směrovat platbu bez BIC banky příjemce, nebo ho psd2 dodá; obě služby mají TLS listener a nasazení na něj nastaví `SEPA_PAYMENT_SERVICE_URL` a `SEPA_INSTANT_SERVICE_URL` |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |
 
 **Úložiště důvěry pro TPP:** Vydavatel přidaný do úložiště důvěry nebo z něj odebraný platí až po restartu; certifikát serveru se načítá znovu každou hodinu.
 
-Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializery).
+Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-payment-events-out` (topic `openbank.psd2.payment.events`, String serializery).
 
 Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
@@ -69,7 +71,7 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 |---|---|---|
 | Dostupnost | 99,9 % | `up{service="openbank-psd2-service"}` |
 | Latence p95 AIS GET | < 150 ms | `http_server_requests_seconds{quantile=0.95}` (vč. ověření souhlasu + downstream čtení) |
-| Latence p95 PIS POST | < 400 ms | zahrnuje ověření souhlasu + iniciaci v transaction-service |
+| Latence p95 PIS POST | < 400 ms | zahrnuje dohledání účtu a plátce a žádost klientovi |
 | Zpoždění outboxu | < 10 s | stáří nejstaršího `PENDING` řádku (poll interval 5 s) |
 | Chybovost | < 0,1 % 5xx | `http_server_requests_seconds_count{status=~"5.."}` |
 
@@ -89,11 +91,24 @@ Příčina: `consent-service` vrátil neplatné, souhlas patří jinému TPP, ne
 2. Ověřte, že scope souhlasu odpovídá operaci (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Potvrďte, že souhlas neexpiroval (při vytvoření omezeno na 90 dní).
 
+### Vypnutí a zapnutí iniciace plateb
+
+Přepínač platí až po restartu. Když je iniciace plateb vypnutá, schválení se nespotřebují a nic se neodesílá, ani opakovaně. Platba, kterou plátce neschválil, zůstává `RCVD`. Schválená platba bez známého výsledku zůstává `PDNG`; dřívější pokus se dál dohledává. Už odeslaná platba dál vrací svůj skutečný stav. Po opětovném zapnutí skončí platba, jejíž schválení mezitím vypršelo, jako `RJCT`.
+
+Produkty SEPA: psd2 neposílá BIC a platební služby SEPA takovou platbu odmítnou s `RC01` až po schválení plátcem. Dokud je v nich vypnuté odesílání do schématu (`SEPA_SCHEME_SUBMISSION_ENABLED`, `SCT_INST_SCHEME_SUBMISSION_ENABLED`), schválená platba zůstává neodeslaná a vrací `ACTC` nebo `PDNG`, nikdy `ACSC`.
+
+### Platba třetí strany zůstává PDNG
+
+Její výsledek není známý. Služba ji každých 30 s dohledává v platební službě a znovu ji odesílá jen pod stejným klíčem.
+1. Pokud se nevyřeší, najděte platbu v platební službě podle klíče `psd2-payment:<id>` dřív, než cokoli uděláte ručně. Nikdy nezakládejte druhou.
+2. Schválení platí jednu hodinu, i přes půlnoc. Potom se platba jen dohledává. Pokud ji platební služba má, vrací se její skutečný stav. Pokud ji nemá a poslední pokus je starší než deset minut, platba skončí jako `RJCT`. Když dohledání selže, výsledek zůstává neznámý, dokud dohledání zase nefunguje.
+3. Opakovaný záznam `Payment service answered 401/403/409` (ERROR) u jedné platby další volání nevyřeší. `401`/`403`: zkontrolujte klienta `openbank-psd2` a politiku platební služby. `409`: porovnejte příkaz v platební službě s příkazem v `payment_initiation`.
+
 ### Roste zpoždění outboxu
 
-1. Spočítejte čekající řádky: `SELECT count(*) FROM psd2_outbox WHERE status='PENDING'`.
-2. Zkontrolujte dostupnost Kafky a topic `openbank.psd2.events`.
-3. Prozkoumejte logy `Psd2OutboxDispatcher`; publikační cesta je omezena bulkheadem (1) a circuit breakerem — výpadek Kafky parkuje řádky jako `PENDING`/`FAILED` a ty se opakují při dalším pollu.
+1. Spočítejte čekající řádky: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
+2. Zkontrolujte dostupnost Kafky a topic `openbank.psd2.payment.events`.
+3. Prozkoumejte logy `PaymentEventOutboxDispatcher`; publikační cesta je omezena bulkheadem (1) a circuit breakerem — výpadek Kafky parkuje řádky jako `PENDING`/`FAILED` a ty se opakují při dalším pollu.
 
 ### Idempotenční replay
 

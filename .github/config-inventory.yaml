@@ -381,11 +381,14 @@ openbao:
     - keycloak/synthetic-retail
     - keycloak/tax-reporting-service
     - keycloak/transaction-service
+    - keycloak/mobsf-edge
     - keycloak/treasury
     - langfuse
     - litellm
+    - mobsf
     - notification-service
     - pact-broker
+    - party-tax-id
     - pid-service
     - pricing-console
     - pricing-service
@@ -440,11 +443,6 @@ openbao:
       reason: "regulatory-obligations-watcher (ADR-0387 S4) is new: its Keycloak client secret and its issues-only GitHub token are seeded by the owner when the agent is first deployed; every consuming env ref is optional, so the pod runs and reports every source UNVERIFIED / files nothing until then"
       issue: 16754
       review_by: 2027-02-19
-    - kind: openbao
-      names: [party-tax-id]
-      reason: "the index secret of the party tax id (runbook 0038) is created once by the owner before mode dual; until then no pod reads it and party-service runs in mode plaintext"
-      issue: 16898
-      review_by: 2027-03-31
     - kind: openbao
       names: [keycloak/vuln-intel-watcher]
       reason: "vuln-intel-watcher (ADR-0408 S4) is new: its Keycloak client secret is seeded by the owner when the agent is first deployed; the consuming env ref is optional, so until then every advisory is UNVERIFIED and no run earns liveness"

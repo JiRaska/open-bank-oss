@@ -167,8 +167,9 @@ class RestrictedClearanceHttpTest {
         val id = (outcome as LegalDeliveryOutcome.Received).receiptId
         // Somebody else triages: whoever classifies a receipt may not draft its reply.
         execute(
-            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
-                "VALUES (?, TRUE, ARRAY['CRIMINAL_PROCEEDINGS'], 'synthetic classification', 'test-intake')",
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by, " +
+                "classified_by_sub) VALUES (?, TRUE, ARRAY['CRIMINAL_PROCEEDINGS'], 'synthetic classification', " +
+                "'test-intake', 'sub-test-intake')",
             id,
         )
         return id

@@ -72,6 +72,10 @@
 #   UNVERIFIED    — a version exists but no verification result yet. Usually the
 #                   counterpart provider lagging by minutes; treated as transient, but
 #                   named separately so it is not mistaken for a passed verification.
+#   PROVIDER_UNVERIFIED — the version of a provider RECORDED for the environment has no
+#                   verification of this service's pact. The reconciler asks only about the
+#                   provider's latest main version, so waiting does not reliably help. The
+#                   reason names each provider, its recorded sha and the call that verifies it.
 #   UNVERIFIABLE  — the block names a counterpart version that carries NO pacts, so no
 #                   verification can ever target it. Durable; waiting cannot help (#3223).
 #   NOT_ASKED     — the gate was never asked (#3454). resolve-can-i-deploy-selector.sh
@@ -169,6 +173,43 @@ maybe_unproven() {
   fi
 }
 
+# Providers whose version recorded for the environment has no verification of SVC's pact, as
+# `<provider>@<40-hex>` lines. The sentence in the verdict names the counterpart and its sha but
+# not its role; the table above it does. Both must agree: verifying a counterpart that is really
+# the CONSUMER would replay the wrong side.
+owed_providers() {
+  sed $'s/\033\\[[0-9;]*m//g' <<< "$OUT" | awk -v svc="$SVC" '
+    /\|/ {
+      n = split($0, cell, "|")
+      for (i = 1; i <= n; i++) gsub(/^[ \t]+|[ \t]+$/, "", cell[i])
+      if (cell[1] == svc && cell[5] == "???") unverified[cell[3]] = 1
+      next
+    }
+    /There is no verified pact between/ && match($0, /and the version of openbank-[a-z0-9-]+ currently in [A-Za-z0-9_-]+ \([0-9a-f]+\)/) {
+      split(substr($0, RSTART, RLENGTH), word, " ")
+      sha = word[9]; gsub(/[()]/, "", sha)
+      if (length(sha) == 40 && word[5] in unverified && !seen[word[5]]++) print word[5] "@" sha
+    }'
+}
+
+# The dispatch that verifies one provider version. verify-provider.sh refuses a consumer filter
+# for transaction-service (it was reviewed only for an older Pact version), so that replay covers
+# every consumer.
+replay_call() { # <provider>@<sha>
+  local call="gh workflow run verify-provider.yml -f service=${1%%@*} -f provider_version=${1##*@}"
+  [ "${1%%@*}" = "openbank-transaction-service" ] || call="$call -f consumer=${SVC}"
+  printf '%s' "$call"
+}
+
+emit_provider_unverified() { # <provider>@<sha>...
+  local pair named="" calls=""
+  for pair in "$@"; do
+    named="${named:+$named, }${pair}"
+    calls="${calls:+$calls ; }$(replay_call "$pair")"
+  done
+  emit PROVIDER_UNVERIFIED "no verification of ${SVC}'s pact exists at the provider version recorded for the environment: ${named}. Do not wait for a reconcile tick: pact-verification-reconcile.yml asks only about a provider's LATEST main version, so it helps only while that is still the recorded one. Remedy, one run per provider: ${calls} (each replays the recorded version with main's test harness; only if a run refuses the overlay, repeat it with -f ref=<sha> instead of -f provider_version=<sha>, which runs that version's own tests and can publish a harness-caused FAILURE)"
+}
+
 # 0. NOT_ASKED is tested before EVERYTHING, including the regression check, and that is
 #    deliberate. On exactly these inputs resolve-can-i-deploy-selector.sh emits REFUSE, so
 #    can-i-deploy is never invoked and there is no verdict — whatever arrives on stdin (the
@@ -218,8 +259,9 @@ fi
 # operator to redeploy a healthy provider instead is what kept six services (four money-path)
 # blocked for 40 hours on run 32599859753.
 if [ "$CP_STATE" = "provider-live" ]; then
-  cp_svc="${CP_DETAIL%%@*}"; cp_ref="${CP_DETAIL##*@}"; cp_ref="${cp_ref%%,*}"
-  emit PROVIDER_UNVERIFIED "the counterpart version deployed in the environment has published no verification result for this pact — ${CP_DETAIL:-see the verdict}. That version is NOT contentless: it carries verification results for other consumers, so it is a live provider version and this is not the #3223 shape. It is still not self-clearing — the reconciler (pact-verification-reconcile.yml) asks about the provider's LATEST main version, not the version deployed in the environment. Remedy: gh workflow run verify-provider.yml -f service=${cp_svc} -f provider_version=${cp_ref} -f consumer=${SVC} (replays P with main's test harness, scoped to this consumer; only if that run refuses the overlay, fall back to -f service=${cp_svc} -f ref=${cp_ref} -f consumer=${SVC}, which runs P's own tests and can publish a harness-caused FAILURE)"
+  # The probe names only the providers that publish no pacts; the verdict may name more.
+  # shellcheck disable=SC2046,SC2086  # service names and shas: splitting is the intent
+  emit_provider_unverified $(printf '%s\n' ${CP_DETAIL//,/ } $(owed_providers) | awk '!seen[$0]++')
   exit 0
 fi
 
@@ -227,6 +269,20 @@ if [ "$CP_STATE" = "contentless" ]; then
   emit UNVERIFIABLE "blocked on counterpart version(s) that carry ZERO pacts — ${CP_DETAIL:-see the verdict}. No verification run targets a version with no pacts, so this will NOT clear on its own and waiting for a reconcile tick cannot help (#3223). The counterpart has to be deployed at a version that actually published pacts, or co-deployed with ${SVC}"
   exit 0
 fi
+
+# The provider publishes pacts of its own, so the probe says `has-pacts`, which only proves that
+# a verification CAN exist at that version, not that anything will create one. Only for a commit
+# whose own version was asked about: with `no`, the verdict is about another version of SVC.
+case "$PRESENT" in
+  yes|equivalent:*)
+    OWED="$(owed_providers)"
+    if [ -n "$OWED" ]; then
+      # shellcheck disable=SC2086  # one word per provider
+      emit_provider_unverified $OWED
+      exit 0
+    fi
+    ;;
+esac
 
 case "$PRESENT" in
   # #3432: the gate WAS asked, and by version number — the probe proved from git that the version

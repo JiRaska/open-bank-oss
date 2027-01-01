@@ -5,6 +5,7 @@ package com.openbank.kyb.application.usecase
 
 import com.openbank.kyb.application.port.out.FactoringCases
 import com.openbank.kyb.application.port.out.FactoringPartyCheck
+import com.openbank.kyb.application.port.out.FactoringSandboxEvidence
 import com.openbank.kyb.domain.model.BusinessOnboardingCase
 import com.openbank.kyb.domain.model.CaseStatus
 import com.openbank.kyb.domain.model.EntityStatus
@@ -26,7 +27,11 @@ data class FactoringIdentity(
 )
 
 @ApplicationScoped
-class FactoringIdentityService(private val cases: FactoringCases, private val parties: FactoringPartyCheck) {
+class FactoringIdentityService(
+    private val cases: FactoringCases,
+    private val parties: FactoringPartyCheck,
+    private val sandbox: FactoringSandboxEvidence,
+) {
     suspend fun current(partyId: UUID): FactoringIdentity? {
         val candidate = cases.uniqueEntityCase(partyId) ?: return null
         val record = candidate.extract ?: return null
@@ -60,7 +65,7 @@ class FactoringIdentityService(private val cases: FactoringCases, private val pa
         record.verification == ExtractVerification.VERIFIED &&
             record.status == EntityStatus.ACTIVE &&
             record.identifier == identifier &&
-            record.source != RegistryExtract.SANDBOX_DEMO_SOURCE &&
+            (record.source != RegistryExtract.SANDBOX_DEMO_SOURCE || sandbox.accepts(record)) &&
             record.registeredAddress?.countryCode?.let { it != "CZ" } != true
 
     private fun BusinessOnboardingCase.hasCurrentIdentifier(): Boolean = identifier.scheme == IdentifierScheme.CZ_ICO &&

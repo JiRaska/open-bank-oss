@@ -25,10 +25,11 @@ The resource class is role-gated; the **acting principal is always the authentic
 | `/applications/{id}/advance` | `POST` | (class roles) | Advance one origination step; cannot leave `FOUR_EYES` or advance a post-decision application with no recorded decider. 200 / 409 / 422 |
 | `/applications/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Decide at `FOUR_EYES` (checker). Checker must differ from maker. 200 / 409 |
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Disburse at `READY_TO_DISBURSE` with a recorded decision. Disburser must differ from maker and checker. 201 / 409 |
-| `/loans` | `GET` | (class roles) | List loans by `partyId` (required query) |
+| `/loans` | `GET` | (class roles) | List loans by `partyId` (required query). Each row has `outstandingPrincipal`, the principal still owed; null means lending cannot state it (written off, or no schedule), never zero |
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Whether any open loan of the party is past due on the bank accounting day. Body is `{"overdue": boolean}`. Closed, settled, unwound, withdrawn and written-off loans are not counted. Engagement clears `ARREARS` only when this read succeeds and `overdue` is false. |
 | `/parties/{partyId}/open-credit` | `GET` | service account of party-service | Whether the party has a loan, an application or a review of a declined application that is not finished. Body is `{"open": boolean}`. Closed and unwound loans are finished; a written-off loan is not. Party-service refuses a GDPR erasure when the answer is `true` or missing. |
 | `/reporting/exposure-quality` | `GET` | service account of finrep-service, `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Recorded stage, days past due, forbearance and credit loss of the book on `asOf` (required), summed. No loan or party identifiers. Loans without an assessment for that day are only counted. 200 / 400 / 403 |
+| `/reporting/allowance-movements` | `GET` | service account of finrep-service, `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Recorded movements of the loss allowance by stage from `from` to `to` (both required, inclusive) and transfers between stages, summed. No loan or party identifiers. What the records cannot tell apart is only counted. 200 / 400 / 403 |
 | `/loans/{id}` | `GET` | (class roles) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (class roles) | Repayment schedule |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (class roles) | Repay all that is left of one installment, due or not. 200 / 409 |

@@ -19,6 +19,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { inCluster } from '@/lib/discovery'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -60,6 +61,8 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 }
 
 export async function GET() {
+  const access = await requireApiPermission('delegations:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

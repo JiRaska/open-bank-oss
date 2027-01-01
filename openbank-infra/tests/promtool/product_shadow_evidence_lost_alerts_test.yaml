@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: Apache-2.0
+# PromQL unit tests for ProductShadowEvidenceLost and ProductShadowOutcomeNotWritten
+# (prometheus-rules-product-shadow.yaml, ADR-0352 §6).
+# Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
+#
+# The gauge holds the Unix time of the last loss, 0 = never. Test time starts at the epoch, so a gauge at 0 counts as
+# recent during the first hour; every case therefore starts its series after 100 minutes (6000 s).
+evaluation_interval: 1m
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+
+tests:
+  # 1. The first loss of a process, already there at the first scrape. It clears an hour later.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="revision_unavailable_exhausted"}'
+        values: "_x100 6000x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing",consumer="lending"})
+        eval_time: 102m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing",consumer="lending"})
+        eval_time: 155m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 165m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 155m
+        exp_samples: []
+
+  # 2. A claim whose workers all died counts as well.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="claim_exhausted"}'
+        values: "_x100 0x20 7200x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 119m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing",consumer="lending"})
+        eval_time: 123m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 3. Healthy: a pod that just started has every cause at 0.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="claim_exhausted"}'
+        values: "_x100 0x200"
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="transient_failure_exhausted"}'
+        values: "_x100 0x200"
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="persist_failed"}'
+        values: "_x100 0x200"
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="lost_lease"}'
+        values: "_x100 0x200"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 101m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 120m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 250m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 101m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 120m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 250m
+        exp_samples: []
+
+  # 4. Restart: the closed input stays reported although its process is gone and the new one starts at 0.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="claim_exhausted",instance="old"}'
+        values: "_x100 6000x5 stale"
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="claim_exhausted",instance="new"}'
+        values: "_x108 0x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing",consumer="lending"})
+        eval_time: 130m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 165m
+        exp_samples: []
+
+  # 5. The first failed write of a process, already there at the first scrape.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="persist_failed"}'
+        values: "_x100 6000x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten",alertstate="firing"})
+        eval_time: 110m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten",alertstate="firing",consumer="lending"})
+        eval_time: 117m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 165m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 117m
+        exp_samples: []
+
+  # 6. A lost lease.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="lost_lease"}'
+        values: "_x100 0x20 7200x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten",alertstate="firing",consumer="lending"})
+        eval_time: 137m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 7. Scale-down or restart: a write failed while the pod was stopping. The lease offers the input again.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="persist_failed",instance="old"}'
+        values: "_x100 6000x5 stale"
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="lending",cause="persist_failed",instance="new"}'
+        values: "_x108 0x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 117m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowOutcomeNotWritten"})
+        eval_time: 140m
+        exp_samples: []
+
+  # 8. Facts erased at their retention age before the input was compared.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_last_evidence_lost_timestamp_seconds{consumer="billing",cause="facts_expired"}'
+        values: "_x100 0x20 7200x100"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 119m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost",alertstate="firing"})
+        eval_time: 123m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 185m
+        exp_samples: []
+
+  # 9. A consumer that does not record the gauge raises nothing here, also when it runs normally.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="account"}'
+        values: "_x100 1x200"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="account-product-shadow"}'
+        values: "0x300"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowEvidenceLost"})
+        eval_time: 150m
+        exp_samples: []

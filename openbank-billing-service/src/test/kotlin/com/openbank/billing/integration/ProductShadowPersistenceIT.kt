@@ -5,6 +5,7 @@
 package com.openbank.billing.integration
 
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
+import com.openbank.billing.application.port.out.ErasedFacts
 import com.openbank.billing.application.port.out.QueuedShadowInput
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.domain.AssessedFee
@@ -440,8 +441,9 @@ class ProductShadowPersistenceIT {
             backdate(pending, 31)
             backdate(young, 29)
 
-            while (queue.eraseExpiredFacts(Duration.ofDays(30), 1000) > 0) Unit
+            val erased = queue.eraseExpiredFacts(Duration.ofDays(30), 1000)
 
+            assertThat(erased).describedAs("only the pending row had no verdict").isEqualTo(ErasedFacts(2, 1))
             assertThat(row(notComparable)).isEqualTo(Triple("DONE", "VERIFICATION_DISABLED", null))
             // A row never compared within the retention is closed, so it is not claimed again without facts.
             assertThat(
@@ -459,7 +461,7 @@ class ProductShadowPersistenceIT {
         assessments.persistWithPostingIntent(assessment(accountId, UUID.randomUUID().toString(), withShadow = true))
         queue.claim(1000).single { it.input?.accountId == accountId }
         backdate(accountId, 31)
-        while (queue.eraseExpiredFacts(Duration.ofDays(30), 1000) > 0) Unit
+        while (queue.eraseExpiredFacts(Duration.ofDays(30), 1000).rows > 0) Unit
         assertThat(row(accountId).first).isEqualTo("CLAIMED")
         assertThat(row(accountId).third).isEqualByComparingTo("500.00")
     }

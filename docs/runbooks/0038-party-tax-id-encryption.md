@@ -36,12 +36,25 @@ starts and runs in `plaintext` as before.
 Steps 3a and 3b must be two rollouts. During a canary old and new pods serve side by side. If the first pod that
 encrypts arrives together with the settings that decrypt, the old pods cannot open its rows, and the Art. 15 export
 answers 503 for those parties until a further rollout. After 3a every pod can read, so 3b can be aborted safely.
+Before 3b the workload checks of runbook 0027 (*Verify the workload after bootstrap*) must have passed.
 
 In step 3b the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
 canary and the pods from 3a keep serving. In `plaintext` the pod starts without them.
 
 A missing gauge means that no backfill run has finished; it does not mean 0 rows. Before step 5, confirm the 0 in the
 database: `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL AND tax_id_verified_at IS NULL`.
+
+## Alerts
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| `PartyTaxIdMismatch` (critical) | A stored ciphertext did not open for its own party, or the backfill found a ciphertext or index that does not match | Stop the rollout. See `mismatch` under *Backfill outcomes* |
+| `PartyTaxIdEncryptionFailed` (warning) | The key service gave no usable answer to a write, an export or the backfill | Check OpenBao and the login of party-service. In `dual` the backfill seals the row later |
+
+Both clear 30 minutes after the last failure, so before the next step read the counters too, not only the alerts:
+`openbank_party_tax_id_seal_failed_total`, `openbank_party_tax_id_request_failed_total` and
+`openbank_party_tax_id_backfill_rows_total`. A counter that has no series has not counted anything since the pod started.
+`openbank_party_tax_id_request_failed_total` needs an image that contains it; deploy that image before step 3b.
 
 ## Rolling back
 

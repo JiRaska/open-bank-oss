@@ -30,7 +30,11 @@ info:
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
   # 1.18 -> 1.19 (#19423): additive — the status transition documents its 409, including a payment that
   # may already have been sent to the scheme.
-  version: 1.19.0
+  # 1.19 -> 1.20 (#15016): additive, GET /third-party/{initiationId} for psd2-service.
+  # 1.20 -> 1.21 (#15724): additive — SepaPaymentResponse documents rejectReason and rejectDetail, with the
+  # new values DEBTOR_ACCOUNT_BLOCKED, BENEFICIARY_ACCOUNT_CLOSED and DECLINED.
+  # 1.21 -> 1.22 (#15724, ADR-0374): additive — the status HELD, for a payment parked before it is sent.
+  version: 1.22.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -52,6 +56,9 @@ paths:
       tags: [SEPA Payments]
       summary: Create a SEPA payment
       operationId: createSepaPayment
+      description: >-
+        psd2-service pays for a PSU from any account, but only under keys `psd2-payment:<uuid>`, which no
+        other caller may use (403).
       security:
         - bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS]
       parameters:
@@ -60,7 +67,6 @@ paths:
           required: true
           schema:
             type: string
-            format: uuid
       requestBody:
         required: true
         content:
@@ -89,7 +95,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [RECEIVED, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
+            enum: [RECEIVED, HELD, VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         - name: debtorAccountId
           in: query
           schema:
@@ -159,11 +165,41 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/sepa-payments/third-party/{initiationId}:
+    get:
+      tags: [SEPA Payments]
+      summary: Find a third-party payment by its initiation
+      operationId: findThirdPartyPayment
+      description: >-
+        For psd2-service only, after a submission whose answer was lost. UNKNOWN means that no payment
+        exists for the initiation now; a submission still under way may yet create one.
+      security:
+        - bearerAuth: [ROLE_API]
+      parameters:
+        - name: initiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Whether the initiation became a payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThirdPartyPaymentLookup'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/sepa-payments/{paymentId}:
     get:
       tags: [SEPA Payments]
       summary: Get SEPA payment by ID
       operationId: getSepaPayment
+      description: >-
+        ROLE_API is accepted from psd2-service only, which reads only payments created under its own key
+        namespace; any other answers 404.
       security:
         - bearerAuth: [ROLE_VIEWER, ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS]
       parameters:
@@ -376,6 +412,17 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    ThirdPartyPaymentLookup:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [FOUND, UNKNOWN]
+        paymentId:
+          type: string
+          format: uuid
+          description: Present when the outcome is FOUND.
     ApprovalResponse:
       type: object
       description: >-
@@ -508,9 +555,10 @@ components:
       properties:
         targetStatus:
           type: string
-          # A DELIBERATE SUBSET of SepaPaymentStatus: every value `canTransitionTo` can reach.
+          # A DELIBERATE SUBSET of SepaPaymentStatus: every value a caller may ask for.
           # RECEIVED is the entry state only — no transition targets it — so it is absent here
-          # while being present on the read filter above.
+          # while being present on the read filter above. HELD is absent because a hold begins and
+          # ends without this endpoint: a payment that is HELD answers 409 to every target.
           enum: [VALIDATED, PROCESSING, COMPLETED, REJECTED, RETURNED, CANCELLED]
         reason:
           type: string
@@ -536,6 +584,32 @@ components:
           type: string
         status:
           type: string
+          description: >-
+            The lifecycle status. HELD is a payment parked before it is sent; it becomes VALIDATED or
+            REJECTED. The customer edge and psd2-service read RECEIVED in place of HELD.
+        rejectReason:
+          type: [string, 'null']
+          description: >-
+            Why the payment is REJECTED, otherwise null. The customer edge reads DECLINED in place of a
+            reason the customer cannot act on. psd2-service always reads null. BENEFICIARY_ACCOUNT_CLOSED
+            comes only from the scheme's answer; a status transition that names it is refused with 400.
+          enum:
+            - INSUFFICIENT_FUNDS
+            - INVALID_IBAN
+            - ACCOUNT_CLOSED
+            - BENEFICIARY_ACCOUNT_CLOSED
+            - ACCOUNT_FROZEN
+            - INVALID_BIC
+            - AMOUNT_LIMIT_EXCEEDED
+            - AML_HOLD
+            - SANCTIONS_HIT
+            - DEBTOR_ACCOUNT_BLOCKED
+            - TECHNICAL_ERROR
+            - DECLINED
+            - null
+        rejectDetail:
+          type: [string, 'null']
+          description: Detail of the reason. Always null for the customer edge and psd2-service.
         createdAt:
           type: string
           format: date-time
