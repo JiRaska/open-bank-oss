@@ -278,3 +278,10 @@ For rollback, pause new submissions, reconcile open reservations against scheme 
 the rail switch. Resolve failed confirmations and releases by payment ID through the originating rail.
 
 Investigate a payment held at the dispatch claim before redriving it. Check the original scheme reference and the reservation together.
+
+Two cases wait for an operator, and nothing retries them by itself:
+
+- The limit check gave no answer. The payment stays `VALIDATED` and unsent, without a dispatch marker. After the account
+  service is restored, run the submission activity again, or cancel the payment, which releases any reservation.
+- The worker stopped during the limit call. The dispatch marker stays, so the payment is treated as possibly sent.
+  Reconcile it with the scheme before any action.

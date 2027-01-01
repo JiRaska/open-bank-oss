@@ -14,6 +14,8 @@ import com.openbank.sepa.application.port.`in`.CreateSepaPaymentCommand
 import com.openbank.sepa.application.port.`in`.HandlePaymentReturnCommand
 import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.TransitionSepaPaymentStatusCommand
+import com.openbank.sepa.application.port.out.PaymentLimitPort
+import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
@@ -31,6 +33,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.smallrye.mutiny.Uni
 import io.temporal.client.WorkflowClient
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -57,6 +60,7 @@ class SepaPaymentServiceTest {
     private lateinit var reversalPort: ReversalPort
     private lateinit var metrics: DomainMetrics
     private lateinit var workflowClient: WorkflowClient
+    private val paymentLimits = mockk<PaymentLimitPort>()
 
     private lateinit var service: SepaPaymentService
 
@@ -76,7 +80,9 @@ class SepaPaymentServiceTest {
             metrics,
             "openbank-sepa-payment",
             workflowClient,
+            paymentLimits,
         )
+        every { paymentLimits.settle(any(), any()) } returns Uni.createFrom().voidItem()
 
         coEvery { paymentRepository.beginReturn(any(), any()) } coAnswers {
             val id = firstArg<UUID>()
@@ -190,6 +196,25 @@ class SepaPaymentServiceTest {
                 )
             }
         }
+
+    @Test
+    fun `ending a validated payment releases the reservation it may hold`(): Unit = runBlocking {
+        listOf(SepaPaymentStatus.REJECTED, SepaPaymentStatus.CANCELLED).forEach { target ->
+            val existing = payment(status = SepaPaymentStatus.VALIDATED)
+            coEvery { paymentRepository.findById(existing.id) } returns existing
+
+            val result = service.transitionStatus(
+                TransitionSepaPaymentStatusCommand(
+                    paymentId = existing.id,
+                    targetStatus = target,
+                    rejectReason = SepaRejectReason.SANCTIONS_HIT,
+                    rejectDetail = "operator decision",
+                ),
+            )
+
+            verify(exactly = 1) { paymentLimits.settle(result, PaymentLimitSettlement.RELEASE) }
+        }
+    }
 
     @Test
     fun `transitionStatus throws not-found when the payment is missing`() {
