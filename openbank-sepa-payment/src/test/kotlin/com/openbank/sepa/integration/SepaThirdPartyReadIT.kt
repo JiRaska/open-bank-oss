@@ -4,6 +4,7 @@
 
 package com.openbank.sepa.integration
 
+import com.openbank.sepa.contract.Psd2PaymentPactFixture
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -89,6 +90,13 @@ class SepaThirdPartyReadIT {
     fun `the psd2 name on another client's token finds no payment`() {
         read(stored(ownKey(), "RECEIVED")).statusCode(403)
         find(UUID.randomUUID()).statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    fun `the pact state creates its payment as psd2-service, whoever the test runs as`() {
+        Psd2PaymentPactFixture.seedPayment(dataSource)
+        read(Psd2PaymentPactFixture.paymentId).statusCode(200)
     }
 
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
