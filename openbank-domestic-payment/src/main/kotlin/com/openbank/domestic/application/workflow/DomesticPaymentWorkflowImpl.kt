@@ -262,18 +262,18 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
         if (version == Workflow.DEFAULT_VERSION) return null
         var answer = releaseScreening.screenReleasedPayment(paymentId)
         var repeats = 0
-        while (answer == ReleaseScreening.UNAVAILABLE && repeats < ReleaseScreeningPolicy.MAX_REPEATS) {
+        while (answer == null && repeats < ReleaseScreeningPolicy.MAX_REPEATS) {
             Workflow.sleep(ReleaseScreeningPolicy.REPEAT_INTERVAL)
             repeats++
             answer = releaseScreening.screenReleasedPayment(paymentId)
         }
         return when (answer) {
-            ReleaseScreening.CLEAR -> null
-            ReleaseScreening.BLOCK -> {
+            ScreeningDecision.CLEAR -> null
+            ScreeningDecision.BLOCK -> {
                 activities.rejectPayment(paymentId)
                 DomesticPaymentStatus.REJECTED
             }
-            ReleaseScreening.REVIEW, ReleaseScreening.UNAVAILABLE -> DomesticPaymentStatus.VALIDATED
+            ScreeningDecision.REVIEW, null -> DomesticPaymentStatus.VALIDATED
         }
     }
 

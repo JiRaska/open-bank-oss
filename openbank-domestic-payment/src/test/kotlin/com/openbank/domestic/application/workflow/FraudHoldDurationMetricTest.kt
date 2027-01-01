@@ -66,7 +66,7 @@ class FraudHoldDurationMetricTest {
     private fun held(): UUID = UUID.randomUUID().also {
         every { activities.screenPayment(it) } returns ScreeningDecision.CLEAR
         every { activities.fraudGate(it) } returns FraudGateAction.HOLD
-        every { activities.screenReleasedPayment(it) } returns ReleaseScreening.CLEAR
+        every { activities.screenReleasedPayment(it) } returns ScreeningDecision.CLEAR
         every { activities.submitScheme(it) } returns DomesticPaymentStatus.VALIDATED
     }
 

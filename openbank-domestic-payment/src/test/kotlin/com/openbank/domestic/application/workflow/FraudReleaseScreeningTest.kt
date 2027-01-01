@@ -169,6 +169,41 @@ class FraudReleaseScreeningTest {
         assertThat(cases.map { it.alertCode }).contains("SCREENING_UNAVAILABLE")
         val afterRelease = keys.drop(2).filter { it.endsWith(":creditor") }
         assertThat(afterRelease).hasSize(1 + ReleaseScreeningPolicy.MAX_REPEATS).doesNotHaveDuplicates()
+        // All repeats name one case.
+        assertThat(
+            cases.filter {
+                it.alertCode == "SCREENING_UNAVAILABLE"
+            }.map { it.idempotencyKey }.toSet(),
+        ).hasSize(1)
+    }
+
+    /** aml-service answers a known key with the case it has, whatever became of that case. */
+    @Test
+    fun `the case after a release has a key that no earlier case of the payment has`() {
+        for (answer in listOf(null, ScreeningMatchStatus.POTENTIAL_HIT, ScreeningMatchStatus.HIT)) {
+            row = payment()
+            cases.clear()
+            creditor = ScreeningMatchStatus.CLEAR
+            releaseAfterHold { creditor = answer }
+
+            val case = cases.last()
+            assertThat(case.idempotencyKey).describedAs("$answer")
+                .startsWith("aml-${row.id}-${case.alertCode}-release-")
+                .hasSizeLessThanOrEqualTo(CASE_KEY_COLUMN)
+        }
+    }
+
+    @Test
+    fun `a payment whose case cannot be opened stays unsent`() {
+        coEvery { amlCases.openCase(any()) } throws IllegalStateException("no aml-service")
+
+        for (answer in listOf(null, ScreeningMatchStatus.POTENTIAL_HIT)) {
+            row = payment()
+            creditor = ScreeningMatchStatus.CLEAR
+            assertThat(releaseAfterHold { creditor = answer }).isEqualTo(DomesticPaymentStatus.VALIDATED)
+            assertThat(row.status).isEqualTo(DomesticPaymentStatus.VALIDATED)
+            assertNothingMoved()
+        }
     }
 
     @Test
@@ -279,5 +314,8 @@ class FraudReleaseScreeningTest {
 
         /** `sanctions_checks.idempotency_key` of sanctions-service. */
         const val KEY_COLUMN = 255
+
+        /** `aml_cases.idempotency_key` of aml-service. */
+        const val CASE_KEY_COLUMN = 128
     }
 }

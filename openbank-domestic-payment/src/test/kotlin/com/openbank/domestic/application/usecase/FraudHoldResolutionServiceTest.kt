@@ -13,7 +13,6 @@ import com.openbank.domestic.application.workflow.FraudGateAction
 import com.openbank.domestic.application.workflow.FraudHoldDelivery
 import com.openbank.domestic.application.workflow.FraudRejectCause
 import com.openbank.domestic.application.workflow.FraudReviewDecision
-import com.openbank.domestic.application.workflow.ReleaseScreening
 import com.openbank.domestic.application.workflow.domesticPaymentWorkflowId
 import com.openbank.domestic.application.workflow.fraudReviewCaseKey
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -52,7 +51,7 @@ class FraudHoldResolutionServiceTest {
         env.start()
         every { activities.screenPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { activities.fraudGate(paymentId) } returns FraudGateAction.HOLD
-        every { activities.screenReleasedPayment(paymentId) } returns ReleaseScreening.CLEAR
+        every { activities.screenReleasedPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { activities.submitScheme(paymentId) } returns DomesticPaymentStatus.VALIDATED
     }
 

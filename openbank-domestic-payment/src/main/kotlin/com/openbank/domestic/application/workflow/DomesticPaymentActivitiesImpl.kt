@@ -118,29 +118,27 @@ open class DomesticPaymentActivitiesImpl(
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during screening activity")
 
-        screenNames(payment, key = "$paymentId") ?: ScreeningDecision.REVIEW
+        screenNames(payment, key = "$paymentId", caseScope = "") ?: ScreeningDecision.REVIEW
     }
 
-    override fun screenReleasedPayment(paymentId: UUID): ReleaseScreening {
+    override fun screenReleasedPayment(paymentId: UUID): ScreeningDecision? {
         val screening = AdmissionEvaluation.current()
+        val run = AdmissionEvaluation.run()
         return vtx {
             val payment = paymentRepository.findById(paymentId)
                 ?: error("Payment $paymentId not found during screening after a fraud hold")
-            if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx ReleaseScreening.CLEAR
-            when (screenNames(payment, key = "$paymentId:$screening")) {
-                ScreeningDecision.CLEAR -> ReleaseScreening.CLEAR
-                ScreeningDecision.REVIEW -> ReleaseScreening.REVIEW
-                ScreeningDecision.BLOCK -> ReleaseScreening.BLOCK
-                null -> ReleaseScreening.UNAVAILABLE
-            }
+            if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx ScreeningDecision.CLEAR
+            screenNames(payment, key = "$paymentId:$screening", caseScope = "-release-$run")
         }
     }
 
     /**
      * Screens both names under [key] and opens the case of whatever stops the payment. Null when
      * sanctions-service gave no answer. sanctions-service answers a repeated key with the screening it stored.
+     * aml-service answers a repeated case key with the case it has, open or closed, so [caseScope] ends the key
+     * and sets the cases of one screening step apart from those of another.
      */
-    private suspend fun screenNames(payment: DomesticPayment, key: String): ScreeningDecision? {
+    private suspend fun screenNames(payment: DomesticPayment, key: String, caseScope: String): ScreeningDecision? {
         if (!DomesticScreeningScope.isScreened(payment.transferScope)) {
             log.infof("%s transfer %s — sanctions screening skipped (SDD)", payment.transferScope, payment.id)
             return ScreeningDecision.CLEAR
@@ -153,7 +151,7 @@ open class DomesticPaymentActivitiesImpl(
             )
         } catch (ex: ScreeningUnavailableException) {
             log.warnf(ex, "Sanctions screening unavailable for payment %s; it is not sent", payment.id)
-            openCaseQuietly(payment, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null)
+            openCaseQuietly(payment, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null, caseScope)
             return null
         }
 
@@ -173,7 +171,7 @@ open class DomesticPaymentActivitiesImpl(
 
         val decision = DomesticScreeningScope.decide(payment.transferScope, screened)
         if (decision == ScreeningDecision.BLOCK || decision == ScreeningDecision.REVIEW) {
-            openSanctionsCase(payment, screened, decision)
+            openSanctionsCase(payment, screened, decision, caseScope)
         }
         return decision
     }
@@ -182,6 +180,7 @@ open class DomesticPaymentActivitiesImpl(
         payment: DomesticPayment,
         screened: List<ScreenedName>,
         decision: ScreeningDecision,
+        caseScope: String,
     ) {
         val incomplete = if (screened.any { it.truncated == true }) "; match list incomplete" else ""
         val nonClear = screened.map { it.result }.filter {
@@ -199,6 +198,7 @@ open class DomesticPaymentActivitiesImpl(
             nonClear.firstNotNullOfOrNull {
                 it.matchedEntity
             },
+            caseScope,
         )
     }
 
@@ -728,11 +728,12 @@ open class DomesticPaymentActivitiesImpl(
         alertCode: String,
         detail: String?,
         matchedEntity: String?,
+        caseScope: String = "",
     ) {
         try {
             amlCasePort.openCase(
                 OpenAmlCaseCommand(
-                    idempotencyKey = "aml-${payment.id}-$alertCode",
+                    idempotencyKey = "aml-${payment.id}-$alertCode$caseScope",
                     paymentId = payment.id,
                     debtorAccountId = payment.debtorAccountId,
                     customerReference =
