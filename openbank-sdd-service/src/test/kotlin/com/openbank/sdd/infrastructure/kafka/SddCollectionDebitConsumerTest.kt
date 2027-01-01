@@ -110,6 +110,25 @@ class SddCollectionDebitConsumerTest {
         verify(exactly = 1) { transactionClient.initiateTransaction(any()) }
     }
 
+    /** What transaction-service answers when the key already holds a different request. */
+    private fun keyReused(): Response {
+        val response = mockk<Response>(relaxed = true)
+        every { response.status } returns 409
+        every { response.hasEntity() } returns true
+        every { response.readEntity(java.io.InputStream::class.java) } answers {
+            """{"traceId":"t","status":409,"code":"IDEMPOTENCY_KEY_REUSED","message":"m"}""".byteInputStream()
+        }
+        return response
+    }
+
+    @Test
+    fun `a key holding a different request is not a debit - thrown for the dead letter queue`(): Unit = runBlocking {
+        every { transactionClient.initiateTransaction(any()) } returns Uni.createFrom().item(keyReused())
+
+        assertThatThrownBy { runBlocking { consumer.consume(collectionAuthorisedEvent()) } }
+            .isInstanceOf(SddDebitFailedException::class.java)
+    }
+
     @Test
     fun `a refusal (422) is retried and then rethrown so the connector dead-letters`(): Unit = runBlocking {
         // This test previously asserted the OPPOSITE — "handled without throwing (logged as a

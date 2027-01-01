@@ -80,7 +80,7 @@ class SddCollectionDebitConsumer(
                 // as "FAILED to debit".
                 // Remove provider payloads retained by binding errors before EventRetry logs them.
                 // Only completion uncertainty is translated; cancellation and other failures pass through.
-                val outcome = transactions.initiate(request)
+                val outcome = transactions.initiateRefusingReusedKey(request)
                     .onFailure(TransactionCompletionUncertainException::class.java).transform { failure ->
                         TransactionCompletionUncertainException(
                             (failure as TransactionCompletionUncertainException).status,

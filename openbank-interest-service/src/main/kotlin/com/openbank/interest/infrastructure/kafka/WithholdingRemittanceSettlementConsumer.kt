@@ -204,7 +204,7 @@ class WithholdingRemittanceSettlementConsumer(
     private suspend fun bookAndSettle(remittanceId: UUID, request: InitiateTransactionRequest) {
         // Binding failures can retain provider payloads in their cause. Keep only the controlled
         // uncertainty status before EventRetry logs the exception; cancellation and other failures pass through.
-        val outcome = transactions.initiate(request)
+        val outcome = transactions.initiateRefusingReusedKey(request)
             .onFailure(TransactionCompletionUncertainException::class.java).transform { failure ->
                 TransactionCompletionUncertainException((failure as TransactionCompletionUncertainException).status)
             }
