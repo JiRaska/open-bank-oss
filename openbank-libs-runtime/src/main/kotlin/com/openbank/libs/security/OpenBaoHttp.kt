@@ -4,6 +4,7 @@
 
 package com.openbank.libs.security
 
+import com.openbank.libs.resilience.RetryDeadline
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -64,9 +65,21 @@ class OpenBaoTransport(
      * Cancellation targets the original JDK exchange so the blocked body reader and
      * connection are released. No executor or additional timeout budget is introduced.
      */
-    @Suppress("ThrowsCount") // Distinct timeout, interruption and original transport failures.
-    internal fun send(request: HttpRequest): HttpResponse<String> =
-        HttpExchangeDeadline.send(httpClient, request, boundedBody(), requestTimeout)
+    internal fun send(request: HttpRequest): HttpResponse<String> {
+        val maximum = minOf(requestTimeout, RetryDeadline.remaining() ?: requestTimeout)
+        return HttpExchangeDeadline.send(httpClient, request, boundedBody(), maximum)
+    }
+
+    /** The initial token, optional re-login and both Transit sends share a single request timeout. */
+    internal fun transit(source: OpenBaoTokenSource, request: (String) -> HttpRequest): HttpResponse<String> =
+        RetryDeadline.within(requestTimeout) {
+            val token = source.token()
+            val first = send(request(token))
+            if (first.statusCode() != java.net.HttpURLConnection.HTTP_FORBIDDEN) return@within first
+            source.invalidate(token)
+            RetryDeadline.remaining() // Do not start a refresh after expiry.
+            send(request(source.token()))
+        }
 
     companion object {
         const val DEFAULT_REQUEST_TIMEOUT_SECONDS = 10L

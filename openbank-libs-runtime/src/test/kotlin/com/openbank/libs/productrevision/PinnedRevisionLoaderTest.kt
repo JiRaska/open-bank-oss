@@ -6,12 +6,17 @@ package com.openbank.libs.productrevision
 
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.product.ir.ProductRevisionIr
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable
 import org.junit.jupiter.api.Test
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class PinnedRevisionLoaderTest {
 
@@ -46,6 +51,95 @@ class PinnedRevisionLoaderTest {
             .isInstanceOf(PinnedRevisionUnavailableException::class.java)
             .extracting { (it as PinnedRevisionUnavailableException).outcome }
             .isEqualTo(outcome)
+    }
+
+    @Test
+    fun `cold source and named callers share one verification per exact copy`() {
+        val copy = signed(irJson, pin)
+        val fetches = AtomicInteger()
+        val checks = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val loader = loader(
+            {
+                fetches.incrementAndGet()
+                copy
+            },
+            IrSignatureVerifierPort { identity, signature ->
+                if (checks.incrementAndGet() == 1) {
+                    started.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                }
+                signer.verify(identity, signature)
+            },
+        )
+        val owner = FutureTask { loader.load(pin) }
+        Thread.ofVirtual().start(owner)
+        val fromSource = FutureTask { loader.load(pin) }
+        val named = FutureTask { loader.load(pin, signed(irJson, pin)) }
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue()
+            awaitJoin(fromSource)
+            awaitJoin(named)
+            // SignedRevisionCopy.equals ignores the optional half. The flight key must include it.
+            val dual = SignedRevisionCopy(irJson, pin, copy.signature, MlDsaIrSignature("ml-dsa", "aGFsZg=="))
+            assertThat(loader.load(pin, dual).revisionHash).isEqualTo(hash)
+            assertThat(checks.get()).isEqualTo(2)
+        } finally {
+            release.countDown()
+        }
+        val first = owner.get(5, TimeUnit.SECONDS)
+        assertThat(fromSource.get(5, TimeUnit.SECONDS)).isSameAs(first)
+        assertThat(named.get(5, TimeUnit.SECONDS)).isSameAs(first)
+        assertThat(fetches.get()).isEqualTo(1)
+        assertThat(checks.get()).isEqualTo(2)
+        assertThat(count(RevisionLoadOutcome.LOADED)).isEqualTo(2.0)
+        assertThat(count(RevisionLoadOutcome.CACHE_HIT)).isEqualTo(2.0)
+    }
+
+    private fun awaitJoin(task: FutureTask<ProductRevisionIr>) {
+        val thread = Thread.ofVirtual().start(task)
+        val start = System.nanoTime()
+        while (thread.isAlive &&
+            thread.state != Thread.State.WAITING &&
+            System.nanoTime() - start < TimeUnit.SECONDS.toNanos(3)
+        ) {
+            Thread.sleep(1)
+        }
+        assertThat(thread.state).isEqualTo(Thread.State.WAITING)
+    }
+
+    @Test
+    fun `failure is counted per caller and a later call can load the same pin`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val loader = loader({
+            if (calls.incrementAndGet() == 1) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                null
+            } else {
+                signed(irJson, pin)
+            }
+        })
+        val owner = FutureTask { loader.load(pin) }
+        Thread.ofVirtual().start(owner)
+        val waiter = FutureTask { loader.load(pin) }
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue()
+            awaitJoin(waiter)
+        } finally {
+            release.countDown()
+        }
+        for (result in listOf(owner, waiter)) {
+            assertThatThrownBy { result.get(5, TimeUnit.SECONDS) }
+                .hasCauseInstanceOf(PinnedRevisionUnavailableException::class.java)
+        }
+        assertThat(count(RevisionLoadOutcome.MISSING)).isEqualTo(2.0)
+        assertThat(loader.cachedPins()).isEmpty()
+        assertThat(loader.load(pin).revisionHash).isEqualTo(hash)
+        assertThat(calls.get()).isEqualTo(2)
     }
 
     // ---- loading a named copy ----------------------------------------------------------------------

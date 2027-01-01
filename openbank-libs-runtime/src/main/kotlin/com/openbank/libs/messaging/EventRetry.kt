@@ -4,7 +4,10 @@
 
 package com.openbank.libs.messaging
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import org.jboss.logging.Logger
 
 /**
@@ -95,19 +98,36 @@ object EventRetry {
         require(maxAttempts >= 1) { "maxAttempts must be >= 1, was $maxAttempts" }
         var attempt = 1
         while (true) {
+            currentCoroutineContext().ensureActive()
             try {
                 return block()
+            } catch (e: CancellationException) {
+                // A caller's deadline covers the entire sequence, including backoff.
+                throw e
             } catch (e: Exception) {
-                if (!isRetryable(e)) {
+                val retryable = isRetryable(e)
+                if (retryable && attempt < maxAttempts) {
+                    log.warnf(
+                        "%s for %s failed (attempt %d/%d, %s: %s) — retrying",
+                        what,
+                        key,
+                        attempt,
+                        maxAttempts,
+                        e.javaClass.simpleName,
+                        e.message,
+                    )
+                    delay(backoffMs * attempt)
+                    attempt++
+                    continue
+                }
+                if (!retryable) {
                     log.debugf(
                         "%s for %s failed with a non-retryable %s — rethrowing without further attempts",
                         what,
                         key,
                         e.javaClass.simpleName,
                     )
-                    throw e
-                }
-                if (attempt >= maxAttempts) {
+                } else {
                     log.errorf(
                         e,
                         "%s for %s failed after %d attempt(s) (%s: %s) — rethrowing so the connector dead-letters",
@@ -117,19 +137,8 @@ object EventRetry {
                         e.javaClass.simpleName,
                         e.message,
                     )
-                    throw e
                 }
-                log.warnf(
-                    "%s for %s failed (attempt %d/%d, %s: %s) — retrying",
-                    what,
-                    key,
-                    attempt,
-                    maxAttempts,
-                    e.javaClass.simpleName,
-                    e.message,
-                )
-                delay(backoffMs * attempt)
-                attempt++
+                throw e
             }
         }
     }

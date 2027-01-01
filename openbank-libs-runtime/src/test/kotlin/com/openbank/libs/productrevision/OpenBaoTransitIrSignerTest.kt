@@ -5,6 +5,7 @@
 package com.openbank.libs.productrevision
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.resilience.RetryDeadline
 import com.openbank.libs.security.OpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoTransport
 import com.sun.net.httpserver.HttpExchange
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 import java.net.URI
+import java.net.http.HttpTimeoutException
 import java.time.Duration
 import java.util.Base64
 import java.util.UUID
@@ -107,6 +109,27 @@ class OpenBaoTransitIrSignerTest {
         assertThat(s.verify(ID, sig.copy(algorithm = HmacIrSigner.ALGORITHM))).isFalse()
         assertThat(s.verify(ID, sig.copy(signature = "garbage"))).isFalse()
         assertThat(requests).isEmpty()
+    }
+
+    @Test
+    fun `token refresh exhausting the deadline prevents a second Transit request`() {
+        var tick = 0L
+        val budget = Duration.ofSeconds(2)
+        val tokens = object : OpenBaoTokenSource {
+            var calls = 0
+            override fun token(): String {
+                if (++calls == 1) return "stale"
+                tick += budget.toNanos()
+                return GOOD_TOKEN
+            }
+        }
+        val signer = signer(tokens)
+        assertThatThrownBy {
+            RetryDeadline.within(budget, { tick }) { signer.sign(ID) }
+        }.isInstanceOf(IrSigningException::class.java).hasCauseInstanceOf(HttpTimeoutException::class.java)
+        assertThat(tokens.calls).isEqualTo(2)
+        assertThat(forbidden.get()).isEqualTo(1)
+        assertThat(requests).hasSize(1)
     }
 
     @Test
