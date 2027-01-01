@@ -585,7 +585,7 @@ class TerminationService(
     private fun transitionLoan(loan: Loan, to: LoanStatus, actor: String, reason: String): Uni<Loan> {
         LoanTerminationPolicy.requireAllowed(loan.status, to)
         val release = if (to in setOf(LoanStatus.SETTLED, LoanStatus.UNWOUND)) {
-            provisioning.releaseAllowance(loan, events, LocalDate.now(clock))
+            provisioning.releaseAllowance(loan, events, clock)
         } else {
             Uni.createFrom().item(Unit)
         }
