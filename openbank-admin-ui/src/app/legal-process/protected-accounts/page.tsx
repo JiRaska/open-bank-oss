@@ -182,6 +182,8 @@ export default function ProtectedAccountsPage() {
             tone={request.courtNoticeVerification === 'VERIFIED' ? 'success' : 'warning'}
             label={request.courtNoticeVerification === 'VERIFIED' ? t('Ověřeno', 'Verified') : t('Čeká na ověření', 'Awaiting verification')} /></dd>}
         </div>
+        <div><dt>{t('Žádost zaznamenal', 'Request filed by')}</dt><dd>{request.requestedBy ?? t('Neznámé', 'Unknown')}</dd></div>
+        <div><dt>{t('UUID postiženého účtu v žádosti', 'Enforced account UUID on the request')}</dt><dd>{request.enforcedAccountId ?? t('Nezadáno', 'Not entered')}</dd></div>
         <div><dt>{t('Navrhl', 'Proposed by')}</dt><dd>{request.proposedBy ?? '–'}</dd></div>
         <div><dt>{t('Schválil', 'Approved by')}</dt><dd>{request.approvedBy ?? '–'}</dd></div>
         {request.withdrawalPending && <div><dt>{t('Zpětvzetí', 'Withdrawal')}</dt><dd>{t('čeká na potvrzení jinou osobou', 'pending a second identity')}</dd></div>}
