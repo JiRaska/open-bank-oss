@@ -1923,7 +1923,7 @@ class CustomerEdgeResource(
         val out = objectMapper.createObjectNode()
         out.put(
             "idempotencyKey",
-            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-convert-${UUID.randomUUID()}",
+            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-convert-${Ids.randomId()}",
         )
         out.put("type", "TRANSFER")
         // Single IBAN: a pocket-to-pocket move is source == target (ADR-0024/0107).
@@ -1944,7 +1944,14 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
-        return bookedExchangeReply(resp, plan, customer, accountId, "CUSTOMER_POCKET_CONVERTED", "pockets.convert")
+        return bookedExchangeReply(
+            resp,
+            plan,
+            customer,
+            accountId,
+            eventType = "CUSTOMER_POCKET_CONVERTED",
+            operation = "pockets.convert",
+        )
     }
 
     /**
@@ -1989,7 +1996,7 @@ class CustomerEdgeResource(
         val out = objectMapper.createObjectNode()
         out.put(
             "idempotencyKey",
-            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-exchange-${UUID.randomUUID()}",
+            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-exchange-${Ids.randomId()}",
         )
         out.put("type", "TRANSFER")
         out.put("sourceAccountId", accountId.toString())
@@ -2007,7 +2014,14 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
-        return bookedExchangeReply(resp, plan, customer, accountId, "CUSTOMER_POCKET_EXCHANGED", "pockets.exchange")
+        return bookedExchangeReply(
+            resp,
+            plan,
+            customer,
+            accountId,
+            eventType = "CUSTOMER_POCKET_EXCHANGED",
+            operation = "pockets.exchange",
+        )
     }
 
     /**
