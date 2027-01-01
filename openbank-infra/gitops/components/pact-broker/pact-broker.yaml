@@ -51,7 +51,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pact-broker
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pact-broker@sha256:59628c4dc51b57d280a57018ed7a4beb6b70deee0b65b947e34cfb5f2ceb13ad
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pact-broker:3.3.1-pactbroker2.125.0-734a38a07d18-r53181151358-1-n979@sha256:b193848ab9e6a52802acb974633e43c671fd500b6e7db16d95e49b5bba078db7
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
