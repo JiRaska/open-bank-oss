@@ -5,14 +5,12 @@
 package com.openbank.libs.iso20022
 
 import com.openbank.libs.domain.portfolio.PortfolioQuantityBasis
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
-import org.xml.sax.SAXException
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import javax.xml.stream.XMLStreamException
 
 /** semt.002 `FinancialInstrumentQuantity33Choice`, mapped explicitly to the shared quantity dimension. */
 typealias HoldingQuantityType = PortfolioQuantityBasis
@@ -58,12 +56,12 @@ class Semt002ParseException(message: String, cause: Throwable? = null) : Illegal
  * - a balance without an ISIN — the return reports per ISIN, and a description is not an identity;
  * - the same ISIN twice — two lines for one instrument cannot both be the holding.
  *
- * XXE-hardened through [SecureXml] (the input is an upload). Stateless.
+ * XXE-hardened through [StaxMessage] (the input is an upload). Stateless.
  */
 class Semt002Reader {
     fun read(xml: ByteArray): SecuritiesHoldingsStatement = try {
-        readDocument(SecureXml.parse(xml).documentElement)
-    } catch (e: SAXException) {
+        readDocument(StaxMessage.parse(xml))
+    } catch (e: XMLStreamException) {
         throw Semt002ParseException("semt.002 is not well-formed XML: ${e.message}", e)
     } catch (e: DateTimeParseException) {
         throw Semt002ParseException("semt.002 carries an invalid date: ${e.parsedString}", e)
@@ -73,7 +71,7 @@ class Semt002Reader {
 
     fun read(xml: String): SecuritiesHoldingsStatement = read(xml.toByteArray(Charsets.UTF_8))
 
-    private fun readDocument(root: Element): SecuritiesHoldingsStatement {
+    private fun readDocument(root: StaxMessage.Field): SecuritiesHoldingsStatement {
         val report = root.child("SctiesBalCtdyRpt") ?: fail("missing SctiesBalCtdyRpt")
         report.child("Pgntn")?.let { pg ->
             val page = pg.child("PgNb")?.text()
@@ -99,7 +97,7 @@ class Semt002Reader {
         )
     }
 
-    private fun holding(n: Int, bal: Element): SecuritiesHolding {
+    private fun holding(n: Int, bal: StaxMessage.Field): SecuritiesHolding {
         val isin = bal.child("FinInstrmId")?.child("ISIN")?.text() ?: fail("BalForAcct[$n] has no FinInstrmId/ISIN")
         val cfi = bal.child("FinInstrmAttrbts")?.child("ClssfctnTp")?.child("ClssfctnFinInstrm")?.text()
         val qtyChoice = bal.child("AggtBal")?.child("Qty")?.child("Qty")
@@ -118,12 +116,12 @@ class Semt002Reader {
             quantity = BigDecimal(quantityEl.text() ?: fail("BalForAcct[$n] ($isin) quantity is empty")),
             quantityType = type,
             holdingValue = magnitude?.let { if (positive) it else it.negate() },
-            holdingValueCurrency = amount?.getAttribute("Ccy")?.takeIf { it.isNotBlank() },
+            holdingValueCurrency = amount?.currency?.takeIf { it.isNotBlank() },
         )
     }
 
     /** `Dt`, or the date part of `DtTm` as written (the custodian's own calendar day, never shifted). */
-    private fun date(choice: Element): LocalDate {
+    private fun date(choice: StaxMessage.Field): LocalDate {
         choice.child("Dt")?.text()?.let { return LocalDate.parse(it) }
         val raw = choice.child("DtTm")?.text() ?: fail("StmtDtTm states neither Dt nor DtTm")
         return runCatching {
@@ -133,20 +131,13 @@ class Semt002Reader {
 
     private fun fail(detail: String): Nothing = throw Semt002ParseException("semt.002 $detail")
 
-    private fun Element.xmlBoolean(field: String): Boolean = when (text()) {
+    private fun StaxMessage.Field.xmlBoolean(field: String): Boolean = when (text()) {
         "true", "1" -> true
         "false", "0" -> false
         else -> fail("$field is not an XML boolean")
     }
 
-    private fun Element.children(local: String): List<Element> {
-        val nodes = childNodes
-        return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }.filter { it.localName == local }
-    }
-
-    private fun Element.child(local: String): Element? = children(local).firstOrNull()
-
-    private fun Element.text(): String? = textContent?.trim()?.takeIf { it.isNotEmpty() }
+    private fun StaxMessage.Field.text(): String? = textContent.trim().takeIf { it.isNotEmpty() }
 
     companion object {
         const val SCHEMA = "semt.002.001.11.xsd"

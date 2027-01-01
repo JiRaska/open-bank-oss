@@ -4,10 +4,7 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
-import org.xml.sax.SAXException
-import java.io.IOException
+import javax.xml.stream.XMLStreamException
 
 /** The status a rail needs from an inbound `pacs.002`: the verdict and (on reject) why. */
 data class ReceivedStatusReport(
@@ -31,17 +28,13 @@ class Pacs002ParseException(message: String) : RuntimeException(message)
  */
 class Pacs002Reader {
     fun read(xml: String): ReceivedStatusReport {
-        val doc = try {
-            SecureXml.parse(xml)
-        } catch (failure: SAXException) {
+        val root = try {
+            StaxMessage.parse(xml, NS)
+        } catch (failure: XMLStreamException) {
             fail("malformed XML: ${failure.message}")
-        } catch (failure: IOException) {
-            fail("unreadable XML: ${failure.message}")
         }
-        doc.documentElement.normalize()
 
-        val root = doc.documentElement
-        val txSts = root.singleTransaction(NS, "TxInfAndSts", ::fail)
+        val txSts = root.singleTransaction("TxInfAndSts", ::fail)
         val statusCode = (txSts.firstByLocal("TxSts") ?: fail("missing TxSts")).textContent.trim()
         val status = runCatching { PaymentStatus.valueOf(statusCode) }
             .getOrElse { fail("unknown TxSts: $statusCode") }
@@ -56,8 +49,6 @@ class Pacs002Reader {
     }
 
     private fun fail(detail: String): Nothing = throw Pacs002ParseException("pacs.002 $detail")
-
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
 
     private companion object {
         const val NS = Pacs002Builder.NAMESPACE
