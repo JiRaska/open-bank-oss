@@ -42,6 +42,11 @@ export interface BankPlan {
   name: string
   kind: 'CronJob' | 'ScheduledBackup' | 'Quarkus' | 'Temporal'
   namespace?: string
+  deadline?: number
+  concurrency?: string
+  liveNext?: number
+  livePaused?: boolean
+  runs?: { start: number; end?: number; failed: boolean; active: boolean }[]
   nextWindow?: number
   interval?: boolean
   target?: string

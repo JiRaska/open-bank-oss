@@ -24,6 +24,7 @@ for (const file of readdirSync(root, { recursive: true }).sort()) {
     const owner = file.split('/')[0]
     entries.push({
       owner, namespace: metadata.namespace, name: metadata.name, kind, schedule: spec.schedule, zone: spec.timeZone ?? null,
+      deadline: spec.startingDeadlineSeconds, concurrency: spec.concurrencyPolicy,
       paused: spec.suspend === true, file: relative('..', join(root, file)),
     })
   }

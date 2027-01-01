@@ -221,3 +221,15 @@
   .axis { grid-template-columns: 1fr auto 1fr; }
   .axis span:first-child { display: none; }
 }
+.calendar > button[aria-expanded] { margin: 4px 0 16px; background: #4338ca; color: white; font-weight: 600; padding: 10px 16px; }
+.calendar section.proposal { background: #10192b; color: #e4ecfc; border-radius: 14px; padding: 18px 22px; margin-bottom: 18px; }
+.calendar section.proposal .tools { align-items: center; gap: 12px; }
+.calendar section.proposal :is(button,input,select) { border: 1px solid #536381; background: #1b2940; color: white; color-scheme: dark; }
+.calendar section.proposal button:hover { background: #33486d; }
+.calendar section.proposal h3 { color: #b7caff; font-size: 18px; margin: 14px 0; }
+.calendar section.proposal p[role=status] { padding: 12px 16px; background: #202f4b; border-radius: 8px; }
+.calendar section.proposal b { color: #69efcf; font-size: 21px; margin: 0 12px 0 4px; }
+.calendar section.proposal b:last-child { color: #ffce87; }
+.calendar section.proposal summary { padding: 9px; cursor: pointer; border-top: 1px solid #32425d; font-size: 13px; }
+.calendar section.proposal details details[open] { background: #1b2940; padding: 0 14px 12px; }
+.calendar section.proposal details[open] > summary { color: #76e4d3; }
