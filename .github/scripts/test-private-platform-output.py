@@ -39,13 +39,19 @@ class WorkflowOutputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             tofu = base / "tofu"
-            tofu.write_text('#!/bin/sh\nprintf "%s\\n" "$FAKE_STDOUT"\nprintf "%s\\n" "$CANARY" >&2\n'
+            tofu.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > args\nprintf "%s\\n" "$FAKE_STDOUT"\nprintf "%s\\n" "$CANARY" >&2\n'
                             'case "$*" in *-out=tfplan*) printf synthetic > tfplan;; esac\nexit "$FAKE_EXIT"\n')
             tofu.chmod(0o700)
             summary = base / "summary"
             events = [{"type": "version", "ui": "1.2"},
                       {"type": "change_summary", "changes":
                        {"operation": "plan", "add": 0, "change": 0, "remove": 0}}]
+            if scope == "mobsf-ecr-create":
+                events[-1]["changes"]["add"] = 2
+                for kind in ("repository", "lifecycle_policy"):
+                    addr = f'aws_ecr_{kind}.service["openbank-mobsf"]'
+                    events.insert(1, {"type": "planned_change", "@message": CANARY,
+                                      "change": {"action": "create", "resource": {"addr": addr}}})
             output = CANARY if scope == "platform" or invalid_plan else "\n".join(map(json.dumps, events))
             if step_name == "tofu plan (read-only, no lock)":
                 events = [
@@ -64,7 +70,7 @@ class WorkflowOutputTest(unittest.TestCase):
                        GITHUB_WORKSPACE=str(ROOT), GITHUB_STEP_SUMMARY=str(summary),
                        GITHUB_OUTPUT=str(base / "github-output"),
                        ENV_DIR="synthetic", PLAN_SCOPE=scope, EVENT_NAME=event_name)
-            if scope in {"admin-ui-evidence", "runtime-findings"} and step_name == "tofu apply (saved plan)":
+            if scope in {"admin-ui-evidence", "runtime-findings", "mobsf-ecr-create"} and step_name == "tofu apply (saved plan)":
                 (base / "tfplan").write_text("synthetic")
                 import hashlib
                 digest = hashlib.sha256(b"synthetic").hexdigest()
@@ -75,6 +81,12 @@ class WorkflowOutputTest(unittest.TestCase):
             self.assertNotIn(CANARY, public)
             for log in base.glob("private-platform-*.log"):
                 self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            if scope == "mobsf-ecr-create" and step_name != "tofu apply (saved plan)" and not invalid_plan:
+                expected = {f'-target=aws_ecr_{kind}.service["openbank-mobsf"]'
+                            for kind in ("repository", "lifecycle_policy")}
+                args = (base / "args").read_text().splitlines()
+                self.assertEqual({arg for arg in args if arg.startswith("-target=")}, expected)
+                self.assertEqual("-out=tfplan" in args, job == "apply")
             if details:
                 artifact = base / "platform-tofu-drift-result.txt"
                 return (result.returncode,
@@ -140,6 +152,15 @@ class WorkflowOutputTest(unittest.TestCase):
     def test_targeted_apply_keeps_digest_check(self):
         self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0,
                                      "admin-ui-evidence"), 0)
+
+    def test_mobsf_preview_and_saved_plan_require_both_targets(self):
+        for job, step in [("plan", "Preview the MobSF ECR repository and lifecycle policy (read-only)"),
+                          ("apply", "tofu plan -out")]:
+            with self.subTest(job=job):
+                self.assertEqual(self.invoke(job, step, 0, "mobsf-ecr-create"), 0)
+                self.assertNotEqual(self.invoke(job, step, 0, "mobsf-ecr-create", invalid_plan=True), 0)
+                self.assertNotEqual(self.invoke(job, step, 1, "mobsf-ecr-create"), 0)
+        self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0, "mobsf-ecr-create"), 0)
 
     def test_runtime_findings_targeted_plan_and_apply_are_guarded_and_private(self):
         self.assertEqual(self.invoke("apply", "tofu plan -out", 0, "runtime-findings"), 0)

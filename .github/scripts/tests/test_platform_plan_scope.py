@@ -144,7 +144,9 @@ class PlatformPlanScopeTest(unittest.TestCase):
         self.assertEqual(jobs["scope"]["permissions"], {"contents": "read"})
         self.assertNotIn("secrets.", str(jobs["scope"]))
         self.assertNotIn("AWS_REGION", yaml.safe_load(source.read_text())["env"])
-        self.assertEqual(jobs["apply"]["if"], "github.event_name == 'workflow_dispatch'")
+        self.assertEqual(jobs["apply"]["if"],
+                         "github.event_name == 'workflow_dispatch' && inputs.scope != 'mobsf-ecr-plan'")
+        self.assertIn("inputs.scope == 'mobsf-ecr-plan'", jobs["plan"]["if"])
         self.assertNotIn("needs", jobs["apply"])
         self.assertEqual(jobs["scope"]["if"], "github.event_name != 'workflow_dispatch'")
         self.assertIn("needs.scope.result != 'success'", jobs["plan"]["if"])
