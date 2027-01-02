@@ -110,13 +110,7 @@ internal class TransitExchange(
 
     fun call(operation: String, fields: Map<String, String>): JsonNode {
         val body = objectMapper.writeValueAsString(fields)
-        var token = tokenSource.token()
-        var response = send(operation, body, token)
-        if (response.statusCode() == HTTP_FORBIDDEN) {
-            tokenSource.invalidate(token)
-            token = tokenSource.token()
-            response = send(operation, body, token)
-        }
+        val response = send(operation, body)
         if (response.statusCode() != HTTP_OK) fail(operation, "HTTP ${response.statusCode()}")
         val data = try {
             objectMapper.readTree(response.body())?.get("data")
@@ -130,15 +124,16 @@ internal class TransitExchange(
         throw IrSigningException("Transit $operation for key '$keyName' failed: $what", cause)
 
     @Suppress("TooGenericExceptionCaught")
-    private fun send(operation: String, body: String, token: String): HttpResponse<String> = try {
-        val request = HttpRequest.newBuilder()
-            .uri(transport.uri("v1/$transitMount/$operation/$keyName"))
-            .timeout(transport.requestTimeout)
-            .header("Content-Type", "application/json")
-            .header("X-Vault-Token", token)
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build()
-        transport.send(request)
+    private fun send(operation: String, body: String): HttpResponse<String> = try {
+        transport.transit(tokenSource) { token ->
+            HttpRequest.newBuilder()
+                .uri(transport.uri("v1/$transitMount/$operation/$keyName"))
+                .timeout(transport.requestTimeout)
+                .header("Content-Type", "application/json")
+                .header("X-Vault-Token", token)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build()
+        }
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         throw IrSigningException("Transit $operation for key '$keyName' interrupted", e)
@@ -148,7 +143,6 @@ internal class TransitExchange(
 
     private companion object {
         const val HTTP_OK = 200
-        const val HTTP_FORBIDDEN = 403
         val PATH_SEGMENT = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
     }
 }

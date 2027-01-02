@@ -4,9 +4,12 @@
 
 package com.openbank.libs.security
 
+import com.openbank.libs.resilience.RetryDeadline
+import java.net.http.HttpTimeoutException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -54,7 +57,7 @@ class CachingOpenBaoTokenSource(
     override fun token(): String {
         fresh()?.let { return it }
         val known = lastFailure
-        return lock.withLock {
+        return withLoginLock {
             fresh() ?: run {
                 lastFailure?.takeIf { it !== known }?.let { throw FieldProtectionException("OpenBao login failed", it) }
                 loginAndCache()
@@ -63,8 +66,20 @@ class CachingOpenBaoTokenSource(
     }
 
     override fun invalidate(rejected: String) {
-        lock.withLock {
+        withLoginLock {
             if (cached?.token == rejected) cached = null
+        }
+    }
+
+    /** A slow login started by a different caller cannot consume our own Transit retry budget. */
+    private inline fun <T> withLoginLock(block: () -> T): T {
+        val remaining = RetryDeadline.remaining() ?: return lock.withLock(block)
+        val nanos = minOf(remaining, Duration.ofNanos(Long.MAX_VALUE)).toNanos()
+        if (!lock.tryLock(nanos, TimeUnit.NANOSECONDS)) throw HttpTimeoutException("OpenBao token wait timed out")
+        try {
+            return block()
+        } finally {
+            lock.unlock()
         }
     }
 

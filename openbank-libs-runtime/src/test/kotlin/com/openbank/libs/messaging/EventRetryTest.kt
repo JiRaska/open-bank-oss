@@ -4,7 +4,10 @@
 
 package com.openbank.libs.messaging
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.assertj.core.api.Assertions.assertThat
 import org.jboss.logging.Logger
 import org.junit.jupiter.api.Test
@@ -15,6 +18,33 @@ private class TransientFailure : RuntimeException("connection refused")
 class EventRetryTest {
 
     private val log = Logger.getLogger(EventRetryTest::class.java)
+
+    @Test
+    fun `cancellation propagates immediately even without backoff`(): Unit = runBlocking {
+        var calls = 0
+        val cancelled = CancellationException("cancelled")
+        val thrown = runCatching {
+            EventRetry.withRetry(log, "TEST_EVENT", "key", backoffMs = 0) {
+                calls++
+                throw cancelled
+            }
+        }.exceptionOrNull()
+        assertThat(thrown).isSameAs(cancelled)
+        assertThat(calls).isEqualTo(1)
+    }
+
+    @Test
+    fun `one caller deadline covers a retry and the next suspended attempt`(): Unit = runBlocking {
+        var calls = 0
+        val result = withTimeoutOrNull<String>(250) {
+            EventRetry.withRetry(log, "TEST_EVENT", "key", backoffMs = 0) {
+                if (++calls == 1) throw TransientFailure()
+                awaitCancellation()
+            }
+        }
+        assertThat(result).isNull()
+        assertThat(calls).isEqualTo(2)
+    }
 
     @Test
     fun `a successful block runs once and returns its value`(): Unit = runBlocking {

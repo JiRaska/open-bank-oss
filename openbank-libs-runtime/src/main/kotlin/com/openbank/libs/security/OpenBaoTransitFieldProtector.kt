@@ -109,13 +109,7 @@ class OpenBaoTransitFieldProtector(
     }
 
     private fun exchange(operation: String, method: String, body: String?): JsonNode {
-        var token = tokenSource.token()
-        var response = send(operation, method, body, token)
-        if (response.statusCode() == HTTP_FORBIDDEN) {
-            tokenSource.invalidate(token)
-            token = tokenSource.token()
-            response = send(operation, method, body, token)
-        }
+        val response = send(operation, method, body)
         if (response.statusCode() != HTTP_OK) {
             val message = "Transit $operation for key '$keyName' failed: HTTP ${response.statusCode()}"
             throw if (operation == DECRYPT && objectMapper.isAuthenticationFailure(response)) {
@@ -138,16 +132,17 @@ class OpenBaoTransitFieldProtector(
 
     /** Every transport failure (timeout is an IOException) becomes a [FieldProtectionException]. */
     @Suppress("TooGenericExceptionCaught")
-    private fun send(operation: String, method: String, body: String?, token: String): HttpResponse<String> = try {
+    private fun send(operation: String, method: String, body: String?): HttpResponse<String> = try {
         val publisher = body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody()
-        val request = HttpRequest.newBuilder()
-            .uri(transport.uri("v1/$transitMount/$operation/$keyName"))
-            .timeout(transport.requestTimeout)
-            .header("Content-Type", "application/json")
-            .header("X-Vault-Token", token)
-            .method(method, publisher)
-            .build()
-        transport.send(request)
+        transport.transit(tokenSource) { token ->
+            HttpRequest.newBuilder()
+                .uri(transport.uri("v1/$transitMount/$operation/$keyName"))
+                .timeout(transport.requestTimeout)
+                .header("Content-Type", "application/json")
+                .header("X-Vault-Token", token)
+                .method(method, publisher)
+                .build()
+        }
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         throw FieldProtectionException("Transit $operation for key '$keyName' interrupted", e)
@@ -157,7 +152,6 @@ class OpenBaoTransitFieldProtector(
 
     companion object {
         private const val HTTP_OK = 200
-        private const val HTTP_FORBIDDEN = 403
         private const val DECRYPT = "decrypt"
         private val PATH_SEGMENT = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 

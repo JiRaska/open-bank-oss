@@ -4,6 +4,7 @@
 
 package com.openbank.libs.security
 
+import com.openbank.libs.resilience.RetryDeadline
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
 import java.net.URI
+import java.net.http.HttpTimeoutException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -104,6 +106,30 @@ class CachingOpenBaoTokenSourceTest {
 
         assertThatThrownBy { s.token() }.hasMessage("login failed: timeout")
         assertThat(logins.get()).describedAs("a later caller tries again").isEqualTo(2)
+    }
+
+    @Test fun `a waiter has its own deadline while another caller is refreshing`() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val source = CachingOpenBaoTokenSource({
+            logins.incrementAndGet()
+            started.countDown()
+            check(finish.await(5, TimeUnit.SECONDS))
+            OpenBaoToken("synthetic", Duration.ofMinutes(5))
+        }, clock)
+        val owner = Thread.ofVirtual().start { source.token() }
+        try {
+            assertThat(started.await(2, TimeUnit.SECONDS)).isTrue()
+            assertThatThrownBy {
+                RetryDeadline.within(Duration.ofMillis(20)) { source.token() }
+            }.isInstanceOf(HttpTimeoutException::class.java)
+        } finally {
+            finish.countDown()
+            owner.join(2000)
+        }
+        assertThat(owner.isAlive).isFalse()
+        assertThat(source.token()).isEqualTo("synthetic")
+        assertThat(logins.get()).isEqualTo(1)
     }
 
     @Test fun `end to end - protector plus kubernetes login logs in once, and once more on a 403`(@TempDir dir: Path) {

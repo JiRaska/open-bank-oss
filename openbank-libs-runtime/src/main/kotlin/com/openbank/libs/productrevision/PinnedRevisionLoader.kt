@@ -11,6 +11,8 @@ import com.openbank.libs.product.ir.ProductRevisionIr
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 
 /**
  * A signed, published revision as a consumer keeps it locally: the IR JSON, the identity the
@@ -111,8 +113,8 @@ class PinnedRevisionUnavailableException(
  *   not already hold under a valid signature.
  * - Every call increments [METRIC] with one [RevisionLoadOutcome]; a registry of `null` disables
  *   metrics (a bare unit test), nothing else changes.
- * - No consumer wires this yet (ADR-0352 phase 2); phase 3 consumers construct one from their own
- *   `src/main` with their own [SignedRevisionSource] and a verify-only [IrSignatureVerifierPort].
+ * - Concurrent cold loads share one source fetch per pin and one verification per exact signed copy.
+ *   A waiter counts as a cache hit on success, or records the same refusal as the owner.
  */
 class PinnedRevisionLoader(
     private val source: SignedRevisionSource,
@@ -126,34 +128,85 @@ class PinnedRevisionLoader(
 
     private val cache = ConcurrentHashMap<RevisionIdentity, Verified>()
 
-    /** The verified revision for [pin], or throws [PinnedRevisionUnavailableException]. */
-    fun load(pin: RevisionIdentity): ProductRevisionIr {
-        cache[pin]?.let {
-            count(RevisionLoadOutcome.CACHE_HIT)
-            return it.revision
-        }
-        val copy = source.fetch(pin) ?: refuse(RevisionLoadOutcome.MISSING, pin)
-        val revision = verified(pin, copy)
-        // putIfAbsent: two racing loaders of one pin verified the same document; either copy is the one.
-        val cached = cache.putIfAbsent(pin, Verified(copy, revision))?.revision ?: revision
-        count(RevisionLoadOutcome.LOADED)
-        return cached
+    // A named load must never inherit a verdict for different bytes, including the optional half
+    // that SignedRevisionCopy.equals omits. A null copy represents only the source fetch for a pin.
+    private data class FlightKey(
+        val pin: RevisionIdentity,
+        val copy: SignedRevisionCopy?,
+        val mlDsa: MlDsaIrSignature? = copy?.mlDsa,
+    )
+
+    private class Flight(work: () -> ProductRevisionIr) {
+        val owner: Thread = Thread.currentThread()
+        val result = FutureTask { work() }
     }
+
+    private val flights = ConcurrentHashMap<FlightKey, Flight>()
+
+    /** The verified revision for [pin], or throws [PinnedRevisionUnavailableException]. */
+    fun load(pin: RevisionIdentity): ProductRevisionIr = loadVerified(pin, null)
 
     /**
      * The revision of exactly this [copy], verified against [pin]; the configured source is not asked. A cached
      * revision is served only when the cache entry was verified from an identical copy, so a caller that
      * persists [copy] afterwards always persists what was verified, never another answer for the same pin.
      */
-    fun load(pin: RevisionIdentity, copy: SignedRevisionCopy): ProductRevisionIr {
-        cache[pin]?.takeIf { it.isOf(copy) }?.let {
+    fun load(pin: RevisionIdentity, copy: SignedRevisionCopy): ProductRevisionIr = loadVerified(pin, copy)
+
+    private fun loadVerified(pin: RevisionIdentity, copy: SignedRevisionCopy?): ProductRevisionIr {
+        cached(pin, copy)?.let {
             count(RevisionLoadOutcome.CACHE_HIT)
-            return it.revision
+            return it
         }
-        val revision = verified(pin, copy)
-        cache[pin] = Verified(copy, revision)
-        count(RevisionLoadOutcome.LOADED)
+        var outcome = RevisionLoadOutcome.CACHE_HIT
+        val loaded = { outcome = RevisionLoadOutcome.LOADED }
+        val revision = try {
+            if (copy == null) {
+                once(FlightKey(pin, null)) {
+                    cached(pin, null) ?: run {
+                        val fetched = source.fetch(pin) ?: refuse(RevisionLoadOutcome.MISSING, pin)
+                        verifyOnce(pin, fetched, loaded)
+                    }
+                }
+            } else {
+                verifyOnce(pin, copy, loaded)
+            }
+        } catch (e: PinnedRevisionUnavailableException) {
+            count(e.outcome)
+            throw e
+        }
+        count(outcome)
         return revision
+    }
+
+    private fun cached(pin: RevisionIdentity, copy: SignedRevisionCopy?) =
+        cache[pin]?.takeIf { copy == null || it.isOf(copy) }?.revision
+
+    private fun verifyOnce(pin: RevisionIdentity, copy: SignedRevisionCopy, loaded: () -> Unit) =
+        once(FlightKey(pin, copy)) {
+            // An earlier owner can finish between the fast cache check and our putIfAbsent.
+            cached(pin, copy) ?: verified(pin, copy).also {
+                cache[pin] = Verified(copy, it)
+                loaded()
+            }
+        }
+
+    /** Run expensive work outside map locks. No executor, no negative cache, no cancellation by a waiter. */
+    private fun once(key: FlightKey, work: () -> ProductRevisionIr): ProductRevisionIr {
+        val mine = Flight(work)
+        val active = flights.putIfAbsent(key, mine)
+        check(active?.owner !== Thread.currentThread()) { "recursive revision load" }
+        try {
+            if (active == null) mine.result.run()
+            return (active ?: mine).result.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        } finally {
+            if (active == null) flights.remove(key, mine)
+        }
     }
 
     private fun verified(pin: RevisionIdentity, copy: SignedRevisionCopy): ProductRevisionIr {
@@ -189,10 +242,8 @@ class PinnedRevisionLoader(
     /** Pins currently held; a consumer's health or debug surface, never a decision input. */
     fun cachedPins(): Set<RevisionIdentity> = cache.keys.toSet()
 
-    private fun refuse(outcome: RevisionLoadOutcome, pin: RevisionIdentity, cause: Throwable? = null): Nothing {
-        count(outcome)
+    private fun refuse(outcome: RevisionLoadOutcome, pin: RevisionIdentity, cause: Throwable? = null): Nothing =
         throw PinnedRevisionUnavailableException(outcome, pin, cause)
-    }
 
     private fun count(outcome: RevisionLoadOutcome) {
         val reg = registry ?: return
