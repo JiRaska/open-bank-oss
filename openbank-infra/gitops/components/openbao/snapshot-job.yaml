@@ -1,7 +1,7 @@
 # Daily OpenBao snapshot to S3 (runbook 0044).
 #
-# SUSPENDED until the bucket (aws/envs/sandbox-platform/openbao-snapshots.tf) and the login
-# (aws/envs/sandbox-openbao/snapshot.tf) exist. The runbook says how to switch it on.
+# Needs the bucket (aws/envs/sandbox-platform/openbao-snapshots.tf) and the login
+# (aws/envs/sandbox-openbao/snapshot.tf). The runbook says how to switch it on.
 #
 # Only `take` can log in to OpenBao; `store`, with the larger image, cannot. The upload role is given to the
 # whole pod, and it can only add objects.
@@ -30,7 +30,6 @@ metadata:
     open-bank.tech/description: "Saves one OpenBao raft snapshot a day to a locked S3 bucket"
     open-bank.tech/runbook: "docs/runbooks/0044-openbao-snapshot-restore.md"
 spec:
-  suspend: true
   schedule: "40 1 * * *"
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid

@@ -19,5 +19,5 @@ resources:
   - openbao-agent-identity.yaml
   # ADR-0162 D4 (continued): short-TTL document-signing PKI issuer for one-time client signatures
   - openbao-document-signing-pki.yaml
-  # Runbook 0044: daily snapshot to S3. Suspended until the bucket and the login exist.
+  # Runbook 0044: daily snapshot to S3.
   - snapshot-job.yaml
