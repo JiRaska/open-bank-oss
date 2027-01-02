@@ -1575,10 +1575,12 @@ previous image.
   run at all for 10 minutes, the run fails and the abandoned-submission job rejects the payment unsent as
   `TECHNICAL_ERROR`, without a customer notice.
 - **Repudiation:** the case has a key of its own, so a case from before the release is never returned in its place. If
-  staff close the `SCREENING_UNAVAILABLE` case while the repeats still run, a later repeat gets that closed case back. If the case cannot be opened, the error is logged and the payment stays unsent;
+  staff close the `SCREENING_UNAVAILABLE` case while the repeats still run, a later repeat gets that closed
+  case back. If the case cannot be opened, the error is logged and the payment stays unsent;
   `DomesticPaymentStrandedBeforeClearing` reports that a `VALIDATED` payment is waiting, without its id.
 - **Information disclosure:** the case follows the same path as that of the first screening. The customer gets no notice.
 - No new caller, endpoint, credential or privilege. The workflow version marker is `fraud-release-screening`.
 
-Tests: `FraudReleaseScreeningTest`, `RecordedMainHistoryReplayTest`, `AbandonedSubmissionTest`. Rollback: the previous image, once no released
+Tests: `FraudReleaseScreeningTest`, `RecordedMainHistoryReplayTest`, `AbandonedSubmissionTest`. Rollback: the
+previous image, once no released
 payment is being screened.
