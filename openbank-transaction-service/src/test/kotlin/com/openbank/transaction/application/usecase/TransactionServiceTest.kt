@@ -241,7 +241,7 @@ class TransactionServiceTest {
             valueDate = bankDate,
             syntheticTransferDirection = SyntheticTransferDirection.OUTBOUND,
         )
-        val existing = transaction(command.idempotencyKey).copy(synthetic = true, valueDate = bankDate)
+        val existing = replayOf(command).copy(synthetic = true, valueDate = bankDate)
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns existing
 
         val subject = serviceAt(late)
@@ -254,7 +254,7 @@ class TransactionServiceTest {
     @Test
     fun `initiate transaction replays existing record for idempotency key`(): Unit = runBlocking {
         val command = initiateCommand()
-        val existing = transaction(idempotencyKey = command.idempotencyKey)
+        val existing = replayOf(command)
 
         coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns existing
 
@@ -290,7 +290,7 @@ class TransactionServiceTest {
     @Test
     fun `rolled back global collision returns winner status without starting a workflow`(): Unit = runBlocking {
         val command = initiateCommand()
-        val winner = transaction(idempotencyKey = command.idempotencyKey).copy(status = TransactionStatus.FAILED)
+        val winner = replayOf(command).copy(status = TransactionStatus.FAILED)
         val sql = SQLException(
             "duplicate key violates unique constraint \"pk_transaction_idempotency_keys\"",
             "23505",
@@ -703,13 +703,16 @@ class TransactionServiceTest {
 
     @Test
     fun `reverseTransaction is idempotent for same idempotency key`(): Unit = runBlocking {
+        val originalId = UUID.randomUUID()
         val existing = transaction(idempotencyKey = "rev-idem-2").copy(
             type = TransactionType.REVERSAL,
+            isReversal = true,
+            reversalOf = originalId,
             status = TransactionStatus.COMPLETED,
             completedAt = Instant.now(),
         )
         val command = ReverseTransactionCommand(
-            originalTransactionId = UUID.randomUUID(),
+            originalTransactionId = originalId,
             idempotencyKey = "rev-idem-2",
             reason = "duplicate",
         )
@@ -819,6 +822,12 @@ class TransactionServiceTest {
         valueDate = LocalDate.of(2026, 6, 1),
         initiatedBy = UUID.randomUUID(),
     )
+
+    private fun replayOf(command: InitiateTransactionCommand): Transaction {
+        val amount = Money.of(command.amount.setScale(2), command.currencyCode)
+        return transaction(command.idempotencyKey, command.sourceAccountId, command.targetAccountId)
+            .copy(type = command.type, amount = amount, baseAmount = amount)
+    }
 
     private fun transaction(
         idempotencyKey: String = "existing-idem",

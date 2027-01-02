@@ -156,7 +156,10 @@ class TransactionService(
     @Suppress("LongMethod")
     private suspend fun initiateTransactionInternal(command: InitiateTransactionCommand): Transaction {
         val existing = transactionRepository.findByIdempotencyKey(command.idempotencyKey)
-        if (existing != null) return existing.verifyReplayOrigin(command.synthetic, command.syntheticBankDate())
+        if (existing != null) {
+            return existing.requireSameRequest(command)
+                .verifyReplayOrigin(command.synthetic, command.syntheticBankDate())
+        }
 
         val currency = CurrencyCode.of(command.currencyCode)
         // Normalize the principal to the currency's minor units at the booking ingest (ADR-0108).
@@ -327,13 +330,8 @@ class TransactionService(
         // Idempotency: return the existing reversal in the same origin context.
         val existing = transactionRepository.findByIdempotencyKey(command.idempotencyKey)
         if (existing != null) {
-            if (listOfNotNull(original?.sourceBookingContext, original?.targetBookingContext).any {
-                    it.mode == "BRANCH"
-                }
-            ) {
-                check(existing.isReversal && existing.reversalOf == original?.id) {
-                    "Idempotency key belongs to a different reversal"
-                }
+            check(existing.isReversal && existing.reversalOf == command.originalTransactionId) {
+                "Idempotency key belongs to a different reversal"
             }
             return existing.verifyReplayOrigin(original?.synthetic == true)
         }
@@ -453,6 +451,7 @@ class TransactionService(
     private suspend fun recoverConcurrentReplay(e: RuntimeException, command: InitiateTransactionCommand): Transaction {
         if (!TransactionIdempotencyConflict.isConflict(e)) throw e
         return transactionRepository.findByIdempotencyKey(command.idempotencyKey)
+            ?.requireSameRequest(command)
             ?.verifyReplayOrigin(command.synthetic, command.syntheticBankDate()) ?: throw e
     }
 
@@ -489,6 +488,40 @@ private fun validateSyntheticTransferWindow(command: InitiateTransactionCommand,
             "Synthetic transfer outbound booking window is closed for this bank date"
         }
     }
+}
+
+/**
+ * A key names one request. A stored transaction is handed back only to the request that created it,
+ * so a caller never reads another movement's status as its own. Description and dates are not
+ * compared: a retry may legitimately carry a later date.
+ */
+private fun Transaction.requireSameRequest(command: InitiateTransactionCommand): Transaction {
+    val sameRequest = type == command.type &&
+        sourceAccountId == command.sourceAccountId &&
+        targetAccountId == command.targetAccountId &&
+        initiatedByPartyId == command.initiatedByPartyId &&
+        reversalOf == command.reversalOf &&
+        amount.currency.code == command.currencyCode
+    if (!sameRequest || !hasSameMoney(command)) {
+        throw ResourceConflictException(
+            "Idempotency key is bound to a different request",
+            code = "IDEMPOTENCY_KEY_REUSED",
+        )
+    }
+    return this
+}
+
+/**
+ * A cross-currency request fixes one side. With a fixed settlement amount, that side is compared and
+ * the payment amount is not: the caller reprices it from a live rate on every retry. Without one, the
+ * payment amount is compared and the settlement amount, derived from a live rate here, is not.
+ */
+private fun Transaction.hasSameMoney(command: InitiateTransactionCommand): Boolean {
+    val settlement = command.settlementCurrencyCode?.takeIf { it.isNotBlank() } ?: command.currencyCode
+    if (baseAmount.currency.code != settlement) return false
+    val fixed = command.settlementAmount?.takeIf { it.signum() > 0 && settlement != command.currencyCode }
+    val (stored, requested) = if (fixed != null) baseAmount to fixed else amount to command.amount
+    return stored.amount.compareTo(RoundingPolicy.LEDGER_POSTING.round(requested, stored.currency)) == 0
 }
 
 private fun InitiateTransactionCommand.syntheticBankDate(): LocalDate? =

@@ -988,3 +988,9 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 - **Cost:** a payment the ledger refuses for good fails about 30 seconds later than before, because an earlier attempt may have landed and the empty answer has to be repeated.
 - **Residual:** a lost answer to `placeHold` leaves the hold in place; the workflow does not know its id. No money moves. Releasing expired holds is tracked in #19254.
 - **Rollout:** running payments keep the behavior of the worker version they are pinned to (ADR-0355), and `Workflow.getVersion` keeps older histories replayable. The change takes effect only when new payments are routed to a worker built from it.
+
+## 2026-12-31 — An idempotent replay is matched to its request
+
+- **Tampering:** a stored transaction is returned only when type, accounts, amount, currency, initiating party and settlement leg repeat the first request (the fixed side is compared on a cross-currency move), and a reversal key only for the reversal of the same original. Anything else is `409` or `422` and moves no money.
+- **Residual:** keys share one namespace across callers. A key already taken makes the later request fail rather than succeed.
+- **Rollback:** redeploy the previous image. No migration.

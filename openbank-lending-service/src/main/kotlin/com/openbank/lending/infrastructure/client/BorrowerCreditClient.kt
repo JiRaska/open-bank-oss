@@ -62,7 +62,15 @@ data class InitiateTransactionBody(
     val valueDate: String,
 )
 
-data class TransactionAck(val id: UUID, val status: String)
+data class TransactionAck(
+    val id: UUID,
+    val status: String,
+    val type: String? = null,
+    val sourceAccountId: UUID? = null,
+    val targetAccountId: UUID? = null,
+    val amount: java.math.BigDecimal? = null,
+    val currencyCode: String? = null,
+)
 
 // Same alternative priority as RestLedgerPostingAdapter (this module).
 private const val REST_ADAPTER_PRIORITY = 100
@@ -161,8 +169,8 @@ class BorrowerCreditClient(
         amount: Money,
         description: String,
         valueDate: LocalDate = LocalDate.now(clock),
-    ): Uni<TransactionAck> = client.initiate(
-        InitiateTransactionBody(
+    ): Uni<TransactionAck> {
+        val request = InitiateTransactionBody(
             idempotencyKey = reference,
             type = type,
             sourceAccountId = sourceAccountId,
@@ -171,8 +179,21 @@ class BorrowerCreditClient(
             currencyCode = amount.currency.code,
             description = description,
             valueDate = valueDate.toString(),
-        ),
-    )
+        )
+        // A known key is answered with the transaction stored under it: completed proves this movement
+        // only if it is this movement. Otherwise the outcome stays unknown and nothing is booked on it.
+        return client.initiate(request).invoke { answer ->
+            check(answer.status != COMPLETED_TRANSACTION_STATUS || answer.isFor(request)) {
+                "Transaction stored under this reference does not match the request"
+            }
+        }
+    }
+
+    private fun TransactionAck.isFor(request: InitiateTransactionBody): Boolean = type == request.type &&
+        sourceAccountId == request.sourceAccountId &&
+        targetAccountId == request.targetAccountId &&
+        currencyCode == request.currencyCode &&
+        amount?.compareTo(request.amount) == 0
 
     private companion object {
         const val COMPLETED_TRANSACTION_STATUS = "COMPLETED"

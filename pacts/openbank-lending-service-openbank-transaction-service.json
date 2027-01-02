@@ -29,11 +29,19 @@
       },
       "response": {
         "body": {
+          "amount": 100.0,
+          "currencyCode": "CZK",
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
-          "status": "COMPLETED"
+          "status": "COMPLETED",
+          "targetAccountId": "44444444-5555-4666-8777-888888888888",
+          "type": "CREDIT"
         },
         "generators": {
           "body": {
+            "$.amount": {
+              "digits": 10,
+              "type": "RandomDecimal"
+            },
             "$.id": {
               "type": "Uuid"
             }
@@ -44,6 +52,14 @@
         },
         "matchingRules": {
           "body": {
+            "$.amount": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
             "$.id": {
               "combine": "AND",
               "matchers": [
@@ -84,11 +100,19 @@
       },
       "response": {
         "body": {
+          "amount": 100.0,
+          "currencyCode": "CZK",
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
-          "status": "COMPLETED"
+          "sourceAccountId": "44444444-5555-4666-8777-888888888888",
+          "status": "COMPLETED",
+          "type": "DEBIT"
         },
         "generators": {
           "body": {
+            "$.amount": {
+              "digits": 10,
+              "type": "RandomDecimal"
+            },
             "$.id": {
               "type": "Uuid"
             }
@@ -99,6 +123,14 @@
         },
         "matchingRules": {
           "body": {
+            "$.amount": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
             "$.id": {
               "combine": "AND",
               "matchers": [
