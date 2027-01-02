@@ -181,7 +181,10 @@ val accountProfileTest =
         group = "verification"
         testClassesDirs = sourceSets["test"].output.classesDirs
         classpath = sourceSets["test"].runtimeClasspath
-        maxParallelForks = 1
+        // Each profile boot is about a minute and the classes share nothing: a fork has its own
+        // JVM, its own containers and ephemeral ports. Two forks at a time keeps the task inside
+        // the Services CI timeout; memory for two 3g workers fits the 16 GB hosted runner.
+        maxParallelForks = 2
         forkEvery = 1
         filter.isFailOnNoMatchingTests = true
         profiledTestClasses.forEach { fqcn ->

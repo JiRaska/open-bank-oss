@@ -69,7 +69,7 @@ class ProductShadowScheduler(
      * first two run with the comparator disabled too: repayments are captured either way.
      */
     suspend fun runOnce(): Int {
-        val erased = inBatches { queue.eraseExpiredFacts(factRetention, batchSize) }
+        val erased = inBatches { service.eraseExpiredFacts(factRetention, batchSize) }
         if (erased > 0) log.infof("product shadow: erased the amounts of %d expired inputs", erased)
         val deleted = inBatches { queue.purgeFinished(evidenceRetention, batchSize) }
         if (deleted > 0) log.infof("product shadow: deleted %d finished inputs", deleted)

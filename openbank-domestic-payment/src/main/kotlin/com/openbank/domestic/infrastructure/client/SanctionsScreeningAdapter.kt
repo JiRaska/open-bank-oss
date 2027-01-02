@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
@@ -85,6 +86,8 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
                 matchedEntity = response.matches.firstOrNull()?.matchedName,
             ),
             truncated = response.truncated,
+            matches = response.matches.map { ListMatch(it.listType, it.matchedId, it.matchedName, it.matchScore) },
+            checkedAt = response.checkedAt,
         )
     }
 
