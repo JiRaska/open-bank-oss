@@ -19,7 +19,7 @@ Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které start
 
 ## Serverless tier (ADR-0057)
 
-**T0 — Always-on.** sepa-instant je v `rules.yaml: money_path_services` a cesta submitu je **synchronní peněžní hop, kde latence studeného startu je nepřijatelná** (zúčtování do 10 s). Dle [ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md): `minReplicas ≥ 1`, **nikdy neškáluje na nulu**, plná dostupnost. Demotion T0→níže by potřeboval ADR-0030 threat model + 2 schválení — money path je posvátná.
+**T0 — Always-on.** sepa-instant je v `rules.yaml: money_path_services` a cesta submitu je **synchronní peněžní hop, kde latence studeného startu je nepřijatelná** (zúčtování do 10 s). Dle [ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md): `minReplicas ≥ 1`, **nikdy neškáluje na nulu**, plná dostupnost. Demotion T0→níže by potřeboval ADR-0030 threat model + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) — money path je posvátná.
 
 ## Porty a endpointy
 

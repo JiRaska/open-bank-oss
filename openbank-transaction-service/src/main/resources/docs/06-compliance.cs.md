@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-transaction-service` je **money-path služba** (`rules.yaml: money_path_services`). Každá změna vyžaduje label `money-path`, **2 schválení + threat model** (`docs/threat-models/<service>.md`, ADR-0030). Sedí na synchronní platební cestě a je systémem záznamu pro transakce vůči regulátorovi, takže compliance plocha je široká.
+`openbank-transaction-service` je **money-path služba** (`rules.yaml: money_path_services`). Každá změna vyžaduje label `money-path`, **[souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model** (`docs/threat-models/<service>.md`, ADR-0030). Sedí na synchronní platební cestě a je systémem záznamu pro transakce vůči regulátorovi, takže compliance plocha je široká.
 
 ## Regulační rámec
 

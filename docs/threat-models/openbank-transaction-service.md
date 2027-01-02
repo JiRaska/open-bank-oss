@@ -807,7 +807,7 @@ owner-only; this environment preparation executes none of them.
 
 Residual risk: manually deleting a retained image/Deployment can strand pinned
 executions. Require server-side drainage evidence before retirement, retain artifacts
-for recovery, and keep changes under the existing two-review money-path process.
+for recovery, and obtain one authorized human PR decision for each money-path change.
 No new payment command, retry policy, API contract or schema is introduced.
 
 ## 2026-12-10 — ADR-0355 candidate worker recovery

@@ -1,6 +1,6 @@
 # Compliance
 
-This is a **money-path** service ([`rules.yaml: money_path_services`](../../../../openbank-libs/governance/rules.yaml)). It initiates value transfer to a beneficiary — a primary fraud and sanctions-evasion target. Changes require 2 approvals + the threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md), STRIDE/DFD per ADR-0030).
+This is a **money-path** service ([`rules.yaml: money_path_services`](../../../../openbank-libs/governance/rules.yaml)). It initiates value transfer to a beneficiary — a primary fraud and sanctions-evasion target. Changes require [approval from one authorized person](../../../../../GOVERNANCE.md) + the threat model ([`docs/threat-models/openbank-domestic-payment.md`](../../../../docs/threat-models/openbank-domestic-payment.md), STRIDE/DFD per ADR-0030).
 
 ## Regulatory framework
 

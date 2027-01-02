@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-clearing-service` je **money-path** služba (`rules.yaml: money_path_services`). Agreguje mnoho plateb do zúčtování — operace s vysokým dopadem — proto platí přísnější governance režim: **2 schválení + udržovaný threat model** (`docs/threat-models/openbank-clearing-service.md`, ADR-0030) u každé změny `src/main/**`.
+`openbank-clearing-service` je **money-path** služba (`rules.yaml: money_path_services`). Agreguje mnoho plateb do zúčtování — operace s vysokým dopadem — proto platí přísnější governance režim: **[souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + udržovaný threat model** (`docs/threat-models/openbank-clearing-service.md`, ADR-0030) u každé změny `src/main/**`.
 
 ## Regulatorní rámec
 

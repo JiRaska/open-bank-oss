@@ -23,7 +23,7 @@ This documentation is published directly by the service at the management endpoi
 - **Idempotency:** none, and none is needed — `POST /vop/verify` is a read dressed as a POST (the IBAN and name are personal data and must not reach a URL). It mutates nothing but the evidence log.
 - **Auth:** Keycloak OIDC (RS256 JWT) + OPA `vop.verify`. Reads allow `ROLE_VIEWER`/`ROLE_OPERATOR`/`ROLE_ADMIN`/`ROLE_PAYMENTS`; M2M callers are admitted by the `service-account-*` convention.
 - **Rate limit:** 60/min per requester, Valkey-backed, **fails closed**. This is a security control, not throughput management — see §05.
-- **Money-path:** **Yes** — `rules.yaml: money_path_services`. It sits on the pre-execution path of every euro credit transfer, so it needs 2 approvals and a [threat model](../../../../docs/threat-models/openbank-vop-service.md).
+- **Money-path:** **Yes** — `rules.yaml: money_path_services`. It sits on the pre-execution path of every euro credit transfer, so it needs [approval from one authorized person](../../../../../GOVERNANCE.md) and a [threat model](../../../../docs/threat-models/openbank-vop-service.md).
 
 ## The three things to know before reading the code
 

@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-transaction-service` is a **money-path service** (`rules.yaml: money_path_services`). Every change needs the `money-path` label, **2 approvals + a threat model** (`docs/threat-models/<service>.md`, ADR-0030). It sits on the synchronous payment path and is the regulator-facing system of record for transactions, so the compliance surface is broad.
+`openbank-transaction-service` is a **money-path service** (`rules.yaml: money_path_services`). Every change needs the `money-path` label, **[approval from one authorized person](../../../../../GOVERNANCE.md) + a threat model** (`docs/threat-models/<service>.md`, ADR-0030). It sits on the synchronous payment path and is the regulator-facing system of record for transactions, so the compliance surface is broad.
 
 ## Regulatory framework
 

@@ -24,7 +24,7 @@ This documentation is published directly by the service at the management endpoi
 - **Idempotency:** derived key from `tppTransactionId` (falls back to `X-Request-ID`) → Redis (24 h TTL) on consent creation
 - **Auth:** Keycloak OIDC (RS256 JWT); OPA sidecar authorization (ADR 0034, advisory by default); `@Authorize` on revoke
 - **SCA:** activation requires a `COMPLETED` SCA challenge from `openbank-sca-service` (ADR 0021)
-- **Money-path service:** yes — 2 approvals + threat model required on every change
+- **Money-path service:** yes — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required on every change
 
 ## Build-time wiring
 

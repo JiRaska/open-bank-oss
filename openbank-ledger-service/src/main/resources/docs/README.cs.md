@@ -18,7 +18,7 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 ## TL;DR
 
 - **Tech stack:** Kotlin 2.3.20 / Quarkus 3.33.2 LTS / JDK 25 / PostgreSQL 16 / Hibernate Reactive (Panache) / SmallRye Reactive Messaging (Kafka)
-- **Klasifikace:** **money-path** služba ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`), tier T0 — změny vyžadují 2 schválení + threat model
+- **Klasifikace:** **money-path** služba ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`), tier T0 — změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model
 - **Port:** 8101 (aplikace), 8085 (management `/q`)
 - **Perzistence:** dedikovaná PostgreSQL databáze `openbank_ledger`, Flyway migrace V1..V8; `journal_entries` je RANGE-partitionováno podle `entry_date` (po letech)
 - **Outbox:** `ledger_outbox` → Kafka topic `openbank.ledger.journal.posted` (regulatorní dispatch, ADR-0050)

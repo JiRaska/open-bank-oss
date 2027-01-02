@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path classification:** `card-issuance` is **NOT** in `rules.yaml: money_path_services`. It manages card metadata and lifecycle state, not money movement, so the 2-approval + threat-model money-path gate does not apply. It nonetheless touches **cardholder data**, so PCI DSS scope minimisation is the dominant control.
+> **Money-path classification:** `card-issuance` is in `rules.yaml: money_path_services`. Changes require [approval from one authorized person](../../../../../GOVERNANCE.md) and a threat model. It touches **cardholder data**, so PCI DSS scope minimisation is the dominant control.
 
 ## Regulatory framework
 

@@ -11,7 +11,7 @@
 | **NIS2** | Network & info security | hardened response headers (CSP, HSTS, X-Frame-Options DENY), Keycloak OIDC, in-cluster TLS |
 | **CRR / capital reporting (adjacent)** | AnaCredit data feeds supervisory credit analysis | derive-only; this service produces the granular feed, not the COREP/FINREP returns |
 
-This service is **not** on the money-path (`rules.yaml: money_path_services`); it moves no money and emits no events, so the ADR-0030 gate (threat model + 2 approvals) does **not** apply.
+This service is **not** on the money-path (`rules.yaml: money_path_services`); it moves no money and emits no events, so the ADR-0030 threat-model gate does **not** apply. PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## GDPR mapping
 

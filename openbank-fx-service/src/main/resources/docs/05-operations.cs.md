@@ -47,7 +47,7 @@ Datasource: `postgresql://localhost:5432/openbank_fx`. Kafka bootstrap: `localho
 
 ## Serverless tier (ADR-0057)
 
-`fx-service` je **money-path** služba (`rules.yaml: money_path_services`). Volání `POST /convert` je **synchronní peněžní skok** se synchronním downstream voláním screeningu, takže latence cold-startu je nepřijatelná → **Tier T0 — Always-on** (`minReplicas ≥ 1`, nikdy neškáluje na nulu), s PodDisruptionBudget pro krytí dobrovolných výpadků. Sestup pod T0 vyžaduje threat model ADR-0030 + 2 schválení (T0 je pro money-path „posvátný").
+`fx-service` je **money-path** služba (`rules.yaml: money_path_services`). Volání `POST /convert` je **synchronní peněžní skok** se synchronním downstream voláním screeningu, takže latence cold-startu je nepřijatelná → **Tier T0 — Always-on** (`minReplicas ≥ 1`, nikdy neškáluje na nulu), s PodDisruptionBudget pro krytí dobrovolných výpadků. Sestup pod T0 vyžaduje threat model ADR-0030 + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) (T0 je pro money-path „posvátný").
 
 ## Health checks
 

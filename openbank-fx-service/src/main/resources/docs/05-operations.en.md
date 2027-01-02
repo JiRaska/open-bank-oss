@@ -47,7 +47,7 @@ Datasource: `postgresql://localhost:5432/openbank_fx`. Kafka bootstrap: `localho
 
 ## Serverless tier (ADR-0057)
 
-`fx-service` is a **money-path** service (`rules.yaml: money_path_services`). The `POST /convert` call is a **synchronous money hop** with a synchronous downstream screening call, so cold-start latency is unacceptable → **Tier T0 — Always-on** (`minReplicas ≥ 1`, never scales to zero), with a PodDisruptionBudget for voluntary-disruption cover. Demoting it below T0 requires the ADR-0030 threat model + 2 approvals (T0 is "sacred" for money-path).
+`fx-service` is a **money-path** service (`rules.yaml: money_path_services`). The `POST /convert` call is a **synchronous money hop** with a synchronous downstream screening call, so cold-start latency is unacceptable → **Tier T0 — Always-on** (`minReplicas ≥ 1`, never scales to zero), with a PodDisruptionBudget for voluntary-disruption cover. Demoting it below T0 requires the ADR-0030 threat model + [approval from one authorized person](../../../../../GOVERNANCE.md) (T0 is "sacred" for money-path).
 
 ## Health checks
 

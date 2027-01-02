@@ -47,7 +47,7 @@ OpenTelemetry traces export to OTLP `http://localhost:4317` (`service.name = ope
 
 ## Serverless tier (ADR-0057)
 
-Transaction-service is a **money-path** service, therefore **T0** by the `t0_baseline: money_path_services` rule (`rules.yaml`). T0 = always-warm, `min > 0` replicas. It is **not** a scale-to-zero candidate: it sits on the synchronous payment path (a cold start would add to a chain of sync ledger/balance calls). Demoting it below T0 requires an ADR-0030 threat-model update + 2 approvals.
+Transaction-service is a **money-path** service, therefore **T0** by the `t0_baseline: money_path_services` rule (`rules.yaml`). T0 = always-warm, `min > 0` replicas. It is **not** a scale-to-zero candidate: it sits on the synchronous payment path (a cold start would add to a chain of sync ledger/balance calls). Demoting it below T0 requires an ADR-0030 threat-model update + [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## SLO
 

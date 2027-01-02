@@ -1,7 +1,7 @@
 # openbank-agent-service — agent notes
 
 MCP server exposing OpenBank banking tools to AI agents (**ADR-0031**), port **8109**.
-Hexagonal per ADR-0002. Money-path adjacent — requires threat model + 2 approvals for
+Hexagonal per ADR-0002. Money-path adjacent — requires threat model + one human approval for
 any change that touches the HITL approval queue or kill-switch paths.
 
 ## What it does

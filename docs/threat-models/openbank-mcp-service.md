@@ -523,7 +523,7 @@ reader skimming `agents.yaml` would reasonably assume all of them work:
 | `limits: {tokens_per_run, runs_per_day}` | `agents.yaml` | **nothing** in this service (agent-service has a `CharterRateLimiter`; this one does not) — see T-D1, now live-exploitable |
 | ~~Policy decision recorded to the audit chain~~ | `agents.rego` `decision` comment, ADR-0031 D5 | **now enforced** — `McpCallAuditor` (#2207); see T-R1 |
 | Declared tool `inputSchema` | `McpToolRegistry.tools` | **nothing** server-side beyond presence + JSON type; narrowed by the live consent check for read tools (T-T2), fully open for `propose_payment` |
-| 2 approvals on money-path changes | `CLAUDE.md`, `rules.yaml` | **nothing** — `main-protection` has `required_approving_review_count: 0` (issue #2183). Relevant here because §7 argues for the money-path listing |
+| One authorized human PR decision on money-path changes | `CLAUDE.md`, `rules.yaml` | **nothing** — `main-protection` has `required_approving_review_count: 0` (issue #2183). Relevant here because §7 argues for the money-path listing |
 
 Genuinely enforced today: caller-token validation with no fallback, per-caller PDP principal id,
 live consent-intersection enforcement in the read port, the deny-by-default capability map, the
@@ -584,9 +584,8 @@ container hardening.
   either, so the honest description for both is **money-path-adjacent**, and the two should be
   treated consistently — whichever way that is decided, decide it for both rather than for one.
 - **Practical note.** Adding it satisfies `check-threat-models.py` immediately (this document
-  exists and is structured). The 2-approval half of the money-path rule would add nothing, because
-  it is not implemented — `main-protection` requires zero approvals (issue #2183). That is an
-  argument for fixing #2183, not for skipping the listing.
+  exists and is structured). Verify the human PR decision separately. The native
+  `main-protection` ruleset requires zero approving reviews (issue #2183).
 
 Recommended follow-up issues (not opened by this PR): per-agent OAuth 2.1 client provisioning /
 charter retirement of `mcp-anonymous` as the universal fallback (T-S1/T-E3); rate limiting or a

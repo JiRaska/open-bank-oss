@@ -110,7 +110,7 @@ Nikdy needituj aplikované migrace. Pokud živá DB blokuje start, dočasně nas
 - Per-service path-scoped CI buildí jen změněnou službu. Image build je **fast-jar**, host-side Gradle (`openbank-infra/scripts/build-push-service.sh openbank-clearing-service`).
 - **Release osa:** release-please vlastní `version.txt` (aktuálně `0.2.0`); ručně nebumpovat.
 - **Konflikty image tagů v GitOps:** u image řádků ber `--ours` (CLAUDE.md), nikdy slepě `--theirs`.
-- **Money-path gate:** PR vyžadují 2 schválení + aktuální threat model (`docs/threat-models/openbank-clearing-service.md`).
+- **Money-path gate:** Každý PR vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + aktuální threat model (`docs/threat-models/openbank-clearing-service.md`).
 
 ## Sdílené výchozí konfigurace
 

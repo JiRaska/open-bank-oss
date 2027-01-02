@@ -7,7 +7,7 @@ pattern: [`rum-ingest-gateway.md`](rum-ingest-gateway.md).
 **Status:** Draft — controls are built in gitops, pending live verification on first deploy.
 **Review cadence:** on any change to the receiver, auth, filter/transform or NetworkPolicy config.
 
-> Not a money-path service, so `check-threat-models.py` does not require this file and no ADR/2-approval
+> Not a money-path service, so `check-threat-models.py` does not require this file and no money-path PR
 > rule applies. It is written because the gateway is a new internet-facing write path into Prometheus.
 
 ## 1. Scope

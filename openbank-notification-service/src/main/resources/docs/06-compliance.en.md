@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path:** No. `openbank-notification-service` is **not** listed in `rules.yaml: money_path_services`. It carries no funds, balances or ledger entries, so it does not require the 2-approval + threat-model gate that money-path services do. It is nonetheless a **confidential** data processor (it handles recipient PII and customer event content) and an egress point, so the controls below still apply.
+> **Money-path:** No. `openbank-notification-service` is **not** listed in `rules.yaml: money_path_services`. It carries no funds, balances or ledger entries, so it does not require a money-path threat model. PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md). It is nonetheless a **confidential** data processor (it handles recipient PII and customer event content) and an egress point, so the controls below still apply.
 
 ## Regulatory framework
 

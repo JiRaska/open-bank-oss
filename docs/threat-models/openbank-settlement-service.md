@@ -273,8 +273,8 @@ replacing the former in-memory stub), so settlement state is durable across rest
    alert in #6036), but no automatic unwind occurs. Closing this needs the compensation registered
    before the call, which changes the saga's shape.
 
-4. **2-approval gate** — money-path rule requires 2 approvals. This PR has 1 (automated review).
-   Second approval from a human committer required before merge per rules.yaml.
+4. **Money-path PR review** — one authorized human must approve the change before merge.
+   Automated review provides technical evidence only.
 
 5. **Both outbound money-path edges were pointed at unresolvable hostnames for the life of the
    service (#3931).** The Rollout carried no `BALANCE_SERVICE_URL` / `LEDGER_SERVICE_URL`, so the

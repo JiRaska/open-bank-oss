@@ -238,7 +238,7 @@ Non-functional concerns are machine-enforced, not prose (README has the summary;
 - **Supply chain & SSDLC (ADR-0030):** SBOM per service image, container signing (cosign/KMS),
   SAST, dependency/CVE scanning (Trivy), gitleaks, OpenAPI lint — all gated in CI.
 - **Money-path discipline (ADR-0030):** services in `rules.yaml: money_path_services` require
-  2 approvals + a threat model in `docs/threat-models/`.
+  one authorized human decision under [GOVERNANCE.md](GOVERNANCE.md) and a threat model in `docs/threat-models/`.
 - **AI-agent governance (ADR-0031):** policy-gated MCP tools, human-in-the-loop gates, and an
   AI-audit trail; agent charters in
   [`agents.yaml`](openbank-libs/governance/agents.yaml). The agent runtime is the

@@ -17,7 +17,7 @@ status on one PR head, after re-deriving, live, everything the ruleset would oth
 `.github/` paths are deliberately ALLOWED: the break-glass exists to land a fix to the train, and
 that fix lives under .github/. What stays refused is anything whose purpose is to lift a control
 the train is not the guardian of — a deploy hold (a release freeze a human placed) or the
-money-path list (which decides who needs two approvals and a threat model). A PR that does that
+money-path list (which determines which PRs need a threat model). A PR that does that
 must wait for a working train.
 
 The status is posted with the same App the ruleset pins `merge-train` to; every use leaves a job

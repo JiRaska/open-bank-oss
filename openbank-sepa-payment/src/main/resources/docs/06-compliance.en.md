@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sepa-payment` is a **money-path** service (`rules.yaml: money_path_services`). It carries the full money-path control set: 2-approval review, an up-to-date threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030), and the synchronous screening gate (ADR-0032).
+`openbank-sepa-payment` is a **money-path** service (`rules.yaml: money_path_services`). It carries the full money-path control set: [approval from one authorized person](../../../../../GOVERNANCE.md), an up-to-date threat model ([`docs/threat-models/openbank-sepa-payment.md`](../../../../docs/threat-models/openbank-sepa-payment.md), ADR-0030), and the synchronous screening gate (ADR-0032).
 
 ## Regulatory framework
 

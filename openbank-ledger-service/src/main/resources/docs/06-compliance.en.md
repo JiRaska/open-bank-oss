@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-ledger-service` is a **money-path / T0** service ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`). Changes require 2 approvals + a maintained threat model ([docs/threat-models/openbank-ledger-service.md](../../../../docs/threat-models/openbank-ledger-service.md), ADR-0030). As the bank's book of record it is in scope for accounting, AML and operational-resilience regulation.
+`openbank-ledger-service` is a **money-path / T0** service ([rules.yaml](../../../../openbank-libs/governance/rules.yaml) `money_path_services`). Changes require [approval from one authorized person](../../../../../GOVERNANCE.md) + a maintained threat model ([docs/threat-models/openbank-ledger-service.md](../../../../docs/threat-models/openbank-ledger-service.md), ADR-0030). As the bank's book of record it is in scope for accounting, AML and operational-resilience regulation.
 
 ## Regulatory framework
 

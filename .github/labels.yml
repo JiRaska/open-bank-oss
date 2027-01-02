@@ -134,7 +134,7 @@ labels:
   # --- Risk tier: drives review rigor (rules.yaml) -------------------------------------
   - name: money-path
     color: "b60205"
-    description: "Touches a money_path service — needs 2 approvals + a threat model (rules.yaml)."
+    description: "Touches a money_path service — needs one human approval + a threat model (rules.yaml)."
 
   # --- Compliance touchpoints: mirror the PR template & feature_request template --------
   - name: "compliance:pci"

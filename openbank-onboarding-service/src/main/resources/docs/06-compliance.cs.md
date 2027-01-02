@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-onboarding-service` je **read-model projekce** onboardingového trychtýře. Nedrží peníze a není systémem záznamu, ale je **KYC-decision-adjacent**: materializuje stav party + KYC + SCA a je provozní plochou onboardingového cockpitu. Dle ADR-0068 proto dědí **money-path review rigour** (2 schválení + threat model), přestože není v `rules.yaml: money_path_services`.
+`openbank-onboarding-service` je **read-model projekce** onboardingového trychtýře. Nedrží peníze a není systémem záznamu, ale je **KYC-decision-adjacent**: materializuje stav party + KYC + SCA a je provozní plochou onboardingového cockpitu. Dle ADR-0068 proto dědí **money-path review rigour** ([souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model), přestože není v `rules.yaml: money_path_services`.
 
 ## Regulatorní rámec
 

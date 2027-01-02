@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path classification:** `openbank-api-gateway` is **NOT** in `rules.yaml: money_path_services`. It owns no money state and executes no transactions — it only forwards requests to the money-path services (ledger, transaction, balance, sepa, domestic, …), which carry the 2-approval + threat-model obligations. As an **edge component**, however, the gateway is squarely in scope for the *availability* and *network-security* sides of the regulatory framework.
+> **Money-path classification:** `openbank-api-gateway` is **NOT** in `rules.yaml: money_path_services`. It owns no money state and executes no transactions — it only forwards requests to the money-path services (ledger, transaction, balance, sepa, domestic, …), which require a threat model as well as [approval from one authorized person](../../../../../GOVERNANCE.md). As an **edge component**, however, the gateway is squarely in scope for the *availability* and *network-security* sides of the regulatory framework.
 
 ## Regulatory framework
 

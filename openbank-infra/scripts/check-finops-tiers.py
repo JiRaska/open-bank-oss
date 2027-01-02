@@ -17,7 +17,7 @@ Declared-side checks (deterministic, no cloud creds):
   1. every declared tier value is one of the tiers defined in finops_tiers.tiers
   2. every declared service key is a real `openbank-*` service directory in the repo
   3. no money_path service is declared BELOW T0 (demotion needs an ADR-0030 threat
-     model + 2 approvals — it must not be silently set in rules.yaml)
+     model + one human approval — it must not be silently set in rules.yaml)
   4. coverage report: declared vs total services (informational)
 
 stdlib only — runs in PR CI with no cloud credentials, mirroring
@@ -170,7 +170,7 @@ def evaluate_split() -> tuple[list[str], list[str], list[str], int]:
         if svc in money_path and tier in below_t0:
             policy.append(
                 f"{svc}: money-path service declared '{tier}' (below T0). Demoting a money-path "
-                f"service requires an ADR-0030 threat model + 2 approvals — it must not be set here."
+                f"service requires an ADR-0030 threat model + one human approval — it must not be set here."
             )
 
     # `enforce` and `block` both mean "this blocks". Only `enforce` is the fleet spelling —

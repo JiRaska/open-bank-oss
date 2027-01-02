@@ -1,6 +1,6 @@
 # Compliance
 
-> **Poznámka k rozsahu:** produktový katalog drží **pouze referenční data — žádná osobní data a neteče přes něj žádný kapitál**. **Není** to služba na peněžní cestě (není v `rules.yaml: money_path_services`), takže **nevyžaduje** bránu 2 schválení + threat-model (ADR-0030). Jeho compliance relevance je **transparentnost cen a přesnost informací o produktu**, ne zpracování transakcí či PII.
+> **Poznámka k rozsahu:** produktový katalog drží **pouze referenční data — žádná osobní data a neteče přes něj žádný kapitál**. **Není** to služba na peněžní cestě (není v `rules.yaml: money_path_services`), takže **nevyžaduje** threat model pro peněžní cestu (ADR-0030). PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md). Jeho compliance relevance je **transparentnost cen a přesnost informací o produktu**, ne zpracování transakcí či PII.
 
 ## Regulatorní rámec
 

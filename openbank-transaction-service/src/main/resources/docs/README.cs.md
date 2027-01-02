@@ -24,7 +24,7 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Idempotence:** `idempotencyKey` od volajícího na iniciačním příkazu → unique constraint na `(idempotency_key, booking_date)` a na platební sáze
 - **Orchestrace:** synchronní platební sága (hold → zaúčtování → debet/kredit → dokončení, s kompenzací)
 - **Auth:** Keycloak OIDC; čtení vyžaduje `ROLE_API`/`ROLE_VIEWER`/`ROLE_OPERATOR`/`ROLE_ADMIN`, iniciace vyžaduje `ROLE_OPERATOR`
-- **Money-path služba** (viz `rules.yaml: money_path_services`) — 2 schválení + threat model u každé změny
+- **Money-path služba** (viz `rules.yaml: money_path_services`) — [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model u každé změny
 
 ## Zapojení při buildu
 

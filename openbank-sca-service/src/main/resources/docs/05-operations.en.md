@@ -38,7 +38,7 @@ listener and authentication settings.
 
 ## Serverless tier (ADR-0057)
 
-sca-service is **money-path ⇒ T0** (`rules.yaml: t0_baseline = money_path_services`). T0 means `min > 0` replicas — it is **not** scaled to zero, because a cold start in the payment-authorisation path would add latency to a synchronous money flow. Demoting it below T0 requires an ADR-0030 threat-model update + 2 approvals.
+sca-service is **money-path ⇒ T0** (`rules.yaml: t0_baseline = money_path_services`). T0 means `min > 0` replicas — it is **not** scaled to zero, because a cold start in the payment-authorisation path would add latency to a synchronous money flow. Demoting it below T0 requires an ADR-0030 threat-model update + [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## Observability
 

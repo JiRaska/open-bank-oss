@@ -23,7 +23,7 @@ Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/
 - **Outbox:** tabulka `swift_outbox` → Kafka kanál `swift-events-out` → topic `openbank.payments.swift.event`
 - **Idempotence:** klientem dodaný `idempotencyKey` v příkazu send, deduplikováno přes `UNIQUE` constraint v `swift_messages` (zapojen je i Redis klient)
 - **Auth:** Keycloak OIDC (klient `openbank-services`); OPA sidecar autorizace (ADR-0034) ve výchozím advisory režimu (`authz.enforce=false`), `@Authorize` na akci acknowledge
-- **Klasifikace:** **money-path** služba (`rules.yaml: money_path_services`) — vyžaduje 2 schválení + threat model ([threat model](../../../../docs/threat-models/openbank-swift-service.md))
+- **Klasifikace:** **money-path** služba (`rules.yaml: money_path_services`) — vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model ([threat model](../../../../docs/threat-models/openbank-swift-service.md))
 
 ## Zapojení při buildu
 

@@ -23,5 +23,5 @@ Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/
 - **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.events`
 - **Idempotence:** hlavička `Idempotency-Key` (nebo `X-Request-ID`) → Redis (TTL 300 s), plus idempotenční klíč odvozený z příkazu v use case
 - **Auth:** Keycloak OIDC; mutace chráněny `@Authorize` (OPA sidecar, ADR-0034) + vynucení vlastnictví per-party
-- **Money-path služba:** ano (`rules.yaml: money_path_services`) — vyžaduje 2 schválení + threat model (ADR-0030)
+- **Money-path služba:** ano (`rules.yaml: money_path_services`) — vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model (ADR-0030)
 - **Klíčový ADR:** [ADR 0021 — SCA decoupled schválení zařízení, nikdy auto-approve](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md)

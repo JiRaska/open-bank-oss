@@ -23,5 +23,5 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.events`
 - **Idempotency:** `Idempotency-Key` (or `X-Request-ID`) header → Redis (300 s TTL), plus a command-derived idempotency key in the use case
 - **Auth:** Keycloak OIDC; mutations gated by `@Authorize` (OPA sidecar, ADR-0034) + per-party ownership enforcement
-- **Money-path service:** yes (`rules.yaml: money_path_services`) — 2 approvals + threat model required (ADR-0030)
+- **Money-path service:** yes (`rules.yaml: money_path_services`) — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required (ADR-0030)
 - **Key ADR:** [ADR 0021 — SCA decoupled device approval, never auto-approve](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md)

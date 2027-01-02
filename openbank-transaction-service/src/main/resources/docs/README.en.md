@@ -24,7 +24,7 @@ This documentation is published directly by the service at the management endpoi
 - **Idempotency:** caller-supplied `idempotencyKey` on the initiate command → global registry primary key with transactional partition triggers
 - **Orchestration:** synchronous payment saga (hold → ledger post → debit/credit → complete, with compensation)
 - **Auth:** Keycloak OIDC; reads require `ROLE_API`/`ROLE_VIEWER`/`ROLE_OPERATOR`/`ROLE_ADMIN`, initiation requires `ROLE_OPERATOR`
-- **Money-path service** (see `rules.yaml: money_path_services`) — 2 approvals + threat model on every change
+- **Money-path service** (see `rules.yaml: money_path_services`) — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model on every change
 
 ## Build-time wiring
 

@@ -50,21 +50,29 @@ class ReviewTests(unittest.TestCase):
         for path in guard.REVIEW_POLICY_PATHS:
             self.assertFalse(guard.human_review_allows(1, [path], {}))
 
-    def test_live_permissions_and_two_reviewers(self):
+    def test_one_independent_human_with_write_access_is_sufficient(self):
         pr = dict(head=dict(sha=SHA), state='open', draft=False, user=dict(login='author'))
-        reviews = [[review(login='one'), review(2, login='two')]]
-        for permission, expected in [('write', True), ('read', False)]:
-            responses = [pr, reviews, dict(permission=permission), dict(permission=permission)]
+        for permission in ('write', 'maintain', 'admin', 'read', 'triage'):
+            expected = permission in ('write', 'maintain', 'admin')
+            responses = [pr, [[review()]], dict(permission=permission)]
             if expected:
                 responses.append(pr)
-            with patch.dict(guard.os.environ, {}, clear=True), patch.object(guard, '_gh', side_effect=responses):
+            with self.subTest(permission=permission), patch.dict(guard.os.environ, {}, clear=True), \
+                    patch.object(guard, '_gh', side_effect=responses):
                 self.assertEqual(expected, guard.human_review_allows(1, ['.github/scripts/example.py'], {}))
+
+    def test_no_qualified_human_cannot_authorize(self):
+        pr = dict(head=dict(sha=SHA), state='open', draft=False, user=dict(login='author'))
+        for reviews in ([], [review(login='Author')], [review(kind='Bot')], [review(login='agent')],
+                        [review(sha='b' * 40)], [review(), review(2, login='other', state='CHANGES_REQUESTED')]):
+            with self.subTest(reviews=reviews), patch.dict(guard.os.environ, {}, clear=True), \
+                    patch.object(guard, '_gh', side_effect=[pr, [reviews]]):
+                self.assertFalse(guard.human_review_allows(1, ['src/example.py'], {'agent_accounts': ['agent']}))
 
     def test_head_changes_during_evaluation(self):
         pr = dict(head=dict(sha=SHA), state='open', draft=False, user=dict(login='author'))
         changed = dict(pr, head=dict(sha='b' * 40))
-        responses = [pr, [[review(login='one'), review(2, login='two')]],
-                     dict(permission='write'), dict(permission='admin'), changed]
+        responses = [pr, [[review()]], dict(permission='write'), changed]
         with patch.dict(guard.os.environ, {}, clear=True), patch.object(guard, '_gh', side_effect=responses):
             with self.assertRaises(guard.Undetermined):
                 guard.human_review_allows(1, ['.github/scripts/example.py'], {})
@@ -91,6 +99,27 @@ class ReviewTests(unittest.TestCase):
     def test_owner_route_cannot_approve_its_own_code(self):
         for path in guard.REVIEW_POLICY_PATHS:
             self.assertFalse(guard.owner_approval_allows(11856, [path]))
+
+    def test_one_owner_decision_is_sufficient_for_a_protected_agent_pr(self):
+        path = 'openbank-ledger-service/src/main/Example.kt'
+        cfg = guard.load_rules()
+        cfg['agent_accounts'] = ['agent']
+        pr = dict(head=dict(sha=SHA), state='open', draft=False)
+        comment = dict(id=1, user=dict(login='maintainer', type='User'),
+                       body=f'/agent-pr approve 42 {SHA}', created_at='2026-10-03T12:00:00Z')
+        for decisions, expected in (([], 1), ([comment], 0)):
+            responses = [pr, dict(owner=dict(login='maintainer')),
+                         dict(commit=dict(committer=dict(date='2026-10-03T11:00:00Z'))),
+                         [decisions]]
+            if decisions:
+                responses.append(pr)
+            with self.subTest(decisions=decisions), patch.dict(guard.os.environ, {}, clear=True), \
+                    patch.object(guard.sys, 'argv', ['guard', '--pr', '42']), \
+                    patch.object(guard, 'base_ref_for', return_value='main'), \
+                    patch.object(guard, 'base_policy', return_value=cfg), \
+                    patch.object(guard, 'fetch_pr', return_value=('agent', False, 'fix/example', [path], set())), \
+                    patch.object(guard, '_gh', side_effect=responses), patch('builtins.print'):
+                self.assertEqual(expected, guard.main())
 
     def test_owner_route_checks_live_head_again(self):
         pr = dict(head=dict(sha=SHA), state='open', draft=False)

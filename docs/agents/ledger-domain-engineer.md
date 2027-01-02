@@ -24,8 +24,8 @@ roaming the monorepo.
 ## Why the ledger specifically requires stricter human-in-the-loop
 
 `openbank-ledger-service` is a money-path service (`rules.yaml: money_path_services`). Every PR this
-agent opens needs the same **2 human approvals** a human author's PR would need — no exception for
-agent-authored code — plus a threat model when the change touches a trust boundary. When it drafts a
+agent opens requires **one authorized human decision**, just like a human-authored PR,
+plus a threat model when the change touches a trust boundary. When it drafts a
 new ADR, its status starts as `Proposed`; a human has to actively accept it before it's binding. This
 mirrors, not relaxes, the human review bar.
 

@@ -1,6 +1,6 @@
 # Compliance
 
-> **Scope note:** the product catalog holds **reference data only — no personal data and no funds flow through it**. It is **not** a money-path service (not in `rules.yaml: money_path_services`), so it does **not** require the 2-approval + threat-model gate (ADR-0030). Its compliance relevance is **pricing transparency and product-information accuracy**, not transaction or PII processing.
+> **Scope note:** the product catalog holds **reference data only — no personal data and no funds flow through it**. It is **not** a money-path service (not in `rules.yaml: money_path_services`), so it does **not** require a money-path threat model (ADR-0030). PRs still need [approval from one authorized person](../../../../../GOVERNANCE.md). Its compliance relevance is **pricing transparency and product-information accuracy**, not transaction or PII processing.
 
 ## Regulatory framework
 

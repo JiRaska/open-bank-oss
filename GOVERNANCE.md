@@ -13,32 +13,29 @@ a living record of the interim governance model and the path to a distributed on
 | **Maintainer** | The single maintainer | Architecture, security review, release gating, merge rights |
 | **Contributor** | Open to anyone | PRs, issues, discussions — see [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-## How the 2-approval rule is satisfied today
+## One human decision per pull request
 
-[ADR-0030](docs/adr/0030-supply-chain-security-and-ssdlc-hardening.md) and
-[`openbank-libs/governance/rules.yaml`](openbank-libs/governance/rules.yaml) state a goal of **two
-distinct reviewers** for every money-path change (the services listed under `money_path_services`).
-**That goal is not met and is not enforced.** `rules.yaml` records it as
-`enforcement_status: aspirational_not_enforced` (tracked in #2183): the repository has one account
-with write access, and GitHub does not allow approving your own pull request, so requiring an approval
-would only make `main` unmergeable without an administrator bypass.
+[The review policy](openbank-libs/governance/rules.yaml) calls for one authorized
+human decision on each PR, including changes to money-path services. The same person
+can cover several review areas if qualified for each. Record the scope and the exact
+revision reviewed. Independent technical reviews by agents provide evidence for that
+decision. They do not count as human approvals.
 
-**What is actually in force:**
+- A reviewer with write access can approve another person's work on GitHub. GitHub
+  prevents authors from approving their own PRs.
+- On a maintainer's own PR, the maintainer records a decision against the PR number and
+  commit SHA using the applicable owner process. This decision is separate from the
+  GitHub review count. A change to the review policy itself requires separate maintainer
+  adoption. The owner decision does not permit self-merge on CODEOWNERS-protected
+  paths. The owner must use the regular train and checks. Agents cannot issue an
+  owner decision on the maintainer's behalf.
+- Required CI checks and the merge train still apply. Money-path changes require an
+  up-to-date [threat model](docs/threat-models/) under ADR-0030. Specialist sign-off,
+  release holds and runtime controls on financial transactions keep their own rules.
 
-1. **Required status checks** on the `main-protection` ruleset are the enforced control. A change
-   cannot merge until they pass. Nothing blocks a merge on approvals today.
-2. **Human review by a second person is a stated goal, not a control.** It happens only when a
-   reviewer is available, and no merge depends on it. Do not read the two-approval number in
-   `rules.yaml` as a gate.
-3. The threat model (`docs/threat-models/<service>.md`) for money-path changes is required by
-   ADR-0030 and checked by a diff gate; it is meant to be written before the PR is opened.
-4. The money-path-only gates in `.github/gates/gates.yaml` are further independent controls,
-   separate from GitHub review. The runtime four-eyes control on money-path verbs is built but
-   **not enforcing** in any deployed service today (tracked in #15748), so it does not
-   compensate for the missing review.
-
-This is explicitly a stop-gap tied to a capacity limit, not a policy decision. It expires when a
-second account holds write access (see the revisit trigger in `rules.yaml`).
+The repository has one writer. GitHub's native approval count remains zero (#2183).
+When another writer joins, evaluate requiring one CODEOWNER review on main and verify
+the contributor, maintainer and bot PR flows before enabling it.
 
 ## Path to distributed governance
 

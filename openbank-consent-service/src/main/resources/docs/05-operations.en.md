@@ -102,7 +102,7 @@ Cause: an applied migration was edited. Temporary fix: set `QUARKUS_FLYWAY_REPAI
 
 - **Versioning:** per-service SemVer in `version.txt` (currently `0.2.0`), owned by **release-please** — feature/fix PRs do **not** hand-edit it (CLAUDE.md #3).
 - **API contract version:** `openapi.yaml info.version` (`1.0.0`) is a separate axis (ADR 0048).
-- **Money-path:** every change needs 2 approvals + an up-to-date threat model (`docs/threat-models/openbank-consent-service.md`, ADR 0030) and is never auto-merged.
+- **Money-path:** every change needs [approval from one authorized person](../../../../../GOVERNANCE.md) + an up-to-date threat model (`docs/threat-models/openbank-consent-service.md`, ADR 0030) and is never auto-merged.
 - **CD:** image built host-side (fast-jar) and rolled out via ArgoCD from the gitops manifests.
 
 ## Shared configuration defaults

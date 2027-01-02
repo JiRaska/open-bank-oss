@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sca-service` is a **money-path service** (`rules.yaml: money_path_services`). Changes need 2 approvals + an up-to-date threat model (`docs/threat-models/openbank-sca-service.md`, ADR-0030). It is the regulatory control point for Strong Customer Authentication.
+`openbank-sca-service` is a **money-path service** (`rules.yaml: money_path_services`). Changes need [approval from one authorized person](../../../../../GOVERNANCE.md) + an up-to-date threat model (`docs/threat-models/openbank-sca-service.md`, ADR-0030). It is the regulatory control point for Strong Customer Authentication.
 
 ## Regulatory framework
 

@@ -23,7 +23,7 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Outbox:** `clearing_outbox` → Kafka topic `openbank.clearing.batch.event` (kanál `clearing-events-out`); dispatcher pollu­je každých 5 s
 - **Idempotence:** hlavička `Idempotency-Key` povolená (CORS); Redis (Valkey) je zapojen jako závislost
 - **Auth:** Keycloak OIDC; per-operace `@RolesAllowed` (least-privilege); `settle` navíc `@Authorize` přes OPA (advisory)
-- **Money-path:** **ANO** — služba je v `rules.yaml: money_path_services` (vyžaduje 2 schválení + threat model)
+- **Money-path:** **ANO** — služba je v `rules.yaml: money_path_services` (vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model)
 
 ## Kontrakty čtení pro Agent
 

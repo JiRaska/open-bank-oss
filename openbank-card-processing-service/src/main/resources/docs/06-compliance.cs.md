@@ -1,6 +1,6 @@
 # Compliance
 
-> **Klasifikace money-path:** threat model považuje tuto službu za money-path od prvního commitu (ADR-0030, [`docs/threat-models/openbank-card-processing-service.md`](../../../../docs/threat-models/openbank-card-processing-service.md)). V době psaní ale **ještě není uvedena** v `rules.yaml: money_path_services`, takže pravidlo dvou schválení se na ni mechanicky nevynucuje.
+> **Klasifikace money-path:** threat model považuje tuto službu za money-path od prvního commitu (ADR-0030, [`docs/threat-models/openbank-card-processing-service.md`](../../../../docs/threat-models/openbank-card-processing-service.md)). Je uvedena v `rules.yaml: money_path_services`. Každý PR vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).
 
 ## Regulatorní rámec
 

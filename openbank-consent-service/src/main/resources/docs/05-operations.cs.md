@@ -102,7 +102,7 @@ Příčina: byla editována aplikovaná migrace. Dočasná oprava: nastav `QUARK
 
 - **Verzování:** per-service SemVer ve `version.txt` (aktuálně `0.2.0`), vlastněno **release-please** — feature/fix PR ho ručně needitují (CLAUDE.md #3).
 - **Verze API kontraktu:** `openapi.yaml info.version` (`1.0.0`) je samostatná osa (ADR 0048).
-- **Money-path:** každá změna vyžaduje 2 schválení + aktuální threat model (`docs/threat-models/openbank-consent-service.md`, ADR 0030) a nikdy se nemerguje automaticky.
+- **Money-path:** každá změna vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + aktuální threat model (`docs/threat-models/openbank-consent-service.md`, ADR 0030) a nikdy se nemerguje automaticky.
 - **CD:** image se buildí na hostu (fast-jar) a rolluje přes ArgoCD z gitops manifestů.
 
 ## Sdílené výchozí konfigurace

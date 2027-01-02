@@ -1,7 +1,7 @@
 # Lending credit-risk domain: lending-service + its single-owner CNPG Postgres,
 # an ESO-projected OIDC client secret, the Strimzi KafkaTopic it produces to,
 # and per-service PrometheusRules. lending-service is a money-path service
-# (ADR-0030): every PR requires 2 approvals and an updated threat model.
+# (ADR-0030): every PR requires one human approval and an updated threat model.
 # Ledger posting is synchronous REST (LENDING_LEDGER_BACKEND=rest); the outbox
 # → Kafka carries downstream analytics only.
 #

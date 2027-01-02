@@ -1,6 +1,6 @@
 # Compliance
 
-> **Money-path status:** standing-order-service **NENÍ** v `rules.yaml: money_path_services`. Zaznamenává *záměr* opakovaně platit, ale sama nepřesouvá peníze, nedrží zůstatky ani neúčtuje do ledgeru — vlastní odepsání/platba se materializuje navazujícími službami (`transaction-service` → SEPA/tuzemské platby), kde platí money-path kontroly (2 schvalovatelé, threat model, AML/sankční gate). Tato služba proto vyžaduje review s jedním schvalovatelem a bez threat modelu, ale stále zpracovává **confidential** PII (IBAN a jména příjemců).
+> **Money-path status:** standing-order-service je v `rules.yaml: money_path_services`. Zaznamenává *záměr* opakovaně platit, ale sama nepřesouvá peníze, nedrží zůstatky ani neúčtuje do ledgeru — vlastní odepsání/platba se materializuje navazujícími službami (`transaction-service` → SEPA/tuzemské platby). Změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) a threat model. Navazující platby podléhají také AML a sankčním kontrolám. Stále zpracovává **confidential** PII (IBAN a jména příjemců).
 
 ## Regulatorní rámec
 

@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-clearing-service` is a **money-path** service (`rules.yaml: money_path_services`). It aggregates many payments into settlement — a high-blast-radius operation — so the stricter governance regime applies: **2 approvals + a maintained threat model** (`docs/threat-models/openbank-clearing-service.md`, ADR-0030) on every change to `src/main/**`.
+`openbank-clearing-service` is a **money-path** service (`rules.yaml: money_path_services`). It aggregates many payments into settlement — a high-blast-radius operation — so the stricter governance regime applies: **[approval from one authorized person](../../../../../GOVERNANCE.md) + a maintained threat model** (`docs/threat-models/openbank-clearing-service.md`, ADR-0030) on every change to `src/main/**`.
 
 ## Regulatory framework
 

@@ -164,7 +164,7 @@ The caller attempted a transition the state machine forbids (see [03 — API](./
 
 - Per-service path-scoped CI (only changed services build).
 - Release via release-please from Conventional Commits; do not hand-edit `version.txt` (current `0.3.0`) or `CHANGELOG.md`.
-- **Money-path:** 2 approvals + threat model required (`docs/threat-models/openbank-domestic-payment.md`); never auto-merged.
+- **Money-path:** [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required (`docs/threat-models/openbank-domestic-payment.md`); never auto-merged.
 - CD: ArgoCD picks up the image tag bump in the GitOps manifests.
 
 ## AML service mTLS in production

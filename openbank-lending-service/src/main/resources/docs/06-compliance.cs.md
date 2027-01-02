@@ -1,6 +1,6 @@
 # Compliance
 
-Toto je **money-path služba** (`rules.yaml: money_path_services`): každá změna vyžaduje 2 schválení + threat model (`docs/threat-models/openbank-lending-service.md`, ADR-0030).
+Toto je **money-path služba** (`rules.yaml: money_path_services`): každá změna vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + threat model (`docs/threat-models/openbank-lending-service.md`, ADR-0030).
 
 ### Příprava výmazu údajů strany
 

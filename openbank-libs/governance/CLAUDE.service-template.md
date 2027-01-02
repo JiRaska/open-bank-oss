@@ -10,7 +10,7 @@
 entries and the Σ debits = Σ credits invariant.">
 
 - **Bounded context / aggregates:** <e.g. JournalEntry, Account posting>
-- **Money-path:** <yes/no> — if yes: 2 approvals + `docs/threat-models/<service>.md` required.
+- **Money-path:** <yes/no> — if yes: one human approval + `docs/threat-models/<service>.md` required.
 - **Local HTTP port:** <e.g. 8100>   **Management port:** <e.g. 8085>
 - **Datastore:** <PostgreSQL schema name / Redis / none>   **Flyway:** `src/main/resources/db/migration`
 - **Events:** produces `<topics>`, consumes `<topics>` (Avro schemas under `<path>`)

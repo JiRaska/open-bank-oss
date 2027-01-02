@@ -11,7 +11,7 @@
 | **NIS2** | Síťová a informační bezpečnost | zpevněné response hlavičky (CSP, HSTS, X-Frame-Options DENY), Keycloak OIDC, TLS v clusteru |
 | **CRR / kapitálové výkaznictví (sousední)** | Data AnaCredit živí dohledovou úvěrovou analýzu | derive-only; tato služba produkuje granulární feed, nikoliv výkazy COREP/FINREP |
 
-Tato služba **není** na money-path (`rules.yaml: money_path_services`); nehýbe penězi a neemituje události, takže brána ADR-0030 (threat model + 2 schválení) se **neuplatní**.
+Tato služba **není** na money-path (`rules.yaml: money_path_services`); nehýbe penězi a neemituje události, takže brána ADR-0030 pro threat model se **neuplatní**. PR nadále vyžaduje [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).
 
 ## GDPR mapping
 

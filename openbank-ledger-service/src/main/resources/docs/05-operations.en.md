@@ -82,7 +82,7 @@ Security response headers (CSP, HSTS, X-Frame-Options DENY, nosniff, etc.) are s
 
 ## Serverless tier (ADR-0057)
 
-ledger-service is a **money-path / T0** service. T0 is the highest-availability tier and is **not** scaled to zero — it is always-on with `replicas: 1` (single-writer outbox invariant, ADR-0050 N4). The scale-to-zero classifier explicitly excludes money-path services; T0 demotion would require an ADR-0030 threat model + 2 approvals.
+ledger-service is a **money-path / T0** service. T0 is the highest-availability tier and is **not** scaled to zero — it is always-on with `replicas: 1` (single-writer outbox invariant, ADR-0050 N4). The scale-to-zero classifier explicitly excludes money-path services; T0 demotion would require an ADR-0030 threat model + [approval from one authorized person](../../../../../GOVERNANCE.md).
 
 ## Health checks
 

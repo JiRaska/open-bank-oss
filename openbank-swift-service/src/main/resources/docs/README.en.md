@@ -23,7 +23,7 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox:** `swift_outbox` table → Kafka channel `swift-events-out` → topic `openbank.payments.swift.event`
 - **Idempotency:** client-supplied `idempotencyKey` field on the send command, deduplicated by a `UNIQUE` constraint in `swift_messages` (a Redis client is also wired)
 - **Auth:** Keycloak OIDC (client `openbank-services`); OPA sidecar authorization (ADR-0034) in advisory mode by default (`authz.enforce=false`), `@Authorize` on the acknowledge action
-- **Classification:** **money-path** service (`rules.yaml: money_path_services`) — 2 approvals + threat model required ([threat model](../../../../docs/threat-models/openbank-swift-service.md))
+- **Classification:** **money-path** service (`rules.yaml: money_path_services`) — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required ([threat model](../../../../docs/threat-models/openbank-swift-service.md))
 
 ## Build-time wiring
 

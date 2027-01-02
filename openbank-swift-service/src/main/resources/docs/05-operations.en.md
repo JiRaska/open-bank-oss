@@ -61,7 +61,7 @@ Graceful shutdown: `quarkus.shutdown.timeout: 30s`.
 
 ## Serverless tier (ADR-0057)
 
-`openbank-swift-service` is a **money-path** HTTP service ([ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md)). High-value wire instructions are availability-sensitive, so the appropriate tier is **T0 — Always-on** (`minReplicas ≥ 1`, never scales to zero); a move to a lower tier would require the ADR-0030 threat model + 2 approvals and must be justified by measured idle behaviour. The tier is derived from measured traffic, not hand-assigned.
+`openbank-swift-service` is a **money-path** HTTP service ([ADR 0057](../../../../docs/adr/0057-scale-to-zero-workload-tiers-and-finops-classifier.md)). High-value wire instructions are availability-sensitive, so the appropriate tier is **T0 — Always-on** (`minReplicas ≥ 1`, never scales to zero); a move to a lower tier would require the ADR-0030 threat model + [approval from one authorized person](../../../../../GOVERNANCE.md) and must be justified by measured idle behaviour. The tier is derived from measured traffic, not hand-assigned.
 
 ## SLO (targets)
 
@@ -222,7 +222,7 @@ than `min-age`. A record the consumer cannot process is dead-lettered by the cha
 - **Release axis:** release-please owns `version.txt` (currently `0.2.0`); never hand-edit. Conventional Commits drive the changelog.
 - **API axis:** `openapi.yaml: info.version` (1.0.0) bumped independently from the OpenAPI diff.
 - CI is path-scoped (only changed services build). CD via ArgoCD on image-tag bump.
-- **Money-path:** every PR needs 2 approvals + the maintained [threat model](../../../../docs/threat-models/openbank-swift-service.md).
+- **Money-path:** every PR needs [approval from one authorized person](../../../../../GOVERNANCE.md) + the maintained [threat model](../../../../docs/threat-models/openbank-swift-service.md).
 
 ## Shared configuration defaults
 

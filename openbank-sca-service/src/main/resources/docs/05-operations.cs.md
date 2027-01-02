@@ -37,7 +37,7 @@ případy ověřuje na obou portech s produkčním nastavením listeneru a auten
 
 ## Serverless tier (ADR-0057)
 
-sca-service je **money-path ⇒ T0** (`rules.yaml: t0_baseline = money_path_services`). T0 znamená `min > 0` replik — **neškáluje se na nulu**, protože studený start v cestě autorizace plateb by přidal latenci do synchronního peněžního toku. Demotace pod T0 vyžaduje aktualizaci threat modelu dle ADR-0030 + 2 schválení.
+sca-service je **money-path ⇒ T0** (`rules.yaml: t0_baseline = money_path_services`). T0 znamená `min > 0` replik — **neškáluje se na nulu**, protože studený start v cestě autorizace plateb by přidal latenci do synchronního peněžního toku. Demotace pod T0 vyžaduje aktualizaci threat modelu dle ADR-0030 + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).
 
 ## Pozorovatelnost
 

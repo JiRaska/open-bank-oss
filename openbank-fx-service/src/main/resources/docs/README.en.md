@@ -23,7 +23,7 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox:** `fx_outbox` → Kafka topic `openbank.fx.conversion.completed`
 - **Idempotency:** `Idempotency-Key` header (mandatory on `POST /convert`) → de-duplicated on the `fx_conversions.idempotency_key` unique constraint
 - **Auth:** Keycloak OIDC; roles `ROLE_VIEWER` / `ROLE_OPERATOR` / `ROLE_ADMIN` / `ROLE_PAYMENTS` (convert requires OPERATOR/ADMIN/PAYMENTS)
-- **Money-path:** yes (`rules.yaml: money_path_services`) — 2 approvals + threat model required
+- **Money-path:** yes (`rules.yaml: money_path_services`) — [approval from one authorized person](../../../../../GOVERNANCE.md) + threat model required
 
 ## Build-time wiring
 

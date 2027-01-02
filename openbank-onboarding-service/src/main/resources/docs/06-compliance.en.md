@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-onboarding-service` is a **read-model projection** of the onboarding funnel. It holds no money and is not a system of record, but it is **KYC-decision-adjacent**: it materialises party + KYC + SCA state and is the operational surface for the onboarding cockpit. Per ADR-0068 it therefore inherits **money-path review rigour** (2 approvals + threat model) even though it is not in `rules.yaml: money_path_services`.
+`openbank-onboarding-service` is a **read-model projection** of the onboarding funnel. It holds no money and is not a system of record, but it is **KYC-decision-adjacent**: it materialises party + KYC + SCA state and is the operational surface for the onboarding cockpit. Per ADR-0068 it therefore inherits **money-path review rigour** ([approval from one authorized person](../../../../../GOVERNANCE.md) + threat model) even though it is not in `rules.yaml: money_path_services`.
 
 ## Regulatory framework
 

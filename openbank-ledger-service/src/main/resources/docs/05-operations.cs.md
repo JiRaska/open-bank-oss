@@ -81,7 +81,7 @@ Bezpečnostní response hlavičky (CSP, HSTS, X-Frame-Options DENY, nosniff, atd
 
 ## Serverless tier (ADR-0057)
 
-ledger-service je **money-path / T0** služba. T0 je nejvyšší tier dostupnosti a **nescaluje se na nulu** — je vždy zapnutá s `replicas: 1` (invariant jediného zapisovatele outboxu, ADR-0050 N4). Scale-to-zero klasifikátor money-path služby explicitně vylučuje; demotace z T0 by vyžadovala ADR-0030 threat model + 2 schválení.
+ledger-service je **money-path / T0** služba. T0 je nejvyšší tier dostupnosti a **nescaluje se na nulu** — je vždy zapnutá s `replicas: 1` (invariant jediného zapisovatele outboxu, ADR-0050 N4). Scale-to-zero klasifikátor money-path služby explicitně vylučuje; demotace z T0 by vyžadovala ADR-0030 threat model + [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md).
 
 ## Health checky
 

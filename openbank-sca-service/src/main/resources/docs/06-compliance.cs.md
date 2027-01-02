@@ -1,6 +1,6 @@
 # Compliance
 
-`openbank-sca-service` je **money-path služba** (`rules.yaml: money_path_services`). Změny vyžadují 2 schválení + aktuální threat model (`docs/threat-models/openbank-sca-service.md`, ADR-0030). Je regulatorním kontrolním bodem pro silné ověření zákazníka.
+`openbank-sca-service` je **money-path služba** (`rules.yaml: money_path_services`). Změny vyžadují [souhlas jedné oprávněné osoby](../../../../../GOVERNANCE.md) + aktuální threat model (`docs/threat-models/openbank-sca-service.md`, ADR-0030). Je regulatorním kontrolním bodem pro silné ověření zákazníka.
 
 ## Regulatorní rámec
 
