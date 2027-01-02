@@ -194,7 +194,8 @@ services:
     reason: 'Not assessed yet. The schema keeps a party id.'
   openbank-psd2-service:
     handling: not-handled
-    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+    reason: 'Payment orders of third parties keep the party id, name and account of the payer and the name and IBAN of the payee. Requests to the PSU keep the party id.'
+    open_decision: 'ADR-0118 sets no retention period for third-party payment orders.'
   openbank-referral-service:
     handling: not-handled
     reason: 'Invites, rewards, qualifying facts and audit details keep both party ids.'

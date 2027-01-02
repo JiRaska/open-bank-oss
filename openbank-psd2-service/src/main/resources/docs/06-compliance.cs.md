@@ -55,7 +55,7 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 
 ### Uložené platební příkazy
 
-`payment_initiation` uchovává 5 let jméno, identifikátor klienta a účet plátce, jméno a IBAN příjemce, částku a zprávu každé platby třetí strany jako doklad o tom, co klient schválil. Dvě věci chybějí: příkazy se po této době automaticky nemažou a služba nemá rozhraní pro žádosti subjektů údajů, které se jich týkají.
+`payment_initiation` uchovává 5 let jméno, identifikátor klienta a účet plátce, jméno a IBAN příjemce, částku a zprávu každé platby třetí strany jako doklad o tom, co klient schválil. Příkazy v konečném stavu po této době maže [úloha retence](./05-operations.md#úloha-retence); ve výchozím stavu je vypnutá. Služba zatím nemá rozhraní pro žádosti subjektů údajů, které se uložených příkazů týkají.
 
 **Obojí je podmínkou zapnutí iniciace plateb: automatické mazání po uplynutí doby uchování i způsob, jak vyřídit žádosti o přístup a výmaz týkající se uložených příkazů** (`OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, výchozí stav vypnuto). Dokud je přepínač vypnutý, žádný nový příkaz se neukládá.
 

@@ -120,6 +120,24 @@ Per consent in 24 hours the service answers at most `OPENBANK_PSD2_FUNDS_MAX_QUE
 
 **Both defaults are estimates.** Check them against real card traffic: compare the rows per consent and day in `ais_access` (resource `funds`) and the counts in `funds_check_window` with the limits before and after confirmation of funds is switched on.
 
+### Retention job
+
+Once a day (03:40 UTC) it looks at `payment_initiation`, `ais_access` and `consent_authorisation` for records past the retention period.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `OPENBANK_PSD2_RETENTION_ENABLED` | `false` | only `true` switches the job on; it then counts |
+| `OPENBANK_PSD2_RETENTION_DRY_RUN` | `true` | only `false` lets a job that is on delete |
+| `OPENBANK_PSD2_RETENTION_YEARS` | `5` | 5 to 30; any other value stops the start |
+
+1. Switch it on and leave the dry run. After the next run `openbank_psd2_retention_due{table}` says how many records a deletion would remove. No number means that no count has succeeded since the start.
+2. Compare the number with a query on the table. Deletion cannot be undone except from a backup, so it needs the approval of the data owner. That approval includes the period itself: ADR-0118 sets none for third-party payment orders, and the five years come from `governance.yaml`.
+3. Set the dry run to `false`. Every run deletes at most 100 batches of 500 records per table, oldest first; `openbank_psd2_retention_deleted_total{table}` counts them. Only then does the job report the heartbeat `psd2-retention`.
+
+`openbank_psd2_retention_unfinished{table="payment_initiation"}` counts orders that came in before the period and are still not in a final state. They are never deleted. Find out why each of them is still open before anything else. An order in `AWAITING_PSU` without a `challenge_id` was interrupted before the PSU was asked; nothing was sent for it, and only the same request from the same TPP moves it on. A step that ends such orders is missing and is a precondition for switching payment initiation on.
+
+After a deletion the TPP gets `404` for the status of the order. `SUBMITTED` is final here because this service does nothing more with the order; the payment itself stays in the payment service.
+
 ### Outbox lag growing
 
 1. Count pending rows: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.

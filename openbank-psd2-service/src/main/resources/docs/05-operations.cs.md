@@ -120,6 +120,24 @@ Na jeden souhlas služba za 24 hodin odpoví nejvýš na `OPENBANK_PSD2_FUNDS_MA
 
 **Obě výchozí hodnoty jsou odhady.** Ověřte je na skutečném karetním provozu: před zapnutím potvrzení prostředků i po něm porovnejte s limity počet řádků na souhlas a den v `ais_access` (resource `funds`) a počty v `funds_check_window`.
 
+### Úloha retence
+
+Jednou denně (03:40 UTC) hledá v `payment_initiation`, `ais_access` a `consent_authorisation` záznamy po uplynutí doby uchování.
+
+| Nastavení | Výchozí | Význam |
+|---|---|---|
+| `OPENBANK_PSD2_RETENTION_ENABLED` | `false` | úlohu zapne jen hodnota `true`; pak počítá |
+| `OPENBANK_PSD2_RETENTION_DRY_RUN` | `true` | jen hodnota `false` dovolí zapnuté úloze mazat |
+| `OPENBANK_PSD2_RETENTION_YEARS` | `5` | 5 až 30; jiná hodnota zastaví start |
+
+1. Úlohu zapněte a ponechte zkušební běh. Po dalším běhu udává `openbank_psd2_retention_due{table}`, kolik záznamů by mazání odstranilo. Chybějící číslo znamená, že se od startu žádné počítání nepodařilo.
+2. Číslo porovnejte s dotazem do tabulky. Smazání lze vrátit jen ze zálohy, proto vyžaduje souhlas vlastníka dat. Souhlas se týká i samotné doby: ADR-0118 ji pro platební příkazy třetích stran neurčuje a pět let pochází z `governance.yaml`.
+3. Zkušební běh nastavte na `false`. Jeden běh smaže nejvýše 100 dávek po 500 záznamech na tabulku, od nejstarších; počítá je `openbank_psd2_retention_deleted_total{table}`. Teprve pak úloha hlásí heartbeat `psd2-retention`.
+
+`openbank_psd2_retention_unfinished{table="payment_initiation"}` udává příkazy, které přišly dříve než před touto dobou a stále nejsou v konečném stavu. Ty se nikdy nemažou. Nejdřív zjistěte, proč je každý z nich stále otevřený. Příkaz ve stavu `AWAITING_PSU` bez `challenge_id` byl přerušen dřív, než byl klient požádán o schválení; nic se pro něj neodeslalo a dál ho posune jen stejný požadavek stejné třetí strany. Krok, který takové příkazy ukončí, zatím chybí a je podmínkou zapnutí iniciace plateb.
+
+Po smazání dostane třetí strana na dotaz na stav příkazu `404`. Stav `SUBMITTED` je zde konečný, protože tato služba už s příkazem nic nedělá; samotná platba zůstává v platební službě.
+
 ### Roste zpoždění outboxu
 
 1. Spočítejte čekající řádky: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
