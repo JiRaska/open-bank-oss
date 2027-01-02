@@ -39,11 +39,20 @@ internal object CatalogInterestProfileParser {
     private const val DEPOSIT_SCHEMA = "org.openbank.banking.deposit"
     private const val FIXED = "FIXED"
 
+    // A successor supersedes its predecessor the moment it is published, even when it starts later.
+    // The predecessor still carries the interval it is valid for, so it stays a source of its rate.
+    private val PUBLICATION_STATES = setOf("PUBLISHED", "SUPERSEDED")
+
+    // The rate columns are NUMERIC(20,18). A larger value fails the write and would hold the cursor,
+    // and with it every later rate; a longer fraction would be rounded without a trace.
+    private const val MAX_RATE_SCALE = 18
+    private val RATE_LIMIT = BigDecimal("100")
+
     fun parse(
         revision: CatalogRevisionClientResponse,
         offering: CatalogOfferingClientResponse,
     ): CatalogInterestProfile {
-        require(revision.state == "PUBLISHED") { "revision is not published" }
+        require(revision.state in PUBLICATION_STATES) { "revision is not published" }
         require(revision.offeringId == offering.id) { "revision/offering identity mismatch" }
         require(revision.schemaRef.id == DEPOSIT_SCHEMA) { "unsupported catalog schema ${revision.schemaRef.id}" }
         val hash = requireNotNull(revision.contentHash) { "published revision has no content hash" }
@@ -57,6 +66,10 @@ internal object CatalogInterestProfileParser {
         }
         val annualRate = interest.requiredDecimal("annualRate", "interest.annualRate")
         require(annualRate >= BigDecimal.ZERO) { "interest.annualRate must be non-negative" }
+        require(annualRate < RATE_LIMIT) { "interest.annualRate must be a fraction below $RATE_LIMIT" }
+        require(annualRate.stripTrailingZeros().scale() <= MAX_RATE_SCALE) {
+            "interest.annualRate must have at most $MAX_RATE_SCALE decimal places"
+        }
         val dayCount = try {
             DayCount.valueOf(interest.requiredText("dayCount", "interest.dayCount"))
         } catch (_: IllegalArgumentException) {

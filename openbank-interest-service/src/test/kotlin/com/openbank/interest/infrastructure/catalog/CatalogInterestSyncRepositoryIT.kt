@@ -3,8 +3,15 @@
 
 package com.openbank.interest.infrastructure.catalog
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.infrastructure.client.CatalogEventClientResponse
+import com.openbank.interest.infrastructure.client.CatalogEventPageClientResponse
+import com.openbank.interest.infrastructure.client.CatalogOfferingClientResponse
+import com.openbank.interest.infrastructure.client.CatalogRevisionClientResponse
+import com.openbank.interest.infrastructure.client.CatalogRevisionContentClientResponse
+import com.openbank.interest.infrastructure.client.CatalogSchemaRefClientResponse
+import com.openbank.interest.infrastructure.client.ProductCatalogClient
 import com.openbank.interest.infrastructure.persistence.entity.CatalogInterestEventReceiptEntity
 import com.openbank.interest.infrastructure.persistence.entity.CatalogInterestRateSnapshotEntity
 import com.openbank.interest.infrastructure.persistence.entity.CatalogInterestSyncStateEntity
@@ -93,6 +100,93 @@ internal class CatalogInterestSyncRepositoryIT {
         // idempotent second record wrote no second event.
         assertThat(rateChangedEvents(persisted.config.id)).containsExactly("CREATED")
     }
+
+    @Test
+    fun `both intervals keep their rate when the successor is published before the first event is read`() {
+        val catalog = FakeCatalog(
+            Published("0.03", "2027-01-01", "2027-03-01", state = "SUPERSEDED"),
+            Published("0.04", "2027-03-01", null),
+        )
+
+        assertThat(catalog.readAll()).containsOnly(CatalogInterestSyncOutcome.APPLIED).hasSize(2)
+
+        assertThat(rates(catalog.specificationId)).containsExactly(
+            "0.03 from 2027-01-01 to 2027-02-28",
+            "0.04 from 2027-03-01 to null",
+        )
+    }
+
+    @Test
+    fun `a rate that does not fit is rejected and the next one is applied`() {
+        val catalog = FakeCatalog(
+            Published("100", "2027-01-01", "2027-03-01"),
+            Published("0.04", "2027-03-01", null),
+        )
+
+        assertThat(catalog.readAll())
+            .containsExactly(CatalogInterestSyncOutcome.REJECTED, CatalogInterestSyncOutcome.APPLIED)
+
+        assertThat(rates(catalog.specificationId)).containsExactly("0.04 from 2027-03-01 to null")
+    }
+
+    private data class Published(
+        val rate: String,
+        val from: String,
+        val to: String?,
+        val state: String = "PUBLISHED",
+        val id: UUID = UUID.randomUUID(),
+    )
+
+    /** Serves the events in publication order and every revision in its present state, like the catalog. */
+    private inner class FakeCatalog(private vararg val revisions: Published) : ProductCatalogClient {
+        val specificationId: UUID = UUID.randomUUID()
+        private val offeringId = UUID.randomUUID()
+        private var next = 0
+        private val synchronizer = CatalogInterestProfileSynchronizer(this, repository)
+
+        fun readAll(): List<CatalogInterestSyncOutcome> = revisions.indices.map {
+            next = it
+            onEventLoop { synchronizer.synchronizeOne() }
+        }
+
+        override fun events(after: String?, limit: Int): Uni<CatalogEventPageClientResponse> = Uni.createFrom().item(
+            CatalogEventPageClientResponse(listOf(event(UUID.randomUUID(), revisions[next].id)), "after-$next"),
+        )
+
+        override fun revision(id: UUID): Uni<CatalogRevisionClientResponse> {
+            val revision = revisions.single { it.id == id }
+            val attributes = """{"currency":"CZK","interest":{"rateType":"FIXED",""" +
+                """"annualRate":"${revision.rate}","dayCount":"ACT_365"}}"""
+            return Uni.createFrom().item(
+                CatalogRevisionClientResponse(
+                    id = id,
+                    offeringId = offeringId,
+                    schemaRef = CatalogSchemaRefClientResponse("org.openbank.banking.deposit", 3),
+                    state = revision.state,
+                    content = CatalogRevisionContentClientResponse(jacksonObjectMapper().readTree(attributes)),
+                    effectiveFrom = midnight(revision.from),
+                    effectiveTo = revision.to?.let(::midnight),
+                    contentHash = "b".repeat(64),
+                ),
+            )
+        }
+
+        override fun revisionJson(id: UUID): Uni<String> = error("the rate snapshot never reads raw JSON")
+
+        override fun offering(id: UUID): Uni<CatalogOfferingClientResponse> =
+            Uni.createFrom().item(CatalogOfferingClientResponse(id, specificationId))
+
+        private fun midnight(day: String) = LocalDate.parse(day).atStartOfDay().atOffset(ZoneOffset.UTC)
+    }
+
+    private fun rates(specificationId: UUID): List<String> = onEventLoop {
+        sessions.withSession { session ->
+            session.createQuery(
+                "FROM InterestRateConfigEntity c WHERE c.productId = :product ORDER BY c.effectiveFrom",
+                InterestRateConfigEntity::class.java,
+            ).setParameter("product", specificationId.toString()).resultList
+        }
+    }.map { "${it.annualRate.stripTrailingZeros().toPlainString()} from ${it.effectiveFrom} to ${it.effectiveTo}" }
 
     private fun event(eventId: UUID, revisionId: UUID) = CatalogEventClientResponse(
         id = eventId,

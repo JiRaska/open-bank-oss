@@ -65,16 +65,48 @@ class CatalogInterestProfileParserTest {
             .hasMessageContaining("midnight UTC")
     }
 
+    @Test
+    fun `keeps the rate of a revision superseded before it was read`() {
+        val profile = CatalogInterestProfileParser.parse(revision(fixed("0.03"), state = "SUPERSEDED"), offering())
+
+        assertThat(profile.annualRate).isEqualByComparingTo("0.03")
+        assertThat(profile.effectiveTo).hasToString("2026-08-31")
+    }
+
+    @Test
+    fun `rejects a draft`() {
+        assertThatThrownBy {
+            CatalogInterestProfileParser.parse(revision(fixed("0.03"), state = "DRAFT"), offering())
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("not published")
+    }
+
+    @Test
+    fun `accepts only a rate the rate columns hold exactly`() {
+        listOf("99.999999999999999999", "0.0300000000000000000000").forEach { rate ->
+            assertThat(CatalogInterestProfileParser.parse(revision(fixed(rate)), offering()).annualRate)
+                .isEqualByComparingTo(rate)
+        }
+        listOf("100", "0.0000000000000000001").forEach { rate ->
+            assertThatThrownBy { CatalogInterestProfileParser.parse(revision(fixed(rate)), offering()) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("interest.annualRate must")
+        }
+    }
+
+    private fun fixed(rate: String) =
+        """{"currency":"CZK","interest":{"rateType":"FIXED","annualRate":"$rate","dayCount":"ACT_365"}}"""
+
     private fun offering() = CatalogOfferingClientResponse(offeringId, specificationId)
 
     private fun revision(
         attributes: String,
         effectiveFrom: OffsetDateTime = OffsetDateTime.parse("2026-08-20T00:00:00Z"),
+        state: String = "PUBLISHED",
     ) = CatalogRevisionClientResponse(
         id = revisionId,
         offeringId = offeringId,
         schemaRef = CatalogSchemaRefClientResponse("org.openbank.banking.deposit", 2),
-        state = "PUBLISHED",
+        state = state,
         content = CatalogRevisionContentClientResponse(jacksonObjectMapper().readTree(attributes)),
         effectiveFrom = effectiveFrom,
         effectiveTo = OffsetDateTime.parse("2026-09-01T00:00:00Z"),

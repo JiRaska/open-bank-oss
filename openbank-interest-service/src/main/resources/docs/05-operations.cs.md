@@ -68,6 +68,14 @@ Placeholder tajemství jsou jen pro dev; produkce musí injektovat reálné hodn
 
 Všechna odchozí volání mezi službami (ledger, transaction-service, account-service, party-service a od #8481 i čtení produktového katalogu) se autentizují pojmenovaným oidc-clientem `ledger`: Keycloak klient `openbank-interest` s vlastním secretem `OIDC_LEDGER_CLIENT_SECRET`, nikdy sdílený principal `openbank-services`. Čtení produktového katalogu má pro `service-account-openbank-interest` v `account_rest_ext.rego` oprávnění `catalog.read` (pouze publikovaná verze); sdílený klient s `OIDC_CLIENT_SECRET` zůstává nakonfigurovaný jako výchozí, ale žádný rest-client jej nevybírá.
 
+### Které sazby z katalogu Interest převezme
+
+Interest převezme sazbu publikované revize vkladu na období, které jí dává katalog. Revize, kterou
+nahradila pozdější, si své období ponechá. Sazba se odmítne, pokud není pevná, nezačíná a nekončí
+o půlnoci UTC, je 100 nebo vyšší (jde o podíl, tedy 10 000 %), nebo má více než 18 desetinných míst.
+Odmítnutí i důvod se uloží do `catalog_interest_event_receipts` a synchronizace pokračuje další
+událostí.
+
 ### Odpovědi autentizace při čtení událostí katalogu
 
 Interest vystavuje metriku `openbank_interest_catalog_cursor_auth_responses_total` na
