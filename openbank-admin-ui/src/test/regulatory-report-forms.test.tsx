@@ -50,7 +50,7 @@ describe('FINREP template form', () => {
   })
 
   it('has a layout with unique row codes for every template finrep submits', () => {
-    for (const id of ['F01.01', 'F01.02', 'F01.03', 'F02.00', 'F18.00', 'F19.00']) {
+    for (const id of ['F01.01', 'F01.02', 'F01.03', 'F02.00', 'F12.01', 'F12.02', 'F18.00', 'F19.00']) {
       const codes = FINREP_LAYOUTS[id].rows.map(r => r.code)
       expect(new Set(codes).size).toBe(codes.length)
     }
@@ -66,6 +66,23 @@ describe('FINREP template form', () => {
       expect(FINREP_LAYOUTS[id].columns.map(c => c.code)).toEqual(facts.map(f => f.colRef))
       const text = [`manifest=${id}|2026-09-30|1|4.2|4.2|4.2`, ...facts.map(f => `${f.rowRef}|${f.colRef}|CZK=1`), ''].join('\n')
       expect(buildFinrepForm(parseFinrepPackage(text)!).unplaced).toEqual([])
+    }
+  })
+
+  it('places every F 12 datapoint finrep emits and shows the other official columns as not reported', () => {
+    const fixture = JSON.parse(readFileSync(
+      join(__dirname, '../../../openbank-finrep-service/src/test/resources/eba/reporting-framework-4.2-datapoints.json'), 'utf8',
+    )) as { supportedFacts: { templateId: string; rowRef: string; colRef: string }[] }
+    const emptyColumns: Record<string, string[]> = { 'F12.01': ['c0050', 'c0070', 'c0110', 'c0120', 'c0125'], 'F12.02': [] }
+    for (const id of ['F12.01', 'F12.02']) {
+      const facts = fixture.supportedFacts.filter(f => f.templateId === id)
+      expect(facts.length).toBeGreaterThan(0)
+      const text = [`manifest=${id}|2026-09-30|1|4.2|4.2|4.2`, ...facts.map(f => `${f.rowRef}|${f.colRef}|CZK=1`), ''].join('\n')
+      const form = buildFinrepForm(parseFinrepPackage(text)!)
+      expect(form.unplaced).toEqual([])
+      expect(form.rows.flatMap(row => row.values).filter(Boolean)).toHaveLength(facts.length)
+      const empty = FINREP_LAYOUTS[id].columns.filter((_, i) => form.rows.every(row => row.values[i] === null)).map(c => c.code)
+      expect(empty).toEqual(emptyColumns[id])
     }
   })
 

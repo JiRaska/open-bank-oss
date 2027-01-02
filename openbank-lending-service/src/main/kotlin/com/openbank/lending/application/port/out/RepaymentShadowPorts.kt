@@ -54,13 +54,16 @@ interface RepaymentShadowQueuePort {
 
     /**
      * Erases the amounts of up to [limit] rows captured more than [maxAge] ago. A row that is not finished is
-     * closed as `FACTS_EXPIRED`; one under a live claim is left for the next run. Returns how many it erased.
+     * closed as `FACTS_EXPIRED`; one under a live claim is left for the next run.
      */
-    suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int
+    suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): ErasedFacts
 
     /** Deletes up to [limit] rows finished more than [maxAge] ago. Returns how many. */
     suspend fun purgeFinished(maxAge: Duration, limit: Int): Int
 }
+
+/** What one erasure did: [rows] lost their facts, and [unfinished] of those were closed without a verdict. */
+data class ErasedFacts(val rows: Int, val unfinished: Int)
 
 /** A revision's signed product IR as the catalog published it, and as lending keeps its immutable copy. */
 data class SignedRevisionIr(
