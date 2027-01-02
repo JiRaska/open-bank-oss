@@ -9,12 +9,16 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.psd2.application.port.out.ApprovalRequest
 import com.openbank.psd2.application.port.out.ConsentAuthorisationStore
+import com.openbank.psd2.application.port.out.FundsCheck
+import com.openbank.psd2.application.port.out.FundsCheckLedger
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import io.restassured.specification.RequestSpecification
@@ -27,7 +31,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.net.InetSocketAddress
+import java.time.Duration
+import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -37,7 +45,7 @@ import javax.sql.DataSource
  * rules psd2 relies on; the contracts themselves are pinned by the pact tests.
  */
 @QuarkusTest
-@TestProfile(Psd2MissingHeaderStatusIT.AuthzOffProfile::class)
+@TestProfile(ConsentLifecycleIT.Profile::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_psd2_it")],
@@ -45,16 +53,32 @@ import javax.sql.DataSource
 @QuarkusTestResource(value = ConsentLifecycleIT.Upstreams::class, restrictToAnnotatedClass = true)
 class ConsentLifecycleIT {
 
+    /** Confirmation of funds is off by default; payment initiation stays at its default, off. */
+    class Profile : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> = mapOf(
+            "authz.enforce" to "false",
+            "openbank.psd2.funds-confirmation.enabled" to "true",
+            "openbank.psd2.funds-confirmation.purge-every" to "1s",
+        )
+    }
+
     @Inject
     lateinit var dataSource: DataSource
 
     @Inject
     lateinit var authorisations: ConsentAuthorisationStore
 
+    @Inject
+    lateinit var checks: FundsCheckLedger
+
+    @Inject
+    lateinit var registry: MeterRegistry
+
     @BeforeEach
     fun fresh() {
         STATE.clear()
         execute("DELETE FROM consent_authorisation")
+        execute("DELETE FROM funds_check_window")
     }
 
     @Test
@@ -81,6 +105,23 @@ class ConsentLifecycleIT {
         request().delete("/v1/consents/$id").then().statusCode(204)
         request().get("/v1/consents/$id/status").then().statusCode(200)
             .body("consentStatus", equalTo("revokedByPsu"))
+    }
+
+    @Test
+    fun `with payment initiation off, a consent is still granted and withdrawn`() {
+        // The profile above does not touch the payment switch, which is off by default.
+        listOf("/v1/payments/domestic-cz", "/open-banking/v2/payments/domestic-cz").forEach { path ->
+            request().contentType("application/json").header("Idempotency-Key", "${UUID.randomUUID()}")
+                .header("Consent-ID", "${UUID.randomUUID()}")
+                .body(PaymentUpstreams.order()).post(path).then().statusCode(503)
+                .body("tppMessages[0].text", equalTo("Payment initiation is not available"))
+        }
+        assertThat(STATE).doesNotContainKey("challenge.approvalRequestId")
+
+        val id = create().then().statusCode(201).extract().path<String>("consentId")
+        STATE["challenge.decision"] = "APPROVED"
+        request().get("/v1/consents/$id/status").then().statusCode(200).body("consentStatus", equalTo("valid"))
+        request().delete("/v1/consents/$id").then().statusCode(204)
     }
 
     @Test
@@ -129,6 +170,159 @@ class ConsentLifecycleIT {
         STATE["sca.down"] = "true"
         request().get("/v1/consents/$id/status").then().statusCode(503)
     }
+
+    @Test
+    fun `funds are confirmed only with an approved consent of that kind`() {
+        val created = request().contentType("application/json").body("""{"account":{"iban":"$IBAN"}}""")
+            .post("/v2/consents/confirmation-of-funds").then().statusCode(201)
+            .body("consentStatus", equalTo("received")).extract().jsonPath()
+        val id = created.getString("consentId")
+        assertThat(STATE["consent.scopes"]).isEqualTo("""["FUNDS_CONFIRMATION"]""")
+
+        confirm(id, "50.00").then().statusCode(401)
+        // The account information endpoints do not know this consent, and ask nobody about it.
+        request().get("/v1/consents/$id/status").then().statusCode(401)
+        request().post("/v1/consents/$id/authorisations").then().statusCode(401)
+        request().delete("/v1/consents/$id").then().statusCode(401)
+        STATE["challenge.decision"] = "APPROVED"
+        request().get(created.getString("_links.status.href")).then().statusCode(200)
+            .body("consentStatus", equalTo("valid"))
+
+        confirm(id, "100.50").then().statusCode(200).body("fundsAvailable", equalTo(true)).body("size()", equalTo(1))
+        confirm(id, "100.51").then().statusCode(200).body("fundsAvailable", equalTo(false))
+        request().header("Consent-ID", id).get("/v1/accounts").then().statusCode(401)
+    }
+
+    @Test
+    fun `an account information consent confirms no funds`() {
+        val id = create().then().statusCode(201).extract().path<String>("consentId")
+        STATE["challenge.decision"] = "APPROVED"
+        request().get("/v1/consents/$id/status").then().statusCode(200).body("consentStatus", equalTo("valid"))
+
+        confirm(id, "1.00").then().statusCode(401)
+        request().get("/v2/consents/confirmation-of-funds/$id/status").then().statusCode(401)
+    }
+
+    @Test
+    fun `a search for the balance is stopped before it finds it`() {
+        val id = fundsConsent()
+        val reachedBefore = limitReached("refusals")
+        var low = 0.0
+        var high = 1000.0
+        var questions = 0
+        while (questions < 30) {
+            val middle = (low + high) / 2
+            val response = confirm(id, "%.2f".format(Locale.ROOT, middle))
+            if (response.statusCode == 429) break
+            questions++
+            val covered = response.then().statusCode(200).extract().path<Boolean>("fundsAvailable")
+            if (covered) low = middle else high = middle
+        }
+
+        // 500, 250 and 125 are refused; 62.50 would be covered and is not answered any more.
+        assertThat(questions).isEqualTo(3)
+        assertThat(high - low).isEqualTo(125.0)
+        assertThat(limitReached("refusals")).isEqualTo(reachedBefore + 1)
+        // A smaller, an equal and a larger amount get one and the same answer.
+        val answers = listOf("1.00", "125.00", "900.00")
+            .map { confirm(id, it).then().statusCode(429).extract().asString() }
+        assertThat(answers.toSet()).hasSize(1)
+
+        execute("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
+        confirm(id, "1.00").then().statusCode(200)
+    }
+
+    @Test
+    fun `ordinary card payments are not stopped`() {
+        val id = fundsConsent()
+        val covered = listOf("4.90", "62.00", "100.50", "12.30", "89.00", "35.50", "7.00", "99.90", "18.20", "55.00")
+        (covered + covered).forEach { confirm(id, it).then().statusCode(200).body("fundsAvailable", equalTo(true)) }
+        // A declined payment is tried again, then a larger one, then a smaller one, then one that fits.
+        listOf("300.00", "300.00", "300.00", "450.00", "180.00", "180.00").forEach {
+            confirm(id, it).then().statusCode(200).body("fundsAvailable", equalTo(false))
+        }
+        confirm(id, "95.00").then().statusCode(200).body("fundsAvailable", equalTo(true))
+    }
+
+    @Test
+    fun `both limits give the same answer`() {
+        val asked = fundsConsent()
+        repeat(30) { confirm(asked, "1.00").then().statusCode(200) }
+        val tooMany = confirm(asked, "1.00").then().statusCode(429)
+            .body("tppMessages[0].code", equalTo("ACCESS_EXCEEDED")).extract().asString()
+
+        execute("DELETE FROM funds_check_window")
+        listOf("400.00", "300.00", "200.00").forEach { confirm(asked, it).then().statusCode(200) }
+        assertThat(confirm(asked, "1.00").then().statusCode(429).extract().asString()).isEqualTo(tooMany)
+    }
+
+    @Test
+    fun `simultaneous questions share both limits`(): Unit = runBlocking {
+        val check = FundsCheck(UUID.randomUUID(), TPP, BigDecimal.ONE)
+        val asked = (1..60).map { async(Dispatchers.IO) { checks.ask(check) } }.awaitAll()
+        assertThat(asked.count { it }).isEqualTo(30)
+        assertThat(checks.ask(check.copy(consentId = UUID.randomUUID()))).isTrue()
+
+        // Ten questions pass before any is answered; each "no" is smaller than the one before.
+        val other = check.copy(consentId = UUID.randomUUID())
+        val open = (10 downTo 1).map { other.copy(amount = BigDecimal(it)) }
+        assertThat(open.all { checks.ask(it) }).isTrue()
+        val given = open.map { checks.answer(it, covered = false) }
+        assertThat(given).isEqualTo(List(3) { true } + List(7) { false })
+        assertThat(checks.answer(open.last(), covered = true)).isFalse()
+
+        // The same, answered at once: never more than three of them count as smaller than all before.
+        val third = check.copy(consentId = UUID.randomUUID())
+        val pending = (10 downTo 1).map { third.copy(amount = BigDecimal(it)) }.onEach { checks.ask(it) }
+        pending.map { async(Dispatchers.IO) { checks.answer(it, covered = false) } }.awaitAll()
+        assertThat(number("SELECT narrowing_refusals FROM funds_check_window WHERE consent_id = '${third.consentId}'"))
+            .isBetween(1, 3)
+    }
+
+    @Test
+    fun `an amount is gone after its window, and the access stays on record`() {
+        val id = fundsConsent()
+        // Every consent of this double has the same id, so earlier tests left accesses behind.
+        val accesses = "SELECT count(*) FROM ais_access WHERE consent_id = '$id' AND resource = 'funds'"
+        val before = number(accesses)
+        confirm(id, "300.00").then().statusCode(200).body("fundsAvailable", equalTo(false))
+        val window = "SELECT count(*) FROM funds_check_window WHERE consent_id = '$id'"
+        assertThat(number(window)).isEqualTo(1)
+
+        // The scheduled job deletes it, not a further question.
+        execute("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
+        val deadline = Instant.now() + Duration.ofSeconds(30)
+        while (number(window) != 0 && Instant.now() < deadline) Thread.sleep(200)
+
+        assertThat(number(window)).isZero()
+        assertThat(number(accesses)).isEqualTo(before + 1)
+    }
+
+    private fun fundsConsent(): String {
+        val created = request().contentType("application/json").body("""{"account":{"iban":"$IBAN"}}""")
+            .post("/v2/consents/confirmation-of-funds").then().statusCode(201).extract().jsonPath()
+        STATE["challenge.decision"] = "APPROVED"
+        request().get(created.getString("_links.status.href")).then().statusCode(200)
+            .body("consentStatus", equalTo("valid"))
+        return created.getString("consentId")
+    }
+
+    private fun limitReached(limit: String): Double =
+        registry.get("openbank.psd2.funds.confirmation.limit.reached").tag("limit", limit).counter().count()
+
+    private fun number(sql: String): Int = dataSource.connection.use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows ->
+                rows.next()
+                rows.getInt(1)
+            }
+        }
+    }
+
+    private fun confirm(consentId: String, amount: String) = request().header("Consent-ID", consentId)
+        .contentType("application/json")
+        .body("""{"account":{"iban":"$IBAN"},"instructedAmount":{"currency":"CZK","amount":$amount}}""")
+        .post("/v1/funds-confirmations")
 
     @Test
     fun `an account the bank does not know creates nothing`() {
@@ -194,7 +388,11 @@ class ConsentLifecycleIT {
                     200 to """{"access_token":"it-token","token_type":"Bearer","expires_in":300}"""
                 path.startsWith("/api/v1/accounts/") && path.endsWith("/$IBAN") ->
                     200 to """{"id":"$ACCOUNT","accountNumber":"$IBAN","partyId":"$PARTY","currencyCode":"CZK",
-                        "accountType":"CURRENT","status":"ACTIVE"}"""
+                        "accountType":"CURRENT","status":"ACTIVE",
+                        "standing":{"mayDebit":true,"mayCredit":true}}"""
+                path == "/api/v1/accounts/$ACCOUNT/balance" ->
+                    200 to """{"accountId":"$ACCOUNT","currencyCode":"CZK","currentBalance":900.00,
+                        "availableBalance":100.50}"""
                 path.startsWith("/api/v1/sca/challenges") -> challenge(path, body)
                 path.startsWith("/api/v1/consents") -> consent(exchange.requestMethod, path, body)
                 else -> 404 to "{}"
@@ -222,7 +420,12 @@ class ConsentLifecycleIT {
                     STATE["consent.partyId"] = body.path("partyId").asText()
                     STATE["consent.granteeId"] = body.path("granteeId").asText()
                     STATE["consent.status"] = "PENDING_SCA"
+                    STATE["consent.scopes"] = body.path("scopes").toString()
                     return 201 to consent()
+                }
+                path.endsWith("/validate") -> {
+                    val scope = "\"${body.path("requiredScope").asText()}\""
+                    return 200 to """{"valid":${scope in STATE["consent.scopes"].orEmpty()}}"""
                 }
                 path.endsWith("/activate") ->
                     if (STATE.containsKey("challenge.spent")) STATE["consent.status"] = "ACTIVE" else return 422 to "{}"
@@ -234,7 +437,7 @@ class ConsentLifecycleIT {
 
         private fun consent() =
             """{"id":"$CONSENT","partyId":"${STATE["consent.partyId"]}","granteeId":"${STATE["consent.granteeId"]}",
-                "granteeType":"TPP","status":"${STATE["consent.status"]}","scopes":["ACCOUNTS_READ","BALANCES_READ"],
+                "granteeType":"TPP","status":"${STATE["consent.status"]}","scopes":${STATE["consent.scopes"]},
                 "accountIbans":["$IBAN"],"validTo":"2099-01-01T00:00:00Z"}"""
     }
 

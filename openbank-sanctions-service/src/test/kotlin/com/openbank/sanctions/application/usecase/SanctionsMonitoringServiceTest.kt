@@ -97,6 +97,25 @@ class SanctionsMonitoringServiceTest {
 
     private fun change(active: Boolean = true) = PendingEntryChange(1, UUID.randomUUID(), "OFAC_SDN", "ext-1", active)
 
+    private fun uncovered(vararg matches: SanctionsMatch, cut: Boolean = false) =
+        MonitoringScreening.Uncovered(matches.toList(), cut)
+
+    @Test
+    fun `a sweep over a cut candidate list raises what it has, fails the run and is not marked swept`(): Unit =
+        runBlocking {
+            val subject = subject()
+            coEvery { subjects.claimDueForSweep(any(), any(), any()) } returns listOf(subject)
+            coEvery { screening.uncoveredMatches(any()) } returns uncovered(match(0.9), cut = true)
+            coEvery { work.namesVersion(any(), any()) } returns "v-names"
+            coEvery { work.raise(any()) } returns true
+
+            assertThat(service().runSweep()).isEqualTo(MonitoringRunOutcome.FAILED)
+
+            coVerify(exactly = 1) { work.raise(any()) }
+            coVerify(exactly = 0) { subjects.markSwept(subject.id) }
+            coVerify(exactly = 1) { subjects.markIncomplete(subject.id) }
+        }
+
     @Test
     fun `a disabled run reports DISABLED and touches nothing`(): Unit = runBlocking {
         val disabled = service(enabled = false)
@@ -184,7 +203,7 @@ class SanctionsMonitoringServiceTest {
     @Test
     fun `a finding that already exists is not counted as raised`(): Unit = runBlocking {
         coEvery { subjects.claimDueForSweep(any(), any(), any()) } returns listOf(subject())
-        coEvery { screening.uncoveredMatches(any()) } returns listOf(match(0.9))
+        coEvery { screening.uncoveredMatches(any()) } returns uncovered(match(0.9))
         coEvery { work.namesVersion(SanctionsListType.OFAC_SDN, "id:ext-1") } returns "v-names"
         coEvery { work.raise(any()) } returns false
 
@@ -214,7 +233,7 @@ class SanctionsMonitoringServiceTest {
             coEvery { screening.uncoveredMatches(match { it.idempotencyKey == "monitoring:${broken.id}" }) } throws
                 IllegalStateException("synthetic failure")
             coEvery { screening.uncoveredMatches(match { it.idempotencyKey == "monitoring:${healthy.id}" }) } returns
-                emptyList()
+                uncovered()
 
             assertThat(service().runSweep()).isEqualTo(MonitoringRunOutcome.FAILED)
 
@@ -225,7 +244,7 @@ class SanctionsMonitoringServiceTest {
     @Test
     fun `a match the live screen would report as CLEAR raises nothing`(): Unit = runBlocking {
         coEvery { subjects.claimDueForSweep(any(), any(), any()) } returns listOf(subject())
-        coEvery { screening.uncoveredMatches(any()) } returns listOf(match(0.60))
+        coEvery { screening.uncoveredMatches(any()) } returns uncovered(match(0.60))
         coEvery { work.namesVersion(any(), any()) } returns "v-names"
 
         service().runSweep()

@@ -149,6 +149,9 @@ interface DomesticPaymentRepository {
      */
     suspend fun recordRedriveAttempt(paymentId: UUID)
 
+    /** Whether only the admission chain admits the payment ([DomesticPayment.admissionRequired]). */
+    suspend fun requiresAdmission(paymentId: UUID): Boolean = false
+
     /**
      * HELD payments to check for a live workflow run (ADR-0374): held before [heldBefore], the
      * least recently checked first ([markRunChecked]), so every held payment gets its turn however

@@ -9,7 +9,7 @@
 | **PSD2** (Směr. (EU) 2015/2366) + RTS pro SCA/CSC | Toto **je** PSD2 povrch — AIS, PIS, životní cyklus souhlasů pro TPP | `/open-banking/v2` AIS/PIS/souhlasy; eIDAS QWAC autentizace TPP; kontrola role AISP/PISP přes tpp-registry; čtení/iniciace podmíněné souhlasem |
 | **ČOBS** (Czech Open Banking Standard) | Lokální verze Open Bankingu | produkty `DOMESTIC_CZ` + `SIPO`; variabilní/specifický/konstantní symbol; rozšíření souhlasu standing-orders / direct-debits; TPP webhook události |
 | **eIDAS** (Nař. (EU) 910/2014) | Identifikace TPP přes QWAC certifikáty | `EidasMtlsFilter` bere identitu z klientského certifikátu, který ověřil TLS listener |
-| **GDPR** | IBANy a data PSU procházejí kanálem | PII maskováno v logu (`****<last4>` pro IBANy); žádné PII v klidu; práva obsluhují vlastnící služby |
+| **GDPR** | IBANy a data PSU procházejí kanálem; příkazy k platbám třetích stran se ukládají | PII maskováno v logu (`****<last4>` pro IBANy); jména a IBANy v klidu jen v `payment_initiation`, uchovávají se 5 let, viz [Mapování GDPR](#mapování-gdpr); práva k údajům o účtech a souhlasech obsluhují vlastnící služby |
 | **AMLD** | Iniciace plateb krmí AML/sankční screening downstream | screening běží v exekutor/clearing cestě, ne zde; události emitovány pro audit |
 | **DORA** (Nař. (EU) 2022/2554) | Provozní odolnost kritického přístupového kanálu | circuit breakery / retry / fallbacky, health probes, metriky, audit události, SLO, runbooky |
 | **NIS2** | Síťová a informační bezpečnost | mTLS v clusteru, striktní bezpečnostní response hlavičky, omezený CORS, audit log |
@@ -30,13 +30,13 @@ Silné ověření zákazníka se **zde neprovádí**. Fasáda vystavuje SCA odka
 
 ### Iniciace platby (PIS, čl. 66)
 
-Podporované produkty: SEPA úhrada, instant SEPA, tuzemská CZ, SIPO. Iniciace je přeposlána do `transaction-service`; `initiatePayment` **nemá fallback odolnosti**, takže downstream selhání se projeví jako chyba, nikoli falešný úspěch. Idempotence (`Idempotency-Key`) činí opakování replay-safe.
+Podporované produkty: SEPA úhrada, instant SEPA a tuzemská platba. Klient každou platbu (přesnou částku a příjemce) schválí v aplikaci banky dřív, než odejde. Neznámý výsledek je `503`, nikdy úspěch. Platba je uložená pod id požadavku TPP, takže opakování nezaplatí dvakrát.
 
 ## Mapování GDPR
 
 ### Správce / zpracovatel
 
-Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato služba jedná jako **pass-through** — neperzistuje osobní data držitelů účtů. Osobní data procházejí jen za letu při obsluze AIS čtení nebo PIS iniciace, pod explicitním souhlasem PSU.
+Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato služba jedná jako **pass-through** — osobní data ukládá jen v platebních příkazech třetích stran. Ostatní osobní data jen procházejí za letu, pod explicitním souhlasem PSU.
 
 ### Právní základ (čl. 6)
 
@@ -47,19 +47,28 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 
 | Právo | Kde obsluhováno |
 |---|---|
-| Přístup (čl. 15) | vlastnící služby (`account-service`, `consent-service`, `party-service`) — tato fasáda neukládá PII |
+| Přístup (čl. 15) | vlastnící služby (`account-service`, `consent-service`, `party-service`) |
 | Oprava (čl. 16) | vlastnící služby |
 | Výmaz (čl. 17) | vlastnící služby; AMLD má kde aplikovatelné přednost |
 | Omezení (čl. 18) | zrušení souhlasu (`DELETE /open-banking/v2/consents/{id}`) zastaví přístup TPP |
-| Přenositelnost (čl. 20) | N/A zde (žádná uložená data) |
+| Přenositelnost (čl. 20) | vlastnící služby; platební příkazy: viz níže |
+
+### Uložené platební příkazy
+
+`payment_initiation` uchovává 5 let jméno, identifikátor klienta a účet plátce, jméno a IBAN příjemce, částku a zprávu každé platby třetí strany jako doklad o tom, co klient schválil. Dvě věci chybějí: příkazy se po této době automaticky nemažou a služba nemá rozhraní pro žádosti subjektů údajů, které se jich týkají.
+
+**Obojí je podmínkou zapnutí iniciace plateb: automatické mazání po uplynutí doby uchování i způsob, jak vyřídit žádosti o přístup a výmaz týkající se uložených příkazů** (`OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, výchozí stav vypnuto). Dokud je přepínač vypnutý, žádný nový příkaz se neukládá.
 
 ### Datové toky
 
 - → **tpp-registry-service** (REST): `tppId`, role — autorizace TPP.
 - → **consent-service** (REST): `consentId`, `tppId`, scope, IBAN — ověření / životní cyklus souhlasu.
 - → **account-service** (REST): `partyId`, `accountId` — AIS čtení (účty/zůstatky/transakce vráceny za letu).
-- → **transaction-service** (REST): IBAN plátce/příjemce, částka, remittance — PIS iniciace.
-- → **Kafka** `openbank.psd2.events` (outbox): asynchronní notifikace (zrušený souhlas, změna stavu platby, hlášení transakcí) pro audit a doručení TPP webhooků.
+- → **transaction-service** (REST): `accountId` — AIS čtení transakcí.
+- → **party-service** (REST): `partyId` — jméno plátce pro platbu.
+- → **sca-service** (REST): `partyId`, IBAN a jméno příjemce, částka — schválení klientem.
+- → **domestic-payment, sepa-payment, sepa-instant** (REST): jméno a účet plátce a příjemce, částka, zpráva — schválená platba.
+- → **Kafka** `openbank.psd2.payment.events` (outbox): kroky plateb zadaných třetí stranou (`PSD2_PAYMENT_*`) pro audit-service.
 
 Žádná data neopouštějí region EU/EHP. Vnější hranicí je TPP, dosažený až po eIDAS autentizaci a ověření souhlasu.
 
@@ -81,8 +90,8 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 - ✅ Idempotence: povinná u PIS a vytvoření souhlasu, Redis-backed, replay-safe.
 - ✅ Odolnost: MicroProfile Fault Tolerance (timeout / retry / circuit breaker / bulkhead / fallback) u každého výstupního volání.
 - ✅ Bezpečnostní response hlavičky: CSP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
-- ✅ Minimalizace PII: IBANy maskovány v logu; žádné PII v klidu.
+- ✅ Minimalizace PII: IBANy maskovány v logu; jména plátce a příjemce jen u platby třetí strany.
 - ✅ Audit: notifikace emitovány přes outbox → Kafka do audit pipeline.
 - ✅ TLS: mTLS v clusteru; QWAC terminované na bráně.
-- ⚠️ **Iniciace plateb a změny souhlasu nejsou napojené (#15016):** dokud nevedou do skutečných služeb, vrací `503`. Banka zatím nevynucuje omezení historie transakcí podle čl. 10 RTS (90 dní bez nového SCA).
+- ⚠️ Banka zatím nevynucuje omezení historie transakcí podle čl. 10 RTS (90 dní bez nového SCA).
 - ⚠️ **Drift OpenAPI ↔ kód:** názvy hlaviček a port serveru se liší mezi `openapi.yaml` a zdroji (viz [03 — API](./03-api.md)); sladit před publikací kontraktu TPP.

@@ -155,6 +155,7 @@ class AisAccountPactConsumerTest {
         o.stringValue("currencyCode", "CZK")
         o.stringType("accountType", "CURRENT")
         o.stringValue("status", "ACTIVE")
+        o.`object`("standing") { it.booleanValue("mayDebit", true) }
     }.build()
 
     private fun <T> withAdapter(mockServer: MockServer, call: suspend (RestAccountServiceClient) -> T): T {

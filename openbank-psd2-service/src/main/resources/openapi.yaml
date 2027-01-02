@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: PSD2 Open Banking API
-  version: 2.12.0
+  version: 2.14.0
   description: |
     PSD2-compliant open banking — Account Information Service (AIS) and
     Payment Initiation Service (PIS) for Third Party Providers.
@@ -227,6 +227,89 @@ paths:
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
 
+  # ─── Berlin Group confirmation of funds (PSD2 Art. 65) — PIISP role via EidasMtlsFilter ─────
+  /v1/funds-confirmations:
+    post:
+      tags: [Berlin-XS2A]
+      summary: Confirm that an account covers an amount
+      description: |
+        Yes or no at this moment. Nothing is reserved and nothing else about the balance is told.
+        The number of confirmations per consent in 24 hours is limited; `429` says that a limit is reached.
+      operationId: berlinConfirmFunds
+      parameters:
+        - { name: Consent-ID, in: header, required: true, schema: { type: string } }
+        - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FundsConfirmationRequest' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fundsAvailable]
+                properties: { fundsAvailable: { type: boolean } }
+        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, account or amount, or an amount in another currency than the account' }
+        '401': { description: 'Missing or invalid TPP credentials, or CONSENT_INVALID — no valid confirmation-of-funds consent of this TPP for the account' }
+        '429': { description: ACCESS_EXCEEDED }
+        '503': { description: 'SERVICE_UNAVAILABLE — confirmation of funds is switched off in this deployment, or an upstream gave no authoritative answer' }
+  /v2/consents/confirmation-of-funds:
+    post:
+      tags: [Berlin-XS2A]
+      summary: Create a confirmation-of-funds consent
+      description: The PSU is asked to approve it on their own device. It opens no account information.
+      operationId: berlinCreateFundsConsent
+      parameters:
+        - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: TPP-Redirect-URI, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FundsConsentRequest' } } }
+      responses:
+        '201': { description: 'Consent created — consentStatus, consentId, _links (self, status, scaStatus)' }
+        '400': { description: 'FORMAT_ERROR — missing X-Request-ID or IBAN, or an account that cannot be used' }
+        '401': { description: Missing or invalid TPP credentials }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '429': { description: ACCESS_EXCEEDED - the TPP asked this PSU for ten approvals in the last 24 hours }
+        '503': { description: 'SERVICE_UNAVAILABLE — confirmation of funds is switched off in this deployment, or an upstream gave no authoritative answer' }
+  /v2/consents/confirmation-of-funds/{consentId}:
+    delete:
+      tags: [Berlin-XS2A]
+      summary: End a confirmation-of-funds consent
+      operationId: berlinDeleteFundsConsent
+      parameters:
+        - { name: consentId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: The consent is over }
+        '401': { description: Missing or invalid TPP credentials, or a consent of another TPP }
+        '503': { description: SERVICE_UNAVAILABLE }
+  /v2/consents/confirmation-of-funds/{consentId}/status:
+    get:
+      tags: [Berlin-XS2A]
+      summary: Get the status of a confirmation-of-funds consent
+      operationId: berlinGetFundsConsentStatus
+      parameters:
+        - { name: consentId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: consentStatus }
+        '401': { description: Missing or invalid TPP credentials, or a consent of another TPP }
+        '503': { description: SERVICE_UNAVAILABLE }
+  /v2/consents/confirmation-of-funds/{consentId}/authorisations/{authorisationId}:
+    get:
+      tags: [Berlin-XS2A]
+      summary: Get the SCA status of a confirmation-of-funds consent
+      operationId: berlinGetFundsConsentAuthorisation
+      parameters:
+        - { name: consentId, in: path, required: true, schema: { type: string } }
+        - { name: authorisationId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: scaStatus }
+        '401': { description: Missing or invalid TPP credentials, or a consent of another TPP }
+        '404': { description: RESOURCE_UNKNOWN }
+        '503': { description: SERVICE_UNAVAILABLE }
+
   # ─── Berlin Group PIS (ADR-0090 P2) — money-path; PISP role via EidasMtlsFilter ──────────────
   /v1/payments/{paymentProduct}:
     post:
@@ -235,14 +318,14 @@ paths:
       operationId: berlinInitiatePayment
       parameters:
         - { name: paymentProduct, in: path, required: true, schema: { type: string, enum: [sepa-credit-transfers, instant-sepa-credit-transfers, domestic-cz, sipo] } }
-        - { name: Consent-ID, in: header, required: true, schema: { type: string } }
+        - { name: Consent-ID, in: header, required: false, schema: { type: string }, description: 'Optional: the PSU approves each payment by itself. A consent that is named must allow this payment.' }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
         - { name: Digest, in: header, required: false, schema: { type: string }, description: 'QSEAL — SHA-256=base64(sha256(body)); verified when signing is enforced' }
         - { name: Signature, in: header, required: false, schema: { type: string }, description: 'QSEAL — Berlin HTTP message signature (keyId/algorithm/headers/signature)' }
         - { name: TPP-Signature-Certificate, in: header, required: false, schema: { type: string }, description: 'QSEAL — TPP signing X.509 certificate (PEM)' }
       requestBody:
         required: true
-        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK.'
+        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK. A creditorAgent is refused with 400: the bank of the creditor follows from the IBAN.'
         content:
           application/json:
             schema:
@@ -250,11 +333,21 @@ paths:
                 - $ref: '#/components/schemas/PisPaymentRequest'
                 - $ref: '#/components/schemas/PisCzechPaymentRequest'
       responses:
-        '201': { description: 'Payment initiated — transactionStatus (ISO 20022), paymentId, _links (self, status, scaRedirect)' }
-        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, or non-CZK domestic-cz amount' }
-        '401': { description: Missing TPP credentials or Consent-ID }
+        '201':
+          description: |
+            The payment is recorded and the PSU was asked to approve it on their own device
+            (`ASPSP-SCA-Approach: DECOUPLED`). No money has moved: transactionStatus is `RCVD`.
+            Body: transactionStatus (ISO 20022), paymentId, _links (self, status, scaStatus).
+        '400': { description: 'FORMAT_ERROR — missing X-Request-ID, invalid product body, a currency the product does not take (non-CZK for domestic-cz), a future execution date, or a debtor account that cannot pay; PRODUCT_INVALID — sipo has no payment rail' }
+        '401': { description: Missing TPP credentials, or a named consent that does not allow the payment }
         '404': { description: Unknown payment product }
         '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '429':
+          description: >-
+            `ACCESS_EXCEEDED` - in the last 24 hours the TPP asked this payer for ten payments that they did
+            not approve. Nothing was recorded and the PSU was not asked. Approved payments do not count.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503': { description: 'SERVICE_UNAVAILABLE — payment initiation is switched off in this deployment (nothing was recorded), or an upstream gave no authoritative answer; repeat the same request' }
   /v1/payments/{paymentProduct}/{paymentId}/status:
     get:
       tags: [Berlin-XS2A]
@@ -265,10 +358,33 @@ paths:
         - { name: paymentId, in: path, required: true, schema: { type: string } }
         - { name: X-Request-ID, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
-        '200': { description: '{ transactionStatus } — ISO 20022 code (RCVD/ACTC/ACSC/RJCT/CANC)' }
-        '400': { description: '`FORMAT_ERROR` - malformed PSU-IP-Address or query parameter; an afterCursor that is unknown, already used or expired' }
+        '200': { description: '{ transactionStatus } — ISO 20022 code (RCVD/PDNG/ACTC/ACSC/RJCT/CANC). RCVD: the PSU has not approved yet. ACSC only when the payment service reports the payment as settled.' }
         '401': { description: Missing TPP credentials }
-        '404': { description: Unknown payment product }
+        '404': { description: 'Unknown payment product, or RESOURCE_UNKNOWN — no such payment of this TPP and product' }
+        '503': { description: 'SERVICE_UNAVAILABLE — the result of the payment is not known; read the status again' }
+  /v1/payments/{paymentProduct}/{paymentId}/authorisations/{authorisationId}:
+    get:
+      tags: [Berlin-XS2A]
+      summary: Get the SCA status of a payment authorisation
+      operationId: berlinGetPaymentAuthorisation
+      parameters:
+        - { name: paymentProduct, in: path, required: true, schema: { type: string } }
+        - { name: paymentId, in: path, required: true, schema: { type: string } }
+        - { name: authorisationId, in: path, required: true, schema: { type: string } }
+        - { name: X-Request-ID, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: SCA status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scaStatus]
+                properties:
+                  scaStatus: { $ref: '#/components/schemas/ScaStatus' }
+        '401': { description: Missing TPP credentials }
+        '404': { description: 'Unknown payment product, or RESOURCE_UNKNOWN — no such authorisation of this payment' }
+        '503': { description: SERVICE_UNAVAILABLE }
 
 
   /open-banking/v2/accounts:
@@ -487,6 +603,10 @@ paths:
           description: Payment status
         '401':
           description: Missing or invalid TPP credentials
+        '404':
+          description: Unknown product, or no such payment of this TPP and product
+        '503':
+          description: The result of the payment is not known; read the status again
 
 components:
   responses:
@@ -514,6 +634,27 @@ components:
           schema:
             $ref: '#/components/schemas/TppMessages'
   schemas:
+    FundsConsentRequest:
+      type: object
+      required: [account]
+      properties:
+        account: { $ref: '#/components/schemas/IbanReference' }
+    FundsConfirmationRequest:
+      type: object
+      required: [account, instructedAmount]
+      properties:
+        account: { $ref: '#/components/schemas/IbanReference' }
+        instructedAmount:
+          type: object
+          required: [currency, amount]
+          properties:
+            currency: { type: string, minLength: 3, maxLength: 3 }
+            amount: { type: number, exclusiveMinimum: 0 }
+    IbanReference:
+      type: object
+      required: [iban]
+      properties:
+        iban: { type: string }
     ScaStatus:
       type: string
       enum: [started, finalised, failed]

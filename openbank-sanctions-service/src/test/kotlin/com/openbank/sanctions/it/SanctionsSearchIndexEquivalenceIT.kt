@@ -107,6 +107,23 @@ class SanctionsSearchIndexEquivalenceIT {
             .map { it.entry.externalId!! to it.score }
             .sortedWith(compareByDescending<Pair<String, Double>> { it.second }.thenBy { it.first })
 
+    @Test
+    fun `equal scores come back in id order, designations before PEP, whatever the limit`() {
+        onEventLoop {
+            repository.upsertAll(
+                (1..4).map { entry("tie-$it", "Quellin Zorvath") } +
+                    entry("tie-pep", "Quellin Zorvath", SanctionsListType.PEP_GLOBAL),
+            )
+        }
+        val all = onEventLoop { repository.search("quellin zorvath", lists, 0.85, limit = 100) }
+
+        assertThat(all).hasSize(5)
+        assertThat(all.last().entry.externalId).isEqualTo("tie-pep")
+        assertThat(all.dropLast(1).map { it.entry.id.toString() }).isSorted()
+        assertThat(onEventLoop { repository.search("quellin zorvath", lists, 0.85, limit = 3) }.map { it.entry.id })
+            .isEqualTo(all.take(3).map { it.entry.id })
+    }
+
     /**
      * The load-bearing test. Several thresholds, including ones on either side of the `<%` GUC
      * default of 0.6 — a threshold below the default is exactly where an unpinned GUC would

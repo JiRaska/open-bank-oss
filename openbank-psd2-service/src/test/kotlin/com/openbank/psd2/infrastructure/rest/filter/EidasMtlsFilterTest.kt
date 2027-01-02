@@ -80,6 +80,20 @@ class EidasMtlsFilterTest {
     }
 
     @Test
+    fun `confirmation of funds and its consent require the PIISP role`() {
+        every { guard.requireAuthorized("tpp-1", "PIISP") } returns
+            TppAuthorizationResponse("tpp-1", false, setOf("AISP", "PISP"), "role")
+
+        listOf(
+            "/v1/funds-confirmations",
+            "/v2/consents/confirmation-of-funds",
+            "/v2/consents/confirmation-of-funds/c-1/status",
+        ).forEach { path -> assertThat(await(ctxFor(path))?.status).describedAs(path).isEqualTo(401) }
+
+        verify(exactly = 3) { guard.requireAuthorized("tpp-1", "PIISP") }
+    }
+
+    @Test
     fun `payments path requires the PISP role`() {
         every { guard.requireAuthorized("tpp-1", "PISP") } returns
             TppAuthorizationResponse("tpp-1", true, setOf("PISP"), null)

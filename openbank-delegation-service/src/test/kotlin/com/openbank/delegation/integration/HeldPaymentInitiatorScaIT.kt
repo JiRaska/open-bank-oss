@@ -4,6 +4,8 @@
 
 package com.openbank.delegation.integration
 
+import au.com.dius.pact.core.model.DefaultPactReader
+import au.com.dius.pact.core.model.Pact
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.contract.HeldPaymentProviderFixture
 import com.openbank.delegation.it.PostgresTestResource
@@ -19,6 +21,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.io.File
 import java.util.UUID
 
 /** The initiator's signature on a held payment, read from sca-service by the real client (#15759). */
@@ -59,6 +62,17 @@ class HeldPaymentInitiatorScaIT {
         assertThat(approvals()).containsExactly(held.jsonPath().getString("id"))
     }
 
+    /** What a broker may do to the contract: the same number, written with fewer digits. */
+    @Test
+    fun `a contract written with fewer digits is replayed like the committed one`() {
+        val broker = brokerCopy()
+        contracts.claimedAndSigned(broker)
+        val hold = HeldPaymentProviderFixture.holdRequest(broker)
+        assertThat(hold.at("/payload/railRequest/amount").asText()).isEqualTo("120000")
+        val held = HeldPaymentProviderFixture.post("/approval-requests", hold)
+        assertThat(held.statusCode).describedAs(held.body.asString()).isEqualTo(HTTP_CREATED)
+    }
+
     @Test
     fun `a signed mask holds nothing when the payee did not come from a payment session`() {
         assertRefused(hold(request = { remove("creditorFromPaymentSession") }), HTTP_FORBIDDEN, "SCA_NOT_VERIFIED")
@@ -73,6 +87,18 @@ class HeldPaymentInitiatorScaIT {
     @Test
     fun `an answer that does not report what was signed holds nothing`() {
         assertRefused(hold(challenge = { remove("linking") }), HTTP_UNAVAILABLE, "SCA_UNAVAILABLE")
+    }
+
+    /** The committed contract with a shortened amount, a new submission and a new challenge. */
+    private fun brokerCopy(): Pact {
+        val request = HeldPaymentProviderFixture.holdRequest()
+        val committed = File("../pacts/openbank-customer-edge-openbank-delegation-service.json").readText()
+        val copy = committed
+            .replace("\"amount\": 120000.00", "\"amount\": 120000")
+            .replace(request.path("submissionKeyDigest").asText(), digest())
+            .replace(request.path("submissionCorrelation").asText(), digest())
+            .replace(request.at("/initiatorSignature/scaChallengeId").asText(), UUID.randomUUID().toString())
+        return DefaultPactReader.loadPact(copy.byteInputStream())
     }
 
     /** Both requests of customer-edge, for a new submission and a new challenge. */

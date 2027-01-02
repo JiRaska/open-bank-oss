@@ -565,3 +565,14 @@ last settled every pinned revision and every one a new account can be pinned to,
 not eligible. `InterestProductIrRefused` now also
 fires on the second one, because a refusal counter that first appears at 1 shows no increase. No new
 input, role, network call or stored data.
+
+## 2027-01-01 — Outbound results resume on the caller's context (#21108)
+
+The account-service directory reads, the tax-profile lookup and the ledger capitalization post now deliver their
+result on the Vert.x context that subscribed (`resumeOnCallerContext`, `infrastructure/client`). An HTTP error
+status from account-service or party-service used to be delivered on a worker thread, so the ADR-0033 §C
+fail-safe resolved the default profile and the claim that follows then failed: capitalization stopped (**D**)
+for as long as the upstream answered with an error. It now proceeds with the fail-safe withholding, which is the
+behaviour the model already assumes; the log line and the fail-safe counter still record it. No new caller,
+endpoint, credential, route or data field, and no change to what is posted to the ledger. **Residual:** another
+outbound call followed by persistence would need the same treatment; nothing enforces it. Rollback: revert.
