@@ -364,3 +364,13 @@ běh, a neúspěšná prodloužení záboru.
 
 Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
 alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.
+`ProductShadowEvidenceLost` se spustí, když vstup skončí s příponou `_EXHAUSTED` nebo jako `FACTS_EXPIRED`; `ProductShadowOutcomeNotWritten`,
+když se výsledek nezapsal nebo se ztratil zábor a proces po 15 minutách stále běží. `ProductShadowStalled` může
+znamenat i to, že se každý pokus opakuje, nejen že úloha neběží.
+
+Vstup s výsledkem končícím na `_EXHAUSTED` lze znovu porovnat jen do doby, než jeho částky (`amount IS NOT NULL`)
+smaže `fact-retention` (`P30D` od zaznamenání). Bez nich skončí jen jako `INPUT_UNKNOWN` a řádek s výsledkem
+`FACTS_EXPIRED` už nepůjde porovnat nikdy. Endpoint pro to není. Jde o zkontrolovanou změnu v databázi,
+provedenou po odstranění příčiny a v době, kdy frontu žádný běh nezpracovává: v `lending_product_shadow_input`
+nastavte `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` a vymažte `claimed_at`, `claim_token`,
+`completed_at` a `outcome`, jen u řádků, jejichž výsledek končí na `_EXHAUSTED`.
