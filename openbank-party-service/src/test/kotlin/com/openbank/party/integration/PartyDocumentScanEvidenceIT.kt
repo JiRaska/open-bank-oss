@@ -55,7 +55,8 @@ class PartyDocumentScanEvidenceIT {
         val pending = document()
         onEventLoop { repository.save(pending) }
 
-        onEventLoop { repository.updateScanEvidence(pending.cleanCopy()) }
+        // The first-download path replaces the declared type with the detected one, so evidence carries it.
+        onEventLoop { repository.updateScanEvidence(pending.cleanCopy().copy(mimeType = "image/png")) }
         val stored = onEventLoop { repository.findByIdAndPartyId(pending.id, pending.partyId) }
 
         assertThat(stored).isNotNull
@@ -63,6 +64,7 @@ class PartyDocumentScanEvidenceIT {
         assertThat(stored.contentSha256).isEqualTo(SHA256)
         assertThat(stored.scannedAt).isNotNull
         assertThat(stored.scanSignature).isEqualTo("OK")
+        assertThat(stored.mimeType).isEqualTo("image/png")
     }
 
     @Test

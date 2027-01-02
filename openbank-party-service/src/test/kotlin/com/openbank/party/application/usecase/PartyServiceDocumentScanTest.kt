@@ -179,6 +179,30 @@ class PartyServiceDocumentScanTest {
     }
 
     @Test
+    fun `pending legacy document gets the detected type, not the declared one`(): Unit = runBlocking {
+        val file = document(scanStatus = DocumentScanStatus.PENDING).copy(mimeType = "text/html")
+        val updated = slot<PartyDocumentFile>()
+        coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file
+        coEvery { service.documentFileRepo.updateScanEvidence(capture(updated)) } answers { updated.captured }
+
+        val result = service.getDocumentContent(partyId, file.id)
+
+        assertThat(result?.mimeType).isEqualTo("application/pdf")
+        assertThat(updated.captured.mimeType).isEqualTo("application/pdf")
+    }
+
+    @Test
+    fun `pending legacy document of unsupported content is not released`(): Unit = runBlocking {
+        val file = document(scanStatus = DocumentScanStatus.PENDING)
+            .copy(content = "<html>legacy</html>".toByteArray(), mimeType = "text/html")
+        coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file
+
+        assertThatThrownBy { runBlocking { service.getDocumentContent(partyId, file.id) } }
+            .isInstanceOf(UnreleasableDocumentContentException::class.java)
+        coVerify(exactly = 0) { service.documentFileRepo.updateScanEvidence(any()) }
+    }
+
+    @Test
     fun `infected legacy document is persisted but never returned`(): Unit = runBlocking {
         val file = document(scanStatus = DocumentScanStatus.PENDING)
         coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file

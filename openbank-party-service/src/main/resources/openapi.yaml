@@ -34,7 +34,7 @@ info:
   # 1.38.0 -> 1.39.0: POST /parties/{id}/gdpr-export/full for staff; the subject exports list their
   # sections and keys.
   # 1.39.0 -> 1.40.0 (#15016): additive, GET /api/v1/parties/{id}/payer-name for psd2-service.
-  version: 1.40.0
+  version: 1.41.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -1078,7 +1078,8 @@ paths:
             The stored document is not released. MALWARE_DETECTED means it was identified as malware;
             DOCUMENT_NOT_FULLY_SCANNABLE means its content could not be inspected completely, for
             example because it is encrypted. Every encrypted PDF is refused, including one that only
-            restricts printing or editing.
+            restricts printing or editing. UNSUPPORTED_DOCUMENT_CONTENT means a document awaiting its
+            first scan is not PDF, JPEG or PNG.
         '503':
           description: A legacy document cannot be released because malware scanning is unavailable
 

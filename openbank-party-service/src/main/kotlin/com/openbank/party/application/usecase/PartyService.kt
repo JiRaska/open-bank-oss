@@ -804,7 +804,14 @@ class PartyService : PartyUseCase {
             DocumentScanStatus.PENDING -> Unit
         }
         val verdict = scan(file.content, "legacy_download")
+        // Rows stored before the upload check existed carry whatever type the client declared.
+        val detectedMimeType = if (verdict.status == MalwareScanStatus.CLEAN) {
+            DocumentContentPolicy.detectedMimeType(file.content) ?: throw UnreleasableDocumentContentException()
+        } else {
+            file.mimeType
+        }
         val scanned = file.copy(
+            mimeType = detectedMimeType,
             scanStatus = when (verdict.status) {
                 MalwareScanStatus.CLEAN -> DocumentScanStatus.CLEAN
                 MalwareScanStatus.INFECTED -> DocumentScanStatus.INFECTED

@@ -50,6 +50,8 @@ spec:
       labels:
         app.kubernetes.io/name: clamav
         app.kubernetes.io/part-of: party
+      annotations:
+        open-bank.tech/clamd-config-revision: "1"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -113,6 +115,11 @@ spec:
               mountPath: /etc/clamav/freshclam.conf
               subPath: client.conf
               readOnly: true
+            # Without this file clamd never reports content it skipped or could not decrypt.
+            - name: clamd
+              mountPath: /etc/clamav/clamd.conf
+              subPath: clamd.conf
+              readOnly: true
           resources:
             requests:
               cpu: 250m
@@ -161,6 +168,9 @@ spec:
         - name: freshclam
           configMap:
             name: clamav-freshclam
+        - name: clamd
+          configMap:
+            name: clamav-clamd
         - name: run
           emptyDir: {}
         - name: logs
@@ -366,3 +376,34 @@ spec:
       port: 8080
       targetPort: clamav-mirror
       protocol: TCP
+---
+# Scanner daemon settings (ADR-0407). subPath mounts do not update in place, so a change here needs a
+# pod roll: bump the `open-bank.tech/clamd-config-revision` annotation on the `clamav` pod template.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clamav-clamd
+  namespace: party
+  labels:
+    app.kubernetes.io/name: clamav
+    app.kubernetes.io/part-of: party
+data:
+  clamd.conf: |
+    LogFile /var/log/clamav/clamd.log
+    LogTime yes
+    LocalSocket /tmp/clamd.sock
+    TCPSocket 3310
+    User clamav
+    # Report, instead of silently passing as OK, what was not inspected. The client reads these
+    # alerts as "incomplete" and the document is refused.
+    AlertExceedsMax yes
+    AlertEncrypted yes
+    # The application accepts at most 10 MiB per document.
+    StreamMaxLength 12M
+    # Room for compressed streams inside a 10 MiB document to expand.
+    MaxFileSize 64M
+    MaxScanSize 128M
+    MaxFiles 10000
+    MaxRecursion 17
+    # Milliseconds; below the client read timeout of 10 s.
+    MaxScanTime 9000

@@ -469,6 +469,7 @@ class PartyDocumentFileRepositoryImpl :
                     "Document bytes changed while recording scan evidence"
                 }
                 entity.scanStatus = file.scanStatus.name
+                entity.mimeType = file.mimeType
                 entity.contentSha256 = file.contentSha256
                 entity.scannedAt = file.scannedAt
                 entity.scanSignature = file.scanSignature

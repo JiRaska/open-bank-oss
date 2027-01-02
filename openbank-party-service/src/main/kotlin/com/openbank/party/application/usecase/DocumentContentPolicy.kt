@@ -46,6 +46,7 @@ private enum class DocumentScanError(override val category: ErrorCategory, overr
         "Document could not be fully checked; upload it without encryption or password protection, or as a simpler file",
     ),
     MALWARE_SCAN_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Document malware scanning is temporarily unavailable"),
+    UNSUPPORTED_DOCUMENT_CONTENT(ErrorCategory.RULE_VIOLATION, "Only PDF, JPEG and PNG document content is supported"),
     ;
 
     override val code: String get() = name
@@ -69,3 +70,10 @@ class DocumentScanUnavailableException :
         errorCode = DocumentScanError.MALWARE_SCAN_UNAVAILABLE,
     )
 class UnsupportedDocumentContentException : RuntimeException("Unsupported document content")
+
+/** A stored document that is not released because its bytes are not a supported format. */
+class UnreleasableDocumentContentException :
+    RuleViolation(
+        DocumentScanError.UNSUPPORTED_DOCUMENT_CONTENT.title,
+        errorCode = DocumentScanError.UNSUPPORTED_DOCUMENT_CONTENT,
+    )
