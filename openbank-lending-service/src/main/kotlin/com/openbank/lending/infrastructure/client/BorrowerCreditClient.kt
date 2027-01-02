@@ -6,6 +6,8 @@ package com.openbank.lending.infrastructure.client
 import com.openbank.lending.application.port.out.BorrowerCreditPort
 import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.arc.properties.IfBuildProperty
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -84,6 +86,7 @@ class BorrowerCreditClient(
 
     // idempotencyKey is the loan/disbursement reference, so a retried credit collapses to the one
     // that already landed rather than paying the borrower twice.
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Loan references deduplicate up to three credit retries")
     @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
     @Timeout(CALL_TIMEOUT_MS)
     override fun credit(reference: String, borrowerAccountId: UUID, amount: Money): Uni<Unit> =
@@ -103,6 +106,7 @@ class BorrowerCreditClient(
             check(acknowledgement.status == COMPLETED_TRANSACTION_STATUS) { "Borrower credit is not confirmed" }
         }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Loan references deduplicate up to three debit retries")
     @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
     @Timeout(CALL_TIMEOUT_MS)
     override fun debit(reference: String, borrowerAccountId: UUID, amount: Money, description: String): Uni<Unit> =
@@ -129,6 +133,7 @@ class BorrowerCreditClient(
     // and the next request under the same reference gets the stored outcome.
     //
     // No @Retry: a rejection of the second request would hide that the first one may have landed.
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "A second debit could mask an uncertain first outcome")
     @Timeout(CALL_TIMEOUT_MS)
     override fun debitOn(
         reference: String,

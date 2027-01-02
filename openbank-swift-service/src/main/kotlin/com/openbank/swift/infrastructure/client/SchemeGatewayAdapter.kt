@@ -13,6 +13,8 @@ import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.Pacs009Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.SettlementMethod
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.swift.application.port.out.InstitutionTransferSubmission
 import com.openbank.swift.application.port.out.InstitutionTransferVerdict
 import com.openbank.swift.application.port.out.NonConformingMessageException
@@ -190,18 +192,21 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
     }
 
     // No @Retry here on purpose — see submitInstitutionTransfer.
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Institution transfers cannot be safely resubmitted")
     @Suppress("MagicNumber")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Timeout(5_000)
     open suspend fun submitInstitutionOnce(route: String, pacs009Xml: String): String =
         client.submitInstitutionCreditTransfer(route, pacs009Xml).awaitSuspending()
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Status reads retry transport errors but abort on HTTP")
     @Suppress("MagicNumber")
     @Retry(maxRetries = 2, delay = 300, jitter = 150, abortOn = [WebApplicationException::class])
     @Timeout(5_000)
     open suspend fun queryInstitutionWithResilience(uetr: String): String =
         client.institutionTransferStatus(uetr).awaitSuspending()
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Credit transfer submission uses a 5s limit without replay")
     @Suppress("MagicNumber")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Timeout(5_000)

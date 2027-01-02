@@ -12,6 +12,8 @@ import com.openbank.kyc.application.port.out.PepScreeningResult
 import com.openbank.kyc.application.port.out.PepScreeningStatus
 import com.openbank.kyc.application.port.out.SanctionsScreeningOutcome
 import com.openbank.kyc.application.port.out.SanctionsScreeningStatus
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -48,6 +50,7 @@ class CustomerScreeningAdapter(@RestClient private val client: SanctionsCustomer
         throw CustomerScreeningUnavailableException(ex)
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Keyed customer screening allows two retries")
     @CircuitBreaker(
         requestVolumeThreshold = CB_REQUEST_VOLUME_THRESHOLD,
         failureRatio = CB_FAILURE_RATIO,

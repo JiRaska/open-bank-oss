@@ -14,6 +14,13 @@ services away from its cause.
 
 This service declares no url-carrying REST clients.
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`PensionAccountingDispatcher` admits one scheduled drain at a time per
+instance with a 30 s timeout. Its custom delivery profile allows 15 s per
+entry. The dispatcher claims one row at a time so concurrent receipt writes
+cannot share the same Panache session.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

@@ -16,6 +16,13 @@ services away from its cause.
 |---|---|---|
 | `ledger-service` | 2000 | 5000 |
 
+## Outbox dispatch (ADR-0321, #11604)
+
+`RiskOutboxDispatcher.dispatch()` uses a custom profile with one scheduled
+drain at a time per instance, a 30 s timeout per attempt and up to two retries.
+The timeout covers the drain. The dispatcher delegates individual sends to
+the shared `OutboxEventPublisher`.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

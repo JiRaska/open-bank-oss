@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sdd.infrastructure.client
 
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.sdd.application.port.out.AmlCasePort
 import com.openbank.sdd.application.port.out.OpenAmlCaseCommand
 import io.smallrye.mutiny.Uni
@@ -30,6 +32,7 @@ class AmlCaseAdapter(@RestClient private val client: AmlServiceClient) : AmlCase
     override fun openCase(command: OpenAmlCaseCommand): Uni<Void> =
         Uni.createFrom().deferred { self.openCaseWithResilience(command) }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Keyed AML case creation retries twice within 5s per call")
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [Exception::class])
     @Timeout(CALL_TIMEOUT_MS)
     fun openCaseWithResilience(command: OpenAmlCaseCommand): Uni<Void> {

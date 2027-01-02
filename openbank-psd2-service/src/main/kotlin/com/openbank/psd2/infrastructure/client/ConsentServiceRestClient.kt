@@ -6,6 +6,8 @@ package com.openbank.psd2.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
@@ -122,6 +124,7 @@ private const val CHANGE_TIMEOUT_MS = 5000L
 class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClient) {
 
     /** `null` for consent-service's own 404; decided here so that an unknown id never opens the circuit. */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Consent lookup has a 3 s read timeout")
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
     @Timeout(READ_TIMEOUT_MS)
@@ -132,24 +135,44 @@ class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClie
         null
     }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Validate consent within the 2 s read budget without a bulkhead",
+    )
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
     @Timeout(VALIDATE_TIMEOUT_MS)
     suspend fun validate(consentId: String, request: ValidateConsentRestRequest): ConsentValidationRestResponse =
         rest.validate(consentId, request).awaitSuspending()
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Consent changes have a 5 s timeout and must not be replayed",
+    )
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(CHANGE_TIMEOUT_MS)
     suspend fun create(request: CreateConsentRestRequest): ConsentRestResponse = rest.create(request).awaitSuspending()
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Consent changes have a 5 s timeout and must not be replayed",
+    )
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(CHANGE_TIMEOUT_MS)
     suspend fun activate(consentId: String, challengeId: UUID) = settling { rest.activate(consentId, challengeId) }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Consent changes have a 5 s timeout and must not be replayed",
+    )
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(CHANGE_TIMEOUT_MS)
     suspend fun reject(consentId: String, reason: String) = settling { rest.reject(consentId, reason) }
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Consent changes have a 5 s timeout and must not be replayed",
+    )
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(CHANGE_TIMEOUT_MS)
     suspend fun revoke(consent: ConsentSnapshot, request: RevokeConsentRestRequest) {

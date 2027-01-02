@@ -4,6 +4,8 @@
 
 package com.openbank.swift.infrastructure.client
 
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.swift.application.port.out.AmlCasePort
 import com.openbank.swift.application.port.out.OpenAmlCaseCommand
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -29,6 +31,7 @@ class AmlCaseAdapter(@RestClient private val client: AmlServiceClient) : AmlCase
         self.openCaseWithResilience(command)
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Keyed AML case creation retries twice within 5s per call")
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [Exception::class])
     @Timeout(CALL_TIMEOUT_MS)
     open suspend fun openCaseWithResilience(command: OpenAmlCaseCommand) {

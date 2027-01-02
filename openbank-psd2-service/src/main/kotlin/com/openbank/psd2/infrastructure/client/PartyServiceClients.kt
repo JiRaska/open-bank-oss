@@ -4,6 +4,8 @@
 package com.openbank.psd2.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.PayerDirectory
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -40,6 +42,7 @@ data class PayerNameRestResponse(val legalName: String? = null)
 private const val PARTY_TIMEOUT_MS = 3_000L
 
 @ApplicationScoped
+@ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Payer lookup returns a missing party immediately on 404")
 class PartyServiceGateway(@RestClient private val rest: PartyServiceRestClient) {
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(PARTY_TIMEOUT_MS)

@@ -9,6 +9,8 @@ import com.openbank.clients.transaction.TransactionClient
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.clients.transaction.model.TransactionSearchResult
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.TransactionHistoryClient
 import com.openbank.psd2.application.port.out.TransactionSlice
@@ -42,6 +44,10 @@ interface TransactionServiceRestClient : TransactionsApi
 private const val SEARCH_TIMEOUT_MS = 5000L
 
 @ApplicationScoped
+@ResilienceProfile(
+    ResilienceProfiles.CUSTOM,
+    reason = "History searches allow one retry with a 5 s timeout per attempt",
+)
 class TransactionServiceGateway(@RestClient rest: TransactionServiceRestClient) {
     private val client = TransactionClient(rest)
 

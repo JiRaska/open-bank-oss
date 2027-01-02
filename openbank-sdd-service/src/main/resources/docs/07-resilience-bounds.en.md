@@ -16,6 +16,13 @@ services away from its cause.
 |---|---|---|
 | `transaction-service` | 2000 | 5000 |
 
+## Sanctions screening and AML case creation
+
+Each call to `screenWithResilience` or `openCaseWithResilience` has a 5 s
+timeout per attempt and up to two retries with the original idempotency key.
+The custom profiles (ADR-0321) put a circuit breaker on screening only. When
+screening fails, the caller receives `ScreeningUnavailableException`.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

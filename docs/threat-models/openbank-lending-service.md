@@ -707,6 +707,8 @@ OPA action `lending.list` are unchanged. The customer edge will subtract the fig
 
 ## 10. Change log
 
+- **2027-01-01** — **Call budgets (ADR-0321, #11604).** A timed-out repayment may already have posted. BorrowerCreditClient sends the dated debit once and leaves it pending for reconciliation by the original loan reference. An ordinary debit reuses the same reference for each retry. The profile declaration records the existing policy. Endpoints, credentials and permissions are unchanged.
+
 - **2026-12-31** — **Allowance-movement read and recorded releases (#9889).** New inbound route `GET /api/v1/lending/reporting/allowance-movements` under the existing OPA action `lending.exposureQuality.read`, table `loan_allowance_release` and its outbox trigger (V46). STRIDE is in §9k. Rollback: revert the route; the table and trigger can stay.
 - **2026-12-31** — **Outstanding principal on the party's loan list.** Additive response field on `GET /api/v1/lending/loans?partyId=`; no new route, caller, role, event or migration. STRIDE is in §9j. Rollback: revert; a reader then sees the field missing and must treat the amount as unknown.
 - **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.

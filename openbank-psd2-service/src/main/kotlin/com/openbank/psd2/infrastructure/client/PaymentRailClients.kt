@@ -5,6 +5,8 @@ package com.openbank.psd2.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.PaymentRails
 import com.openbank.psd2.application.port.out.RailAnswer
@@ -162,6 +164,7 @@ class PaymentRailGateway(
     @RestClient private val sepa: SepaPaymentRestClient,
     @RestClient private val instant: SepaInstantRestClient,
 ) {
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "The caller owns resubmission with the same payment key")
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(SUBMIT_TIMEOUT_MS)
     suspend fun submit(initiation: Initiation): RailAnswer = try {
@@ -189,6 +192,7 @@ class PaymentRailGateway(
         RailAnswer.Refused
     }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Read rail status once per poll")
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(READ_TIMEOUT_MS)
     suspend fun status(product: PaymentProduct, id: UUID): String = requireNotNull(
@@ -201,6 +205,7 @@ class PaymentRailGateway(
     ) { "payment without a status" }
 
     /** The payment an earlier attempt created, or null when the payment service holds none. */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Reconcile by initiation ID in a single lookup")
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Timeout(READ_TIMEOUT_MS)
     suspend fun find(initiation: Initiation): UUID? {

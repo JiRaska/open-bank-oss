@@ -16,6 +16,13 @@ services away from its cause.
 |---|---|---|
 | `sanctions-service` | 2000 | 5000 |
 
+## Screening and AML case recovery
+
+The custom profiles for customer screening and AML case creation (ADR-0321)
+allow two retries per call with a 5 s timeout per attempt. Screening reuses the
+request's idempotency key. If the coordinator still returns 429 or a server
+error after those attempts, the caller records the failure for durable retry.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

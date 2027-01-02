@@ -6,6 +6,8 @@ package com.openbank.sdd.infrastructure.client
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.sdd.application.port.out.SanctionsScreeningPort
 import com.openbank.sdd.application.port.out.ScreeningUnavailableException
 import io.smallrye.mutiny.Uni
@@ -31,6 +33,7 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
         Uni.createFrom().deferred { self.screenWithResilience(name, role, idempotencyKey) }
             .onFailure().transform { ScreeningUnavailableException(it) }
 
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Keyed sanctions checks allow two retries with a 5s timeout")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [Exception::class])
     @Timeout(CALL_TIMEOUT_MS)

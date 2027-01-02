@@ -297,6 +297,8 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2027-01-01** — **Call budgets (ADR-0321, #11604).** A timed-out disclosure export can still finish upstream. The single retry uses the original disclosure ID so the document service can recognise a repeat. The three-second limit applies to each attempt separately. The profile declaration records the existing policy. Endpoints, credentials and permissions are unchanged.
+
 - **2026-12-28 · Joint authority for a retained receivables assignment (Refs #19283).**
   - **Trust boundary.** Only a bank decision may specify the product right, business,
     ceremony, revision, effective statutory rule, ordered representatives and original document.

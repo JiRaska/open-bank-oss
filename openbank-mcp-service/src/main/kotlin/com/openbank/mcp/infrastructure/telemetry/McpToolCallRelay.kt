@@ -16,6 +16,8 @@ import com.openbank.libs.persistence.outbox.OutboxRepository
 import com.openbank.libs.persistence.outbox.OutboxRepositoryV2
 import com.openbank.libs.persistence.outbox.OutboxTableShape
 import com.openbank.libs.persistence.outbox.PanacheClaimFencedOutboxEntityV2
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -110,6 +112,10 @@ class McpToolCallOutboxDispatcher(
     override val outboxRepository: OutboxRepository get() = repository
     override val outboxEventPublisher: OutboxEventPublisher get() = transport
 
+    @ResilienceProfile(
+        ResilienceProfiles.CUSTOM,
+        reason = "Scheduled outbox drain limits each service instance to one batch at a time",
+    )
     @Scheduled(
         every = "\${openbank.outbox.poll-interval:1s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -124,6 +130,7 @@ class McpToolCallOutboxDispatcher(
     }
 
     // The V2 kernel sends one batch concurrently; a per-call bulkhead of one would reject the batch.
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "Outbox publisher allows concurrent aggregate delivery")
     @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
     @CircuitBreaker
     @Retry(maxRetries = 2)

@@ -18,6 +18,13 @@ services away from its cause.
 | `pid-service` | 2000 | 2000 |
 | `sca-service` | 2000 | 2000 |
 
+## Disclosure export retries
+
+The custom profile on `RestExternalDisclosureDocumentExporter.export` (ADR-0321)
+allows two attempts, each with a 3 s timeout. Both carry the same disclosure ID.
+The retry delay is 100 ms with 50 ms of jitter. A timeout on the first attempt
+can therefore leave the export in progress after 3 s.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a

@@ -16,6 +16,13 @@ services away from its cause.
 |---|---|---|
 | `party-service` | 2000 | 5000 |
 
+## Mandates and related-party screening
+
+`PartyServiceGateway` sets a 5 s timeout per call and never automatically
+retries a mandate grant. Related-party screening can retry twice with the
+same idempotency key and a 5 s timeout per attempt. These custom profiles
+(ADR-0321) keep screening retries separate from mandate changes.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a
