@@ -30,6 +30,9 @@ import io.mockk.mockk
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * ADR-0383 D5 ordering and bounding: the throttle runs before the PDP, for resolved and anonymous
@@ -41,7 +44,10 @@ class McpThrottleTest {
     private val mapper = jacksonObjectMapper()
     private val audit = Recorder()
     private val meters = SimpleMeterRegistry()
-    private val limiter = McpRateLimiter.withDefaults()
+    private val limiter = McpRateLimiter.withDefaults().apply {
+        // Each scenario exercises one window. McpRateLimiterTest covers rollover explicitly.
+        clock = Clock.fixed(Instant.parse("2026-01-15T12:00:30Z"), ZoneOffset.UTC)
+    }
     private val accounts = mockk<AccountReadPort>(relaxed = true).also {
         every { it.listAccounts(any()) } returns mapper.createArrayNode()
     }
