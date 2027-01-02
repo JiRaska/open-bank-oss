@@ -14,12 +14,15 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.sql.Connection
 import java.sql.DriverManager
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** A month's loan book from the three sources over HTTP, through Postgres, to the return (#9890). */
@@ -41,19 +44,29 @@ class LoanBookCaptureIT {
         SourceStubs.loans += SourceStubs.loan(personLoan, SourceStubs.PERSON, null)
     }
 
-    private fun sql(statement: String) {
+    private fun connection(): Connection {
         val config = ConfigProvider.getConfig()
-        DriverManager.getConnection(
+        return DriverManager.getConnection(
             config.getValue("quarkus.datasource.jdbc.url", String::class.java),
             config.getValue("quarkus.datasource.username", String::class.java),
             config.getValue("quarkus.datasource.password", String::class.java),
-        ).use { c -> c.createStatement().use { it.execute(statement) } }
+        )
     }
 
-    private fun fact(loan: String, kind: String, at: String, status: String = "ACTIVE") = sql(
+    private fun sql(statement: String) {
+        connection().use { c -> c.createStatement().use { it.execute(statement) } }
+    }
+
+    private fun fact(
+        loan: String,
+        kind: String,
+        at: String,
+        status: String = "ACTIVE",
+        party: String = SourceStubs.COMPANY,
+    ) = sql(
         """INSERT INTO loan_exposure_facts (event_id, source_reference, loan_id, effective_at, payload)
             VALUES ('${UUID.randomUUID()}', '${UUID.randomUUID()}', '$loan', '$at',
-            '{"kind":"$kind","loanStatus":"$status","partyId":"${SourceStubs.COMPANY}","currency":"CZK"}')""",
+            '{"kind":"$kind","loanStatus":"$status","partyId":"$party","currency":"CZK"}')""",
     )
 
     private fun capture(date: String) = given().post("$PATH/loan-captures/$date").then()
@@ -130,6 +143,9 @@ class LoanBookCaptureIT {
     @Test
     fun `a fact that arrives late withdraws the month's completeness`() {
         capture(AUGUST).body("status", equalTo("COMPLETE"))
+        fact(UUID.randomUUID().toString(), "REPAID", "2026-09-01T00:30:00Z", "CLOSED", SourceStubs.PERSON)
+        report(AUGUST).body("loanCoverage.status", equalTo("COMPLETE"))
+
         val missed = UUID.randomUUID().toString()
         fact(missed, "ENDED", "2026-09-01T00:30:00Z", "WRITTEN_OFF")
 
@@ -162,6 +178,27 @@ class LoanBookCaptureIT {
 
             assertThat(answers).containsExactlyInAnyOrder(201, 200)
             report(AUGUST).body("loanCoverage.status", equalTo("COMPLETE"))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a capture waits while another transaction stores the same month`() {
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            connection().use { other ->
+                other.autoCommit = false
+                other.createStatement().use {
+                    it.execute("SELECT pg_advisory_xact_lock(hashtextextended('anacredit-loan-capture:$AUGUST', 0))")
+                }
+                val waiting = pool.submit<Int> { given().post("$PATH/loan-captures/$AUGUST").statusCode() }
+                capture(SEPTEMBER).statusCode(201)
+                assertThrows<TimeoutException> { waiting.get(3, TimeUnit.SECONDS) }
+
+                other.rollback()
+                assertThat(waiting.get(30, TimeUnit.SECONDS)).isEqualTo(201)
+            }
         } finally {
             pool.shutdownNow()
         }

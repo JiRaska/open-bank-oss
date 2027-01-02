@@ -175,8 +175,9 @@ household loan only its identifiers are stored.
 | `DEBTOR_COMMITMENT` | another loan of the same debtor is unresolved, so the EUR 25,000 test cannot be made; resolve that loan |
 | `LIFECYCLE_CONFLICT` | lending's facts end the loan before the date but its book still holds it; compare both in lending |
 
-After a correction repeat the capture. The alert `AnaCreditLoanBookNotCaptured` fires while the last daily run
-failed or left loans unresolved. `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}` counts
+After a correction repeat the capture. The alert `AnaCreditLoanBookNotCaptured` fires after a daily run
+that failed or left loans unresolved, until the next complete run but at most for 37 hours. A manual capture
+does not clear it, and after the tenth of the month it ends although the month may still be incomplete. `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}` counts
 incomplete captures. The workflow heartbeat is `anacredit-loan-book-capture`.
 
 Limits: the ECB's guidance converts at the ECB euro reference rate, but the platform ingests only the CNB

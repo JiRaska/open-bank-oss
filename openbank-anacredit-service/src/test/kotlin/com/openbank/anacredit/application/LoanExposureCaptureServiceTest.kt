@@ -41,6 +41,7 @@ class LoanExposureCaptureServiceTest {
     private fun service(now: String = "2026-12-01T08:30:00Z") = LoanExposureCaptureService(
         sources,
         sources,
+        LoanCaptureRecheck(sources, sources),
         sources,
         sources,
         stored,
@@ -180,9 +181,9 @@ class LoanExposureCaptureServiceTest {
         for (date in listOf("2026-11-29", "2026-12-31", "2027-01-31")) {
             assertThrows<ValidationFailure>(date) { service().capture(LocalDate.parse(date)) }
         }
-        // 23:30 UTC on 30 November is already December in Prague.
-        assertThat(service("2026-11-30T23:30:00Z").capture(november).created).isTrue()
-        assertThrows<ValidationFailure> { service("2026-11-30T22:30:00Z").capture(november) }
+        // Already December in Prague, but lending's 30 November ends at midnight UTC.
+        assertThrows<ValidationFailure> { service("2026-11-30T23:59:59Z").capture(november) }
+        assertThat(service("2026-12-01T00:00:00Z").capture(november).created).isTrue()
     }
 
     @Test
@@ -213,6 +214,26 @@ class LoanExposureCaptureServiceTest {
         assertThat(again.created).isFalse()
         assertThat(again.capture.complete).isFalse()
         assertThat(again.capture.exposures.single { it.gaps.isNotEmpty() }.loanId).isEqualTo(missed)
+    }
+
+    @Test
+    fun `a late fact about a household leaves the month complete`(): Unit = runBlocking {
+        sources.book = listOf(position())
+        service().capture(november)
+        sources.lifecycle = listOf(LoanLifecycle(UUID.randomUUID(), person, "CZK", openAtDate = true))
+
+        assertThat(service().capture(november).capture.complete).isTrue()
+    }
+
+    @Test
+    fun `a late fact that a captured loan had ended before the date is a conflict`(): Unit = runBlocking {
+        val loan = position()
+        sources.book = listOf(loan)
+        assertThat(service().capture(november).capture.complete).isTrue()
+        sources.lifecycle = listOf(LoanLifecycle(loan.loanId, company, "CZK", openAtDate = false))
+
+        assertThat(service().capture(november).capture.exposures.single().gaps)
+            .containsExactly(LoanExposureGap.LIFECYCLE_CONFLICT)
     }
 
     @Test

@@ -34,14 +34,17 @@ tests:
         team: platform
       exp_annotations:
         absence: "not-applicable: the counter registers on the first failure, so no series is the healthy state"
-        subject_period: P1D
+        subject_period: 24h
         summary: The AnaCredit return of last month misses loans
         description: >-
           The last daily capture of the loan book failed or left loans unresolved. Read loanCoverage of the
           return: unresolved[].missing names what to correct. After the tenth of the month nothing repeats
           the capture, so correct it and capture the month as an operator.
         runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-anacredit-service/src/main/resources/docs/05-operations.en.md
-  - eval_time: 29h
+  - eval_time: 36h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: *fires
+  - eval_time: 39h
     alertname: AnaCreditLoanBookNotCaptured
     exp_alerts: []
 - interval: 10m
@@ -51,5 +54,36 @@ tests:
     values: 2x200 3x100
   alert_rule_test:
   - eval_time: 34h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: *fires
+- interval: 10m
+  name: a complete capture the next day -> clears at once, and stays cleared
+  input_series:
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="degraded",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x6 1x300
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="succeeded",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x150 1x200
+  alert_rule_test:
+  - eval_time: 24h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: *fires
+  - eval_time: 25h30m
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []
+  - eval_time: 48h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []
+- interval: 10m
+  name: incomplete again the day after a complete capture, as a late fact can cause -> fires
+  input_series:
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="succeeded",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x6 1x300
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="failed",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x150 1x200
+  alert_rule_test:
+  - eval_time: 24h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []
+  - eval_time: 25h30m
     alertname: AnaCreditLoanBookNotCaptured
     exp_alerts: *fires

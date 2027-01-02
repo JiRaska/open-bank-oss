@@ -10,7 +10,6 @@ import com.openbank.anacredit.application.port.`in`.RegisterExposureUseCase
 import com.openbank.anacredit.application.port.out.AnaCreditMetricsPort
 import com.openbank.anacredit.application.port.out.CreditExposureRepository
 import com.openbank.anacredit.application.port.out.LoanExposureCaptureRepository
-import com.openbank.anacredit.application.port.out.LoanLifecyclePort
 import com.openbank.anacredit.domain.model.CreditExposure
 import com.openbank.anacredit.domain.report.AnaCreditReturn
 import com.openbank.anacredit.domain.report.AnaCreditReturnBuilder
@@ -31,7 +30,7 @@ import java.time.LocalDate
 class AnaCreditService(
     private val exposures: CreditExposureRepository,
     private val loanCaptures: LoanExposureCaptureRepository,
-    private val lifecycle: LoanLifecyclePort,
+    private val recheck: LoanCaptureRecheck,
     private val metrics: AnaCreditMetricsPort,
 ) : RegisterExposureUseCase,
     ListExposuresUseCase,
@@ -63,7 +62,7 @@ class AnaCreditService(
         val startedAt = System.nanoTime()
         val report = AnaCreditReturnBuilder.build(
             exposures.listAll(),
-            loanCaptures.findLatest(referenceDate)?.let { it.checkedAgainst(lifecycle.lifecycleAt(referenceDate)) },
+            loanCaptures.findLatest(referenceDate)?.let { recheck.recheck(it) },
             referenceDate,
         )
         metrics.returnBuilt(

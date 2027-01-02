@@ -115,6 +115,8 @@ class LoanExposureCaptureStore(private val sf: Mutiny.SessionFactory) : LoanExpo
             capturedAt = capture.capturedAt
             loanBookCount = capture.loanBookCount
         }
+        // A book has thousands of loans: one round trip for each would take longer than a caller waits.
+        s.setBatchSize(INSERT_BATCH)
         // The header is flushed first: the rows refer to it, and they are not mapped as its children.
         return s.persist(header).chain { _ -> s.flush() }.chain { _ ->
             Multi.createFrom().iterable(capture.exposures.map { toEntity(capture.id, it) })
@@ -180,6 +182,8 @@ class LoanExposureCaptureStore(private val sf: Mutiny.SessionFactory) : LoanExpo
     )
 
     private companion object {
+        const val INSERT_BATCH = 500
+
         /** The function returns void, which the driver cannot read. */
         const val LOCK_SQL = "SELECT CAST(pg_advisory_xact_lock(hashtextextended(:month, 0)) AS text)"
     }

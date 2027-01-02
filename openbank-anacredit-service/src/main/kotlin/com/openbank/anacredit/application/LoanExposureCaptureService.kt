@@ -16,8 +16,6 @@ import com.openbank.anacredit.domain.error.AnaCreditErrorCode
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.LoanExposure
 import com.openbank.anacredit.domain.model.LoanExposureCapture
-import com.openbank.anacredit.domain.model.LoanLifecycle
-import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.error.ValidationFailure
@@ -30,6 +28,7 @@ import java.math.RoundingMode
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -47,6 +46,7 @@ import java.util.UUID
 class LoanExposureCaptureService(
     private val loanBook: LoanBookPort,
     private val lifecycle: LoanLifecyclePort,
+    private val recheck: LoanCaptureRecheck,
     private val debtors: DebtorTypePort,
     private val rates: EurRatePort,
     private val captures: LoanExposureCaptureRepository,
@@ -57,7 +57,7 @@ class LoanExposureCaptureService(
     override suspend fun capture(referenceDate: LocalDate): LoanCaptureResult {
         requireClosedMonthEnd(referenceDate)
         captures.findLatest(referenceDate)?.takeIf { it.complete }
-            ?.let { return LoanCaptureResult(checked(it), created = false) }
+            ?.let { return LoanCaptureResult(recheck.recheck(it), created = false) }
         requireFactsCover(referenceDate)
 
         val book = loanBook.loanBook(referenceDate)
@@ -69,7 +69,7 @@ class LoanExposureCaptureService(
             referenceDate = referenceDate,
             capturedAt = capturedAt,
             loanBookCount = book.size,
-            exposures = positions(book, facts),
+            exposures = positions(book),
         ).checkedAgainst(facts)
         val created = captures.saveUnlessComplete(
             draft.copy(exposures = enrich(draft.exposures, referenceDate)),
@@ -80,11 +80,8 @@ class LoanExposureCaptureService(
             errorCode = AnaCreditErrorCode.LOAN_CAPTURE_NOT_STORED,
         )
         if (created) metrics.loanBookCaptured(stored.complete)
-        return LoanCaptureResult(checked(stored), created)
+        return LoanCaptureResult(recheck.recheck(stored), created)
     }
-
-    private suspend fun checked(capture: LoanExposureCapture) =
-        capture.checkedAgainst(lifecycle.lifecycleAt(capture.referenceDate))
 
     private fun requireFactsCover(referenceDate: LocalDate) {
         val since = lifecycle.completeSince
@@ -100,7 +97,8 @@ class LoanExposureCaptureService(
     }
 
     private fun requireClosedMonthEnd(referenceDate: LocalDate) {
-        val today = LocalDate.now(clock.withZone(AccountingClock.BANK_ZONE))
+        // Lending and the facts end a day at midnight UTC, so until then the book can still change.
+        val today = LocalDate.now(clock.withZone(ZoneOffset.UTC))
         if (referenceDate != referenceDate.withDayOfMonth(referenceDate.lengthOfMonth()) ||
             !referenceDate.isBefore(today)
         ) {
@@ -108,21 +106,17 @@ class LoanExposureCaptureService(
         }
     }
 
-    private fun positions(book: List<LoanBookPosition>, facts: List<LoanLifecycle>): List<LoanExposure> {
-        val ended = facts.filterNot { it.openAtDate }.map { it.loanId }.toSet()
-        return book.map {
-            LoanExposure(
-                loanId = it.loanId,
-                debtorId = it.debtorId,
-                currency = it.currency,
-                onLoanBook = true,
-                outstandingPrincipal = it.outstandingPrincipal,
-                arrearsAmount = it.arrearsAmount,
-                defaulted = it.defaulted,
-                disbursedOn = it.disbursedOn,
-                lifecycleConflict = it.loanId in ended,
-            )
-        }
+    private fun positions(book: List<LoanBookPosition>): List<LoanExposure> = book.map {
+        LoanExposure(
+            loanId = it.loanId,
+            debtorId = it.debtorId,
+            currency = it.currency,
+            onLoanBook = true,
+            outstandingPrincipal = it.outstandingPrincipal,
+            arrearsAmount = it.arrearsAmount,
+            defaulted = it.defaulted,
+            disbursedOn = it.disbursedOn,
+        )
     }
 
     private suspend fun enrich(loans: List<LoanExposure>, referenceDate: LocalDate): List<LoanExposure> {

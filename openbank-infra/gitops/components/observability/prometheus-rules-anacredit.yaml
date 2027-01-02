@@ -2,7 +2,7 @@
 # AnaCredit's monthly loan-book capture (#9890). It runs on the first ten days of a month only, so the fleet's
 # WorkflowLivenessStale would report a failing capture after that window has closed. The counter registers on
 # its first failure, so it is born with 1 and `increase` alone would miss it: the `unless ... offset` branch
-# catches that sample.
+# catches that sample. A complete capture since then, within less than a day, clears the alert.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -18,17 +18,23 @@ spec:
         - alert: AnaCreditLoanBookNotCaptured
           expr: |
             sum by (namespace) (
-              (increase(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"}[26h]) > 0)
+              (increase(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"}[37h]) > 0)
               or
-              (openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"} > 0 unless openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"} offset 26h)
-            ) > 0
+              (openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"} > 0 unless openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"} offset 37h)
+            )
+            unless
+            sum by (namespace) (
+              (increase(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"}[23h]) > 0)
+              or
+              (openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"} > 0 unless openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"} offset 23h)
+            )
           for: 5m
           labels:
             severity: warning
             team: platform
           annotations:
             absence: "not-applicable: the counter registers on the first failure, so no series is the healthy state"
-            subject_period: P1D
+            subject_period: 24h
             summary: "The AnaCredit return of last month misses loans"
             description: >-
               The last daily capture of the loan book failed or left loans unresolved. Read loanCoverage of the

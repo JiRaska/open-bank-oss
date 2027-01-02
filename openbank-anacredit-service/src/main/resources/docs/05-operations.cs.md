@@ -163,8 +163,9 @@ jen identifikátory.
 | `DEBTOR_COMMITMENT` | jiný úvěr téhož dlužníka je nevyřešený, takže nelze ověřit hranici 25 000 EUR; vyřešit ten úvěr |
 | `LIFECYCLE_CONFLICT` | podle událostí úvěr skončil dříve, kniha ho ale stále vede; porovnat obojí v Lending |
 
-Po opravě snímek zopakujte. Upozornění `AnaCreditLoanBookNotCaptured` svítí, dokud poslední denní běh
-selhal nebo nechal nevyřešené úvěry. Neúplné snímky počítá
+Po opravě snímek zopakujte. Upozornění `AnaCreditLoanBookNotCaptured` svítí po denním běhu, který
+selhal nebo nechal nevyřešené úvěry, a to do dalšího úplného běhu, nejvýš však 37 hodin. Ruční snímek ho
+nezhasne a po desátém dni v měsíci skončí, i když měsíc může být dál neúplný. Neúplné snímky počítá
 `openbank_anacredit_loan_book_captures_total{outcome="incomplete"}`. Běh úlohy hlídá
 `anacredit-loan-book-capture`.
 

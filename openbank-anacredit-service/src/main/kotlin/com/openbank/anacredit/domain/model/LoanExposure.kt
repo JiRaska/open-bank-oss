@@ -114,8 +114,12 @@ data class LoanExposureCapture(
         val known = exposures.map { it.loanId }.toSet()
         return copy(
             exposures = exposures.map { loan ->
-                val rescheduledAt = byLoan[loan.loanId]?.rescheduledAt
-                if (rescheduledAt?.isBefore(capturedAt.toInstant()) == true) loan.copy(rescheduled = true) else loan
+                val fact = byLoan[loan.loanId]
+                loan.copy(
+                    lifecycleConflict = loan.lifecycleConflict || (loan.onLoanBook && fact?.openAtDate == false),
+                    rescheduled = loan.rescheduled ||
+                        fact?.rescheduledAt?.isBefore(capturedAt.toInstant()) == true,
+                )
             } + facts.filter { it.openAtDate && it.loanId !in known }
                 .map { LoanExposure(it.loanId, it.debtorId, it.currency, onLoanBook = false) },
         )

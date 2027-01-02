@@ -55,6 +55,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AnaCreditReturn' }
+        '502':
+          description: The party register gave an unusable answer about the debtor of a late-found loan
+        '503':
+          description: The party register cannot be read right now, and a late-found loan needs its debtor's type
   /api/v1/anacredit/loan-captures/{referenceDate}:
     post:
       tags: [AnaCredit]
@@ -70,7 +74,7 @@ paths:
           schema: { type: string, format: date }
       responses:
         '200':
-          description: The month was already captured completely
+          description: The month was captured completely before and is not captured again. A fact that arrived since can still make the status INCOMPLETE
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoanCoverage' }
@@ -80,7 +84,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LoanCoverage' }
         '400':
-          description: Not the last day of a month that has ended, or a month the lifecycle facts do not cover
+          description: Not the last day of a month that has ended (UTC), or a month the lifecycle facts do not cover
         '409':
           description: Reading the loan book is switched off, or not fully configured, in this environment
         '502':
