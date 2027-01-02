@@ -28,8 +28,10 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -81,6 +83,7 @@ class InterestIrDecisionServiceTest {
     }
 
     private val meters = SimpleMeterRegistry()
+    private val preloadedAt = Instant.parse("2027-01-02T01:05:00Z")
 
     private fun service(
         pins: Pins,
@@ -96,6 +99,7 @@ class InterestIrDecisionServiceTest {
             verifier,
         ),
         InterestIrDecider(comparator),
+        Clock.fixed(preloadedAt, ZoneOffset.UTC),
         meters,
     )
 
@@ -267,12 +271,11 @@ class InterestIrDecisionServiceTest {
     fun `a conditional accrue rule makes the revision not eligible instead of accruing nothing`(): Unit = runBlocking {
         val svc = service(pinned()) { signed(it, ShadowFixtures.withConditionalAccrue()) }
         assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT)).isZero()
-        val before = Instant.now().epochSecond
         assertThat(svc.preload(request.accrualDate)).isZero()
         assertThat(svc.ineligibleReason(revisionId)).isEqualTo("PRODUCT_IR_RULE_UNMAPPED:conditional-accrue")
         assertThat(gauge(InterestIrDecisionService.PRELOAD_INELIGIBLE)).isEqualTo(1.0)
         assertThat(gauge(InterestIrDecisionService.PRELOAD_COMPLETED_AT))
-            .isBetween(before.toDouble(), Instant.now().epochSecond.toDouble())
+            .isEqualTo(preloadedAt.epochSecond.toDouble())
         assertThatThrownBy { accrual(svc) }.hasMessageContaining("conditional-accrue")
     }
 

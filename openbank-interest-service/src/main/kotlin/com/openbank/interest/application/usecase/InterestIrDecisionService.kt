@@ -19,7 +19,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import org.jboss.logging.Logger
 import java.math.BigDecimal
-import java.time.Instant
+import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -61,6 +61,7 @@ class InterestIrDecisionService(
     private val pins: PinnedRevisionRefPort,
     private val resolver: VerifiedRevisionResolver,
     private val decider: InterestIrDecider,
+    private val clock: Clock,
     private val meters: MeterRegistry? = null,
 ) : InterestIrDecisionPort {
 
@@ -114,7 +115,7 @@ class InterestIrDecisionService(
         if (complete &&
             refs.all { it.use == RevisionUse.ENDED || settled(it) }
         ) {
-            lastPreload.set(Instant.now().epochSecond)
+            lastPreload.set(clock.instant().epochSecond)
         }
         return verified.size
     }
