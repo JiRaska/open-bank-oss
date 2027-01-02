@@ -163,16 +163,18 @@ allowed_reasons contains "service-balance-m2m" if {
 
 # Customer-edge derives the party id from the customer JWT and passes it in the trusted header.
 # The resource rechecks account-service ownership. These actions change only an optional alert
-# preference; they confer no ability to move or reserve money.
+# preference; they confer no ability to move or reserve money. The edge holds ROLE_OPERATOR, as
+# staff do, so the grant and the veto below are on its verified client, never on the role. The
+# resource checks the same principal (LowBalanceAlertResource).
 allowed_reasons contains "edge-owned-balance-alert" if {
     input.principal.type == "HUMAN"
-    input.principal.id == "service-account-openbank-edge"
+    machine_named("service-account-openbank-edge")
     input.action in {"balance.alert.read", "balance.alert.update"}
 }
 
 prohibited if {
     input.action in {"balance.alert.read", "balance.alert.update"}
-    input.principal.id != "service-account-openbank-edge"
+    not machine_named("service-account-openbank-edge")
 }
 
 # Fail-closed veto for the customer-edge M2M identity on every balance write (#3734). The

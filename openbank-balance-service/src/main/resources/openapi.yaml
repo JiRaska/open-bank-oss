@@ -23,7 +23,9 @@ info:
   # availableBalance/currentBalance/lastUpdatedAt, which it never sent. No served behaviour changed.
   # 1.23.0 -> 1.23.1: initialize opens an empty pocket only; a non-zero initialAmount or
   # arrangedOverdraftLimit answers 400.
-  version: 1.23.1
+  # 1.23.1 -> 1.24.0: additive — the low-balance alert setting documents 403 on GET; it is for
+  # customer-edge only.
+  version: 1.24.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -448,6 +450,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/LowBalanceAlert'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
     put:
       tags: [Balances]
