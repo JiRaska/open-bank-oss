@@ -5,6 +5,7 @@
 package com.openbank.lending.shadow
 
 import com.openbank.lending.application.port.out.CatalogRevisionIrPort
+import com.openbank.lending.application.port.out.ErasedFacts
 import com.openbank.lending.application.port.out.QueuedRepaymentShadow
 import com.openbank.lending.application.port.out.RepaymentShadowCompletion
 import com.openbank.lending.application.port.out.RepaymentShadowQueuePort
@@ -114,7 +115,8 @@ class InMemoryShadowQueue : RepaymentShadowQueuePort {
         return true
     }
 
-    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int) = 0
+    var erased = ErasedFacts(0, 0)
+    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int) = erased
 
     override suspend fun purgeFinished(maxAge: Duration, limit: Int) = 0
 }

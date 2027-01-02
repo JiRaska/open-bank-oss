@@ -4,11 +4,13 @@
 
 package com.openbank.lending.infrastructure.persistence.repository
 
+import com.openbank.lending.application.port.out.ErasedFacts
 import com.openbank.lending.application.port.out.QueuedRepaymentShadow
 import com.openbank.lending.application.port.out.RepaymentShadowCompletion
 import com.openbank.lending.application.port.out.RepaymentShadowQueuePort
 import com.openbank.lending.application.port.out.RevisionIrCopyPort
 import com.openbank.lending.application.port.out.SignedRevisionIr
+import com.openbank.lending.application.usecase.ProductShadowService
 import com.openbank.lending.domain.model.ComponentAmounts
 import com.openbank.lending.domain.model.LegacyRepaymentDecision
 import com.openbank.lending.domain.model.RepaymentShadowInput
@@ -129,15 +131,16 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         row.nextAttemptAt = clock.instant().plus(retryDelay(row.attempts))
     }
 
-    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int {
+    override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): ErasedFacts {
         val now = clock.instant()
         return sf.withTransaction { s ->
-            s.createNativeQuery<Int>(ERASE_EXPIRED)
+            s.createNativeQuery(ERASE_EXPIRED, String::class.java)
                 .setParameter("cutoff", now.minus(maxAge))
                 .setParameter("stale", now.minus(lease))
                 .setParameter("now", now)
                 .setParameter("limit", limit)
-                .executeUpdate()
+                .resultList
+                .map { outcomes -> ErasedFacts(outcomes.size, outcomes.count { it == OUTCOME_FACTS_EXPIRED }) }
         }.awaitSuspending()
     }
 
@@ -166,7 +169,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         const val STATUS_PENDING = "PENDING"
         const val STATUS_CLAIMED = "CLAIMED"
         const val STATUS_DONE = "DONE"
-        const val OUTCOME_FACTS_EXPIRED = "FACTS_EXPIRED"
+        const val OUTCOME_FACTS_EXPIRED = ProductShadowService.FACTS_EXPIRED
 
         /** The wait after the [attempts]-th attempt: 10 minutes, doubling up to 12 hours. */
         fun retryDelay(attempts: Int): Duration {
@@ -216,6 +219,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 LIMIT :limit
                 FOR UPDATE SKIP LOCKED
             )
+            RETURNING outcome
         """.trimIndent()
     }
 }

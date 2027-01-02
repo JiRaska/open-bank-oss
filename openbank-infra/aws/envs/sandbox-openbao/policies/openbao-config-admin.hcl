@@ -62,6 +62,19 @@ path "auth/oidc/role/openbank-sandbox-transfer-owner" {
   capabilities = ["read"]
 }
 
+# Snapshots (runbook 0044): refreshed by every plan, changed only with the privileged identity.
+path "sys/policies/acl/openbao-snapshot" {
+  capabilities = ["read"]
+}
+
+path "sys/policies/acl/openbao-restore-check" {
+  capabilities = ["read"]
+}
+
+path "auth/kubernetes/role/openbao-snapshot" {
+  capabilities = ["read"]
+}
+
 # --- Product-IR signing (ADR-0352) ------------------------------------------------------------
 # Bootstrap-class: this block widens the admin's own policy, so the FIRST apply that carries it
 # needs a privileged token (runbook 0027, "Product IR signing"). Named objects only.

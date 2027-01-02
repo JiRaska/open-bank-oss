@@ -122,6 +122,12 @@ class LendingLoanBookPactProviderVerificationTest {
     @State(ExposureQualityPactState.NAME)
     fun assessedForborneLoan() = ExposureQualityPactState.seed()
 
+    @State(AllowanceMovementPactState.NAME)
+    fun loanChangedStage() = AllowanceMovementPactState.seed()
+
+    @State(AllowanceMovementPactState.RELEASES)
+    fun loansLeftTheBook() = AllowanceMovementPactState.seedReleases()
+
     @State(LoanBookPactState.NO_IDENTITY)
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity (see verifyPacts).
