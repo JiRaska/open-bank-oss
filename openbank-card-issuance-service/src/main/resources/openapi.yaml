@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Card Issuance Service API
-  version: 1.10.0
+  version: 1.11.0
   description: Debit/credit card lifecycle — issue, activate, block, suspend, resume, cancel;
     synthetic PAN vault, product-catalog entitlements, and additional-cardholder cards issued
     under a delegation grant (ADR-0249 D1/D2).
@@ -17,6 +17,225 @@ tags:
   - name: Cards
 
 paths:
+  /api/v1/cards/lifecycle-proposals:
+    get:
+      tags: [Cards]
+      summary: Pending card proposals for an independent reviewer
+      operationId: pendingCardLifecycle
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Pending card proposals for an independent reviewer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleInbox'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/cards/{id}/lifecycle-proposals/{operation}/state:
+    get:
+      tags: [Cards]
+      summary: Inspect the transition and opaque comparison revision
+      operationId: inspectCardLifecycle
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: operation, in: path, required: true, schema: {type: string, enum: [block, cancel]}}
+      responses:
+        '200':
+          description: Inspect the transition and opaque comparison revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleState'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/cards/{id}/lifecycle-proposals/{operation}/{approvalId}/review:
+    get:
+      tags: [Cards]
+      summary: Read the bound request as a distinct checker
+      operationId: reviewCardLifecycle
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: operation, in: path, required: true, schema: {type: string, enum: [block, cancel]}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Read the bound request as a distinct checker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReview'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/cards/{id}/lifecycle-proposals/block:
+    post:
+      tags: [Cards]
+      summary: Queue block for an independent checker without applying it
+      operationId: proposeCardBlock
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable staff request key. Retries with the same target, action and body replay the original queue receipt for 24 hours.
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDraft'
+      responses:
+        '202':
+          description: Queue block for an independent checker without applying it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition or reason, missing or malformed Idempotency-Key
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, unresolved earlier dispatch, legal restriction or reuse of the key for different input
+  /api/v1/cards/{id}/lifecycle-proposals/block/{approvalId}:
+    patch:
+      tags: [Cards]
+      summary: Reject or execute the exact reviewed block once
+      operationId: decideCardBlock
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDecision'
+      responses:
+        '200':
+          description: Reject or execute the exact reviewed block once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/cards/{id}/lifecycle-proposals/cancel:
+    post:
+      tags: [Cards]
+      summary: Queue cancel for an independent checker without applying it
+      operationId: proposeCardCancel
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable staff request key. Retries with the same target, action and body replay the original queue receipt for 24 hours.
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDraft'
+      responses:
+        '202':
+          description: Queue cancel for an independent checker without applying it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition or reason, missing or malformed Idempotency-Key
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, unresolved earlier dispatch, legal restriction or reuse of the key for different input
+  /api/v1/cards/{id}/lifecycle-proposals/cancel/{approvalId}:
+    patch:
+      tags: [Cards]
+      summary: Reject or execute the exact reviewed cancel once
+      operationId: decideCardCancel
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDecision'
+      responses:
+        '200':
+          description: Reject or execute the exact reviewed cancel once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
   /api/v1/cards:
     get:
       tags: [Cards]
@@ -606,6 +825,52 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    LifecycleState:
+      type: object
+      required: [revision, status, target]
+      properties:
+        revision: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+        status: {type: string, description: Current aggregate status}
+        target: {type: string, description: Service-derived intended status}
+    LifecycleDraft:
+      type: object
+      required: [revision, reason]
+      properties:
+        revision: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+        reason: {type: string, minLength: 1, maxLength: 240, description: Trimmed audit justification without control characters or personal details}
+    LifecycleDecision:
+      type: object
+      required: [approve, fingerprint]
+      properties:
+        approve: {type: boolean}
+        fingerprint: {type: string, pattern: '^[a-f0-9]{64}$'}
+    LifecycleReceipt:
+      type: object
+      required: [approvalId, status]
+      properties:
+        approvalId: {type: string, format: uuid}
+        status: {type: string, enum: [PENDING, REJECTED, EXECUTED]}
+    LifecycleReview:
+      type: object
+      required: [approvalId, action, resourceId, makerId, fingerprint, state, reason]
+      properties:
+        approvalId: {type: string, format: uuid}
+        resourceId: {type: string, format: uuid}
+        action: {type: string, enum: [operator.card.block, operator.card.cancel]}
+        makerId: {type: string, format: uuid}
+        fingerprint: {type: string, pattern: '^[a-f0-9]{64}$'}
+        reason: {type: string, minLength: 1, maxLength: 240}
+        state:
+          $ref: '#/components/schemas/LifecycleState'
+    LifecycleInbox:
+      type: array
+      items:
+        type: object
+        required: [approvalId, action, resourceId]
+        properties:
+          approvalId: {type: string, format: uuid}
+          resourceId: {type: string, format: uuid}
+          action: {type: string, enum: [operator.card.block, operator.card.cancel]}
     OutboxRequeueResponse:
       type: object
       properties:

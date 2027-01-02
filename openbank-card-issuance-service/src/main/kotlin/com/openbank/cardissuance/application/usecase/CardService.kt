@@ -270,6 +270,9 @@ class CardService(
      */
     private suspend fun changeStatus(cmd: CardStatusCommand, transition: (Card) -> Card): Card {
         val card = repo.findById(cmd.cardId) ?: error("Card not found: ${cmd.cardId}")
+        if (cmd.expectedVersion != null && cmd.expectedVersion != card.lifecycleVersion) {
+            error("Card changed after checker review")
+        }
         val updated = transition(card)
         val event = CardStatusChanged(
             updated.id,

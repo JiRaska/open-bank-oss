@@ -32,6 +32,9 @@ class DomesticOperatorApprovalEntity : PanacheEntityBase() {
     @Column(name = "maker_id", nullable = false)
     lateinit var makerId: String
 
+    @Column(name = "maker_person_id")
+    var makerPersonId: String? = null
+
     @Enumerated(EnumType.STRING)
     @Column(name = "maker_actor_kind", nullable = false)
     var makerActorKind: MakerActorKind = MakerActorKind.UNKNOWN
@@ -68,6 +71,7 @@ class DomesticOperatorApprovalEntity : PanacheEntityBase() {
         resourceId = resourceId,
         makerId = makerId,
         makerActorKind = makerActorKind,
+        makerPersonId = makerPersonId,
         status = status,
         createdAt = createdAt,
         decidedBy = decidedBy,

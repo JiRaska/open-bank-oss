@@ -102,3 +102,12 @@ Tabulka `cards` je **autoritativním zdrojem** existence a stavu karty. `party_i
 - Replay události starší než okno jde z Kafka topicu nebo z audit-service, ne z této tabulky.
 - Signály: `openbank_outbox_purged_total{service,status="SENT"}`, `openbank_outbox_purge_failed_total` a workflow liveness `outbox-sent-retention`.
 - Vypnutí: `openbank.outbox.retention.enabled=false` (při startu zaloguje WARN). Nesnižujte `sent-days` pod potřebu kteréhokoli čtenáře SENT řádků.
+
+## Revize stavu karty (V14)
+
+Flyway přidá sloupec `cards.lifecycle_version` s počáteční hodnotou nula. Každý zápis zvýší hodnotu
+o jedna, včetně návratu do předchozího stavu, hromadného výmazu nebo zápisu starší verzí aplikace.
+Hibernate při změně porovná zkontrolovanou revizi. Při souběhu se vrátí změna stavu i událost ve
+stejné transakci. Nejprve proveďte migraci, aktualizujte všechny zapisující procesy a pak povolte
+schvalování. Při návratu ke starší aplikaci lze sloupec zachovat. Před odstraněním V14 vyprázdněte
+frontu a zastavte všechny procesy používající revize. Příkazy SQL pro návrat jsou v migraci.
