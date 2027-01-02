@@ -96,11 +96,11 @@ class RetentionJob(
 
     private suspend fun deleteDue(record: RetainedRecord): Int {
         var total = 0
-        for (batch in 1..settings.maxBatches) {
+        repeat(settings.maxBatches) {
             val removed = records.delete(record, settings.years, settings.batchSize)
             total += removed
             deleted(record).increment(removed.toDouble())
-            if (removed < settings.batchSize) break
+            if (removed < settings.batchSize) return total
         }
         return total
     }
