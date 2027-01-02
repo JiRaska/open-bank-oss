@@ -30,7 +30,10 @@ Its fees must equal the entry's `FEE` price components in code, amount and caden
 two synthetic products for a sandbox, one with interest and one with a monthly fee, and is
 not loaded by default.
 
-Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
+Use the specification UUID as the account product ID. This also holds for a deposit
+authored in Product Studio, provided that it uses the deposit v3 schema, is a `SAVINGS`
+product with a `FIXED` rate, and has an offering with the same code as its specification.
+Any other deposit answers 404 on these two reads, so no account can be opened on it. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
 revision lookup uses that same ID for Billing. Interest resolves the offering's
 specification ID from the published event. These definitions do not use the v1

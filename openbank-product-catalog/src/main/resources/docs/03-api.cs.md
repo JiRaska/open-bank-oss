@@ -29,7 +29,10 @@ položkami s rolí `FEE` v kódu, částce i periodě. Soubor vybírá
 produkty pro sandbox, jeden s úrokem a jeden s měsíčním poplatkem, a ve výchozím nastavení
 se nenačítá.
 
-Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
+Jako ID produktu účtu použijte UUID specifikace. Platí to i pro vklad založený v Product
+Studiu, pokud používá schéma vkladu v3, je typu `SAVINGS` s pevnou sazbou (`FIXED`) a má
+nabídku se stejným kódem jako specifikace. Jiný vklad na obou čteních vrátí 404, takže na
+něj nelze otevřít účet. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
 revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události
 o publikaci.

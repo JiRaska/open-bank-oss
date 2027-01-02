@@ -39,8 +39,11 @@ import java.util.UUID
 @ApplicationScoped
 class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalogJson: CatalogJson) {
     internal object DeclaredOffering {
-        fun matchesDeclaredSpecification(spec: ProductSpecification): Boolean =
-            spec.schemaRef == DECLARED_SCHEMA && spec.id == declaredProductId(spec.code)
+        /**
+         * The specification id is the account product id however the deposit was authored, from a
+         * definitions file or in Product Studio. What makes it sellable is its published revision.
+         */
+        fun matchesDeclaredSpecification(spec: ProductSpecification): Boolean = spec.schemaRef == DECLARED_SCHEMA
 
         fun matchesDeclaredRevision(revision: ProductRevision): Boolean {
             val fields = revision.content.attributes.values

@@ -20,17 +20,21 @@ import java.util.UUID
 
 class DeclaredOfferingIdentityTest {
     @Test
-    fun `deposit schema and code do not establish legacy identity for an arbitrary product ID`() {
+    fun `a deposit is recognised by its schema and not by how its id was made`() {
         val seeded = ProductSpecification(
             id = UUID.fromString("e1237e4f-b065-3bf3-a579-d3f98893a9f2"),
             code = "DECLARATIVE_SAVINGS_TEST",
             schemaRef = SchemaRef("org.openbank.banking.deposit", 3),
             createdAt = Instant.EPOCH,
         )
-        val ordinary = seeded.copy(id = UUID.fromString("f1237e4f-b065-4bf3-a579-d3f98893a9f2"))
+        val authored = seeded.copy(id = UUID.fromString("f1237e4f-b065-4bf3-a579-d3f98893a9f2"))
+        val olderSchema = authored.copy(schemaRef = SchemaRef("org.openbank.banking.deposit", 2))
+        val loan = authored.copy(schemaRef = SchemaRef("org.openbank.banking.loan", 3))
 
         assertThat(BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(seeded)).isTrue()
-        assertThat(BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(ordinary)).isFalse()
+        assertThat(BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(authored)).isTrue()
+        assertThat(BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(olderSchema)).isFalse()
+        assertThat(BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(loan)).isFalse()
     }
 
     private fun revision(rate: CatalogValue?, names: Map<String, String> = mapOf("en" to "Fixed saver")) =
