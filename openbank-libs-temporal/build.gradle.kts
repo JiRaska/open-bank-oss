@@ -58,6 +58,10 @@ dependencies {
     // constraint) is what real services never see but dependency-review does. Issue #5482.
     compileOnly("io.micrometer:micrometer-core:1.17.1")
     compileOnly("io.quarkus:quarkus-arc:${libs.versions.quarkus.asProvider().get()}")
+    constraints {
+        // Arc brings JBoss LogManager onto this standalone compile classpath.
+        compileOnly("org.eclipse.parsson:parsson:${libs.versions.parsson.get()}")
+    }
 
     // isTransitive = false on purpose. This module imports no Quarkus platform BOM, so a
     // transitive resolve would drag in temporal-sdk's OWN grpc/guava/protobuf versions

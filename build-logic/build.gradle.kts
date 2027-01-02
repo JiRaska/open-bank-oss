@@ -57,6 +57,10 @@ dependencies {
     implementation("io.quarkus:io.quarkus.gradle.plugin:$quarkusVersion")
     // Public model-task descriptor types are supplied at runtime by the Quarkus plugin.
     compileOnly("io.quarkus:quarkus-gradle-model:$quarkusVersion")
+    constraints {
+        // Only the plugin runtime gets the platform's Parsson constraint from Quarkus.
+        compileOnly("org.eclipse.parsson:parsson:${versionsMap.getValue("parsson")}")
+    }
     implementation("org.cyclonedx.bom:org.cyclonedx.bom.gradle.plugin:$cyclonedxVersion")
     // Public model-builder API; the existing Quarkus/CycloneDX runtime selects 3.9.16.
     compileOnly("org.apache.maven:maven-model-builder:3.10.3")

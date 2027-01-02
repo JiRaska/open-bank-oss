@@ -113,6 +113,8 @@ dependencies {
     // this because enforcedPlatform(libs.quarkus.bom) already pins 3.7.1; this module has no
     // BOM, so pin explicitly instead.
     constraints {
+        // The Quarkus BOM here covers compilation and tests, leaving runtimeClasspath unaligned.
+        runtimeOnly("org.eclipse.parsson:parsson:${libs.versions.parsson.get()}")
         api("com.github.docker-java:docker-java-api:3.7.1")
         api("com.github.docker-java:docker-java-transport:3.7.1")
         api("com.github.docker-java:docker-java-transport-zerodep:3.7.1")
