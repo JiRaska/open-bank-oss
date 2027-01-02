@@ -67,7 +67,7 @@ spec:
             # be DISPATCHED explicitly (`-f services=openbank-delegation-service`): the push
             # path only matches <svc>/src/main or build.gradle.kts, and this change touches
             # neither. The auto-deploy gitops PR then rewrites the pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-a935cd6d@sha256:f4f0c3fd729ee2ff5f37ac14461599ef312c39ae3b06dc9acf70d140ced4362b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-70686055@sha256:f38687b68ed0732934bde88293c59da61449511806729bf6675f8385b7e7e6c5
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8126 and management 8090 — both read off the service's own
@@ -79,6 +79,13 @@ spec:
             - name: management
               containerPort: 8090
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
               value: "/mnt/mcp-delegation-server/tls.crt"
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
