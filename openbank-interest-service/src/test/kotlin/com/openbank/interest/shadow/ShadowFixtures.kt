@@ -24,12 +24,72 @@ import java.util.UUID
 object ShadowFixtures {
     val SAVINGS_CZK: String = Files.readString(Path.of("..", "openbank-products", "ir", "savings-czk.json")).trim()
 
+    private const val CAPITALISE_RULE =
+        ",{\"action\":{\"type\":\"CAPITALISE_INTEREST\"},\"ruleId\":\"scheduled.capitalise\"," +
+            "\"trigger\":\"CAPITALISATION\"}"
+
+    /** The onOpen schedule of that rule; the parser refuses a schedule whose tag no rule consumes. */
+    private const val CAPITALISE_SCHEDULE =
+        ",{\"action\":{\"cadence\":\"MONTHLY\",\"hook\":\"scheduled\",\"tag\":\"CAPITALISATION\"," +
+            "\"type\":\"SCHEDULE\"},\"ruleId\":\"open.schedule-capitalisation\"}"
+
     const val SECRET = "test-only-ir-signing-secret-not-for-production"
     val signer = HmacIrSigner(SECRET.toByteArray(), "product-ir-publish")
 
     /** The reference IR with its annual rate replaced; [rate] is a canonical scale-10 decimal. */
     fun withRate(rate: String): String = SAVINGS_CZK.replace("\"rate\":\"0.0300000000\"", "\"rate\":\"$rate\"")
         .also { require(it != SAVINGS_CZK || rate == "0.0300000000") { "reference rate literal moved" } }
+
+    /** [ir] without its `CAPITALISE_INTEREST` rule: a product that accrues and never says what becomes of it. */
+    fun withoutCapitaliseRule(ir: String = SAVINGS_CZK): String =
+        listOf(CAPITALISE_RULE, CAPITALISE_SCHEDULE).fold(ir) { acc, literal ->
+            require(literal in acc) { "reference capitalise literal moved" }
+            acc.replace(literal, "")
+        }
+
+    /** The reference IR whose accrue rule applies only to one customer segment, which interest never supplies. */
+    fun withConditionalAccrue(): String = SAVINGS_CZK.replace(
+        "\"trigger\":\"ACCRUAL\"}",
+        "\"trigger\":\"ACCRUAL\",\"when\":{\"attribute\":\"SEGMENT\",\"operator\":\"EQ\"," +
+            "\"textValue\":\"PREMIUM\",\"type\":\"comparison\"}}",
+    ).also { require(it != SAVINGS_CZK) { "reference accrue rule literal moved" } }
+
+    /** An IR v2 revision with a MATURE rule on [trigger], ahead of the interest rule that runs on it. */
+    fun withMatureBeforeCapitalise(trigger: String = "CAPITALISATION"): String = SAVINGS_CZK
+        .replace("\"irVersion\":1", "\"irVersion\":2")
+        .replace(
+            "\"scheduled\":[",
+            "\"scheduled\":[{\"action\":{\"type\":\"MATURE\"},\"ruleId\":\"scheduled.mature\",\"trigger\":\"$trigger\"},",
+        )
+        .replace(
+            "\"productCode\":\"SAVINGS-CZK\"}",
+            "\"productCode\":\"SAVINGS-CZK\",\"termDeposit\":{\"maturityAction\":\"CAPITALISE\"," +
+                "\"ruleId\":\"term.main\",\"termMonths\":12}}",
+        )
+        .also { require("MATURE" in it && "termDeposit" in it && "\"irVersion\":2" in it) { "reference moved" } }
+
+    /** The reference IR with [rule] added last on its schedule. */
+    fun withLastRule(rule: String): String =
+        SAVINGS_CZK.replace("\"trigger\":\"CAPITALISATION\"}]", "\"trigger\":\"CAPITALISATION\"},$rule]")
+            .also { require(it != SAVINGS_CZK) { "reference schedule literal moved" } }
+
+    /** The reference IR paying [rate] as a TIERED rate with one band. */
+    fun withSingleTier(rate: String): String = SAVINGS_CZK
+        .replace("\"rate\":\"0.0300000000\",", "")
+        .replace(
+            "\"rateType\":\"FIXED\"",
+            "\"rateType\":\"TIERED\",\"tiers\":[{\"from\":\"0.0000\",\"rate\":\"$rate\"}]",
+        )
+        .also {
+            require("TIERED" in it && "\"rate\":\"0.0300000000\",\"rateType" !in it) { "reference rate literal moved" }
+        }
+
+    /** The reference IR whose capitalise rule applies only from [threshold] CZK of balance. */
+    fun withConditionalCapitalise(threshold: String): String = SAVINGS_CZK.replace(
+        "\"trigger\":\"CAPITALISATION\"}",
+        "\"trigger\":\"CAPITALISATION\",\"when\":{\"attribute\":\"BALANCE\",\"currency\":\"CZK\"," +
+            "\"operator\":\"GTE\",\"threshold\":\"$threshold\",\"type\":\"comparison\"}}",
+    ).also { require(it != SAVINGS_CZK) { "reference capitalise rule literal moved" } }
 
     fun withDayCount(dayCount: String): String =
         SAVINGS_CZK.replace("\"dayCount\":\"ACT_365_FIXED\"", "\"dayCount\":\"$dayCount\"")

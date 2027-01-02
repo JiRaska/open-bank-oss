@@ -548,6 +548,38 @@ The product-IR verifier now accepts a configured LIST of classical key ids (`ope
 
 **Downgrade by configuration.** An accepted key id, `key-id` included, that is neither listed in `dual-required-key-ids` (missing, blank or misspelled) nor declared classical-only in `legacy-key-ids` (default `product-ir-publish`) would let a revision signed under it and stripped of its ML-DSA-87 half verify as classical, with no signal. `IrVerificationKeys` is now a `@Startup` bean that builds the verifier's key set at boot, in every verification and decision mode, and the shared `ConsumerIrSignatureVerifier` refuses such a key, a key that is both, and trusted ML-DSA keys without any dual-required key. **Downgrade after cutover.** Before a revision without a half is verified, the lowest revision number of that product stored with a half (`firstDualRevisionNumber`, column added in V25) is read from the database and seeds the cutover, so a restart or another pod's first dual revision is not forgotten. It is sound because only the exact copy that verified is stored (the loader verifies the copy about to be written, also when the revision is already cached from another answer) and product-catalog numbers an offering's revisions in signing order (one open draft per offering, next number allocated under lock, only a draft is signed). **Residual:** (1) a database that holds no dual revision of a product cannot refuse a later legacy-key revision of it, so a forger holding the legacy key keeps that window until the first dual revision is loaded; removing the legacy key from `accepted-key-ids` closes it once no account is pinned to a legacy revision; (2) the check refuses only numbers GREATER than the first dual one, so that forger can also present a revision under a number at or below it; (3) a revision already verified in a running pod stays cached until restart; (4) the signed identity carries the IR's product code, not the offering, and product-catalog does not enforce one offering per IR product code, so two offerings sharing a code could have a genuine legacy revision refused. That fails closed, never open. (5) returning product-catalog from dual to classical makes every later revision of an already-dual product refused here (availability, documented in the operations page). Evidence: `IrDualSignatureConsumerTest`, `ProductShadowServiceTest`, `RevisionIrCopyMlDsaIT`.
 
+## 2027-01-01 — A zero period without a capitalise rule (ADR-0352, #21046)
+
+**Tampering / false evidence.** A signed revision with no `CAPITALISE_INTEREST` rule posts nothing at
+period end. When the claimed set accrued exactly zero, the shadow comparator and the `ir` decision now
+hold the capitalisation to zero instead of refusing it. Any other total, down to one unit in the sixth
+decimal and of either sign, is still unmapped in the shadow and refused under `ir`, so accrued interest
+can never be dropped because the product forgot to say what becomes of it. The preload accepts a
+revision without the rule only when its signed rate is FIXED and zero; the rate is read from the
+revision, because a probe accrual also rounds a tiny positive rate to zero. Such comparisons carry the
+rule label `_no-capitalise-rule`, which no product can use as a rule id, so they can be told apart from
+evidence about a real rule. A capitalise rule with a `when` condition is now unmapped and not eligible
+for `ir`: a false condition would have posted nothing while the accruals were claimed as capitalised. No new
+input, role, network call or stored data.
+
+## 2027-01-01 — IR shapes that would under-pay without a refusal (ADR-0352, #21147)
+
+**Tampering / silent under-payment.** Some signed shapes would have let `decision-mode: ir` pay too
+little with no error: an accrue rule whose condition reads something interest does not supply, a
+pay-out, fee or second interest rule on the same trigger that changes the amount first, a posting
+rounded down to whole units, and the IR v2 `DOWN` rounding, whose remainder interest cannot carry. The
+comparator now accepts only the shape the legacy path has: an unconditional accrue or capitalise rule,
+alone on its trigger apart from notifications and schedules, at the legacy roundings. Anything else is
+unmapped in the shadow, refused under `ir`, and makes the revision not eligible in the preflight. As a
+second guard, a capitalisation that the IR answers with zero although the accrued total rounds to money
+is refused before the claim. The signed rate and day count must also equal those of the pinned rate
+config, checked in the preflight and again at each decision: the catalog does not hold the two together
+on every publish path, and under `ir` the shadow would compare the IR with itself. **Detection.** Two new gauges carry only a time and a count: when a preload
+last settled every pinned revision and every one a new account can be pinned to, and how many of them are
+not eligible. `InterestProductIrRefused` now also
+fires on the second one, because a refusal counter that first appears at 1 shows no increase. No new
+input, role, network call or stored data.
+
 ## 2027-01-01 — Outbound results resume on the caller's context (#21108)
 
 The account-service directory reads, the tax-profile lookup and the ledger capitalization post now deliver their

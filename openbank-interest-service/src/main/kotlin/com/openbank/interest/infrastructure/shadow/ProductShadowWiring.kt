@@ -35,6 +35,7 @@ import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.net.URI
 import java.nio.file.Path
+import java.time.Clock
 import java.util.Optional
 
 /**
@@ -187,11 +188,13 @@ class ProductShadowWiring(
         copies: RevisionIrCopyPort,
         catalog: CatalogRevisionIrPort,
         meters: MeterRegistry,
+        clock: Clock,
     ): InterestIrDecisionPort = when (ProductIrDecisionMode.parse(decisionMode)) {
         ProductIrDecisionMode.IR -> InterestIrDecisionService(
             pins,
             VerifiedRevisionResolver(copies, catalog, verifier(), meters),
             InterestIrDecider(InterestShadowComparator(ProductInterpreter(FinanceProductArithmetic))),
+            clock,
             meters,
         )
         else -> InterestIrDecisionPort.LEGACY
