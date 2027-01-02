@@ -76,8 +76,11 @@ fires for two days. An earlier rate of the product, if any, stays in force, and 
 one earns nothing. The reason is in `catalog_interest_event_receipts.reason` with outcome
 `REJECTED`. A rejected revision is not read again. Publish a corrected one, with these exceptions:
 
-- The reason names an operator-managed rate: end that rate first, or the correction is rejected too.
-- The deposit has a tiered rate: Interest does not support it, and no revision clears the alert.
+- The reason names an operator-managed rate: deactivate it before publishing, or the correction is
+  rejected too. `DELETE /api/v1/interest/rates/{id}` removes the rate at once and for every date, so
+  the product earns nothing until the correction starts. Do it after the last accrual at the old
+  rate and just before the correction takes effect.
+- The deposit has a tiered rate: Interest does not support it and rejects every such revision.
 
 The catalog accepts a correction only with a later start than the rejected revision. The days in
 between keep the earlier rate, or no rate.

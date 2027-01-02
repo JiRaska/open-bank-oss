@@ -76,8 +76,11 @@ Dřívější sazba produktu, pokud existuje, platí dál a produkt bez ní neú
 v `catalog_interest_event_receipts.reason` s výsledkem `REJECTED`. Odmítnutá revize se
 znovu nečte. Publikujte opravenou, s těmito výjimkami:
 
-- Důvod uvádí sazbu spravovanou operátorem: nejdřív ji ukončete, jinak se odmítne i oprava.
-- Vklad má pásmovou sazbu: tu Interest nepodporuje a alert žádnou revizí neodstraníte.
+- Důvod uvádí sazbu spravovanou operátorem: před publikací ji deaktivujte, jinak se odmítne i oprava.
+  `DELETE /api/v1/interest/rates/{id}` sazbu zruší okamžitě a pro všechna data, takže produkt neúročí
+  nic, dokud oprava nezačne platit. Udělejte to až po posledním úročení starou sazbou a těsně před
+  začátkem platnosti opravy.
+- Vklad má pásmovou sazbu: tu Interest nepodporuje a každou takovou revizi odmítne.
 
 Katalog přijme opravu jen s pozdějším začátkem, než měla odmítnutá revize. Pro dny mezi nimi platí
 dřívější sazba, nebo žádná.
