@@ -7,7 +7,6 @@ package com.openbank.finrep.domain.mapper
 import com.openbank.finrep.application.port.out.ExposureQuality
 import com.openbank.finrep.application.port.out.ExposureQualityLine
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
-import com.openbank.finrep.application.port.out.TrialBalanceLineDto
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
 import com.openbank.finrep.domain.model.BalanceVerdict
 import com.openbank.finrep.domain.model.FinrepCell
@@ -21,24 +20,13 @@ import java.time.LocalDate
  * What F 18.00 and F 19.00 share (#9888): one row, r0070 "Loans and advances", filled from the loan
  * book's recorded credit quality, and the checks that decide how far that row can be trusted.
  *
- * The figures come from lending, so they are tied to the ledger's own loan accounts for the same
- * date; a difference is a data gap with both amounts. Totals above r0070 (r0180, r0330) and the
- * sector rows below it are not stated, because no source holds what they need.
+ * The figures come from lending; [LoanLedgerGaps] compares them with the ledger. Totals above r0070
+ * (r0180, r0330) and the sector rows below it are not stated, because no source holds what they need.
  */
 internal object LoanQualityTemplate {
     const val ROW = "r0070"
-    private const val CZK = "CZK"
+    const val CZK = "CZK"
     private const val COMPLETE = "COMPLETE"
-    private const val LOANS_RECEIVABLE = "1200"
-    private const val INTEREST_RECEIVABLE = "1300"
-    private const val LOAN_LOSS_ALLOWANCE = "1400"
-
-    /** Cash, treasury placements, treasury loans, reverse repo and securities: no recorded credit quality. */
-    private val OUTSIDE_LOAN_BOOK = setOf(
-        "1001", "1002", "1100", "1101", "1102", "1103", "1110", "1111", "1112", "1113", "1510",
-        "1500", "1501", "1520", "1521", "1600", "1601", "1610", "1611", "1630", "1631", "1640", "1641",
-        "1650", "1651", "1660", "1661", "1680", "1681", "1685", "1686",
-    )
 
     fun render(
         templateId: String,
@@ -56,7 +44,7 @@ internal object LoanQualityTemplate {
             )
         } else {
             sourceGaps(templateId, quality) + omittedFactGaps(templateId, quality) +
-                ledgerGaps(templateId, snapshot.lines, czk) + templateGaps(czk)
+                LoanLedgerGaps.of(templateId, snapshot.lines, czk, asOf) + templateGaps(czk)
         }
         val assessment = TrialBalanceAssurance.assess(snapshot)
         return FinrepTemplate(
@@ -152,61 +140,6 @@ internal object LoanQualityTemplate {
                     "$templateId/$ROW",
                     "${quality.reschedulesWithoutMeasure} rescheduled loan(s) have no recorded forbearance measure " +
                         "and are not counted as forborne.",
-                ),
-            )
-        }
-    }
-
-    private fun ledgerGaps(
-        templateId: String,
-        trialBalance: List<TrialBalanceLineDto>,
-        lines: List<ExposureQualityLine>,
-    ): List<FinrepDataGap> = buildList {
-        fun czkNet(code: String) = trialBalance.filter { it.code == code && it.currency == CZK }
-            .fold(BigDecimal.ZERO) { acc, line -> acc.add(line.net) }
-
-        val ledgerPrincipal = czkNet(LOANS_RECEIVABLE)
-        if (ledgerPrincipal.compareTo(lines.gross()) != 0) {
-            add(
-                FinrepDataGap(
-                    "LOAN_BOOK_NOT_TIED_TO_LEDGER",
-                    "$templateId/$ROW",
-                    "Assessed principal ${lines.gross().toPlainString()} CZK differs from the ledger's loans " +
-                        "receivable (GL $LOANS_RECEIVABLE) ${ledgerPrincipal.toPlainString()} CZK.",
-                ),
-            )
-        }
-        val ledgerAllowance = czkNet(LOAN_LOSS_ALLOWANCE)
-        if (ledgerAllowance.compareTo(lines.impairment()) != 0) {
-            add(
-                FinrepDataGap(
-                    "LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER",
-                    "$templateId/$ROW: impairment columns",
-                    "Recorded credit loss ${lines.impairment().toPlainString()} CZK differs from the ledger's " +
-                        "allowance (GL $LOAN_LOSS_ALLOWANCE) ${ledgerAllowance.toPlainString()} CZK.",
-                ),
-            )
-        }
-        if (czkNet(INTEREST_RECEIVABLE).signum() != 0) {
-            add(
-                FinrepDataGap(
-                    "ACCRUED_INTEREST_NOT_CLASSIFIED",
-                    "$templateId/$ROW: gross carrying amount columns",
-                    "Accrued interest (GL $INTEREST_RECEIVABLE) belongs to the gross carrying amount, but the " +
-                        "assessment records principal only. ${czkNet(INTEREST_RECEIVABLE).toPlainString()} CZK is " +
-                        "not in the figures.",
-                ),
-            )
-        }
-        val outside = trialBalance.filter { it.code in OUTSIDE_LOAN_BOOK && it.net.signum() != 0 }
-            .map { it.code }.distinct().sorted()
-        if (outside.isNotEmpty()) {
-            add(
-                FinrepDataGap(
-                    "TREASURY_EXPOSURES_NOT_ASSESSED",
-                    "$templateId: GL ${outside.joinToString()}",
-                    "Cash, treasury loans and securities have no recorded past-due or impairment assessment. They " +
-                        "are not in the figures and the totals r0180 and r0330 are not stated.",
                 ),
             )
         }

@@ -380,3 +380,13 @@ over, and lease renewals that failed.
 
 None of the reasons counts as agreement. The job reports as workflow `lending-product-shadow`; the shared
 alerts `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` and `ProductShadowDiverged` cover it by label.
+`ProductShadowEvidenceLost` fires when an input ends `_EXHAUSTED` or `FACTS_EXPIRED`; `ProductShadowOutcomeNotWritten` when an
+outcome was not written or a claim was lost and the process still runs 15 minutes later. `ProductShadowStalled`
+can also mean that every attempt is being retried, not only that the job is dead.
+
+An input that ended `_EXHAUSTED` can be compared again only while its amounts exist (`amount IS NOT NULL`), that
+is until `fact-retention` (`P30D` from its capture) erases them. Without them it only ends as `INPUT_UNKNOWN`,
+and a row that ended `FACTS_EXPIRED` can never be compared. There is no endpoint for this. It is a reviewed
+database change, made after the cause is fixed and while no run is processing the queue: in
+`lending_product_shadow_input` set `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` and clear
+`claimed_at`, `claim_token`, `completed_at` and `outcome`, only on rows whose outcome ends in `_EXHAUSTED`.

@@ -40,6 +40,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import java.time.Clock
 import java.time.Duration
 
 /**
@@ -76,11 +77,16 @@ class DomesticAdmissionChain(
     private val fraudEnforcementEnabled: Boolean,
     @ConfigProperty(name = "openbank.domestic.admission.budget", defaultValue = "PT30S")
     private val budget: Duration,
+    private val clock: Clock,
 ) {
     private val log = Logger.getLogger(DomesticAdmissionChain::class.java)
 
     /** One evaluation: the payment, and where the fraud step reports a score it obtained afresh. */
-    private class Evaluation(val payment: DomesticPayment, val onFreshFraudScore: (RecordedFraudScore) -> Unit)
+    private class Evaluation(
+        val payment: DomesticPayment,
+        val id: String,
+        val onFreshFraudScore: (RecordedFraudScore) -> Unit,
+    )
 
     private val chain: PaymentAdmissionChain<Evaluation> =
         PaymentAdmissionChain.Builder<Evaluation>(budget, UnavailablePolicy.HOLD)
@@ -88,7 +94,7 @@ class DomesticAdmissionChain(
             .check(AdmissionStep.STANDING) { evaluation, remaining -> standingWithin(evaluation.payment, remaining) }
             .unbound(AdmissionStep.LIMITS, LIMITS_NOT_DELIVERED)
             .check(AdmissionStep.SANCTIONS) { evaluation, remaining ->
-                wellFormed(AdmissionStep.SANCTIONS, sanctions(evaluation.payment, remaining))
+                wellFormed(AdmissionStep.SANCTIONS, sanctions(evaluation, remaining))
             }
             .unbound(AdmissionStep.AML_DESTINATION_RISK, AML_DESTINATION_RISK_NOT_DELIVERED)
             .check(AdmissionStep.FRAUD) { evaluation, remaining ->
@@ -97,15 +103,18 @@ class DomesticAdmissionChain(
             .unbound(AdmissionStep.PAYEE_VERIFICATION, PAYEE_VERIFICATION_NOT_REQUIRED)
             .build()
 
-    suspend fun admit(payment: DomesticPayment): AdmissionResult = chain.admit(Evaluation(payment) {})
-
     /**
-     * As [admit], and [onFreshFraudScore] is told the fraud score when this evaluation obtained one
+     * Evaluates [payment]. [evaluation] identifies this evaluation: the same for a repeated attempt of it,
+     * another one each time the payment is evaluated again.
+     * [onFreshFraudScore] is told the fraud score when this evaluation obtained one
      * from fraud-service (not when it reused the payment's own, and never an adapter's stand-in).
      * The caller keeps it on the payment; the chain itself writes nothing.
      */
-    suspend fun admit(payment: DomesticPayment, onFreshFraudScore: (RecordedFraudScore) -> Unit): AdmissionResult =
-        chain.admit(Evaluation(payment, onFreshFraudScore))
+    suspend fun admit(
+        payment: DomesticPayment,
+        evaluation: String,
+        onFreshFraudScore: (RecordedFraudScore) -> Unit,
+    ): AdmissionResult = chain.admit(Evaluation(payment, evaluation, onFreshFraudScore))
 
     /**
      * The one place a control's answer is checked for shape. A "a human must look" answer whose
@@ -151,15 +160,17 @@ class DomesticAdmissionChain(
         }
     }
 
-    private suspend fun sanctions(payment: DomesticPayment, remaining: Duration): StepOutcome {
+    private suspend fun sanctions(evaluation: Evaluation, remaining: Duration): StepOutcome {
+        val payment = evaluation.payment
         if (!DomesticScreeningScope.isScreened(payment.transferScope)) {
             return StepOutcome.NotApplicable(SANCTIONS_OWN_OR_TECHNICAL_TRANSFER)
         }
+        val key = "${payment.id}:${evaluation.id}"
         val results = try {
             withTimeoutOrNull(remaining.toMillis()) {
                 listOf(
-                    screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "${payment.id}:debtor"),
-                    screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "${payment.id}:creditor"),
+                    screenedRecently(payment.debtorName, ScreeningRole.DEBTOR, "$key:debtor"),
+                    screenedRecently(payment.creditorName, ScreeningRole.CREDITOR, "$key:creditor"),
                 )
             } ?: return StepOutcome.Unavailable(UnavailableCause.BUDGET_EXCEEDED)
         } catch (_: ScreeningUnavailableException) {
@@ -167,17 +178,43 @@ class DomesticAdmissionChain(
         }
         results.forEach { meter(it.result) }
         val decision = DomesticScreeningScope.decide(payment.transferScope, results)
+        // Only an answer that says when its screening was made, and is recent, lets a payment go on.
+        if (decision != ScreeningDecision.BLOCK && results.any { !isRecent(it) }) {
+            return StepOutcome.Unavailable(UnavailableCause.MISSING_DATA)
+        }
         // An incomplete match list leaves this step without a result: no case covers it.
         if (decision == ScreeningDecision.REVIEW && results.any { it.truncated == true }) {
             return StepOutcome.Unavailable(UnavailableCause.MISSING_DATA)
         }
-        val evidence = sanctionsEvidence(results.map { it.result })
+        // The same when the entries cannot all be shown: a decision covers only what the case was shown.
+        if (decision == ScreeningDecision.REVIEW && !ScreeningEvidence.showsAll(results)) {
+            log.warn("[admission] a sanctions match cannot be shown in full; treated as unavailable")
+            return StepOutcome.Unavailable(UnavailableCause.MISSING_DATA)
+        }
+        val evidence = ScreeningEvidence.of(results)
         return when (decision) {
             ScreeningDecision.CLEAR -> StepOutcome.Decided(AdmissionDecision.ALLOW, SANCTIONS_CLEAR, evidence)
             ScreeningDecision.REVIEW -> StepOutcome.Decided(AdmissionDecision.HOLD, SANCTIONS_POTENTIAL_MATCH, evidence)
             ScreeningDecision.BLOCK -> StepOutcome.Decided(AdmissionDecision.REJECT, SANCTIONS_HIT, evidence)
         }
     }
+
+    /**
+     * The screening of [name] under [key]. sanctions-service answers a repeated [key] with the screening it
+     * stored, so attempts of one evaluation share it. When that one has reached [SCREENING_MAX_AGE], the name
+     * is screened again under [key] and the number of whole periods since then. Attempts in the same period
+     * share that screening, and it is never older than one period.
+     */
+    private suspend fun screenedRecently(name: String, role: ScreeningRole, key: String): ScreenedName {
+        val first = screeningPort.screen(name, role, key)
+        val checkedAt = first.checkedAt
+        if (checkedAt == null || isRecent(first)) return first
+        val period = Duration.between(checkedAt, clock.instant()).dividedBy(SCREENING_MAX_AGE)
+        return screeningPort.screen(name, role, "$key:$period")
+    }
+
+    private fun isRecent(screened: ScreenedName): Boolean =
+        screened.checkedAt?.let { Duration.between(it, clock.instant()) < SCREENING_MAX_AGE } ?: false
 
     private fun meter(result: ScreeningResult) {
         val role = result.role.name.lowercase()
@@ -189,24 +226,6 @@ class DomesticAdmissionChain(
         }
         if (severity != null) metrics.sanctionsHit(role, severity)
     }
-
-    /**
-     * Status and score per role, and the list entry that matched. Never the screened name itself:
-     * the evidence travels in an event several services read, and the reviewer has the payment.
-     */
-    private fun sanctionsEvidence(results: List<ScreeningResult>): AdmissionEvidence = AdmissionEvidence.of(
-        buildMap {
-            results.forEach { result ->
-                val role = result.role.name.lowercase()
-                put("${role}_status", result.status.name)
-                put("${role}_score", result.score.toString())
-                val matched = result.matchedEntity
-                if (matched != null && result.status != ScreeningMatchStatus.CLEAR) {
-                    put("${role}_matched_entity", matched.take(AdmissionEvidence.MAX_VALUE_LENGTH))
-                }
-            }
-        },
-    )
 
     /**
      * The fraud score of [payment]: the one this chain already obtained for it, or a fresh one.
@@ -287,6 +306,9 @@ class DomesticAdmissionChain(
 
     companion object {
         private const val RULE_VERSION_MAX = 128
+
+        /** A screening this old, or older, does not decide a payment. */
+        val SCREENING_MAX_AGE: Duration = Duration.ofHours(24)
 
         /** Evidence key under which the standing step records the account's owning party. */
         const val EVIDENCE_DEBTOR_PARTY = "debtor_party_id"

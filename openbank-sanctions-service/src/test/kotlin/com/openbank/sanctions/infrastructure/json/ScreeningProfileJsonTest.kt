@@ -65,4 +65,13 @@ class ScreeningProfileJsonTest {
         assertThat(json.path("pepStatus").asText()).isEqualTo("CLEAR")
         assertThat(json.path("matches")[0].path("matchKind").asText()).isEqualTo("SANCTIONS")
     }
+
+    @Test
+    fun `truncated is always on the wire, false included, and null only where it was never recorded`() {
+        fun wire(check: SanctionsCheck) = mapper.readTree(mapper.writeValueAsString(check))
+
+        assertThat(wire(legacy.copy(truncated = false)).path("truncated").isBoolean).isTrue()
+        assertThat(wire(legacy.copy(truncated = true)).path("truncated").asBoolean()).isTrue()
+        assertThat(wire(legacy).path("truncated").isNull).isTrue()
+    }
 }

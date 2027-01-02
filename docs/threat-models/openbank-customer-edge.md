@@ -720,3 +720,14 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
   is in sca-service: the device must belong to the challenge's person and its signature must verify; the
   edge does not compare the caller. For a payment-session payee `linking` holds the mask that was
   signed, not the full account. This edge goes live before sca-service returns `linking`.
+
+## Caller keys and booked results on transaction-service calls
+
+- **Tampering.** transaction-service keeps one idempotency-key namespace for all its clients.
+  `/transfers` and the pocket convert and exchange routes do not forward a caller's key as free text:
+  `CallerIdempotencyKey` replaces it with a digest bound to the authenticated party, under its own
+  prefix. A UUID and the app's day-scoped autopilot key are forwarded unchanged, so that a retry sent
+  across a rollout still replays; no service builds a key of either shape. The autopilot shape is not
+  bound to the party, so for it transaction-service's request matching is the control.
+- **Repudiation.** Pocket convert and exchange answer and audit from the transaction returned, not
+  from the price quoted for the request. A success that does not state both booked legs answers 502.

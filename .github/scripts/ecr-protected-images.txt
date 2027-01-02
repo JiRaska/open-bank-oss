@@ -8,28 +8,51 @@
 #
 # One entry per line: repository, full digest, last day (YYYY-MM-DD), reason. A malformed line stops
 # the tagging run. After the last day the run fails until the line is removed or its date extended;
-# the image keeps its protection meanwhile. Remove a line once nothing runs or needs the image.
+# the image keeps its protection meanwhile. The daily image-expiry-watch reports an entry from 14 days
+# before its last day.
+#
+# Remove: delete the line once no workload and no rollback uses the digest, or once main pins it. The
+#   next tagging run takes the live- tag off; the image then ages out like any other build.
+# Extend: if it is still used, change the date. Check first whether the workload can move to a build
+#   that main pins; that is the better end for an entry.
 
+openbank-account-service sha256:6a9b1576442e32035ff2572bb29b7c325a52f1e7523538fadd3680619d99aef5 2027-01-31 rollback target of the running version
 openbank-admin-ui sha256:783b6580a6f6e00ec47df2829d6f64af24c3239c2249d3ec5cb6ab50459746ae 2027-01-31 runs, not pinned on main
 openbank-admin-ui sha256:a08cdc96798d757d4bb9d67f70f0f80e2b4dc2f74f3cae0940c5537d1e1860ff 2027-01-31 runs, not pinned on main
 openbank-agent-service sha256:85c03edde59844d7c0a08424b8593851feeb94cceb2a532bf95c16f446befac0 2027-01-31 runs, not pinned on main
 openbank-analytics-sink sha256:bf9a014652456e7b1c31821ad5b32af3a456fa4b4231ba550318e8c3b890df9b 2027-01-31 rollback target of the running version
-openbank-balance-service sha256:8bd1bbd05106f0df79272ab05c158575515270816a501272bcedb4d5fe58ad2f 2027-01-31 runs, not pinned on main
+openbank-balance-service sha256:2883789e77f6154eac6cc5f60062869e8f8c44c462b312105a8bdc78f567a7a3 2027-01-31 runs, not pinned on main
+openbank-balance-service sha256:8bd1bbd05106f0df79272ab05c158575515270816a501272bcedb4d5fe58ad2f 2027-01-31 rollback target of the running version
 openbank-card-issuance-service sha256:687261732ccc9b43744e9dc09ca37b0c6831209fbed09946435d08a29e00c357 2027-01-31 runs, not pinned on main
+openbank-card-processing-service sha256:5a02c1e7da30dd7cf55ead4354915dec8ca5960fb74d5b156add975e5c9cfd96 2027-01-31 runs, not pinned on main
 openbank-clearing-service sha256:a012526d55e17f0373a72a75973de0141bb458e04fbe415903ddaa32b6ec7023 2027-01-31 runs, not pinned on main
+openbank-clearing-simulator sha256:d5c81a721f8ec55d8577bab7af9d94a1f6cc73aa790d110821f8d700c896a2a4 2027-01-31 runs, not pinned on main
 openbank-copilot-service sha256:a7f8f85bda4956ca4ccfe6bcc345fe1d718f2cfaf93219003261294023a278be 2027-01-31 runs, not pinned on main
-openbank-domestic-payment sha256:e6378b62e74acb04893ecffa9c48fbc917a99bd5cd5034ef6f5a63f88db9dedb 2027-01-31 runs, not pinned on main
+openbank-customer-edge sha256:9f1f5407ec781bbc8cdfd6eb446f965fe612226076d3d3c8447d236e6c351c03 2027-01-31 runs, not pinned on main
+openbank-dispute-service sha256:58a14480530fc02fbf2dcd3a9bc35d564a24422df3ca9f2a61e749a69caa7803 2027-01-31 runs, not pinned on main
+openbank-domestic-payment sha256:0ab743e2274a5b9f09389a9458a448a90ef57c237ccefba20e8575edb5227d58 2027-01-31 runs, not pinned on main
+openbank-domestic-payment sha256:e6378b62e74acb04893ecffa9c48fbc917a99bd5cd5034ef6f5a63f88db9dedb 2027-01-31 rollback target of the running version
 openbank-engagement-service sha256:f907496cf8b35784eac01d9ebd14e3b30dc6671be591a70169f4fb4669596d95 2027-01-31 runs, not pinned on main
 openbank-fetch-broker sha256:ccbaa736c0ed5467047e4d5b4de112aaf1308a51b428fa9cec35044adf6c052f 2027-01-31 runs, not pinned on main
 openbank-flaky-test-hunter sha256:b47064c43c490ac4d0403fe71e2d7ef0bf7329c6de569bbaa7dc216b4c09b64f 2027-01-31 runs, not pinned on main
-openbank-ledger-service sha256:54c7c214c7680bf4d9bae306d29367b6d7363e229f62510b53497a87509f8cc4 2027-01-31 runs, not pinned on main
+openbank-ledger-service sha256:54c7c214c7680bf4d9bae306d29367b6d7363e229f62510b53497a87509f8cc4 2027-01-31 rollback target of the running version
 openbank-ledger-service sha256:61b6f0a94a91b5044192f632332f203d162cc6acae8cf37ec692d8807e758517 2027-01-31 runs, not pinned on main
 openbank-mcp-service sha256:f2a9b56dc3007412b71d5739ff78b38bb34ba739556ae34b9b856aba3bfa0578 2027-01-31 runs, not pinned on main
 openbank-pid-service sha256:58aa255bd76e78db575bf8248b8e2208f58a5075010dd2666d51137a124d4e65 2027-01-31 runs, not pinned on main
 openbank-pricing-console sha256:2873e5d99a7eebd55e5b61a5032abc75225527ac00f3d174f6bf37d21e80171d 2027-01-31 runs, not pinned on main
+openbank-product-catalog sha256:35606256e555c4351c7412cd60794d7896b9e268053cf7c5169c2806738f6306 2027-01-31 runs, not pinned on main
 openbank-regulatory-obligations-watcher sha256:01cad445823a4e5143517195ab1a56f6dd0c946d07261349f981f94e1ecf3fa2 2027-01-31 runs, not pinned on main
+openbank-sca-service sha256:31074742b9b4ea43e7ba584c14765525be65d8d15c20dcaf7477a5686ea0481f 2027-01-31 runs, not pinned on main
+openbank-sepa-instant sha256:c4b4ec4eeb6f7c59a5e0f3f46387bd970bd02b3d79bcb5d5cf941dbc3a7df60a 2027-01-31 runs, not pinned on main
+openbank-sepa-payment sha256:5881d5410e05b0b30928580e41a80fa190f31d22dc87b05a4e54dff5083013f8 2027-01-31 runs, not pinned on main
 openbank-settlement-service sha256:d024071cf6ef47a70be0d3b8d6f16a18b2dcb786179128f692183f2e27497aae 2027-01-31 rollback target of the running version
 openbank-standing-order-service sha256:9bdd44722a5ac1428cbd5254772ac0ea24898badff6a307e75a2d4ce112d12f6 2027-01-31 runs, not pinned on main
+openbank-swift-service sha256:90fa0273385a8f65233abcba2a6949c0e55eb00d582ba2dce9a265f5871e6018 2027-01-31 runs, not pinned on main
+openbank-tax-reporting-service sha256:e061006a36490b02e4b893b877b9951749ed705807b2e1914498600ad42918a3 2027-01-31 runs, not pinned on main
 openbank-transaction-service sha256:228f4eff00229ec8c27432cb5f4d6f804190ac9cb547abe14c2e116ec7ec0565 2027-01-31 workflow worker version that may still hold open workflows
+openbank-transaction-service sha256:2628683a6d37e0f549b25df34b7fb21a7f0c5719cd649bba9ea62f3deac103b1 2027-01-31 runs, not pinned on main
 openbank-transaction-service sha256:4e8afe069b0711e022d4765754f24fdce5d5388f8041a617b62afd1a8be7c6e5 2027-01-31 workflow worker version that may still hold open workflows
+openbank-transaction-service sha256:8712b14ff2204cf5418198a4119bd780c9cac30442db0d43fa670a00a5f5a6cb 2027-01-31 workflow worker version that may still hold open workflows
 openbank-transaction-service sha256:96c6d868c41f41a9a34a4391454c0fb0fbed7f12f3f6b741d5a6dbb9383154c8 2027-01-31 workflow worker version that may still hold open workflows
+openbank-vop-service sha256:0c9f02a8795d1a0ef4f931f59be9c040e1793023003d7ac2a44fc490428057a2 2027-01-31 runs, not pinned on main
+openbank-vuln-intel-watcher sha256:f207cd755ee1f9e9a130f20b2a06470c958784bc5045a674902b90b3f4085c25 2027-01-31 runs, not pinned on main

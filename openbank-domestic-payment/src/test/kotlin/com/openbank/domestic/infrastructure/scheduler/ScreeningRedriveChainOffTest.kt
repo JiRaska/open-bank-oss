@@ -5,6 +5,7 @@
 package com.openbank.domestic.infrastructure.scheduler
 
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.workflow.AdmissionRun
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflow
 import com.openbank.domestic.application.workflow.PaymentAdmissionConfig
 import com.openbank.libs.observability.DomainMetrics
@@ -12,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.runBlocking
@@ -83,6 +85,25 @@ class ScreeningRedriveChainOffTest {
         assertThat(attempts[0]).isZero()
         coVerify(atLeast = 1) { repo.markRunChecked(payment, any()) }
         coVerify(exactly = 0) { repo.findRedrivable(any(), any(), any()) }
+    }
+
+    @Test
+    fun `chain off, a payment created for admission still gets an admission run`(): Unit = runBlocking {
+        for (owned in listOf(true, false)) {
+            val repo = repository(intArrayOf(0))
+            coEvery { repo.requiresAdmission(payment) } returns owned
+            val sweep = scheduler(repo, chainOn = false)
+            sweep.sweep()
+
+            val rail = sweep.temporalTaskQueue
+            val queue = if (owned) AdmissionRun.queue(rail) else rail
+            verify(exactly = 1) {
+                sweep.workflowClient.newWorkflowStub(
+                    DomesticPaymentWorkflow::class.java,
+                    match<WorkflowOptions> { it.taskQueue == queue },
+                )
+            }
+        }
     }
 
     private companion object {

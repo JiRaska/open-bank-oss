@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.contract
 
+import au.com.dius.pact.core.model.Pact
 import au.com.dius.pact.provider.junit5.HttpTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
@@ -64,6 +65,8 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
     @Inject
     lateinit var sca: SwitchableApprovalSca
 
+    private lateinit var replayed: Pact
+
     private val held by lazy { HeldPaymentProviderFixture(mandates, sca) }
 
     @AfterEach
@@ -71,6 +74,7 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
+        context?.let { replayed = it.pact }
         context?.target = HttpTestTarget(applicationUrl.host, applicationUrl.port)
     }
 
@@ -112,5 +116,5 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
     fun heldPaymentTwoSignatures() = held.twoSignatures()
 
     @State(HeldPaymentProviderFixture.CLAIMED_AND_SIGNED)
-    fun heldPaymentClaimedAndSigned() = held.claimedAndSigned()
+    fun heldPaymentClaimedAndSigned() = held.claimedAndSigned(replayed)
 }

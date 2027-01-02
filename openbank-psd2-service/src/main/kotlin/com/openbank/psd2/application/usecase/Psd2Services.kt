@@ -11,7 +11,7 @@ import com.openbank.psd2.domain.model.SipoPayment
 class ConsentNotFoundException(id: String) : RuntimeException("Consent not found: $id")
 class ConsentUnauthorizedException(msg: String) : RuntimeException(msg)
 class ConsentExpiredException : RuntimeException("The consent has expired")
-class AccessExceededException(limit: Int) : RuntimeException("More than $limit accesses of this kind in 24 hours")
+class AccessExceededException : RuntimeException("The limit of accesses in 24 hours is reached")
 
 /** The TPP reused its request id for a different payment. */
 class PaymentRequestReusedException :
