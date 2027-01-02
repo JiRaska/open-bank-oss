@@ -1562,3 +1562,25 @@ previous image.
 - **Rollout:** the switch goes on only when no pod of an earlier image runs.
 - **Rollback:** the switch off, then the previous image once no payment with `admission_required` is
   `RECEIVED` or `HELD`.
+
+## 2027-01-01 — Screening after a released fraud hold (#15724, #4403)
+
+- **Elevation of privilege:** the release of a fraud hold decides the fraud question only. Both names are screened before
+  the payment goes to the scheme. A hit, a review and a missing answer each stop it: a hit rejects it, the other two
+  leave it `VALIDATED` and unsent, and nothing sends it later.
+- **Tampering:** the screening uses request keys derived from the Temporal run and activity id, so it has a result of its
+  own and a retried attempt repeats it. A payment that is no longer `VALIDATED` is not screened and not sent.
+- **Denial of service:** a missing answer is asked for again every 15 minutes, up to five times. A payment that stays
+  unsent keeps its delegated reservation until staff reject or cancel it; a hit gives the reservation back. If the step cannot
+  run at all for 10 minutes, the run fails and the abandoned-submission job rejects the payment unsent as
+  `TECHNICAL_ERROR`, without a customer notice.
+- **Repudiation:** the case has a key of its own, so a case from before the release is never returned in its place. If
+  staff close the `SCREENING_UNAVAILABLE` case while the repeats still run, a later repeat gets that closed
+  case back. If the case cannot be opened, the error is logged and the payment stays unsent;
+  `DomesticPaymentStrandedBeforeClearing` reports that a `VALIDATED` payment is waiting, without its id.
+- **Information disclosure:** the case follows the same path as that of the first screening. The customer gets no notice.
+- No new caller, endpoint, credential or privilege. The workflow version marker is `fraud-release-screening`.
+
+Tests: `FraudReleaseScreeningTest`, `RecordedMainHistoryReplayTest`, `AbandonedSubmissionTest`. Rollback: the
+previous image, once no released
+payment is being screened.

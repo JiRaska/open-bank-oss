@@ -51,6 +51,7 @@ class FraudHoldResolutionServiceTest {
         env.start()
         every { activities.screenPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { activities.fraudGate(paymentId) } returns FraudGateAction.HOLD
+        every { activities.screenReleasedPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { activities.submitScheme(paymentId) } returns DomesticPaymentStatus.VALIDATED
     }
 

@@ -49,6 +49,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -112,11 +113,15 @@ class AbandonedSubmissionTest {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }
 
-    /** The steps of a run, of which [failing] fails for good; [screening] and [gate] choose the way there. */
+    /**
+     * The steps of a run, of which [failing] fails for good; [screening] and [gate] choose the way
+     * there, and [release] ends a hold.
+     */
     private class Steps(
         private val failing: String,
         private val screening: ScreeningDecision,
         private val gate: FraudGateAction,
+        val release: Boolean = false,
     ) : DomesticPaymentActivities {
         private fun step(name: String) {
             if (name == failing) throw ApplicationFailure.newNonRetryableFailure("no database", "Test")
@@ -127,6 +132,8 @@ class AbandonedSubmissionTest {
         override fun rejectPayment(paymentId: UUID) = step("RejectPayment")
         override fun shadowFraudScore(paymentId: UUID) = step("ShadowFraudScore")
         override fun fraudGate(paymentId: UUID): FraudGateAction = gate.also { step("FraudGate") }
+        override fun screenReleasedPayment(paymentId: UUID): ScreeningDecision =
+            ScreeningDecision.CLEAR.also { step("ScreenReleasedPayment") }
         override fun rejectForFraud(paymentId: UUID, cause: FraudRejectCause) = step("RejectForFraud")
         override fun submitScheme(paymentId: UUID): DomesticPaymentStatus =
             DomesticPaymentStatus.VALIDATED.also { step("SubmitScheme") }
@@ -154,6 +161,11 @@ class AbandonedSubmissionTest {
             worker.registerActivitiesImplementations(steps)
             env.start()
             DomesticPaymentRuns(env.workflowClient, TASK_QUEUE).start(payment.id, chainOn = false)
+            if (steps.release) {
+                env.sleep(Duration.ofHours(1))
+                env.workflowClient.newUntypedWorkflowStub(domesticPaymentWorkflowId(payment.id))
+                    .signal("resolveFraudHold", FraudReviewDecision.RELEASE, fraudReviewCaseKey(payment.id))
+            }
             assertThatThrownBy {
                 env.workflowClient.newUntypedWorkflowStub(domesticPaymentWorkflowId(payment.id))
                     .getResult(DomesticPaymentStatus::class.java)
@@ -206,6 +218,21 @@ class AbandonedSubmissionTest {
 
         assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.FRAUD_SUSPECTED)
         verify(exactly = 1) { fraudMetrics.recordRejection(FraudRejectCause.HOLD_TIMED_OUT) }
+        assertOwnerNotTold()
+    }
+
+    /** The screening after a released hold never ran, so no control objected and none cleared the payment either. */
+    @Test
+    fun `a released payment whose screening could not run is rejected unsent and nobody is told`() {
+        val steps = Steps("ScreenReleasedPayment", ScreeningDecision.CLEAR, FraudGateAction.HOLD, release = true)
+        afterFailedRun(steps, ::sweep)
+
+        assertThat(payment.status).isEqualTo(DomesticPaymentStatus.REJECTED)
+        assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
+        assertThat(payment.schemeDispatchedAt).isNull()
+        verify(exactly = 1) {
+            endMetrics.recordAbandonedRejected(FailedStep.Unclear("ScreenReleasedPayment"))
+        }
         assertOwnerNotTold()
     }
 

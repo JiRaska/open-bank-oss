@@ -82,6 +82,10 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
         const val FRAUD_ENFORCEMENT_CHANGE_ID = "fraud-enforcement"
         private const val FRAUD_ENFORCEMENT_VERSION = 1
 
+        /** Workflow.getVersion change id gating the screening after a released fraud hold for in-flight runs. */
+        const val RELEASE_SCREENING_CHANGE_ID = "fraud-release-screening"
+        private const val RELEASE_SCREENING_VERSION = 1
+
         /** One admission attempt: the chain's budget is 30 s by default, so two minutes is a dead worker. */
         val ADMISSION_START_TO_CLOSE: Duration = Duration.ofMinutes(2)
 
@@ -100,6 +104,8 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
         /** A held payment with no analyst decision by then is REJECTED, never released. */
         val FRAUD_HOLD_TIMEOUT: Duration = Duration.ofHours(48)
         private const val UNLIMITED_ATTEMPTS = 0
+        private val RELEASE_SCREENING_START_TO_CLOSE: Duration = Duration.ofMinutes(1)
+        private val RELEASE_SCREENING_MAX_INTERVAL: Duration = Duration.ofSeconds(30)
         val SETTLEMENT_MAX_INTERVAL: Duration = Duration.ofMinutes(5)
         val SETTLEMENT_SCHEDULE_TO_CLOSE: Duration = Duration.ofDays(7)
         internal const val MAX_ATTEMPTS = 3
@@ -114,6 +120,26 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
     private val settlementActivities: DomesticPaymentActivities =
         Workflow.newActivityStub(DomesticPaymentActivities::class.java, settlementActivityOptions)
 
+    /**
+     * Attempts are bounded by time and not by count: while a rolling deployment runs, a worker that does not
+     * know the activity yet fails an attempt at once.
+     */
+    private val releaseScreening: DomesticPaymentActivities = Workflow.newActivityStub(
+        DomesticPaymentActivities::class.java,
+        ActivityOptions.newBuilder()
+            .setScheduleToCloseTimeout(Duration.ofMinutes(SCHEDULE_TO_CLOSE_MINUTES))
+            .setStartToCloseTimeout(RELEASE_SCREENING_START_TO_CLOSE)
+            .setRetryOptions(
+                RetryOptions.newBuilder()
+                    .setMaximumAttempts(UNLIMITED_ATTEMPTS)
+                    .setInitialInterval(Duration.ofSeconds(INITIAL_INTERVAL_SECONDS))
+                    .setBackoffCoefficient(BACKOFF_COEFFICIENT)
+                    .setMaximumInterval(RELEASE_SCREENING_MAX_INTERVAL)
+                    .build(),
+            )
+            .build(),
+    )
+
     private val admission: PaymentAdmissionActivities =
         Workflow.newActivityStub(PaymentAdmissionActivities::class.java, admissionActivityOptions)
 
@@ -126,6 +152,9 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
 
     /** True only between the HOLD and its end; a decision outside that window is not a decision. */
     private var awaitingFraudReview = false
+
+    /** The fraud gate held this payment and a person released it. */
+    private var releasedByFraudReview = false
 
     override fun resolveFraudHold(decision: FraudReviewDecision, caseIdempotencyKey: String?) {
         // Deterministic: the flag is set by workflow code right before the await, and signal order
@@ -192,6 +221,7 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
                         activities.rejectForFraud(paymentId, rejectCause)
                         return DomesticPaymentStatus.REJECTED
                     }
+                    stoppedAfterRelease(paymentId)?.let { return it }
                 }
                 val schemeStatus = activities.submitScheme(paymentId)
                 // ADR-0108: if scheme accepted (SENT_TO_CLEARING), book the funds.
@@ -213,6 +243,37 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
                 // Payment is held in RECEIVED for human decision via the AML case lifecycle.
                 DomesticPaymentStatus.RECEIVED
             }
+        }
+    }
+
+    /**
+     * Screens a payment again after its fraud hold was released; one that was not held is skipped.
+     * Null means it may go to the scheme; any other answer is the status it stays in, unsent. A hit rejects
+     * it. A review leaves it VALIDATED with its case, and so does a screening without an answer after all
+     * repeats.
+     */
+    private fun stoppedAfterRelease(paymentId: UUID): DomesticPaymentStatus? {
+        if (!releasedByFraudReview) return null
+        val version = Workflow.getVersion(
+            RELEASE_SCREENING_CHANGE_ID,
+            Workflow.DEFAULT_VERSION,
+            RELEASE_SCREENING_VERSION,
+        )
+        if (version == Workflow.DEFAULT_VERSION) return null
+        var answer = releaseScreening.screenReleasedPayment(paymentId)
+        var repeats = 0
+        while (answer == null && repeats < ReleaseScreeningPolicy.MAX_REPEATS) {
+            Workflow.sleep(ReleaseScreeningPolicy.REPEAT_INTERVAL)
+            repeats++
+            answer = releaseScreening.screenReleasedPayment(paymentId)
+        }
+        return when (answer) {
+            ScreeningDecision.CLEAR -> null
+            ScreeningDecision.BLOCK -> {
+                activities.rejectPayment(paymentId)
+                DomesticPaymentStatus.REJECTED
+            }
+            ScreeningDecision.REVIEW, null -> DomesticPaymentStatus.VALIDATED
         }
     }
 
@@ -291,6 +352,7 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
                 .tagged(mapOf("outcome" to outcome))
                 .timer(FRAUD_HOLD_DURATION_METRIC)
                 .record(TallyDuration.ofMillis((Workflow.currentTimeMillis() - heldAtMillis).toDouble()))
+            releasedByFraudReview = outcome == "RELEASED"
             when (outcome) {
                 "TIMED_OUT" -> FraudRejectCause.HOLD_TIMED_OUT
                 "RELEASED" -> null

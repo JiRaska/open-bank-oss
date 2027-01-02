@@ -193,6 +193,7 @@ class DomesticPaymentWorkflowImplTest {
         val paymentId = UUID.randomUUID()
         every { activities.screenPayment(paymentId) } returns ScreeningDecision.CLEAR
         every { activities.fraudGate(paymentId) } returns gate
+        every { activities.screenReleasedPayment(paymentId) } returns ScreeningDecision.CLEAR
         return paymentId
     }
 

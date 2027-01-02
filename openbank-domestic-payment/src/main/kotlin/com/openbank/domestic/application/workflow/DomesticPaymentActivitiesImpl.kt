@@ -118,20 +118,41 @@ open class DomesticPaymentActivitiesImpl(
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during screening activity")
 
+        screenNames(payment, key = "$paymentId", caseScope = "") ?: ScreeningDecision.REVIEW
+    }
+
+    override fun screenReleasedPayment(paymentId: UUID): ScreeningDecision? {
+        val screening = AdmissionEvaluation.current()
+        val run = AdmissionEvaluation.run()
+        return vtx {
+            val payment = paymentRepository.findById(paymentId)
+                ?: error("Payment $paymentId not found during screening after a fraud hold")
+            if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx ScreeningDecision.CLEAR
+            screenNames(payment, key = "$paymentId:$screening", caseScope = "-release-$run")
+        }
+    }
+
+    /**
+     * Screens both names under [key] and opens the case of whatever stops the payment. Null when
+     * sanctions-service gave no answer. sanctions-service answers a repeated key with the screening it stored.
+     * aml-service answers a repeated case key with the case it has, open or closed, so [caseScope] ends the key
+     * and sets the cases of one screening step apart from those of another.
+     */
+    private suspend fun screenNames(payment: DomesticPayment, key: String, caseScope: String): ScreeningDecision? {
         if (!DomesticScreeningScope.isScreened(payment.transferScope)) {
-            log.infof("%s transfer %s — sanctions screening skipped (SDD)", payment.transferScope, paymentId)
-            return@vtx ScreeningDecision.CLEAR
+            log.infof("%s transfer %s — sanctions screening skipped (SDD)", payment.transferScope, payment.id)
+            return ScreeningDecision.CLEAR
         }
 
         val screened = try {
             listOf(
-                screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "$paymentId:debtor"),
-                screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "$paymentId:creditor"),
+                screeningPort.screen(payment.debtorName, ScreeningRole.DEBTOR, "$key:debtor"),
+                screeningPort.screen(payment.creditorName, ScreeningRole.CREDITOR, "$key:creditor"),
             )
         } catch (ex: ScreeningUnavailableException) {
-            log.warnf(ex, "Sanctions screening unavailable for payment %s; returning REVIEW", paymentId)
-            openCaseQuietly(payment, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null)
-            return@vtx ScreeningDecision.REVIEW
+            log.warnf(ex, "Sanctions screening unavailable for payment %s; it is not sent", payment.id)
+            openCaseQuietly(payment, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null, caseScope)
+            return null
         }
 
         val results = screened.map { it.result }
@@ -150,15 +171,16 @@ open class DomesticPaymentActivitiesImpl(
 
         val decision = DomesticScreeningScope.decide(payment.transferScope, screened)
         if (decision == ScreeningDecision.BLOCK || decision == ScreeningDecision.REVIEW) {
-            openSanctionsCase(payment, screened, decision)
+            openSanctionsCase(payment, screened, decision, caseScope)
         }
-        decision
+        return decision
     }
 
     private suspend fun openSanctionsCase(
         payment: DomesticPayment,
         screened: List<ScreenedName>,
         decision: ScreeningDecision,
+        caseScope: String,
     ) {
         val incomplete = if (screened.any { it.truncated == true }) "; match list incomplete" else ""
         val nonClear = screened.map { it.result }.filter {
@@ -176,6 +198,7 @@ open class DomesticPaymentActivitiesImpl(
             nonClear.firstNotNullOfOrNull {
                 it.matchedEntity
             },
+            caseScope,
         )
     }
 
@@ -705,11 +728,12 @@ open class DomesticPaymentActivitiesImpl(
         alertCode: String,
         detail: String?,
         matchedEntity: String?,
+        caseScope: String = "",
     ) {
         try {
             amlCasePort.openCase(
                 OpenAmlCaseCommand(
-                    idempotencyKey = "aml-${payment.id}-$alertCode",
+                    idempotencyKey = "aml-${payment.id}-$alertCode$caseScope",
                     paymentId = payment.id,
                     debtorAccountId = payment.debtorAccountId,
                     customerReference =
