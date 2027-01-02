@@ -37,7 +37,31 @@ export interface ScheduledJobSourceSnapshot {
 export type JobView = 'frontline' | 'operations' | 'platform' | 'oversight' | 'audit'
 export type JobDomain = 'interest' | 'channels' | 'analytics' | 'controls'
 
+export interface BankPlan {
+  owner: string
+  name: string
+  kind: 'CronJob' | 'ScheduledBackup' | 'Quarkus' | 'Temporal'
+  namespace?: string
+  deadline?: number
+  concurrency?: string
+  liveNext?: number
+  livePaused?: boolean
+  runs?: { start: number; end?: number; failed: boolean; active: boolean }[]
+  nextWindow?: number
+  interval?: boolean
+  target?: string
+  metric?: string
+  history?: { at: number; signal: 'success' | 'failure' | 'start' | 'heartbeat' | 'completed' | 'failedStart' }[]
+  missingHistory?: boolean
+  schedule: string
+  zone: string | null
+  paused: boolean
+  file: string
+}
+
 export interface ScheduledJobsSnapshot {
+  calendar?: BankPlan[]
+  canReconcile?: boolean
   view?: JobView
   audit?: { checked: number; discrepancies: number }
   summaries?: { domain: JobDomain; state: 'review' | 'unknown' | 'ok' }[]

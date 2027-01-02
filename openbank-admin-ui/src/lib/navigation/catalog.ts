@@ -342,6 +342,7 @@ export function normalizeSearch(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 }
 const ALIASES: Record<string, string> = {
+  '/observability/scheduled-jobs': 'časová osa timeline cron cronjob scheduler joby',
   '/parties': 'klienti zakaznici customers clients people',
   '/ledger': 'ucetnictvi accounting', '/kyc': 'overeni klienta due diligence',
   '/system/agent': 'ai asistent assistant prompt', '/accounts': 'iban bankovni ucty',

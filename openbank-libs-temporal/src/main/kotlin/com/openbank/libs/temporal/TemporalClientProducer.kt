@@ -16,6 +16,7 @@ import io.temporal.common.converter.JacksonJsonPayloadConverter
 import io.temporal.common.reporter.MicrometerClientStatsReporter
 import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
+import jakarta.annotation.PreDestroy
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 
@@ -36,6 +37,11 @@ import jakarta.enterprise.inject.Produces
 @ApplicationScoped
 class TemporalClientProducer(private val config: TemporalConfig, private val meterRegistry: MeterRegistry) {
 
+    private val journal = VisibilityJournal()
+
+    @PreDestroy
+    fun stopJournal() = journal.close()
+
     private val client: WorkflowClient by lazy {
         val stubsOptions = WorkflowServiceStubsOptions.newBuilder().setTarget(config.serverUrl())
         if (config.metricsEnabled()) {
@@ -48,7 +54,7 @@ class TemporalClientProducer(private val config: TemporalConfig, private val met
         WorkflowClient.newInstance(
             WorkflowServiceStubs.newServiceStubs(stubsOptions.build()),
             workflowClientOptions(),
-        )
+        ).also { if (config.enabled()) journal.start(it, config.taskQueue()) }
     }
 
     /**
