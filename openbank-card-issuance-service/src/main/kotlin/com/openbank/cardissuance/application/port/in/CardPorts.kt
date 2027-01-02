@@ -32,7 +32,12 @@ data class IssueCardCommand(
     val delegationGrantId: UUID? = null,
 )
 
-data class CardStatusCommand(val cardId: UUID, val reason: String?, val changedBy: String)
+data class CardStatusCommand(
+    val cardId: UUID,
+    val reason: String?,
+    val changedBy: String,
+    val expectedVersion: Long? = null,
+)
 
 data class UpdateLimitsCommand(
     val cardId: UUID,

@@ -2,6 +2,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 openapi: 3.1.0
 info:
+  # 1.43.0 -> 1.44.0 (#20857): typed lifecycle proposals and independent review of paused actions.
+  version: 1.44.0
   title: Account Service API
   # API-contract axis (ADR-0048) — bumps are classified from the OpenAPI diff,
   # independently of the release version in version.txt.
@@ -51,7 +53,6 @@ info:
   # 1.42.0 -> 1.42.1 (#18908): descriptions only — which protected-account steps may be repeated.
   # 1.42.1 -> 1.43.0 (#18908): additive — ProtectedAccountRequest reports requestedBy, the staff
   # member who filed it.
-  version: 1.43.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -66,6 +67,271 @@ tags:
     description: Account management
 
 paths:
+  /api/v1/accounts/{id}/lifecycle-proposals/{operation}/state:
+    get:
+      tags: [Accounts]
+      summary: Inspect the transition and opaque comparison revision
+      operationId: inspectAccountLifecycle
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: operation, in: path, required: true, schema: {type: string, enum: [freeze, unfreeze, close]}}
+      responses:
+        '200':
+          description: Inspect the transition and opaque comparison revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleState'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/accounts/{id}/lifecycle-proposals/{operation}/{approvalId}/review:
+    get:
+      tags: [Accounts]
+      summary: Read the bound request as a distinct checker
+      operationId: reviewAccountLifecycle
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: operation, in: path, required: true, schema: {type: string, enum: [freeze, unfreeze, close]}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Read the bound request as a distinct checker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReview'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/accounts/{id}/lifecycle-proposals/freeze:
+    post:
+      tags: [Accounts]
+      summary: Queue freeze for an independent checker without applying it
+      operationId: proposeAccountFreeze
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable staff request key. Retries with the same target, action and body replay the original queue receipt for 24 hours.
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDraft'
+      responses:
+        '202':
+          description: Queue freeze for an independent checker without applying it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition or reason, missing or malformed Idempotency-Key
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, unresolved earlier dispatch, legal restriction or reuse of the key for different input
+  /api/v1/accounts/{id}/lifecycle-proposals/freeze/{approvalId}:
+    patch:
+      tags: [Accounts]
+      summary: Reject or execute the exact reviewed freeze once
+      operationId: decideAccountFreeze
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDecision'
+      responses:
+        '200':
+          description: Reject or execute the exact reviewed freeze once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/accounts/{id}/lifecycle-proposals/unfreeze:
+    post:
+      tags: [Accounts]
+      summary: Queue unfreeze for an independent checker without applying it
+      operationId: proposeAccountUnfreeze
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable staff request key. Retries with the same target, action and body replay the original queue receipt for 24 hours.
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDraft'
+      responses:
+        '202':
+          description: Queue unfreeze for an independent checker without applying it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition or reason, missing or malformed Idempotency-Key
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, unresolved earlier dispatch, legal restriction or reuse of the key for different input
+  /api/v1/accounts/{id}/lifecycle-proposals/unfreeze/{approvalId}:
+    patch:
+      tags: [Accounts]
+      summary: Reject or execute the exact reviewed unfreeze once
+      operationId: decideAccountUnfreeze
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDecision'
+      responses:
+        '200':
+          description: Reject or execute the exact reviewed unfreeze once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
+  /api/v1/accounts/{id}/lifecycle-proposals/close:
+    post:
+      tags: [Accounts]
+      summary: Queue close for an independent checker without applying it
+      operationId: proposeAccountClose
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Stable staff request key. Retries with the same target, action and body replay the original queue receipt for 24 hours.
+          schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDraft'
+      responses:
+        '202':
+          description: Queue close for an independent checker without applying it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition or reason, missing or malformed Idempotency-Key
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, unresolved earlier dispatch, legal restriction or reuse of the key for different input
+  /api/v1/accounts/{id}/lifecycle-proposals/close/{approvalId}:
+    patch:
+      tags: [Accounts]
+      summary: Reject or execute the exact reviewed close once
+      operationId: decideAccountClose
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: approvalId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifecycleDecision'
+      responses:
+        '200':
+          description: Reject or execute the exact reviewed close once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifecycleReceipt'
+        '400':
+          description: Invalid transition, reason or vote
+        '401':
+          description: Missing or invalid authentication
+        '403':
+          description: Insufficient operator authorization, missing fresh passkey or conflicting human identity
+        '404':
+          description: Resource or proposal unavailable
+        '409':
+          description: Stale revision, expired proposal, legal restriction or consumed vote
   /api/v1/accounts:
     post:
       tags: [Accounts]
@@ -1095,12 +1361,21 @@ paths:
 
   /api/v1/accounts/{accountId}/freeze:
     post:
+      x-four-eyes-action: "account.freeze"
       tags: [Accounts]
       summary: Freeze an account
       operationId: freezeAccount
       security:
         - bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN]
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/accountId'
       requestBody:
         required: true
@@ -1109,6 +1384,19 @@ paths:
             schema:
               $ref: '#/components/schemas/FreezeAccountRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Account frozen
           content:
@@ -2059,6 +2347,67 @@ paths:
                 $ref: '#/components/schemas/ApprovalResponse'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/accounts/approvals/{id}/review:
+    get:
+      tags: [Accounts]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to account.freeze.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Accounts]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [account.freeze] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   securitySchemes:
@@ -2122,6 +2471,43 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    LifecycleState:
+      type: object
+      required: [revision, status, target]
+      properties:
+        revision: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+        status: {type: string, description: Current aggregate status}
+        target: {type: string, description: Service-derived intended status}
+    LifecycleDraft:
+      type: object
+      required: [revision, reason]
+      properties:
+        revision: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+        reason: {type: string, minLength: 1, maxLength: 240, description: Trimmed audit justification without control characters or personal details}
+    LifecycleDecision:
+      type: object
+      required: [approve, fingerprint]
+      properties:
+        approve: {type: boolean}
+        fingerprint: {type: string, pattern: '^[a-f0-9]{64}$'}
+    LifecycleReceipt:
+      type: object
+      required: [approvalId, status]
+      properties:
+        approvalId: {type: string, format: uuid}
+        status: {type: string, enum: [PENDING, REJECTED, EXECUTED]}
+    LifecycleReview:
+      type: object
+      required: [approvalId, action, resourceId, makerId, fingerprint, state, reason]
+      properties:
+        approvalId: {type: string, format: uuid}
+        resourceId: {type: string, format: uuid}
+        action: {type: string, enum: [operator.account.freeze, operator.account.unfreeze, operator.account.close]}
+        makerId: {type: string, format: uuid}
+        fingerprint: {type: string, pattern: '^[a-f0-9]{64}$'}
+        reason: {type: string, minLength: 1, maxLength: 240}
+        state:
+          $ref: '#/components/schemas/LifecycleState'
     AccountBookingContext:
       type: object
       required: [bankId, establishmentId, hostCountry, mode]
