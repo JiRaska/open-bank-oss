@@ -78,6 +78,7 @@ Flyway, immutable forward-only scripts (`migrate-at-start: true`):
 | `V5__hibernate_sequences.sql` | `domestic_payments_seq`, `domestic_payment_outbox_seq` (`INCREMENT BY 50`). **Rollback:** `DROP SEQUENCE domestic_payments_seq, domestic_payment_outbox_seq;` |
 | `V27__domestic_payment_initiator.sql` | `initiated_by_account`, `initiator_person_id`: the account that created the payment and the person behind it, from the verified token; published in `PAYMENT_HELD` as `initiatedBy` and `initiatorPersonId`. Nullable, not backfilled. **Rollback:** the columns can stay, or drop both after the code |
 | `V29__domestic_payment_admission_required.sql` | `admission_required`, `admitted_at`: whether only the admission chain admits the payment, and when it did (ADR-0374). Nullable, no backfill. Rollback: switch the chain off, wait until no payment with `admission_required` is `RECEIVED` or `HELD`, then roll the application back; the columns can stay |
+| `V30__approval_maker_person.sql` | Records the original maker’s person identifier in `domestic_operator_approvals.maker_person_id` for independent review on retry. Older requests without a person binding stay blocked. Before rollback, drain or expire all pending requests. Keep the nullable column. |
 
 > Never rewrite an applied migration (checksum mismatch → startup fail); use `QUARKUS_FLYWAY_REPAIR_AT_START=true` only as a transient remedy.
 

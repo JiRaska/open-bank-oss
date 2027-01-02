@@ -282,6 +282,9 @@ class AccountService(
 
     override suspend fun closeAccount(command: CloseAccountCommand): Account {
         val account = requireAccount(command.accountId)
+        if (command.expectedVersion != null && command.expectedVersion != account.version) {
+            throw AccountUpdateConflictException("Account changed after checker review")
+        }
         // Status validity first (throws IllegalStateException for an already-CLOSED/PENDING
         // account) so a doomed request fails on "wrong state" rather than a balance lookup it
         // was never going to need.
@@ -457,6 +460,9 @@ class AccountService(
 
     override suspend fun freezeAccount(command: FreezeAccountCommand): Account {
         val account = requireAccount(command.accountId)
+        if (command.expectedVersion != null && command.expectedVersion != account.version) {
+            throw AccountUpdateConflictException("Account changed after checker review")
+        }
         val previous = account.status
         val frozen = account.freeze()
         val updated = accountRepository.update(frozen)
@@ -484,6 +490,9 @@ class AccountService(
 
     override suspend fun unfreezeAccount(command: UnfreezeAccountCommand): Account {
         val account = requireAccount(command.accountId)
+        if (command.expectedVersion != null && command.expectedVersion != account.version) {
+            throw AccountUpdateConflictException("Account changed after checker review")
+        }
         val previous = account.status
         val unfrozen = account.unfreeze()
         val updated = accountRepository.update(unfrozen)

@@ -12,6 +12,7 @@ import com.openbank.treasury.application.port.`in`.DraftDealCommand
 import com.openbank.treasury.application.port.`in`.PositionBasis
 import com.openbank.treasury.application.port.out.CounterpartyRepository
 import com.openbank.treasury.application.port.out.CurveSetPort
+import com.openbank.treasury.application.port.out.DealChangedException
 import com.openbank.treasury.application.port.out.DealRepository
 import com.openbank.treasury.application.port.out.FxMidRatePort
 import com.openbank.treasury.application.port.out.FxRateTolerance
@@ -122,6 +123,26 @@ class TreasuryDealServiceTest {
         val d = service.draft(c, DealFixtures.dealer)
         service.submit(d.id, DealFixtures.dealer)
         return service.approve(d.id, DealFixtures.approver)
+    }
+
+    @Test
+    fun `approve and reject compare the stored row revision even for unchanged terms`(): Unit = runBlocking {
+        val draft = service.draft(cmd(), DealFixtures.dealer)
+        val pending = service.submit(draft.id, DealFixtures.dealer).copy(rowVersion = 9L)
+        deals.rows[draft.id] = pending
+        val checker = DealFixtures.approver
+        assertThatThrownBy { runBlocking { service.approve(draft.id, checker, reviewRevision = 8L) } }
+            .isInstanceOf(DealChangedException::class.java)
+        assertThatThrownBy { runBlocking { service.reject(draft.id, "review", checker, reviewRevision = 8L) } }
+            .isInstanceOf(DealChangedException::class.java)
+        assertThat(deals.findById(draft.id)).isEqualTo(pending)
+        val rejected = service.reject(draft.id, "review", checker, reviewRevision = 9L)
+        assertThat(rejected.state).isEqualTo(DealState.DRAFT)
+        val submitted = service.submit(draft.id, DealFixtures.dealer)
+        deals.rows[draft.id] = submitted.copy(rowVersion = 11L)
+        assertThatThrownBy { runBlocking { service.approve(draft.id, checker, reviewRevision = 9L) } }
+            .isInstanceOf(DealChangedException::class.java)
+        assertThat(service.approve(draft.id, checker, reviewRevision = 11L).state).isEqualTo(DealState.BOOKED)
     }
 
     @Test

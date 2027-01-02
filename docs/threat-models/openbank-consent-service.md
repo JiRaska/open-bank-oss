@@ -299,3 +299,17 @@ list covers its member).
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘consent.grant’, ‘consent.revoke’ on
+`/api/v1/consents/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

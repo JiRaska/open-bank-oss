@@ -208,13 +208,19 @@ data class ProposeDelegationLifecycleCommand(
     val reason: String,
     val proposedBy: String,
     val requestKey: String,
+    val makerPerson: String,
 )
+
+/** The maker and grant revision observed under the server-owned immutable proposal ID. */
+data class ReviewedLifecycleProposal(val proposedBy: String, val expectedLifecycleRevision: Long)
 
 data class DecideDelegationLifecycleCommand(
     val approvalId: UUID,
     val approve: Boolean,
     val decidedBy: String,
     val reason: String,
+    val checkerPerson: String,
+    val reviewed: ReviewedLifecycleProposal? = null,
 )
 
 interface DelegationLifecycleApprovalUseCase {

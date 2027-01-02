@@ -77,6 +77,12 @@ class TreasuryResource {
      */
     private fun requireKey(key: String?): String = requireNotNull(key) { "header '$IDEMPOTENCY_KEY' is required" }
 
+    private fun reviewed(value: String?): Long? = value?.let {
+        requireNotNull(it.toLongOrNull()?.takeIf { n -> n >= 0 && n.toString() == it }) {
+            "reviewRevision must be the nonnegative decimal revision returned by the deal"
+        }
+    }
+
     private fun actor(): Actor = Actor.fromPrincipalName(identity.principal.name)
 
     @Inject
@@ -418,8 +424,11 @@ class TreasuryResource {
         summary = "Four-eyes approval, books the deal (422: approver is creator/submitter, or limit breach)",
     )
     @Authorize(action = "treasury.deal.approve", resource = "#id")
-    suspend fun approve(@PathParam("id") id: UUID, @HeaderParam("Idempotency-Key") key: String?): DealResponse =
-        DealResponse.from(deals.approve(id, actor(), requireKey(key)))
+    suspend fun approve(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") key: String?,
+        @QueryParam("reviewRevision") revision: String?,
+    ): DealResponse = DealResponse.from(deals.approve(id, actor(), requireKey(key), reviewed(revision)))
 
     @POST
     @Path("/deals/{id}/override-limit")
@@ -445,9 +454,16 @@ class TreasuryResource {
     suspend fun reject(
         @PathParam("id") id: UUID,
         @HeaderParam("Idempotency-Key") key: String?,
+        @QueryParam("reviewRevision") revision: String?,
         request: ReasonRequest,
     ): DealResponse = DealResponse.from(
-        deals.reject(id, requireNotNull(request.reason) { "reason is required" }, actor(), requireKey(key)),
+        deals.reject(
+            id,
+            requireNotNull(request.reason) { "reason is required" },
+            actor(),
+            requireKey(key),
+            reviewed(revision),
+        ),
     )
 
     @POST

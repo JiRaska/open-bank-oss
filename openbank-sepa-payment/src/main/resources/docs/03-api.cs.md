@@ -169,3 +169,15 @@ strany, a čte je zpět. Žádný jiný volající s `ROLE_API` tato práva nez�
   odpověď: běžící podání se může ještě uložit, volající proto opakuje se stejným klíčem, nebo čeká.
 
 Vlastnictví a stav účtu a schválení klientem ověřuje psd2-service před voláním; účty, které nevlastní fyzická osoba, odmítá. Před povolením klienta je nutné na tyto platby uplatnit zákaznické platební limity.
+
+## Pokyny připravené pracovníkem
+
+Pracovník vloží jeden návrh přes `POST /api/v1/sepa-payments/operator-proposals`. Služba vrátí číslo návrhu a otisk pokynu.
+Další pracovník s odlišnou ověřenou identitou načte kontrolní údaje přes `GET /api/v1/sepa-payments/operator-proposals/{id}`.
+Při rozhodnutí přes `POST /api/v1/sepa-payments/operator-proposals/{id}/decision` zadá stejné údaje ze zdrojového dokladu.
+Oba lidé potřebují ověřený identifikátor osoby a vícefaktorové přihlášení. Schválený pokyn čeká na samostatný podpis
+konkrétní transakce. Služba na těchto cestách peníze neodešle. Při ztrátě odpovědi nejprve ověřte stav ve frontě.
+
+Přes `/approvals/{id}/review` kontrolor načte pozastavenou změnu stavu a potvrdí její otisk, akci a čas vzniku.
+Schválení změny stavu původního příkazu a rozhodnutí o nepodepsaném návrhu používají samostatné postupy.
+Pokud se odpověď ztratí, porovnejte stav ve službě a v záznamu schválení. Neposílejte pokyn znovu naslepo.

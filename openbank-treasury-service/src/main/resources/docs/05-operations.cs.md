@@ -229,3 +229,7 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Rozhodnutí pracovníka přes MCP (#20857)
+
+Použijte roli schvalovatele Treasury a ID předloženého obchodu. Ověřte revizi, zadavatele, předkladatele i výjimky. Schválení může obchod okamžitě zaúčtovat. Zamítnutí vrátí obchod do návrhu. Při změně revize načtěte nové podklady. Po výpadku ověřte historii a účetní zápisy.

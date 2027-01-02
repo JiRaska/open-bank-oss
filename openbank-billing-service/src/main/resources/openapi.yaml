@@ -8,7 +8,7 @@ info:
   # endpoint only (POST /fees/reverse) — phase 2e, no breaking change.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.7.0
+  version: 1.8.0
   description: >-
     Runtime product fee assessment, posting and reversal (ADR-0143). POST /api/v1/fees/assess
     computes an account's fee assessment from live account/balance/catalog reads and returns it
@@ -64,6 +64,7 @@ paths:
           description: Authenticated but denied by the OPA authorization policy (ADR-0034).
   /api/v1/fees/post:
     post:
+      x-four-eyes-action: "billing.post"
       summary: >-
         Assess and commit the intent-to-post for a billing cycle/account/currency (ADR-0143
         phase 2c-ii). Idempotent: a second call for the same cycle/account/currency returns the
@@ -73,6 +74,14 @@ paths:
       security:
         - bearerAuth: []
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - name: cycleId
           in: query
           required: true
@@ -91,10 +100,21 @@ paths:
             is persisted, so one currency can never be stored under two spellings.
           schema: { type: string }
       responses:
+        "202":
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         "200":
           description: The persisted assessment (assessed fees, each with its posting status).
-        "202":
-          description: Four-eyes pending — a second, distinct principal must approve via /fees/approvals/{id}.
         "400":
           description: >-
             Missing required query parameter, an id longer than 64 characters, or a currency
@@ -105,6 +125,7 @@ paths:
           description: Authenticated but denied by the OPA authorization policy (ADR-0034).
   /api/v1/fees/reverse:
     post:
+      x-four-eyes-action: "billing.reverse"
       summary: >-
         Reverse an already-POSTED fee via a compensating ledger journal (ADR-0143 phase 2e).
         Idempotent: reversing an already-REVERSAL_PENDING/REVERSED fee returns the existing fee
@@ -114,6 +135,14 @@ paths:
       security:
         - bearerAuth: []
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - { name: idempotencyKey, in: query, required: true, schema: { type: string } }
       requestBody:
         required: true
@@ -125,10 +154,21 @@ paths:
                 reason: { type: string }
               required: [reason]
       responses:
+        "202":
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         "200":
           description: The reversed fee (posting status REVERSAL_PENDING, awaiting outbox dispatch).
-        "202":
-          description: Four-eyes pending — a second, distinct principal must approve via /fees/approvals/{id}.
         "400":
           description: Missing idempotencyKey query parameter or reason body field.
         "401":
@@ -189,6 +229,66 @@ paths:
           description: Authenticated but denied by the OPA authorization policy (ADR-0034).
         "404":
           description: No pending approval with that id.
+  /api/v1/fees/approvals/{id}/review:
+    get:
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to billing.post, billing.reverse.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [billing.post, billing.reverse] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+
 components:
   securitySchemes:
     bearerAuth:

@@ -15,3 +15,21 @@ Before a placement or outflow is booked, the service checks the funding account'
 ## External and sandbox boundaries
 
 Nostro statement ingestion and reconciliation compare expected settlement with statement entries and expose breaks for review. Sandbox counterparties and quotes are simulations; a successful simulated confirmation is not evidence of a live market connection. Minimum-reserve views and accruals depend on dated source facts, so missing facts must remain visible rather than becoming a default rate.
+
+### Independent booking and rejection
+
+For either disposition, the checker must be a human treasury approver who
+did not create, edit or submit the terms. The checker reviews the pending
+deal, including the counterparty, dates, rate, cash-flow terms, exposure and
+any senior override. Approval books the deal. Rejection needs a reason and
+returns it to draft. Confirmation and settlement remain separate commands.
+
+API 1.29.0 exposes the stored row revision as a decimal string in
+`Deal.reviewRevision`. Both decisions accept that exact value as the
+`reviewRevision` query parameter. A terms version alone cannot detect an
+intervening rejection and resubmission. The application compares the reviewed
+row before the transition, then the existing write lock checks the revision
+again. A stale review returns 409 `DEAL_CHANGED` without a new posting.
+Refresh the deal before deciding again. Preserve the original idempotency
+key when reconciling a lost response. The operator adapter requires a
+revision and one separately reviewed challenge per decision.

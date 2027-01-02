@@ -171,11 +171,17 @@ interface TreasuryDealUseCase {
     /** ADR-0344: new terms for a DRAFT (`PUT /deals/{id}`); a human, or the agent that drafted it. */
     suspend fun editDraft(dealId: UUID, command: DraftDealCommand, actor: Actor, key: String? = null): Deal
     suspend fun submit(dealId: UUID, actor: Actor, key: String? = null): Deal
-    suspend fun approve(dealId: UUID, actor: Actor, key: String? = null): Deal
+    suspend fun approve(dealId: UUID, actor: Actor, key: String? = null, reviewRevision: Long? = null): Deal
 
     /** ADR-0315 D4: a senior approver records an override of a limit breach, with a reason. */
     suspend fun overrideLimit(dealId: UUID, reason: String, actor: Actor, key: String? = null): Deal
-    suspend fun reject(dealId: UUID, reason: String, actor: Actor, key: String? = null): Deal
+    suspend fun reject(
+        dealId: UUID,
+        reason: String,
+        actor: Actor,
+        key: String? = null,
+        reviewRevision: Long? = null,
+    ): Deal
     suspend fun cancel(dealId: UUID, actor: Actor, key: String? = null): Deal
 
     /** ADR-0344 catalogue: the bank's own confirmation was sent (state unchanged, posts nothing). */

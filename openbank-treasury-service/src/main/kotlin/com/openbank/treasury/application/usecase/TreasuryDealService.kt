@@ -291,9 +291,9 @@ class TreasuryDealService(
         )
     }
 
-    override suspend fun approve(dealId: UUID, actor: Actor, key: String?): Deal {
+    override suspend fun approve(dealId: UUID, actor: Actor, key: String?, reviewRevision: Long?): Deal {
         key?.let { k -> replay(k, APPROVE, dealId)?.let { return it } }
-        val deal = vetTerms(load(dealId))
+        val deal = vetTerms(loadForDecision(dealId, reviewRevision))
         // Re-checked at approval: exposure may have moved, and the product mandate may have been
         // tightened, since submission (ADR-0315 D4).
         val productCheck = policy().evaluate(deal)
@@ -377,9 +377,16 @@ class TreasuryDealService(
         return deals.save(overridden, command = cmd(key, OVERRIDE, dealId))
     }
 
-    override suspend fun reject(dealId: UUID, reason: String, actor: Actor, key: String?): Deal {
+    override suspend fun reject(
+        dealId: UUID,
+        reason: String,
+        actor: Actor,
+        key: String?,
+        reviewRevision: Long?,
+    ): Deal {
         key?.let { k -> replay(k, REJECT, dealId)?.let { return it } }
-        return deals.save(load(dealId).reject(actor, reason, clock.instant()), command = cmd(key, REJECT, dealId))
+        val pending = loadForDecision(dealId, reviewRevision)
+        return deals.save(pending.reject(actor, reason, clock.instant()), command = cmd(key, REJECT, dealId))
     }
 
     override suspend fun cancel(dealId: UUID, actor: Actor, key: String?): Deal {
@@ -1263,6 +1270,16 @@ class TreasuryDealService(
         val consumes = CreditMeasure.of(deal.product) != CreditMeasure.NONE
         val exposure = if (consumes) deals.exposure(cp.id, deal.limitCurrency, deal.id) else BigDecimal.ZERO
         return LimitCheck.of(cp, deal, exposure, dealAmount)
+    }
+
+    // The operator may have reviewed a previous submission of the same deal.
+    // The repository compares this same row version again under the write lock.
+    private suspend fun loadForDecision(dealId: UUID, reviewRevision: Long?): Deal {
+        val current = load(dealId)
+        if (reviewRevision != null && current.rowVersion != reviewRevision) {
+            throw DealChangedException("deal $dealId changed since review; reload and review the current submission")
+        }
+        return current
     }
 
     private suspend fun load(dealId: UUID): Deal = deals.findById(dealId) ?: throw DealNotFoundException(dealId)
