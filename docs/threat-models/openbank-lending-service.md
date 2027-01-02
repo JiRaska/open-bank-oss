@@ -1342,6 +1342,16 @@ until they are gone. A partial
 payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
 originated before the order was pinned use the default order.
 
+## 2027-01-01 — Each repayment debits under its own reference
+
+- **Change:** the first debit of an untouched installment now uses the repayment's own reference, like every
+  later one.
+- **Double charge:** loans that existed when V48 ran keep the earlier per-installment reference for that first
+  debit, because an earlier version may have debited under it without storing a repayment. The mark is per
+  loan, so a replaced schedule keeps it, and the service cannot write it.
+- **Surface:** no new caller, credential, topic or outbound service.
+- **Rollback:** redeploy the previous image and keep the column. Stored repayments keep their own reference.
+
 ## 2026-12-24 — Settlement and withdrawal commit their amounts before posting (#20399)
 
 No new caller, action, credential, topic or outbound service. `settle` and `withdrawal` posted to the ledger

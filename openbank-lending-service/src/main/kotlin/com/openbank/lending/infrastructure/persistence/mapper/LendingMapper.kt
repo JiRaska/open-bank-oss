@@ -148,6 +148,7 @@ class LendingMapper {
         noticeEndsOn = e.noticeEndsOn, terminatedBy = e.terminatedBy, terminatedAt = e.terminatedAt,
         version = e.version, createdAt = e.createdAt, contractNumber = e.contractNumber,
         allocationOrder = e.allocationOrder?.toAllocationOrder(),
+        keepsEarlierDebitReference = e.keepsEarlierDebitReference,
         productIr = productIrPin(
             e.productIrState,
             e.productIrProductCode,

@@ -208,14 +208,15 @@ class LoanRepaymentService(
 
     /**
      * All that is left of [target], due or not. An installment no repayment has touched keeps the
-     * references this endpoint has always used, so what a call the previous version left half done already
-     * debited or posted is not taken or booked again. One case is not covered: that version could book the
+     * posting references this endpoint has always used, so what a call the previous version left half done
+     * already posted is not booked again. One case is not covered: that version could book the
      * interest of a not yet accrued installment directly as income under the `:interest` reference. The
      * accrual here recognizes it a second time, and the ledger answers the reused reference with the old
      * journal. Such calls must be finished before this version runs (V43).
      *
-     * Once part of it is settled the amount differs, and so must the references. The debit also gets a new
-     * one after a refusal: transaction-service answers the old one with the refusal.
+     * Once part of it is settled the amount differs, and so must the references. The debit uses the
+     * repayment's own reference, except for the first one of an untouched installment on a loan that
+     * [Loan.keepsEarlierDebitReference].
      */
     private fun remainderOf(loan: Loan, target: LoanInstallment, refused: Long, requestedBy: String): LoanRepayment {
         val id = Ids.newId()
@@ -238,7 +239,7 @@ class LoanRepaymentService(
                     // `${loan.id}` and not its value: this is the string the endpoint has always posted.
                     .under(if (untouched) "loan:${loan.id}" else own)
             },
-            debitReference = if (untouched && refused == 0L) {
+            debitReference = if (loan.keepsEarlierDebitReference && untouched && refused == 0L) {
                 LoanCashReferences.repaymentDebit(loan.id, target.number)
             } else {
                 "$own:debit"

@@ -232,6 +232,11 @@ the final write has no known outcome, it stays `PENDING`, and the loan refuses o
 write-off, reschedule, settlement and withdrawal until it is finished. Every retry reuses the committed
 split and references, so nothing is charged or posted twice.
 
+The debit reference is the repayment's own (`loan:{loanId}:repayment:{repaymentId}:debit`). One exception:
+on a loan that existed when V48 ran (`loan.keeps_earlier_debit_reference`), the first debit of an untouched
+installment keeps `loan:{loanId}:inst:{n}:repayment-debit`, so that a debit made by an earlier version
+without a stored repayment is not made again.
+
 The `lending-repayment-recovery` job runs every `lending.repayment.recovery-interval` (env
 `LENDING_REPAYMENT_RECOVERY_INTERVAL`, default `60s`) and retries up to 20 repayments per pass. Each is
 tried five minutes after it was requested and then every five minutes. The caller can also repeat the

@@ -286,6 +286,10 @@ class LoanEntity : PanacheEntityBase() {
     @Column(name = "version")
     var version: Long = 0
 
+    /** V48: owned by the database, see [com.openbank.lending.domain.model.Loan.keepsEarlierDebitReference]. */
+    @Column(name = "keeps_earlier_debit_reference", insertable = false, updatable = false)
+    var keepsEarlierDebitReference: Boolean = false
+
     /** V43: comma separated; null = no order pinned. */
     @Column(name = "allocation_order", length = 64)
     var allocationOrder: String? = null

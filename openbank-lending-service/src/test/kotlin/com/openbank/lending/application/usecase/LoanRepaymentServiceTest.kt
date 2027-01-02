@@ -366,11 +366,12 @@ class LoanRepaymentServiceTest {
     }
 
     @Test
-    fun `an untouched installment is repaid under the references this endpoint always used`() {
+    fun `an untouched installment is debited under the repayment's own reference`() {
         val paid = repayRow(3)
 
         assertThat(paid.paid).isTrue()
-        assertThat(debits.single().reference).isEqualTo("loan:${loanId.value}:inst:3:repayment-debit")
+        assertThat(debits.single().reference)
+            .matches("loan:${loanId.value}:repayment:[0-9a-f-]{36}:debit")
         assertThat(debits.single().amount).isEqualTo(eur("103.00"))
         // Literal on purpose: the ledger already holds references of exactly this shape.
         assertThat(posted.map { it.reference }).containsExactly(
@@ -378,6 +379,15 @@ class LoanRepaymentServiceTest {
             "loan:LoanId(value=${loanId.value}):inst:3:interest",
         )
         assertThat(messages.map { it.eventType }).containsExactly("loan.exposure_fact")
+    }
+
+    @Test
+    fun `a loan that predates the own-reference rule keeps the earlier debit reference`() {
+        loan = loan.copy(keepsEarlierDebitReference = true)
+
+        assertThat(repayRow(3).paid).isTrue()
+
+        assertThat(debits.single().reference).isEqualTo("loan:${loanId.value}:inst:3:repayment-debit")
     }
 
     @Test

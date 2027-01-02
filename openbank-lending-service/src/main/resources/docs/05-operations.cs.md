@@ -216,6 +216,11 @@ hlavní knihy nebo závěrečného uložení, zůstane `PENDING` a úvěr do jej
 odpis, změnu splátkového kalendáře, vypořádání i odstoupení. Každé opakování použije uložené rozdělení
 i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
 
+Reference stržení patří dané úhradě (`loan:{loanId}:repayment:{repaymentId}:debit`). Jediná výjimka: u úvěru,
+který existoval při spuštění V48 (`loan.keeps_earlier_debit_reference`), si první stržení nedotčené splátky
+ponechá `loan:{loanId}:inst:{n}:repayment-debit`, aby se znovu nestrhla částka, kterou starší verze strhla
+bez uložené úhrady.
+
 Úloha `lending-repayment-recovery` běží každých `lending.repayment.recovery-interval` (proměnná
 `LENDING_REPAYMENT_RECOVERY_INTERVAL`, výchozí `60s`) a v jednom průchodu zopakuje nejvýše 20 úhrad. Každou
 zkusí pět minut po přijetí a pak každých pět minut. Volající může kdykoli sám zopakovat původní požadavek
