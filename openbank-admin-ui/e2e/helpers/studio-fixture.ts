@@ -57,6 +57,7 @@ export async function mockStudioCatalog(page: Page, exactDraft?: 'DRAFT' | 'PUBL
       current = {
         ...current,
         revision: current.revision + 1,
+        ...(payload && 'effectiveFrom' in payload ? { effectiveFrom: payload.effectiveFrom as null, effectiveTo: payload.effectiveTo as null } : {}),
         content: { ...current.content,
           name: next?.name ?? current.content.name,
           attributes: next?.attributes ?? current.content.attributes,

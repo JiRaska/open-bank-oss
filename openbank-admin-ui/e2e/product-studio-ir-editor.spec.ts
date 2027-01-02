@@ -99,6 +99,35 @@ test('Studio preserves stored IR numbers through guided and Expert saves', async
   expect(writes.filter(w => w.method === 'PUT')[1]?.body).toMatchObject({ attributes: { note: 'Expert edit' } })
 })
 
+test('Studio sets whole UTC days and shows why a publication was refused', async ({ page }) => {
+  const writes = await mockStudioCatalog(page, 'DRAFT')
+  const reason = 'effectiveFrom must be set to midnight UTC'
+  const reply = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  await page.route('**/publish-simulation', route => route.fulfill(reply(200, {
+    kind: 'FIRST_PUBLISH', candidateHash: 'a'.repeat(64), baselineRevisionId: null, baselineHash: null,
+    valid: true, identical: true, changedAccounts: 0, thresholdCrossed: 0, materialityThreshold: '0.01',
+    portfolioSeed: '123', portfolioSize: 250, rangeFrom: '2027-02-01', rangeTo: '2028-01-31',
+    diffSha256: 'c'.repeat(64), reviewSha256: 'd'.repeat(64), acknowledgementRequired: false,
+  })))
+  await page.route('**/publish-ir', route => route.fulfill(reply(422, {
+    type: 'https://openbank.dev/problems/catalog-validation', title: 'Catalog content is invalid', status: 422,
+    violations: [{ instancePath: '/effectiveFrom', schemaPath: '#', keyword: 'publication', message: reason }],
+  })))
+  await page.goto('/product-studio')
+  await waitForSettledShell(page)
+  await page.locator('#studio-offering').selectOption(OFFERING.id)
+
+  await page.getByLabel(/^(Účinnost od|Effective from)/).fill('2027-02-01')
+  await page.getByRole('button', { name: /^(Uložit draft|Save draft)$/ }).click()
+  await expect.poll(() => writes.find(w => w.method === 'PUT')?.raw).toContain(EXACT_AMOUNT)
+  expect(writes.find(w => w.method === 'PUT')?.body).toMatchObject({ effectiveFrom: '2027-02-01T00:00:00Z' })
+
+  await page.getByRole('button', { name: /Simulovat uloženou revizi|Simulate saved revision/ }).click()
+  await page.getByLabel(/^(Důvod publikace|Publication reason)$/).fill('Checker approval')
+  await page.getByRole('button', { name: /^(Podepsat a publikovat|Sign and publish)$/ }).click()
+  await expect(page.getByText(reason)).toBeVisible()
+})
+
 test('Studio copies exact Product IR from the prior revision', async ({ page }) => {
   const writes = await mockStudioCatalog(page, 'PUBLISHED')
   await page.goto('/product-studio')
