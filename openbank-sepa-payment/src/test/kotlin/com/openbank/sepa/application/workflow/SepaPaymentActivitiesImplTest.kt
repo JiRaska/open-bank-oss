@@ -11,12 +11,15 @@ import com.openbank.libs.fincrime.ScreeningDecision
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreOutcome
 import com.openbank.sepa.application.port.out.FraudScoringPort
+import com.openbank.sepa.application.port.out.PaymentLimitPort
 import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
@@ -37,9 +40,11 @@ import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.smallrye.mutiny.Uni
 import io.temporal.failure.ApplicationFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -63,6 +68,8 @@ class SepaPaymentActivitiesImplTest {
     private lateinit var schemeGatewayPort: SchemeGatewayPort
     private lateinit var settlementPort: SettlementPort
     private lateinit var metrics: DomainMetrics
+    private val paymentLimits = mockk<PaymentLimitPort>()
+    private lateinit var dispatch: InMemorySchemeDispatch
     private lateinit var activities: SepaPaymentActivitiesImpl
 
     private val clock = Clock.systemUTC()
@@ -99,6 +106,10 @@ class SepaPaymentActivitiesImplTest {
         schemeGatewayPort = mockk()
         settlementPort = mockk()
         metrics = mockk(relaxed = true)
+        dispatch = InMemorySchemeDispatch(paymentRepository)
+        every { paymentLimits.enabled } returns true
+        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { paymentLimits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         activities = TestableActivities(
             paymentRepository,
             screeningPort,
@@ -109,6 +120,8 @@ class SepaPaymentActivitiesImplTest {
             clock = clock,
             metrics = metrics,
             schemeSubmissionEnabled = true,
+            schemeDispatch = dispatch,
+            paymentLimits = paymentLimits,
         )
         coJustRun { amlCasePort.openCase(any()) }
         coEvery { settlementPort.settle(any(), any()) } returns
@@ -327,6 +340,7 @@ class SepaPaymentActivitiesImplTest {
                 any(),
             )
         }
+        verify(exactly = 1) { paymentLimits.settle(any(), PaymentLimitSettlement.CONFIRM) }
     }
 
     @Test
@@ -421,6 +435,7 @@ class SepaPaymentActivitiesImplTest {
                 any(),
             )
         }
+        verify(exactly = 1) { paymentLimits.settle(any(), PaymentLimitSettlement.RELEASE) }
     }
 
     @Test
@@ -434,6 +449,7 @@ class SepaPaymentActivitiesImplTest {
 
         assertThat(result).isEqualTo(SepaPaymentStatus.VALIDATED)
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
     }
 
     private fun checkedActivities(
@@ -446,6 +462,7 @@ class SepaPaymentActivitiesImplTest {
         Clock.systemUTC(), metrics, schemeSubmissionEnabled = true,
         schemeDispatch = dispatch, debtorStanding = standing.check(), progress = progress,
         rejectedNotice = rejectedNotice,
+        paymentLimits = paymentLimits,
     )
 
     @Test
@@ -732,7 +749,7 @@ class SepaPaymentActivitiesImplTest {
  * mocked reactive ports resolve synchronously, so `runBlocking` is sufficient here.
  */
 @Suppress("LongParameterList")
-private class TestableActivities(
+internal class TestableActivities(
     paymentRepository: SepaPaymentRepository,
     screeningPort: SanctionsScreeningPort,
     amlCasePort: AmlCasePort,
@@ -758,6 +775,7 @@ private class TestableActivities(
     debtorStanding: DebtorStandingCheck = fixedStanding(mayDebit = true),
     rejectedNotice: PaymentRejectedNoticePort = PaymentRejectedNoticePort {},
     private val progress: ActivityProgress = FIRST_ATTEMPT,
+    paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SepaPaymentActivitiesImpl(
     paymentRepository,
     bookingWrites,
@@ -773,11 +791,12 @@ private class TestableActivities(
     clock,
     metrics,
     schemeSubmissionEnabled,
+    paymentLimits,
 ) {
     override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
     override fun progress(): ActivityProgress = progress
 }
 
-private val FIRST_ATTEMPT = ActivityProgress(attempt = 1, elapsed = Duration.ZERO, limit = Duration.ofMinutes(10))
+internal val FIRST_ATTEMPT = ActivityProgress(attempt = 1, elapsed = Duration.ZERO, limit = Duration.ofMinutes(10))
 
-private val DUE_AT: Instant = Instant.parse("2026-02-27T23:30:00Z")
+internal val DUE_AT: Instant = Instant.parse("2026-02-27T23:30:00Z")

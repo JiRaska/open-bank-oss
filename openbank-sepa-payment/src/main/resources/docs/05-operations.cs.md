@@ -225,3 +225,21 @@ Po zamítnutí při odesílání, pokud důvod není `SANCTIONS_HIT` nebo `AML_H
 `openbank_payment_debtor_standing_checks_total{rail="SEPA",outcome}` počítá kontroly (`may_debit`, `may_not_debit`, `unavailable`) a `openbank_payment_debtor_standing_given_up_total{rail="SEPA"}` platby zamítnuté bez odpovědi. `openbank_payment_rejected_notice_failures_total{rail="SEPA",step}` počítá neúspěšné pokusy o zprávu zákazníkovi (`not_scheduled`, `owner_unavailable`, `not_published`). Alarmy: `SepaDebtorStandingUnavailable`, `SepaDebtorStandingGivenUp`, `SepaRejectionNoticeFailing` a `SepaRejectionNoticeNotScheduled`. Pořadí nasazení je v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
 
 Kontrola nezachytí změnu účtu mezi dotazem a značkou ani změnu, která do account-service ještě nedorazila. Před rollbackem viz runbook 0032.
+
+## Platební limity před odesláním
+
+`SEPA_PAYMENT_LIMITS_ENABLED` je ve výchozím stavu vypnutý. Nejdřív povolte předávání do schématu. Před zapnutím
+ověřte dostupnost account-service, vlastní identitu této služby a schválené limity v EUR. Bez odpovědi
+se platba neodešle. Výslovné zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po důkazu,
+že požadavek neodešel. Při nejistém výsledku zůstává částka rezervovaná. Po přijetí platby se rezervace
+potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokázaném odmítnutí.
+
+Při návratu zastavte nové platby, porovnejte rezervace se záznamy schématu a pak přepínač vypněte.
+Neúspěšná potvrzení a uvolnění řešte přes původní službu se stejným ID platby.
+
+Dva případy čekají na operátora a nic je samo neopakuje:
+
+- Kontrola limitu neodpověděla. Platba zůstává `VALIDATED`, neodeslaná a bez značky. Po obnovení account-service
+  spusťte aktivitu odeslání znovu, nebo platbu zrušte, čímž se uvolní případná rezervace.
+- Worker skončil během volání limitu. Značka zůstává, takže se s platbou zachází jako s možná odeslanou. Před
+  jakýmkoli krokem ji porovnejte se schématem.

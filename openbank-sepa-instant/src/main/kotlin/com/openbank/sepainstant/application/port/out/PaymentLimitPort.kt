@@ -4,12 +4,10 @@
 
 package com.openbank.sepainstant.application.port.out
 
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.sepainstant.domain.model.SctInstPayment
 import io.smallrye.mutiny.Uni
-
-enum class PaymentLimitAnswer { BYPASSED, RESERVED, REFUSED, UNAVAILABLE }
-
-enum class PaymentLimitSettlement { CONFIRM, RELEASE }
 
 /** A reservation is keyed by the payment ID across all retries. Only a proven refusal frees the amount. */
 interface PaymentLimitPort {

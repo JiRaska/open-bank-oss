@@ -13,6 +13,8 @@ import com.openbank.libs.fincrime.ScreeningDecision
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.sepa.application.port.out.AccountStandingLookup
@@ -20,6 +22,7 @@ import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
 import com.openbank.sepa.application.port.out.OpenAmlCaseCommand
+import com.openbank.sepa.application.port.out.PaymentLimitPort
 import com.openbank.sepa.application.port.out.PaymentRejectedNoticePort
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
@@ -36,7 +39,9 @@ import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaRejectReason
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -53,7 +58,7 @@ private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required
 
 @Suppress("LongParameterList", "TooManyFunctions")
 @ApplicationScoped
-open class SepaPaymentActivitiesImpl(
+open class SepaPaymentActivitiesImpl @Inject constructor(
     private val paymentRepository: SepaPaymentRepository,
     private val bookingWrites: SepaBookingWrites,
     private val bookingQuery: SepaBookingQuery,
@@ -69,6 +74,7 @@ open class SepaPaymentActivitiesImpl(
     private val metrics: DomainMetrics,
     @ConfigProperty(name = "openbank.sepa.scheme-submission.enabled", defaultValue = "false")
     private val schemeSubmissionEnabled: Boolean,
+    private val paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SepaPaymentActivities {
 
     private val log = Logger.getLogger(SepaPaymentActivitiesImpl::class.java)
@@ -251,6 +257,9 @@ open class SepaPaymentActivitiesImpl(
     private suspend fun submitChecked(paymentId: UUID, progress: ActivityProgress): SepaPaymentStatus {
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during scheme-submission activity")
+        if (payment.status != SepaPaymentStatus.VALIDATED && paymentLimits.enabled) {
+            retryRecordedLimitSettlement(payment)
+        }
         // #13623 re-drive: an ACCEPTED payment whose booking never proved stays PROCESSING with an open
         // booking clock, and nothing else ever calls settlement for it again. Re-entering here (an
         // operator Temporal reset to just before this activity) settles it under the SAME
@@ -318,7 +327,32 @@ open class SepaPaymentActivitiesImpl(
             return notClaimed(payment.id)
         }
         log.infof("Payment %s rejected before submission: %s", payment.id, detail)
+        // An earlier attempt that did not reach the gateway keeps its reservation for the retry.
+        paymentLimits.settle(rejected, PaymentLimitSettlement.RELEASE).awaitSuspending()
         return SepaPaymentStatus.REJECTED
+    }
+
+    /**
+     * A worker may stop after storing the outcome but before the account call.
+     * Replay only a durable scheme answer under the original payment id. A
+     * booking failure after acceptance can also be REJECTED, so status alone
+     * must never release the limit. A tracked payment that ended without a claim was never sent, so a
+     * release that failed for it is replayed too. Neither the dispatch nor its claim changes.
+     */
+    private suspend fun retryRecordedLimitSettlement(payment: SepaPayment) {
+        val dispatch = schemeDispatch.find(payment.id) ?: return
+        if (!dispatch.tracked) return
+        if (dispatch.claimedAt == null) {
+            val ended = payment.status == SepaPaymentStatus.REJECTED || payment.status == SepaPaymentStatus.CANCELLED
+            if (ended) paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE).awaitSuspending()
+            return
+        }
+        val settlement = when (dispatch.verdict) {
+            SchemeVerdict.ACCEPTED -> PaymentLimitSettlement.CONFIRM
+            SchemeVerdict.REJECTED -> PaymentLimitSettlement.RELEASE
+            null -> return
+        }
+        paymentLimits.settle(payment, settlement).awaitSuspending()
     }
 
     /**
@@ -331,6 +365,17 @@ open class SepaPaymentActivitiesImpl(
         // PostgreSQL keeps microseconds; release and recordVerdict match the stored value exactly.
         val claimedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
         if (!schemeDispatch.claim(payment.id, claimedAt)) return notClaimed(payment.id)
+
+        // Only the claim owner may change the reservation. A losing retry may be racing a live submission.
+        val limit = paymentLimits.reserve(payment).awaitSuspending()
+        when (limit) {
+            PaymentLimitAnswer.REFUSED -> return releaseClaimAndReject(payment, claimedAt, "PAYMENT_LIMIT")
+            PaymentLimitAnswer.UNAVAILABLE -> {
+                schemeDispatch.release(payment.id, claimedAt)
+                return payment.status
+            }
+            PaymentLimitAnswer.RESERVED, PaymentLimitAnswer.BYPASSED -> Unit
+        }
 
         val outcome = try {
             schemeGatewayPort.submit(payment)
@@ -350,12 +395,29 @@ open class SepaPaymentActivitiesImpl(
         }
 
         if (!outcome.transmitted) {
-            schemeDispatch.release(payment.id, claimedAt)
-            return reject(payment, outcome.reasonCode, transmitted = false)
+            val rejected = releaseClaimAndReject(payment, claimedAt, outcome.reasonCode)
+            if (rejected == SepaPaymentStatus.REJECTED) {
+                paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE).awaitSuspending()
+            }
+            return rejected
         }
         val answer = if (outcome.accepted) SchemeVerdict.ACCEPTED else SchemeVerdict.REJECTED
         recordAnswer(payment.id, claimedAt, answer, outcome.reasonCode)
         return applyAnswer(payment, answer, outcome.reasonCode, dueAt = claimedAt)
+    }
+
+    /**
+     * Nothing was sent, so the claim is given back before the rejection: a payment whose claim is held
+     * may only be rejected by the scheme's own answer, and the write would be refused. A lost claim
+     * means another writer owns the payment now.
+     */
+    private suspend fun releaseClaimAndReject(
+        payment: SepaPayment,
+        claimedAt: Instant,
+        reasonCode: String?,
+    ): SepaPaymentStatus {
+        if (!schemeDispatch.release(payment.id, claimedAt)) return notClaimed(payment.id)
+        return reject(payment, reasonCode, transmitted = false)
     }
 
     private suspend fun notClaimed(paymentId: UUID): SepaPaymentStatus {
@@ -393,8 +455,15 @@ open class SepaPaymentActivitiesImpl(
         reasonCode: String?,
         dueAt: Instant?,
     ): SepaPaymentStatus = when (answer) {
-        SchemeVerdict.ACCEPTED -> settleAfterAcceptance(payment, payment.id, dueAt)
-        SchemeVerdict.REJECTED -> reject(payment, reasonCode, transmitted = true)
+        SchemeVerdict.ACCEPTED -> {
+            paymentLimits.settle(payment, PaymentLimitSettlement.CONFIRM).awaitSuspending()
+            settleAfterAcceptance(payment, payment.id, dueAt)
+        }
+        SchemeVerdict.REJECTED -> {
+            val rejected = reject(payment, reasonCode, transmitted = true)
+            paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE).awaitSuspending()
+            rejected
+        }
     }
 
     private suspend fun reject(payment: SepaPayment, reasonCode: String?, transmitted: Boolean): SepaPaymentStatus {
@@ -485,6 +554,7 @@ open class SepaPaymentActivitiesImpl(
 
     /** Maps an ISO 20022 `ExternalStatusReason1Code` from the scheme onto a [SepaRejectReason]. */
     private fun mapSchemeReason(code: String?): SepaRejectReason = when (code) {
+        "PAYMENT_LIMIT" -> SepaRejectReason.AMOUNT_LIMIT_EXCEEDED
         "AC04" -> SepaRejectReason.BENEFICIARY_ACCOUNT_CLOSED
         "AC06" -> SepaRejectReason.ACCOUNT_FROZEN
         "RC01" -> SepaRejectReason.INVALID_BIC

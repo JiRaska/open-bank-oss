@@ -127,5 +127,7 @@ zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po dů
 že požadavek neodešel. Při nejistém výsledku zůstává částka rezervovaná. Po přijetí platby se rezervace
 potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokázaném odmítnutí.
 
+Typy odpovědi na limit a jeho vypořádání pocházejí z `openbank-libs-fincrime` a jsou společné s kolejí SEPA credit transfer.
+
 Při návratu zastavte nové platby, porovnejte rezervace se záznamy schématu a pak přepínač vypněte.
 Neúspěšná potvrzení a uvolnění řešte přes původní službu se stejným ID platby.

@@ -4,9 +4,9 @@
 
 package com.openbank.sepainstant.application.usecase
 
-import com.openbank.sepainstant.application.port.out.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitAnswer
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.PaymentLimitPort
-import com.openbank.sepainstant.application.port.out.PaymentLimitSettlement
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome

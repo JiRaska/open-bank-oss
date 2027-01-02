@@ -7,6 +7,7 @@ package com.openbank.sepa.application.usecase
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.domain.error.Unavailable
+import com.openbank.libs.fincrime.admission.PaymentLimitSettlement
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.iso20022.Pacs004Reader
 import com.openbank.libs.observability.DomainMetrics
@@ -15,6 +16,7 @@ import com.openbank.sepa.application.port.`in`.HandlePaymentReturnCommand
 import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.SepaPaymentUseCase
 import com.openbank.sepa.application.port.`in`.TransitionSepaPaymentStatusCommand
+import com.openbank.sepa.application.port.out.PaymentLimitPort
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
@@ -27,6 +29,7 @@ import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaRejectReason
 import com.openbank.sepa.domain.model.SepaReturnIntent
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import jakarta.enterprise.context.ApplicationScoped
@@ -59,6 +62,7 @@ class SepaPaymentService(
     private val temporalTaskQueue: String,
     private val workflowClient: WorkflowClient,
     private val clock: Clock,
+    private val paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SepaPaymentUseCase {
 
     @Inject
@@ -70,6 +74,7 @@ class SepaPaymentService(
         @ConfigProperty(name = "openbank.temporal.task-queue", defaultValue = "openbank-sepa-payment")
         temporalTaskQueue: String,
         workflowClient: WorkflowClient,
+        paymentLimits: PaymentLimitPort,
     ) : this(
         paymentRepository,
         eventPublisher,
@@ -78,6 +83,7 @@ class SepaPaymentService(
         temporalTaskQueue,
         workflowClient,
         Clock.systemUTC(),
+        paymentLimits,
     )
 
     private val log = Logger.getLogger(SepaPaymentService::class.java)
@@ -247,7 +253,7 @@ class SepaPaymentService(
             throw InvalidSepaPaymentStateTransitionException(ex.message ?: "Invalid SEPA payment state transition")
         }
 
-        return paymentRepository.update(
+        val saved = paymentRepository.update(
             payment = updated,
             outboxMessage = SepaPaymentOutboxMessage(
                 aggregateId = updated.id,
@@ -256,6 +262,13 @@ class SepaPaymentService(
                 createdAt = Instant.now(clock),
             ),
         )
+        // A VALIDATED payment can hold a reservation kept for a retry. The repository refuses to reject or
+        // cancel a payment that may have been sent, so a committed write here proves it was not.
+        val ended = updated.status == SepaPaymentStatus.REJECTED || updated.status == SepaPaymentStatus.CANCELLED
+        if (ended && payment.status == SepaPaymentStatus.VALIDATED) {
+            paymentLimits.settle(saved, PaymentLimitSettlement.RELEASE).awaitSuspending()
+        }
+        return saved
     }
 
     /**

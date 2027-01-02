@@ -134,6 +134,8 @@ amount. An explicit refusal ends the payment. Retry under the original ID only
 when there is proof that no request left. Pending and ambiguous outcomes keep the amount reserved.
 Confirm acceptance even if downstream booking is delayed. Only a proven rejection releases the amount.
 
+The limit answer and settlement types come from `openbank-libs-fincrime` and are shared with the SEPA credit transfer rail.
+
 For rollback, pause new submissions, reconcile open reservations against scheme evidence, then disable
 the rail switch. Resolve failed confirmations and releases by payment ID through the originating rail.
 

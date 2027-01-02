@@ -7,6 +7,7 @@ package com.openbank.sepa.application.usecase
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepa.application.port.`in`.CreateSepaPaymentCommand
+import com.openbank.sepa.application.port.out.PaymentLimitPort
 import com.openbank.sepa.application.port.out.ReversalPort
 import com.openbank.sepa.application.port.out.SepaPaymentEventPublisher
 import com.openbank.sepa.application.port.out.SepaPaymentRepository
@@ -54,7 +55,15 @@ class SepaPaymentServiceTemporalTest {
         worker = env.newWorker(TASK_QUEUE)
         worker.registerWorkflowImplementationTypes(NoOpSepaPaymentWorkflow::class.java)
         env.start()
-        service = SepaPaymentService(repo, eventPublisher, reversalPort, metrics, TASK_QUEUE, env.workflowClient)
+        service = SepaPaymentService(
+            repo,
+            eventPublisher,
+            reversalPort,
+            metrics,
+            TASK_QUEUE,
+            env.workflowClient,
+            PaymentLimitPort.Disabled,
+        )
 
         coEvery { repo.save(any(), any()) } answers { firstArg() }
         every { eventPublisher.paymentCreatedPayload(any()) } returns "{\"event\":\"created\"}"
