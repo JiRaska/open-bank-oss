@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.13.0...psd2-service-v0.14.0) (2027-01-02)
+
+
+### Features
+
+* **psd2:** confirm the availability of funds for card issuers ([#21148](https://github.com/JiRaska/open-bank-oss/issues/21148)) ([9b47890](https://github.com/JiRaska/open-bank-oss/commit/9b47890790294c3c3179d8d79af591db272ee02c))
+* **psd2:** initiate payments through the real payment services ([#21033](https://github.com/JiRaska/open-bank-oss/issues/21033)) ([9d18c4c](https://github.com/JiRaska/open-bank-oss/commit/9d18c4c5efc7a15bb6dd08174a13ef847d6055e3))
+
 ## [0.13.0](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.12.1...psd2-service-v0.13.0) (2026-12-28)
 
 

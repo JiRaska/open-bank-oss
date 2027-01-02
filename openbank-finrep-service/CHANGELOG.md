@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v2.1.1...finrep-service-v2.2.0) (2027-01-02)
+
+
+### Features
+
+* **finrep:** report FINREP F 12.01 and F 12.02 from recorded allowance movements ([#21086](https://github.com/JiRaska/open-bank-oss/issues/21086)) ([00a3a64](https://github.com/JiRaska/open-bank-oss/commit/00a3a647b5859710813c36fa32ccab2f385d9408))
+
 ## [2.1.1](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v2.1.0...finrep-service-v2.1.1) (2027-01-01)
 
 

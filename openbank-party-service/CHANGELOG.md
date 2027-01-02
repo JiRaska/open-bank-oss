@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.40.0...party-service-v0.40.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **party:** close gaps in KYC document malware scanning ([#21144](https://github.com/JiRaska/open-bank-oss/issues/21144)) ([2ad1dc7](https://github.com/JiRaska/open-bank-oss/commit/2ad1dc7bb36a2915635996394a7bdca3a16ccde6))
+
 ## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.39.0...party-service-v0.40.0) (2027-01-01)
 
 

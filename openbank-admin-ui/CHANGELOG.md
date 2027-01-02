@@ -1,5 +1,21 @@
 # Changelog
 
+## [6.21.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.20.0...admin-ui-v6.21.0) (2027-01-02)
+
+
+### Features
+
+* **finrep:** report FINREP F 12.01 and F 12.02 from recorded allowance movements ([#21086](https://github.com/JiRaska/open-bank-oss/issues/21086)) ([00a3a64](https://github.com/JiRaska/open-bank-oss/commit/00a3a647b5859710813c36fa32ccab2f385d9408))
+* **infra:** add a daily OpenBao snapshot with a restore runbook ([#20928](https://github.com/JiRaska/open-bank-oss/issues/20928)) ([25e5cf9](https://github.com/JiRaska/open-bank-oss/commit/25e5cf951ca764608bce4bb002c94885fe9f7d7d))
+* **infra:** deliver the index secret of the party tax id ([#20924](https://github.com/JiRaska/open-bank-oss/issues/20924)) ([ef83de6](https://github.com/JiRaska/open-bank-oss/commit/ef83de68f9236da907b03e984d5f6f2018c463e7))
+* **psd2:** initiate payments through the real payment services ([#21033](https://github.com/JiRaska/open-bank-oss/issues/21033)) ([9d18c4c](https://github.com/JiRaska/open-bank-oss/commit/9d18c4c5efc7a15bb6dd08174a13ef847d6055e3))
+* **sepa-payment:** add the status HELD for a payment parked before it is sent ([#21089](https://github.com/JiRaska/open-bank-oss/issues/21089)) ([e153c84](https://github.com/JiRaska/open-bank-oss/commit/e153c847a9c4c12306a21423152896472c8a5ebd)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
+
+### Bug Fixes
+
+* **customer-edge:** scope caller keys and report the booked exchange ([#21104](https://github.com/JiRaska/open-bank-oss/issues/21104)) ([f6e791f](https://github.com/JiRaska/open-bank-oss/commit/f6e791f63799fac4ca5c1f1ab6054f6a73bf2b40))
+
 ## [6.20.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.19.0...admin-ui-v6.20.0) (2027-01-01)
 
 

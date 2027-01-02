@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.33.2](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.33.1...interest-service-v0.33.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **interest:** alert when the tax profile falls back to the default ([#20922](https://github.com/JiRaska/open-bank-oss/issues/20922)) ([22329ff](https://github.com/JiRaska/open-bank-oss/commit/22329ffe7c5e203d5444768019f048bf5e9b753e))
+* **interest:** keep the Vert.x context after an outbound call fails ([#21109](https://github.com/JiRaska/open-bank-oss/issues/21109)) ([8a2c4c4](https://github.com/JiRaska/open-bank-oss/commit/8a2c4c43874cde08aeca2afceccc7534004fc2a3))
+* **observability:** alert on any interest accrual missing balance ([#20831](https://github.com/JiRaska/open-bank-oss/issues/20831)) ([4e1e601](https://github.com/JiRaska/open-bank-oss/commit/4e1e601876a1f3fa4b2663be6654344f0001d744))
+* **observability:** alert when product shadow evidence is lost ([#20927](https://github.com/JiRaska/open-bank-oss/issues/20927)) ([58fba4d](https://github.com/JiRaska/open-bank-oss/commit/58fba4da4d3ea8244db0eadb6a6893641fb47fcd))
+
 ## [0.33.1](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.33.0...interest-service-v0.33.1) (2026-12-26)
 
 

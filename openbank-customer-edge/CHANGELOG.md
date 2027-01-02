@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.27.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.27.0...customer-edge-v1.27.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **customer-edge:** count loans in net worth with what is still owed ([#20954](https://github.com/JiRaska/open-bank-oss/issues/20954)) ([28daa59](https://github.com/JiRaska/open-bank-oss/commit/28daa5985e198ba0f1a773689ce074d0c37c4b40))
+* **customer-edge:** scope caller keys and report the booked exchange ([#21104](https://github.com/JiRaska/open-bank-oss/issues/21104)) ([f6e791f](https://github.com/JiRaska/open-bank-oss/commit/f6e791f63799fac4ca5c1f1ab6054f6a73bf2b40))
+
 ## [1.27.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.26.1...customer-edge-v1.27.0) (2027-01-01)
 
 

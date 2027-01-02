@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.6.0...factoring-service-v0.6.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **factoring-service:** keep the retained reserve off customer deposit control ([#20756](https://github.com/JiRaska/open-bank-oss/issues/20756)) ([eb29d6f](https://github.com/JiRaska/open-bank-oss/commit/eb29d6f243ffb8a7e0e7b065252d045e7d9db3aa))
+
 ## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/factoring-service-v0.5.0...factoring-service-v0.6.0) (2027-01-01)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.21.0...sepa-payment-v0.22.0) (2027-01-02)
+
+
+### Features
+
+* **sepa-payment:** add the status HELD for a payment parked before it is sent ([#21089](https://github.com/JiRaska/open-bank-oss/issues/21089)) ([e153c84](https://github.com/JiRaska/open-bank-oss/commit/e153c847a9c4c12306a21423152896472c8a5ebd)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
 ## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.3...sepa-payment-v0.21.0) (2027-01-01)
 
 

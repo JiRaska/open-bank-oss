@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.61.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.60.0...lending-service-v0.61.0) (2027-01-02)
+
+
+### Features
+
+* **lending:** publish loan allowance movements by stage for FINREP F 12 ([#20977](https://github.com/JiRaska/open-bank-oss/issues/20977)) ([e26a6a5](https://github.com/JiRaska/open-bank-oss/commit/e26a6a50d2f620119d572928fe442fdd872fc15b))
+
+
+### Bug Fixes
+
+* **observability:** report lost product shadow evidence from account and lending ([#21145](https://github.com/JiRaska/open-bank-oss/issues/21145)) ([bb157b9](https://github.com/JiRaska/open-bank-oss/commit/bb157b98fa09b7a6fad31bb647c638c438098b8b))
+
 ## [0.60.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.59.0...lending-service-v0.60.0) (2027-01-01)
 
 
