@@ -230,6 +230,23 @@ class InterestServiceIrDecisionTest {
     }
 
     @Test
+    fun `an IR zero for a zero total is claimed and saved with a frozen zero, and nothing is posted`() {
+        stubCapitalizationWorld()
+        every { accrualRepo.findPendingCapitalization(accountId, "SAVINGS", date) } returns
+            Uni.createFrom().item(listOf(accrual("0.000000")))
+        ir.gross = { BigDecimal.ZERO }
+
+        val cap = service.capitalize(accountId, "SAVINGS", date).await().indefinitely()
+
+        assertThat(cap.grossAmount).isEqualByComparingTo("0")
+        assertThat(cap.taxAmount).isEqualByComparingTo("0")
+        assertThat(claimedGross.captured).isEqualByComparingTo("0")
+        assertThat(ir.grossCalls).isEqualTo(1)
+        verify(exactly = 0) { ledgerPostingPort.postWithReceipt(any()) }
+        verify(exactly = 1) { capitalizationRepo.saveWithOutbox(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `a claimed retry replays the frozen gross and never asks the IR again`() {
         stubCapitalizationWorld()
         val claimed = accrual("100.000000")

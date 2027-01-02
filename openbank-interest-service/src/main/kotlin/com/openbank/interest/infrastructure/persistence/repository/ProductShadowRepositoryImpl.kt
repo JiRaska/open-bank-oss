@@ -9,6 +9,7 @@ import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.QueuedShadowInput
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
+import com.openbank.interest.application.port.out.RevisionUse
 import com.openbank.interest.application.port.out.ShadowCompletion
 import com.openbank.interest.application.port.out.ShadowLegacySourcePort
 import com.openbank.interest.application.port.out.StoredRevisionIr
@@ -34,6 +35,7 @@ import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
 import java.time.Clock
 import java.time.Duration
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
@@ -283,7 +285,8 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
  * ADR-0341 pins with their snapshot, for the IR decision path. [find] runs inside the accrual or
  * capitalisation transaction: `withSession` joins the session already bound to the reactive stream.
  * Each ref carries the product the snapshot's rate config was cached for (the identity guard's record:
- * interest holds no productId-to-productCode mapping) and the snapshot's currency (the preload probe's).
+ * interest holds no productId-to-productCode mapping), that config's rate and day count (what the legacy path
+ * pays, which the signed IR is held to), and the snapshot's currency (the preload probe's).
  */
 @ApplicationScoped
 class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : PinnedRevisionRefPort {
@@ -306,7 +309,7 @@ class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : P
                             ) {
                                 Uni.createFrom().nullItem()
                             } else {
-                                withConfigProduct(s, listOf(snap)).map { it.single() }
+                                withConfig(s, listOf(snap)).map { it.single() }
                             }
                         }
                     }
@@ -319,29 +322,48 @@ class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : P
                 "WHERE snap.revisionId IN (SELECT pin.revisionId FROM AccountRateRevisionPinEntity pin) " +
                 "ORDER BY snap.revisionId",
             CatalogInterestRateSnapshotEntity::class.java,
-        ).setMaxResults(limit).resultList.flatMap { snaps -> withConfigProduct(s, snaps) }
+        ).setMaxResults(limit).resultList.flatMap { snaps -> withConfig(s, snaps) }
     }.awaitSuspending()
 
-    /** Joins each snapshot to the product of the rate config it was cached as, in one query. */
-    private fun withConfigProduct(
+    override suspend fun firstUseRevisions(limit: Int, on: LocalDate): List<PinnedRevisionRef> = sf.withSession { s ->
+        // The same rows `findEffectiveRate` and `pinIfCatalogSourced` can choose for a new account.
+        s.createQuery(
+            "SELECT snap FROM CatalogInterestRateSnapshotEntity snap, InterestRateConfigEntity c " +
+                "WHERE c.id = snap.configId AND snap.outcome = 'APPLIED' AND c.active = true ORDER BY snap.revisionId",
+            CatalogInterestRateSnapshotEntity::class.java,
+        ).setMaxResults(limit).resultList.flatMap { snaps ->
+            withConfig(s, snaps) { c ->
+                // The config's own end date: a superseding revision cuts that one short, not the snapshot's.
+                if (c?.effectiveTo?.isBefore(on) == true) RevisionUse.ENDED else RevisionUse.OPEN
+            }
+        }
+    }.awaitSuspending()
+
+    /** Joins each snapshot to the product and the terms of the rate config it was cached as, in one query. */
+    private fun withConfig(
         s: Mutiny.Session,
         snaps: List<CatalogInterestRateSnapshotEntity>,
+        use: (InterestRateConfigEntity?) -> RevisionUse = { RevisionUse.PINNED },
     ): Uni<List<PinnedRevisionRef>> {
         val configIds = snaps.mapNotNull { it.configId }.distinct()
-        val products: Uni<Map<UUID, String>> = if (configIds.isEmpty()) {
+        val configs: Uni<Map<UUID, InterestRateConfigEntity>> = if (configIds.isEmpty()) {
             Uni.createFrom().item(emptyMap())
         } else {
             s.createQuery("FROM InterestRateConfigEntity WHERE id IN :ids", InterestRateConfigEntity::class.java)
-                .setParameter("ids", configIds).resultList.map { cfgs -> cfgs.associate { it.id to it.productId } }
+                .setParameter("ids", configIds).resultList.map { cfgs -> cfgs.associateBy { it.id } }
         }
-        return products.map { byConfig ->
+        return configs.map { byConfig ->
             snaps.map {
+                val config = it.configId?.let(byConfig::get)
                 PinnedRevisionRef(
                     it.revisionId,
                     it.contentHash,
                     it.configId,
-                    it.configId?.let(byConfig::get),
+                    config?.productId,
                     it.currency,
+                    config?.annualRate,
+                    config?.dayCount,
+                    use(config),
                 )
             }
         }

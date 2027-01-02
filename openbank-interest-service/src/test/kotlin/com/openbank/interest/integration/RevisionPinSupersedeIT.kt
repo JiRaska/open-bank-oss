@@ -5,6 +5,7 @@ package com.openbank.interest.integration
 
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
 import com.openbank.interest.application.port.`in`.ManageRateConfigUseCase
+import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.CatalogSourcedRateException
 import com.openbank.interest.domain.model.DayCount
@@ -46,6 +47,8 @@ internal class RevisionPinSupersedeIT {
     @Inject lateinit var accrue: AccrueInterestUseCase
 
     @Inject lateinit var rates: ManageRateConfigUseCase
+
+    @Inject lateinit var pins: PinnedRevisionRefPort
 
     @Inject lateinit var dataSource: DataSource
 
@@ -90,6 +93,12 @@ internal class RevisionPinSupersedeIT {
         assertThat(later.accruedAmount).isEqualByComparingTo("0.054795")
         assertThat(brandNew.configId).isNotEqualTo(first.configId)
         assertThat(brandNew.accruedAmount).isEqualByComparingTo("0.082192")
+
+        // The IR decision path is held to these terms, so the pin must carry what the account is really paid.
+        val ref = onEventLoop { pins.find(existing, specification.toString(), "EUR") }!!
+        assertThat(ref.configId).isEqualTo(first.configId)
+        assertThat(ref.annualRate).isEqualByComparingTo("0.02")
+        assertThat(ref.dayCount).isEqualTo(DayCount.ACT_365)
     }
 
     @Test
