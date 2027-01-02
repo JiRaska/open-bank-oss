@@ -8,6 +8,8 @@ import com.openbank.libs.xml.SecureXml
 import org.xml.sax.ErrorHandler
 import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicReference
 import javax.xml.XMLConstants
 import javax.xml.transform.dom.DOMSource
 import javax.xml.validation.Schema
@@ -29,11 +31,24 @@ import javax.xml.validation.SchemaFactory
  * to [javax.xml.validation.Validator.validate] directly (a [SchemaFactory]/[Schema]-based sink
  * CodeQL's java/xxe query does not reliably recognize as sanitized even with external-access
  * properties disabled), [validate] first parses with the same XXE-hardened
- * builder from [com.openbank.libs.xml.SecureXml] used by every reader, then
+ * builder from [SecureXml], then
  * validates the already-parsed, entity-free DOM tree. The Validator itself additionally has
  * external DTD/schema access disabled too, belt-and-suspenders.
  */
 class Iso20022Validator(private val schema: Schema) {
+    // Neither JAXP object is thread-safe. Take exclusive ownership for the whole call.
+    // Concurrent callers can create their own pair without waiting. Retain at most one
+    // idle pair per schema instance, independent of the number of threads.
+    private val idle = AtomicReference<ValidationContext>()
+
+    private class ValidationContext(schema: Schema) {
+        val parser = SecureXml.documentBuilder()
+        val validator = schema.newValidator().apply {
+            setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+            setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+        }
+    }
+
     /**
      * Validates [xml] against the configured schema.
      *
@@ -43,9 +58,8 @@ class Iso20022Validator(private val schema: Schema) {
      */
     fun validate(xml: String): Iso20022ValidationResult {
         val errors = mutableListOf<String>()
-        val validator = schema.newValidator()
-        validator.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-        validator.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+        val context = idle.getAndSet(null) ?: ValidationContext(schema)
+        val validator = context.validator
         validator.errorHandler = object : ErrorHandler {
             override fun warning(exception: SAXParseException) = Unit
             override fun error(exception: SAXParseException) {
@@ -58,9 +72,13 @@ class Iso20022Validator(private val schema: Schema) {
         return try {
             // xml is untrusted wire input: parse it with the fleet-wide hardened builder (no
             // DOCTYPE, no entities, no external access) before the Validator ever sees it.
-            val doc = SecureXml.parse(xml)
+            val doc = context.parser.parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
             validator.validate(DOMSource(doc))
             if (errors.isEmpty()) {
+                // Keep the hardened configuration intact. Never reset either component:
+                // reset can drop access restrictions or the refusing resolver. A failed
+                // validation (even one reported only via the handler) discards the pair.
+                idle.compareAndSet(null, context)
                 Iso20022ValidationResult.Valid
             } else {
                 Iso20022ValidationResult.Invalid(errors.toList())
