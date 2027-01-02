@@ -85,6 +85,16 @@ feature setting.
 
 ## 6. Change log
 
+- **2027-01-02** — **A catalog rate is no longer lost (#21211).** The snapshot boundary also accepts a
+  SUPERSEDED revision, for the interval it still carries: publishing a successor supersedes its
+  predecessor at once, so a rate read after that was dropped and accounts earned nothing until the
+  successor started. Such a revision passed the same maker-checker publication and its content is
+  immutable; only its end date can be shortened. A rate of 100 or more, or with more than 18 decimal
+  places, is now rejected with a durable receipt. Before, the first failed the write and held the
+  cursor, and with it every later catalog rate; the second would have been rounded silently.
+  **Tampering / denial of service:** narrower. No new caller, endpoint, privilege or stored data.
+  Rollback: revert; receipts and rates already written stay valid.
+
 - **2026-12-17** — **Received Catalog cursor responses are counted (#8481).**
   The existing authenticated read of `GET /api/v2/events` adds a response observer. It counts
   HTTP `401` and `403` on Interest's existing management metrics endpoint with two fixed
