@@ -244,6 +244,7 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 after the customer app sends `payeeConfirmation` and signs the returned `scaLinking`: an older app cannot send a SEPA
 payment while it is on. vop-service must count its limit per customer first. Watch the share of
 `outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.
+`outcome="invalid_details"` counts malformed payee details, which the customer corrects; it is not an outage.
 
 ## Raising the minimum app version
 

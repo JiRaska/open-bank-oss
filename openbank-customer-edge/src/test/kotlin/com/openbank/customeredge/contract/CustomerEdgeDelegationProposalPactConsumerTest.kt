@@ -145,7 +145,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
                     path.startsWith("/api/v1/parties/") ->
                         200 to """{"legalName":"Pact Customer"}"""
                     path.contains("/sca/challenges/") ->
-                        200 to """{"status":"CONSUMED"}"""
+                        200 to """{"status":"CONSUMED","purpose":"APPROVAL"}"""
                     path.endsWith("/domestic-payments") -> 201 to """{"id":"$PAYMENT_ID","status":"RECEIVED"}"""
                     else -> 404 to "{}"
                 }

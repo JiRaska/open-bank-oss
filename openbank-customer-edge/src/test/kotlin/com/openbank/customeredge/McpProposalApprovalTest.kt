@@ -108,7 +108,13 @@ class McpProposalApprovalTest {
             Response.ok("""{"id":"$account","partyId":"$party","accountNumber":"$CZ"}""").build()
         every { up.get(match { it.contains("/parties/") }, any()) } returns Response.ok("""{"legalName":"C"}""").build()
         every { up.post(match { it.contains("/sca/challenges/") }, any(), any()) } returns
-            if (scaOk) Response.ok("""{"status":"CONSUMED"}""").build() else Response.status(409).entity("{}").build()
+            if (scaOk) {
+                Response.ok(
+                    """{"status":"CONSUMED","purpose":"APPROVAL"}""",
+                ).build()
+            } else {
+                Response.status(409).entity("{}").build()
+            }
         every { up.post(match { it.contains("-payments") }, any(), any(), any()) } returns
             Response.status(paymentStatus).entity("""{"id":"$PAYMENT","status":"RECEIVED"}""").build()
         every { up.post(match { it.endsWith("/approve") }, any(), any(), any()) } returns
@@ -126,7 +132,7 @@ class McpProposalApprovalTest {
         val up = upstream()
         val consume = slot<String>()
         every { up.post(match { it.contains("/sca/challenges/") }, any(), capture(consume)) } returns
-            Response.ok("""{"status":"CONSUMED"}""").build()
+            Response.ok("""{"status":"CONSUMED","purpose":"APPROVAL"}""").build()
         val idem = slot<String>()
         every { up.post(match { it.contains("/domestic-payments") }, any(), any(), capture(idem)) } returns
             Response.status(201).entity("""{"id":"$PAYMENT","status":"RECEIVED"}""").build()
@@ -206,6 +212,28 @@ class McpProposalApprovalTest {
         assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(403)
         verify(exactly = 0) { up.post(match { it.contains("/payment-proposals/") }, any(), any(), any()) }
         paymentPosts(up, 0)
+    }
+
+    @Test
+    fun `a spent challenge that was not an approval reaches neither the store nor the payment`() {
+        val proposals = listOf(
+            proposalJson() to hash(),
+            proposalJson(type = "SEPA_PAYMENT", iban = DE, currency = "EUR") to hash("SEPA_PAYMENT", DE, "EUR"),
+        )
+        for ((proposal, hash) in proposals) {
+            for (answer in listOf(
+                """{"status":"COMPLETED","purpose":"PAYMENT"}""",
+                """{"status":"COMPLETED"}""",
+                "x",
+            )) {
+                val up = upstream(proposal = proposal)
+                every { up.post(match { it.contains("/sca/challenges/") }, any(), any()) } returns
+                    Response.ok(answer).build()
+                assertThat(resource(up).approveMcpProposal(id, body(hash), SCA).status).isEqualTo(403)
+                verify(exactly = 0) { up.post(match { it.contains("/payment-proposals/") }, any(), any(), any()) }
+                paymentPosts(up, 0)
+            }
+        }
     }
 
     @Test
@@ -303,7 +331,7 @@ class McpProposalApprovalTest {
             Response.ok("""{"id":"$target","partyId":"$party","accountNumber":"$CZ"}""").build()
         val scaBody = slot<String>()
         every { up.post(match { it.contains("/sca/challenges/") }, any(), capture(scaBody)) } returns
-            Response.ok("{}").build()
+            Response.ok("""{"purpose":"APPROVAL"}""").build()
         val transferBody = slot<String>()
         val transferUrl = "http://transaction/api/v1/transactions"
         every { up.post(transferUrl, any(), capture(transferBody)) } returns

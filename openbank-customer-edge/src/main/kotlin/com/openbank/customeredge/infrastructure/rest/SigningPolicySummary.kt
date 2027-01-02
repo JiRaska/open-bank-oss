@@ -5,6 +5,7 @@
 package com.openbank.customeredge.infrastructure.rest
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -93,7 +94,7 @@ internal object SigningPolicySummary {
                 val amount = money(payload.path("amount"), payload.path("currency").textOrNull())
                 val amountText = amount?.format(lang).orEmpty()
                 val text = if (lang == Lang.CS) "Platba $amountText na účet" else "Payment of $amountText to"
-                "$text $iban $name".trim()
+                "$text $iban $name".trim() + payeeText(payload.path("payeeVerification"), lang)
             }
             "PAYEE_ADD" -> if (lang == Lang.CS) {
                 "Označit účet $iban $name jako důvěryhodný — platby na něj nebudou potřebovat druhý podpis"
@@ -160,4 +161,34 @@ internal object SigningPolicySummary {
     private const val CZ_FEW_MAX = 4
 
     private fun JsonNode.textOrNull(): String? = takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
+}
+
+/**
+ * What the bank found about the payee and the initiator confirmed (#15759); empty when the
+ * payment was not verified. An outcome this version does not know reads as "did not work",
+ * never as a match.
+ */
+private fun payeeText(verification: JsonNode, lang: SigningPolicySummary.Lang): String {
+    val outcome = verification.text("outcome") ?: return ""
+    fun say(cs: String, en: String) = if (lang == SigningPolicySummary.Lang.CS) cs else en
+    val text = when (outcome) {
+        PayeeOutcome.MATCH.wire ->
+            say("jméno příjemce odpovídá účtu", "the payee's name matches the account")
+        PayeeOutcome.CLOSE_MATCH.wire -> {
+            val holder = verification.text("matchedName")
+                ?.let { say(", majitel účtu je $it", ", the account holder is $it") }.orEmpty()
+            say(
+                "jméno příjemce odpovídá účtu jen přibližně",
+                "the payee's name is only close to the account holder's",
+            ) + holder
+        }
+        PayeeOutcome.NO_MATCH.wire ->
+            say("pozor, jméno příjemce neodpovídá účtu", "warning, the payee's name does not match the account")
+        PayeeOutcome.NOT_VERIFIABLE.wire -> say(
+            "jméno příjemce u tohoto účtu nejde ověřit",
+            "the payee's name cannot be checked for this account",
+        )
+        else -> say("ověření jména příjemce nefungovalo", "the check of the payee's name did not work")
+    }
+    return " — $text"
 }

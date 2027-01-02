@@ -11,7 +11,6 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
-import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
@@ -81,7 +80,8 @@ internal sealed interface PayeeDecision {
  * `payloadSha256` the device signs and sca-service compares when the challenge is spent.
  *
  * It never blocks a payment for good (ADR-0171 section 3): any failure to get an answer is
- * [PayeeOutcome.UNAVAILABLE], which the customer may confirm like any other warning.
+ * [PayeeOutcome.UNAVAILABLE], which the customer may confirm like any other warning. Payee details
+ * that vop-service cannot read at all are not a failure of the check; the customer corrects them.
  */
 @ApplicationScoped
 class PayeeVerification(
@@ -109,7 +109,7 @@ class PayeeVerification(
         proposal: Map<String, String>? = null,
     ): PayeeDecision? {
         if (!enforce) return null
-        val result = verify(customer, payment)
+        val result = verify(customer, payment) ?: return unreadablePayee(customer, payment)
         meters.counter(METRIC, "outcome", result.outcome.wire, "operation", payment.operation).increment()
         val hash = documentHash(customer, payment, result, proposal?.get("payloadSha256"))
         val bound = PayeeDecision.Bound(
@@ -121,12 +121,13 @@ class PayeeVerification(
         )
         val confirmed = confirmation == result.requiredConfirmation
         // No payee name or IBAN here: outcome and hash are enough to show that the check ran, what
-        // it said and whether the customer accepted it.
+        // it said and whether the customer accepted it. The customer has not authenticated yet, so
+        // this event never reads SUCCESS; the payment's own event reports the outcome with this hash.
         audit.emit(
             eventType = "CUSTOMER_PAYEE_VERIFICATION",
             partyId = customer.partyId.toString(),
             operation = payment.operation,
-            result = if (confirmed) "SUCCESS" else "DENIED",
+            result = if (confirmed) "PENDING_AUTHENTICATION" else "DENIED",
             details = mapOf(
                 "payeeVerification" to result.outcome.wire,
                 "confirmation" to if (confirmed) (confirmation ?: "not_required") else "missing",
@@ -143,7 +144,30 @@ class PayeeVerification(
         )
     }
 
-    private fun verify(customer: CustomerIdentity, payment: PayeeCheckRequest): PayeeResult {
+    /**
+     * vop-service answers 400 only when the IBAN or the name itself is malformed. That is the
+     * customer's to correct: it must not be offered as an "unavailable" they could confirm.
+     */
+    private fun unreadablePayee(customer: CustomerIdentity, payment: PayeeCheckRequest): PayeeDecision {
+        meters.counter(METRIC, "outcome", INVALID_DETAILS, "operation", payment.operation).increment()
+        audit.emit(
+            eventType = "CUSTOMER_PAYEE_VERIFICATION",
+            partyId = customer.partyId.toString(),
+            operation = payment.operation,
+            result = "DENIED",
+            details = mapOf("payeeVerification" to INVALID_DETAILS),
+        )
+        return PayeeDecision.Refused(
+            EdgeJson.error(
+                Response.Status.BAD_REQUEST.statusCode,
+                "The payee's account number or name is not valid",
+                mapOf("code" to "PAYEE_DETAILS_INVALID"),
+            ),
+        )
+    }
+
+    /** Null when vop-service refused the payee details as malformed (400). */
+    private fun verify(customer: CustomerIdentity, payment: PayeeCheckRequest): PayeeResult? {
         val answer = upstream.postWithin(
             "$vopServiceUrl/api/v1/vop/verify",
             customer.partyId.toString(),
@@ -152,15 +176,16 @@ class PayeeVerification(
             ),
             timeoutMs,
         )
-        return if (answer.status == Response.Status.OK.statusCode) {
-            parse(answer)
-        } else {
-            PayeeResult(PayeeOutcome.UNAVAILABLE)
+        return when (answer.status) {
+            Response.Status.OK.statusCode -> parse(answer)
+            Response.Status.BAD_REQUEST.statusCode -> null
+            else -> PayeeResult(PayeeOutcome.UNAVAILABLE)
         }
     }
 
     companion object {
         const val METRIC = "openbank.edge.payee.verification"
+        private const val INVALID_DETAILS = "invalid_details"
         private const val NAMESPACE = "payee-verification"
         private const val DOCUMENT_VERSION = "payee-verification.v1"
 
@@ -202,7 +227,8 @@ class PayeeVerification(
                 payment.debtorAccountId.lowercase(),
                 payment.creditorIban.replace(" ", "").uppercase(),
                 payment.creditorName,
-                BigDecimal(payment.amount).stripTrailingZeros().toPlainString(),
+                requireNotNull(DecimalBounds.MONEY.parse(payment.amount)) { "amount is out of range" }
+                    .stripTrailingZeros().toPlainString(),
                 payment.currency.uppercase(),
                 result.outcome.wire,
                 result.matchedName.orEmpty(),

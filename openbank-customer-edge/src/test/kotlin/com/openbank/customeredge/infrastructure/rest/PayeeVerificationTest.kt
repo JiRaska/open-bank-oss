@@ -104,6 +104,7 @@ class PayeeVerificationTest {
         gate(answering("""{"status":"close_match","matchedName":"Erika M."}""")).decide(person, payment, "close_match")
 
         assertThat(meters.get(PayeeVerification.METRIC).tag("outcome", "close_match").counter().count()).isEqualTo(1.0)
+        verify(exactly = 0) { audit.emit(any(), any(), any(), "SUCCESS", any(), any()) }
         assertThat(details.single()).containsEntry("payeeVerification", "close_match")
             .containsEntry("confirmation", "close_match")
         assertThat(details.single().toString()).doesNotContain("Erika", payment.creditorIban)

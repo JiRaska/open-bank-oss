@@ -83,15 +83,23 @@ class PayeeVerificationIT {
     private fun bankSays(answer: String) = stub("POST", VOP, answer)
 
     /** What the device signed: the linking of an APPROVAL challenge, or null for a plain payment one. */
-    private fun signed(linking: JsonNode?, amount: String = "120.00", creditor: String = FOREIGN_IBAN) =
-        BusinessApprovalStubs.stub("POST", CONSUME_PATH) { body ->
-            val stated = json.readTree(body)
-            val matches = stated.path("amount").asText() == amount &&
-                stated.path("creditor").asText() == creditor &&
-                stated.path("approvalRequestId").asText("") == linking?.path("approvalRequestId")?.asText().orEmpty() &&
-                stated.path("payloadSha256").asText("") == linking?.path("payloadSha256")?.asText().orEmpty()
-            if (matches) 200 to """{"status":"COMPLETED"}""" else 409 to """{"code":"SCA_NOT_AUTHORISED"}"""
+    private fun signed(
+        linking: JsonNode?,
+        amount: String = "120.00",
+        creditor: String = FOREIGN_IBAN,
+        purpose: String = if (linking == null) "PAYMENT" else "APPROVAL",
+    ) = BusinessApprovalStubs.stub("POST", CONSUME_PATH) { body ->
+        val stated = json.readTree(body)
+        val matches = stated.path("amount").asText() == amount &&
+            stated.path("creditor").asText() == creditor &&
+            stated.path("approvalRequestId").asText("") == linking?.path("approvalRequestId")?.asText().orEmpty() &&
+            stated.path("payloadSha256").asText("") == linking?.path("payloadSha256")?.asText().orEmpty()
+        if (matches) {
+            200 to """{"status":"COMPLETED","purpose":"$purpose"}"""
+        } else {
+            409 to """{"code":"SCA_NOT_AUTHORISED"}"""
         }
+    }
 
     private fun pay(
         route: String,
@@ -214,6 +222,28 @@ class PayeeVerificationIT {
         // Signed for one payee name, sent with another.
         bankSays("""{"status":"match"}""")
         assertThat(pay(route) { it.put("creditorName", "Someone Else") }.first).isEqualTo(403)
+        assertThat(rail(route)).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [SEPA, INSTANT])
+    fun `a challenge of another purpose releases nothing even when its linking matches`(route: String) {
+        bankSays("""{"status":"match"}""")
+        signed(pay(route, challenge = false).second.path("scaLinking"), purpose = "PAYMENT")
+        val (status, answer) = pay(route)
+        assertThat(status).isEqualTo(403)
+        assertThat(answer.path("code").asText()).isEqualTo("SCA_REJECTED")
+        assertThat(rail(route)).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [SEPA, INSTANT])
+    fun `payee details the bank cannot read are an input error`(route: String) {
+        BusinessApprovalStubs.stub("POST", VOP, 400, """{"error":"creditorIban"}""")
+        val (status, answer) = pay(route, confirmation = "unavailable")
+        assertThat(status).isEqualTo(400)
+        assertThat(answer.path("code").asText()).isEqualTo("PAYEE_DETAILS_INVALID")
+        assertThat(spent()).isEmpty()
         assertThat(rail(route)).isEmpty()
     }
 
