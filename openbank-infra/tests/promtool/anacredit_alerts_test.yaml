@@ -87,3 +87,29 @@ tests:
   - eval_time: 25h30m
     alertname: AnaCreditLoanBookNotCaptured
     exp_alerts: *fires
+- interval: 10m
+  name: the pod is replaced an hour after the first failure -> keeps firing, then ends
+  input_series:
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="failed",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x6 1x6 stale
+  alert_rule_test:
+  - eval_time: 24h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: *fires
+  - eval_time: 39h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []
+- interval: 10m
+  name: the pod is replaced after the capture completed -> stays cleared
+  input_series:
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="degraded",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x6 1x150 stale
+  - series: openbank_workflow_outcome_total{namespace="anacredit",outcome="succeeded",pod="p1",workflow="anacredit-loan-book-capture"}
+    values: _x150 1x6 stale
+  alert_rule_test:
+  - eval_time: 25h30m
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []
+  - eval_time: 36h
+    alertname: AnaCreditLoanBookNotCaptured
+    exp_alerts: []

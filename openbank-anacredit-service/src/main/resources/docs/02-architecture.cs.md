@@ -21,7 +21,7 @@ graph LR
   classDef svc fill:#dbeafe,stroke:#2563eb
 ```
 
-anacredit-service nepublikuje žádné události. Jednou měsíčně čte pro snímek knihy úvěrů (#9890) Lending (kniha úvěrů), party (typ dlužníka) a fx (kurz ČNB); sestavení výkazu nikoho nevolá. Submisní kanál ČNB je ve v1 mimo rozsah.
+anacredit-service nepublikuje žádné události. Jednou měsíčně čte pro snímek knihy úvěrů (#9890) Lending (kniha úvěrů), party (typ dlužníka) a fx (kurz ČNB); sestavení výkazu čte jen party, a to typ dlužníka u úvěru, který odhalil až opožděný údaj. Submisní kanál ČNB je ve v1 mimo rozsah.
 
 ## C4 — Kontejner (vnitřní struktura)
 

@@ -54,7 +54,7 @@
 - **Keycloak** — OIDC authentication / role enforcement.
 - **openbank-libs** — `ServiceInfoResource` (`/api/v1/info`), `DocsResource` (this documentation), `BuildInfo`.
 - **PostgreSQL** (`openbank_anacredit`) at runtime for the `credit_exposures` store (ADR-0037 v2). Kafka for lending's events. **No** Redis.
-- `openbank-lending-service`, `openbank-party-service`, `openbank-fx-service` — read once a month for the loan-book capture (#9890).
+- `openbank-lending-service`, `openbank-party-service`, `openbank-fx-service` — read once a month for the loan-book capture (#9890); party also by the return, for a loan that a late fact revealed.
 
 ## Business value
 

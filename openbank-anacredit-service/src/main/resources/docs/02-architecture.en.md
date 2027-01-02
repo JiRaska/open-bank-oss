@@ -21,7 +21,7 @@ graph LR
   classDef svc fill:#dbeafe,stroke:#2563eb
 ```
 
-anacredit-service publishes no events. Once a month it reads lending (loan book), party (debtor type) and fx (CNB fixing) for the loan-book capture (#9890); rendering a return calls nobody. The ČNB submission channel is out of scope in v1.
+anacredit-service publishes no events. Once a month it reads lending (loan book), party (debtor type) and fx (CNB fixing) for the loan-book capture (#9890); rendering a return reads party only for the type of a loan that a late lifecycle fact revealed. The ČNB submission channel is out of scope in v1.
 
 ## C4 — Container (internal structure)
 

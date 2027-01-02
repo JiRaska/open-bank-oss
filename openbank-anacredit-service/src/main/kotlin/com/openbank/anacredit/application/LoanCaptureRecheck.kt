@@ -5,6 +5,7 @@ package com.openbank.anacredit.application
 
 import com.openbank.anacredit.application.port.out.DebtorTypePort
 import com.openbank.anacredit.application.port.out.LoanLifecyclePort
+import com.openbank.anacredit.domain.model.LoanExposure
 import com.openbank.anacredit.domain.model.LoanExposureCapture
 import jakarta.enterprise.context.ApplicationScoped
 
@@ -17,14 +18,13 @@ class LoanCaptureRecheck(private val lifecycle: LoanLifecyclePort, private val d
 
     suspend fun recheck(capture: LoanExposureCapture): LoanExposureCapture {
         val checked = capture.checkedAgainst(lifecycle.lifecycleAt(capture.referenceDate))
+        val types = debtors.typesOf(checked.exposures.filter { it.typeUnknownYet() }.map { it.debtorId })
         return checked.copy(
             exposures = checked.exposures.map { loan ->
-                if (loan.onLoanBook || loan.debtorType != null) {
-                    loan
-                } else {
-                    loan.copy(debtorType = debtors.typeOf(loan.debtorId))
-                }
+                if (loan.typeUnknownYet()) loan.copy(debtorType = types[loan.debtorId]) else loan
             },
         )
     }
+
+    private fun LoanExposure.typeUnknownYet() = !onLoanBook && debtorType == null
 }

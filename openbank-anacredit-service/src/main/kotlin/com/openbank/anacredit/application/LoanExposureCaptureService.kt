@@ -21,15 +21,11 @@ import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.error.ValidationFailure
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import java.math.RoundingMode
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.UUID
 
 /**
  * Captures the loan book of a closed month as AnaCredit exposures (#9890).
@@ -120,7 +116,7 @@ class LoanExposureCaptureService(
     }
 
     private suspend fun enrich(loans: List<LoanExposure>, referenceDate: LocalDate): List<LoanExposure> {
-        val types = debtorTypes(loans.map { it.debtorId }.distinct())
+        val types = debtors.typesOf(loans.map { it.debtorId })
         val eurPerUnit = loans
             .filter { types[it.debtorId] == CounterpartyType.LEGAL_ENTITY && it.outstandingPrincipal != null }
             .map { it.currency }.distinct()
@@ -145,14 +141,7 @@ class LoanExposureCaptureService(
         debtorType = CounterpartyType.NATURAL_PERSON,
     )
 
-    /** A few at a time: a book has thousands of debtors, and the register serves customers too. */
-    private suspend fun debtorTypes(partyIds: List<UUID>): Map<UUID, CounterpartyType?> =
-        partyIds.chunked(PARALLEL_LOOKUPS).flatMap { chunk ->
-            coroutineScope { chunk.map { id -> async { id to debtors.typeOf(id) } }.awaitAll() }
-        }.toMap()
-
     private companion object {
         const val EUR_SCALE = 2
-        const val PARALLEL_LOOKUPS = 8
     }
 }

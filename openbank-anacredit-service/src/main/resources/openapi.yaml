@@ -88,9 +88,9 @@ paths:
         '409':
           description: Reading the loan book is switched off, or not fully configured, in this environment
         '502':
-          description: Lending, party or fx gave an unusable answer; nothing was captured
+          description: Lending, party or fx gave an unusable answer. Repeating the call is safe
         '503':
-          description: Lending, party or fx cannot be read right now; nothing was captured
+          description: Lending, party or fx cannot be read right now. Repeating the call is safe
 components:
   schemas:
     LoanCoverage:

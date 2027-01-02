@@ -68,7 +68,8 @@ service — read-only access to internal data, write-only to the regulator's end
   with the service token; `anacredit.create` keeps the trigger humans-only.
   *Tampering:* captures are insert-only, and a lock per month keeps a concurrent capture from replacing a
   complete one, so a later change in lending cannot alter a captured amount. A lifecycle fact that arrives
-  late only withdraws the `COMPLETE` status. *Wrong return:* a partial or failed read stores nothing; a loan
+  late only withdraws the `COMPLETE` status. The return then reads that debtor's type from party over the same
+  listener, so it fails closed (502/503) while party is down. *Wrong return:* a partial or failed read stores nothing; a loan
   missing from the store, or lacking a value, turns the month `INCOMPLETE` and is listed by id, and nothing
   is defaulted. *Disclosure:* the party detail carries names and contacts, but only the type is bound, and a
   natural person's loan is stored without amounts. Residual: the shared `openbank-services` identity

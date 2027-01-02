@@ -18,7 +18,10 @@ services away from its cause.
 | `party-service` | 2 s | 5 s | one party |
 | `fx-service` | 2 s | 5 s | one fixing |
 
-All three serve the monthly loan-book capture only. A failed read stores nothing; the next day repeats it.
+All three serve the monthly loan-book capture. A failed read stores nothing; the next day repeats it.
+
+The return calls party too, for the debtor type of a loan that only a late lifecycle fact revealed. When party
+fails then, the return answers 502 or 503; repeat it once party is back.
 
 ## Reactive datasource pool self-heal
 
