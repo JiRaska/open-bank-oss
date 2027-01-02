@@ -7,6 +7,7 @@ package com.openbank.sepa.infrastructure.client
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.sepa.application.port.out.ReversalUnavailableException
+import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -79,15 +80,22 @@ class ReversalAdapterTest {
     @Test
     fun `a pending 202 stops the retry and retains the uncertain completion`() {
         answer(202, txStatus = "PENDING")
-        assertThat(reverseFails()).isExactlyInstanceOf(ReversalUnavailableException::class.java)
-            .hasMessageContaining("Unexpected HTTP 202")
-            .hasCauseExactlyInstanceOf(TransactionCompletionUncertainException::class.java)
-        verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
+        assertPendingApproval()
     }
 
     @Test
     fun `a 202 does not prove a reversal even if the body says COMPLETED`() {
         answer(202, txStatus = "COMPLETED")
+        assertPendingApproval()
+    }
+
+    @Test
+    fun `a 202 without a transaction body never books or submits another vote`() {
+        answer(202, txStatus = null)
+        assertPendingApproval()
+    }
+
+    private fun assertPendingApproval() {
         val failure = reverseFails()
         assertThat(failure).isExactlyInstanceOf(ReversalUnavailableException::class.java)
             .hasMessageContaining("Unexpected HTTP 202")
@@ -95,5 +103,6 @@ class ReversalAdapterTest {
             .hasCauseExactlyInstanceOf(TransactionCompletionUncertainException::class.java)
         assertThat((failure.cause as TransactionCompletionUncertainException).status).isEqualTo(202)
         verify(exactly = 1) { client.reverseTransaction(original, any(), xApprovalId = null) }
+        confirmVerified(client)
     }
 }
