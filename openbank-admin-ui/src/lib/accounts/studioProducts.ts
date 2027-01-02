@@ -32,9 +32,10 @@ export function studioDepositCandidates(specifications: Specification[], offerin
 }
 
 /**
- * Products authored in Product Studio are missing from the v1 product list on purpose, but each
- * published one resolves through the v1 read by id, the same read account-service opens against.
- * A 404 there means "not published, or not openable as an account", so it is not a failure.
+ * Products published in Product Studio are missing from the v1 product list on purpose. Those that
+ * account-service can open resolve through the v1 read by id, which it uses itself. A 404 there
+ * means "not published, or not openable as an account", so it is not a failure. That includes a
+ * deposit whose specification was created by hand: the catalogue resolves only file-defined ones.
  */
 export async function loadStudioAccountProducts(signal: AbortSignal): Promise<StudioAccountProducts> {
   const [specifications, offerings] = await Promise.all([

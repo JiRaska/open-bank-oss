@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import React from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import NewAccountPage from '@/app/accounts/new/page'
 
@@ -33,7 +33,7 @@ const published = (n: number) => ({ ...row(n, 'SAVINGS'), id: studioId(n), code:
 interface Studio {
   specifications?: unknown[] | number
   offerings?: unknown[]
-  byId?: Record<string, () => Response>
+  byId?: Record<string, () => Response | Promise<Response>>
 }
 
 function openPage(catalogue: unknown[] | number, { specifications = [], offerings = [], byId = {} }: Studio = {}) {
@@ -64,7 +64,7 @@ describe('product choice on the account opening page', () => {
     await screen.findByRole('option', { name: /Product 2 \(P2\)/ })
     expect(screen.getByRole('option', { name: /Product 4 \(P4\)/ })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /Product [13]/ })).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Product 3 (P3)')
+    expect(screen.getByText(/Product 3 \(P3\)/)).toHaveAttribute('role', 'status')
     expect(screen.queryByText(/Catalog is unavailable/)).toBeNull()
   })
 
@@ -116,6 +116,24 @@ describe('product choice on the account opening page', () => {
     await screen.findByText(INCOMPLETE)
     expect(screen.getByRole('option', { name: /Studio 1/ })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /Product 2/ })).toBeInTheDocument()
+  })
+
+  it('says that Studio products are still loading and keeps a choice made meanwhile', async () => {
+    let answer = (_: Response) => {}
+    const fetcher = openPage([row(2, 'CURRENT')], {
+      specifications: [specification(1)], offerings: [offering(1)],
+      byId: { [studioId(1)]: () => new Promise<Response>(resolve => { answer = resolve }) },
+    })
+
+    await screen.findByText(/Loading more products from Product Studio/)
+    const select = screen.getByLabelText(/Product ID/)
+    fireEvent.change(select, { target: { value: row(2, 'CURRENT').id } })
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).includes(studioId(1)))).toBe(true))
+    answer(json(published(1)))
+
+    await screen.findByRole('option', { name: /Studio 1/ })
+    expect(select).toHaveValue(row(2, 'CURRENT').id)
+    expect(screen.queryByText(/Loading more products/)).toBeNull()
   })
 
   it('refuses an answer about another product', async () => {
