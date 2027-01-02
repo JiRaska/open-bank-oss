@@ -23,6 +23,9 @@ import java.time.ZoneOffset
 import java.util.UUID
 import io.vertx.sqlclient.Tuple as CoreTuple
 
+private fun Row.candidate(subject: MonitoredSubject) =
+    MonitoredSubjectCandidate(subject, getDouble("match_score") ?: 0.0)
+
 /**
  * PgPool persistence of the monitored-subject registry (ADR-0376).
  *
@@ -114,7 +117,7 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
             conn.preparedQuery(matchSql(sizeClass))
                 .execute(Tuple.of(entrySearchText, threshold.toFloat(), limit)).awaitSuspending()
                 // A subject with names in two classes is found in both, with the same score.
-                .forEach { found.putIfAbsent(it.getUUID("id"), it.toCandidate()) }
+                .forEach { found.putIfAbsent(it.getUUID("id"), it.candidate(it.toSubject())) }
         }
         return found.values.take(limit)
     }
@@ -126,12 +129,13 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
         limit: Int,
     ): List<MonitoredSubjectCandidate> =
         pool.preparedQuery(FULL_SCAN_SQL).execute(Tuple.of(entrySearchText, threshold.toFloat(), limit))
-            .awaitSuspending().map { it.toCandidate() }
+            .awaitSuspending().map { it.candidate(it.toSubject()) }
 
     override suspend fun claimDueForSweep(interval: Duration, lease: Duration, limit: Int): List<MonitoredSubject> {
         if (limit <= 0) return emptyList()
         val leaseSeconds = lease.seconds.toDouble()
-        val unswept = pool.preparedQuery(CLAIM_UNSWEPT_SQL).execute(Tuple.of(leaseSeconds, limit))
+        val unswept = pool.preparedQuery(CLAIM_UNSWEPT_SQL)
+            .execute(Tuple.of(leaseSeconds, limit, interval.seconds.toDouble()))
             .awaitSuspending().map { it.toSubject() }
         if (unswept.size >= limit) return unswept
         val stale = pool.preparedQuery(CLAIM_STALE_SQL)
@@ -144,17 +148,27 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
         // `sweep_claimed_at IS NOT NULL`: a registration that replaced the attributes meanwhile
         // cleared the claim, and that subject must be swept again with its new attributes.
         pool.preparedQuery(
-            "UPDATE sanctions_monitored_subjects SET last_swept_at = sweep_claimed_at, sweep_claimed_at = NULL " +
+            "UPDATE sanctions_monitored_subjects SET last_swept_at = sweep_claimed_at, sweep_claimed_at = NULL, " +
+                "sweep_incomplete_at = NULL " +
+                "WHERE id = $1 AND sweep_claimed_at IS NOT NULL",
+        ).execute(Tuple.of(id)).awaitSuspending()
+    }
+
+    override suspend fun markIncomplete(id: UUID) {
+        pool.preparedQuery(
+            "UPDATE sanctions_monitored_subjects SET sweep_incomplete_at = sweep_claimed_at " +
                 "WHERE id = $1 AND sweep_claimed_at IS NOT NULL",
         ).execute(Tuple.of(id)).awaitSuspending()
     }
 
     override suspend fun stats(): MonitoringRegistryStats {
         val row = pool.query(STATS_SQL).execute().awaitSuspending().first()
-        return MonitoringRegistryStats(row.getLong("subjects"), row.getDouble("oldest_age").toLong())
+        return MonitoringRegistryStats(
+            row.getLong("subjects"),
+            row.getDouble("oldest_age").toLong(),
+            row.getLong("incomplete"),
+        )
     }
-
-    private fun Row.toCandidate() = MonitoredSubjectCandidate(toSubject(), getDouble("match_score") ?: 0.0)
 
     private fun Row.toSubject() = MonitoredSubject(
         id = getUUID("id"),
@@ -197,7 +211,9 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
                     country = EXCLUDED.country,
                     updated_at = EXCLUDED.updated_at,
                     last_swept_at = NULL,
-                    sweep_claimed_at = NULL
+                    sweep_claimed_at = NULL,
+                    sweep_attempted_at = NULL,
+                    sweep_incomplete_at = NULL
                 WHERE (s.entity_type, s.name, s.aliases_json, s.search_names, s.date_of_birth, s.nationality, s.country)
                       IS DISTINCT FROM
                       (EXCLUDED.entity_type, EXCLUDED.name, EXCLUDED.aliases_json, EXCLUDED.search_names,
@@ -251,6 +267,15 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
             LIMIT $3
         """.trimIndent()
 
+        // Claims are ordered by last attempt, so a subject that keeps failing cannot hold its place
+        // ahead of others, and an incomplete one waits a whole interval before it is offered again,
+        // unless a re-sweep was requested after that attempt. The lease applies either way.
+        const val RETRY_DUE =
+            "(sweep_incomplete_at IS NULL OR sweep_incomplete_at < GREATEST(" +
+                "clock_timestamp() - make_interval(secs => $3), " +
+                "COALESCE((SELECT resweep_requested_at FROM sanctions_monitoring_state WHERE id = 1), " +
+                "'-infinity'::timestamptz)))"
+
         const val LEASE_FREE =
             "(sweep_claimed_at IS NULL OR sweep_claimed_at < clock_timestamp() - make_interval(secs => $1))"
 
@@ -260,17 +285,19 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
         // instead of the registry: never-swept rows live in a partial index, the rest are ordered
         // by last_swept_at. FOR UPDATE SKIP LOCKED keeps two pods from claiming the same rows.
         val CLAIM_UNSWEPT_SQL = """
-            UPDATE sanctions_monitored_subjects s SET sweep_claimed_at = clock_timestamp()
+            UPDATE sanctions_monitored_subjects s
+            SET sweep_claimed_at = clock_timestamp(), sweep_attempted_at = clock_timestamp()
             WHERE s.id IN (
                 SELECT id FROM sanctions_monitored_subjects
-                WHERE last_swept_at IS NULL AND $LEASE_FREE
-                ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED
+                WHERE last_swept_at IS NULL AND $LEASE_FREE AND $RETRY_DUE
+                ORDER BY sweep_attempted_at NULLS FIRST, id LIMIT $2 FOR UPDATE SKIP LOCKED
             )
             RETURNING $COLUMNS
         """.trimIndent()
 
         val CLAIM_STALE_SQL = """
-            UPDATE sanctions_monitored_subjects s SET sweep_claimed_at = clock_timestamp()
+            UPDATE sanctions_monitored_subjects s
+            SET sweep_claimed_at = clock_timestamp(), sweep_attempted_at = clock_timestamp()
             WHERE s.id IN (
                 SELECT id FROM sanctions_monitored_subjects
                 WHERE last_swept_at IS NOT NULL
@@ -279,7 +306,8 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
                         COALESCE((SELECT resweep_requested_at FROM sanctions_monitoring_state WHERE id = 1),
                                  '-infinity'::timestamptz))
                   AND $LEASE_FREE
-                ORDER BY last_swept_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
+                  AND $RETRY_DUE
+                ORDER BY sweep_attempted_at NULLS FIRST, last_swept_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
             )
             RETURNING $COLUMNS
         """.trimIndent()
@@ -289,7 +317,9 @@ class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjec
                    COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - LEAST(
                        (SELECT min(registered_at) FROM sanctions_monitored_subjects WHERE last_swept_at IS NULL),
                        (SELECT min(last_swept_at) FROM sanctions_monitored_subjects WHERE last_swept_at IS NOT NULL)
-                   )), 0)::float8 AS oldest_age
+                   )), 0)::float8 AS oldest_age,
+                   (SELECT count(*) FROM sanctions_monitored_subjects
+                    WHERE sweep_incomplete_at IS NOT NULL) AS incomplete
         """.trimIndent()
     }
 }

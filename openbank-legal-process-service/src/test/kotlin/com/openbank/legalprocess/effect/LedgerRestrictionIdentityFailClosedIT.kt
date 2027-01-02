@@ -89,7 +89,7 @@ class LedgerRestrictionIdentityFailClosedIT {
             ),
         )
         effects.confirm(
-            LegalCaseActor("legal-checker", false),
+            LegalCaseActor("legal-checker", false, personSub = "subject-checker"),
             case.caseId,
             proposed.restrictionId,
             1,
@@ -108,7 +108,7 @@ class LedgerRestrictionIdentityFailClosedIT {
     }
 
     private companion object {
-        val MAKER = LegalCaseActor("legal-maker", false)
+        val MAKER = LegalCaseActor("legal-maker", false, personSub = "subject-maker")
         val BYTES = byteArrayOf(7, 8, 9)
     }
 }

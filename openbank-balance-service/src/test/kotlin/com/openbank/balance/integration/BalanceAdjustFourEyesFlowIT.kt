@@ -5,6 +5,7 @@
 package com.openbank.balance.integration
 
 import com.openbank.balance.it.PostgresRedpandaTestResource
+import com.openbank.balance.it.seedPocket
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
@@ -106,15 +107,16 @@ class BalanceAdjustFourEyesFlowIT {
     }
 
     /**
-     * Step 1 seeds two CZK pockets via `balance.initialize` — not a four-eyes verb, so seeding
-     * must execute immediately (the 201s are a control, as in the transaction IT's step 1).
+     * Step 1 opens two CZK pockets via `balance.initialize` — not a four-eyes verb, so it must
+     * execute immediately (the 201 inside [seedPocket] is a control, as in the transaction IT's
+     * step 1). Initialise accepts no opening figure, so [seedPocket] writes it to the row.
      */
     @Test
     @Order(1)
     @TestSecurity(user = MAKER, roles = ["ROLE_OPERATOR"])
     fun `initialize is not a four-eyes action and seeds the pockets`() {
-        initialize(ACCOUNT, "1000.00")
-        initialize(MACHINE_ACCOUNT, "0.00")
+        seedPocket(ACCOUNT, "1000.00")
+        seedPocket(MACHINE_ACCOUNT, "0.00")
         assertThat(booked(ACCOUNT)).isEqualByComparingTo(BigDecimal("1000.00"))
     }
 
@@ -324,14 +326,6 @@ class BalanceAdjustFourEyesFlowIT {
         assertThat(makers)
             .describedAs("exempted M2M callers must never park a PENDING_APPROVAL row")
             .doesNotContain(SERVICES, SETTLEMENT)
-    }
-
-    private fun initialize(accountId: UUID, initialAmount: String) {
-        RestAssured.given()
-            .contentType("application/json")
-            .body(mapOf("currency" to "CZK", "initialAmount" to initialAmount))
-            .post("$BALANCES/$accountId/initialize")
-            .then().statusCode(201)
     }
 
     /** GET the single-currency pocket — `balance.read` is unflagged, so a checker read is direct. */

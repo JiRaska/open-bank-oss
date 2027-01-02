@@ -11,7 +11,8 @@ higher-priority rule matched. This script owns that tag:
 
   protected = every openbank-* image referenced by gitops or the ARC runner pin at HEAD, plus
               every one referenced on main within the last WINDOW_DAYS (rollback targets and a
-              Rollout's previous stable revision)
+              Rollout's previous stable revision), plus every digest in PROTECTED_FILE, for images
+              that run or serve as a rollback target although no manifest on main names them
   tag       = put-image of the SAME manifest under `live-<first 12 hex of digest>` (idempotent;
               works for digest pins whose tag has moved, e.g. keycloak / ci-runner)
   untag     = remove `live-*` tags whose digest is no longer protected
@@ -20,7 +21,10 @@ higher-priority rule matched. This script owns that tag:
 be protected at once (Rollout stable + canary, rollback history), and a name derived from the
 digest is stable under IMMUTABLE_WITH_EXCLUSION, where a moving tag could never be re-pointed.
 
-Fails closed: if any HEAD reference cannot be resolved to a digest, nothing is untagged.
+Fails closed: if any HEAD reference cannot be resolved to a digest, nothing is untagged. A
+malformed line in PROTECTED_FILE stops the run before it changes anything. A listed image that is
+not in ECR, or an entry past its end date, fails the run after the tags are written; an ended entry
+keeps its protection until someone removes the line, because the image may still be running.
 `--dry-run` prints the plan; `--selftest` exercises the pure parts against known cases.
 """
 from __future__ import annotations
@@ -41,6 +45,7 @@ WINDOW_DAYS = 14
 # auto-deploy reconcile failing at "docker push", and the only red was a job nobody was watching.
 PLACEHOLDER_GRACE_DAYS = 3.0
 PLACEHOLDER_FILE = ".github/scripts/fleet-attestation-placeholders.txt"
+PROTECTED_FILE = ".github/scripts/ecr-protected-images.txt"
 LIVE_PREFIX = "live-"
 SCAN_PATHS = ["openbank-infra/gitops", "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf"]
 
@@ -64,6 +69,54 @@ def parse_refs(text: str) -> set[tuple[str, str | None, str | None]]:
         if tag or digest:
             out.add((repo, tag or None, digest or None))
     return out
+
+
+def parse_protected(text: str) -> dict[tuple[str, str], datetime.date]:
+    """(repository, digest) -> last day, from `repository digest YYYY-MM-DD reason` lines.
+
+    Every line that is neither blank nor a comment must be a complete entry: all problems are
+    collected and raised together, so no line is ever skipped.
+    """
+    out: dict[tuple[str, str], datetime.date] = {}
+    problems = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split(None, 3)
+        if len(fields) < 4:
+            problems.append(f"line {n}: needs repository, digest, end date and reason")
+            continue
+        repo, digest, until, _reason = fields
+        day = None
+        if not re.fullmatch(r"openbank-[a-z0-9-]+", repo):
+            problems.append(f"line {n}: not an openbank-* repository: {repo}")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            problems.append(f"line {n}: not a full sha256 digest: {digest}")
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
+            try:
+                day = datetime.date.fromisoformat(until)
+            except ValueError:
+                pass
+        if day is None:
+            problems.append(f"line {n}: not a YYYY-MM-DD date: {until}")
+        if (repo, digest) in out:
+            problems.append(f"line {n}: duplicate entry for {repo} {digest}")
+        out[(repo, digest)] = day
+    if problems:
+        raise ValueError("; ".join(problems))
+    return out
+
+
+def protected_errors(entries, tags_by_repo, today: datetime.date) -> list[str]:
+    """Entries a human must act on: the image is gone, or the end date has passed."""
+    errors = []
+    for (repo, digest), until in sorted(entries.items()):
+        if digest not in tags_by_repo.get(repo, {}).values():
+            errors.append(f"{PROTECTED_FILE}: {repo} {digest} is not a tagged image in ECR, so it is not protected")
+        elif today > until:
+            errors.append(f"{PROTECTED_FILE}: {repo} {digest} ended on {until}; it stays protected until the "
+                          f"line is removed or its date is extended")
+    return errors
 
 
 def live_tag(digest: str) -> str:
@@ -101,11 +154,11 @@ def aws(*args: str) -> dict:
     return json.loads(sh("aws", "ecr", *args, "--output", "json") or "{}")
 
 
-def refs_in_window() -> set[tuple[str, str | None, str | None]]:
+def refs_in_window(days: int = WINDOW_DAYS) -> set[tuple[str, str | None, str | None]]:
     refs = set()
     for path in SCAN_PATHS:
         refs |= parse_refs(sh("git", "grep", "-h", "-E", "/openbank-", "HEAD", "--", path))
-    log = sh("git", "log", f"--since={WINDOW_DAYS}.days", "--first-parent", "-p", "--format=", "HEAD", "--", *SCAN_PATHS)
+    log = sh("git", "log", f"--since={days}.days", "--first-parent", "-p", "--format=", "HEAD", "--", *SCAN_PATHS)
     refs |= parse_refs("\n".join(l for l in log.splitlines() if l[:1] in "+-"))
     return refs
 
@@ -232,6 +285,9 @@ def main() -> int:
     if a.selftest:
         return selftest()
 
+    # Read first: a malformed list must stop the run before any tag changes.
+    with open(PROTECTED_FILE, encoding="utf-8") as f:
+        listed = parse_protected(f.read())
     existing = {r["repositoryName"] for r in aws("describe-repositories")["repositories"]
                 if r["repositoryName"].startswith("openbank-")}
     head_r, window_r = head_refs(), refs_in_window()
@@ -241,12 +297,17 @@ def main() -> int:
     protected, _ = resolve(window_r, tags_by_repo)  # history refs may legitimately be gone
     for repo, ds in head.items():
         protected.setdefault(repo, set()).update(ds)
+    for repo, digest in listed:
+        if digest in tags_by_repo.get(repo, {}).values():  # a missing one is an error below
+            protected.setdefault(repo, set()).add(digest)
+    list_errors = protected_errors(listed, tags_by_repo, datetime.datetime.now(datetime.timezone.utc).date())
     current = live_tags(tags_by_repo)
     add, remove = plan(protected, current, tags_by_repo)
 
     for u in head_unresolved:
         print(f"::warning::HEAD reference not resolvable: {u}")
-    print(f"protected digests: {sum(len(v) for v in protected.values())} in {len(protected)} repositories")
+    print(f"protected digests: {sum(len(v) for v in protected.values())} in {len(protected)} repositories, "
+          f"{len(listed)} of them listed in {PROTECTED_FILE}")
     for repo, d in add:
         print(f"tag   {repo} {live_tag(d)} -> {d}")
     if head_unresolved:
@@ -256,15 +317,55 @@ def main() -> int:
     for repo, t in remove:
         print(f"untag {repo} {t}")
     if a.dry_run:
-        return 0
+        for e in list_errors:
+            print(f"::error::{e}")
+        return 1 if list_errors else 0
     for repo, d in add:
         put_live(repo, d)
     for repo, t in remove:
         sh("aws", "ecr", "batch-delete-image", "--repository-name", repo, "--image-ids", f"imageTag={t}")
-    errors = missing_repository_errors(head_unresolved, placeholder_ages())
+    errors = list_errors + missing_repository_errors(head_unresolved, placeholder_ages())
     for e in errors:
         print(f"::error::{e}")
     return 1 if errors else 0
+
+
+def selftest_main(good: str, d1: str, d2: str) -> None:
+    """main() against a fake registry: what the list changes, and what it refuses to do."""
+    import contextlib
+    import io
+    import os
+    import tempfile
+    import unittest.mock as mock
+    g = globals()
+
+    def go(listing: str, tags: dict[str, str]):
+        calls: list[tuple] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "list.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(listing)
+            fakes = {
+                "PROTECTED_FILE": path, "head_refs": set, "refs_in_window": set, "placeholder_ages": dict,
+                "aws": lambda *_: {"repositories": [{"repositoryName": "openbank-x"}]},
+                "list_tags": lambda _repo: tags, "put_live": lambda r, d: calls.append(("tag", r, d)),
+                "sh": lambda *x: calls.append(("untag", x[-1])) or "",
+            }
+            with mock.patch.dict(g, fakes), mock.patch.object(sys, "argv", ["x"]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    return main(), calls
+                except ValueError:
+                    return "stopped", calls
+    future, past = good.replace("2027-01-31", "9999-12-31"), good.replace("2027-01-31", "2000-01-01")
+    tagged = {"sandbox-1": d1, live_tag(d1): d1}
+    assert go(future, {"sandbox-1": d1}) == (0, [("tag", "openbank-x", d1)])
+    assert go(future, tagged) == (0, [])
+    # Without the entry the same tag is removed, so it is the list that keeps it.
+    assert go("", tagged) == (0, [("untag", f"imageTag={live_tag(d1)}")])
+    assert go(past, tagged) == (1, [])  # ended: red, still protected
+    assert go(future, {"sandbox-2": d2}) == (1, [])  # not in ECR: red
+    assert go(future + "broken", {"sandbox-1": d1}) == ("stopped", [])  # malformed: nothing changes
 
 
 def selftest() -> int:
@@ -307,7 +408,30 @@ def selftest() -> int:
     shallow = missing_repository_errors(miss, None)
     assert len(shallow) == 1 and "history unavailable" in shallow[0], shallow
     assert missing_repository_errors([("openbank-x", "sandbox-1", None, "tag not found")], None) == []
-    print("SUBJECTS=12")
+    # Protected list: a good line is read, and every way of getting one wrong raises.
+    day = datetime.date(2027, 1, 31)
+    good = f"# note\n\nopenbank-x {d1} 2027-01-31 runs, not pinned on main\n"
+    listed = parse_protected(good)
+    assert listed == {("openbank-x", d1): day}, listed
+    for bad in (f"openbank-x {d1} 2027-01-31", f"openbank-x {d1[:-1]} 2027-01-31 why",
+                f"openbank-x {d1} 2027-02-30 why", f"openbank-x {d1} 20270131 why",
+                f"docker-hub/x {d1} 2027-01-31 why", f"openbank-x:tag {d1} 2027-01-31 why",
+                f"openbank-x {d1} 2027-01-31 twice", "openbank-x"):
+        try:
+            parse_protected(good + bad)
+        except ValueError as e:
+            assert "line 4" in str(e), e
+        else:
+            raise AssertionError(f"accepted a malformed entry: {bad}")
+    here = {"openbank-x": {"sandbox-1": d1}}
+    assert protected_errors(listed, here, day) == []  # holds through its last day
+    assert "ended on" in protected_errors(listed, here, day + datetime.timedelta(days=1))[0]
+    for gone in ({}, {"openbank-x": {"sandbox-2": d2}}):
+        assert "not a tagged image" in protected_errors(listed, gone, day)[0]
+    selftest_main(good, d1, d2)
+    with open(PROTECTED_FILE, encoding="utf-8") as f:
+        parse_protected(f.read())  # the committed list itself
+    print("SUBJECTS=17")
     print("ecr-live-tags selftest: OK")
     return 0
 

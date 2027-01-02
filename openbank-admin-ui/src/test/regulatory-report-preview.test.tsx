@@ -143,6 +143,35 @@ describe('Regulatory report preview', () => {
     expect(screen.getByRole('button', { name: 'Export preview as JSON' })).toBeDisabled()
   })
 
+  it('shows F 12 with its Czech labels, the difference from the ledger and why F 12.00 is missing', async () => {
+    const difference = 'closing allowance -10 CZK differs from the ledger -12 CZK'
+    const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes('/api/v1/finrep/periods')
+        ? { latest: '2026-06-30', periods: ['2026-06-30'] }
+        : {
+            templateId: url.includes('F12.01') ? 'F12.01' : 'F12.02', period: '2026-06-30', isBalanced: true, hasDataGaps: true,
+            cells: [url.includes('F12.01')
+              ? { rowRef: 'r0250', colRef: 'c0100', value: -10, currency: 'CZK' }
+              : { rowRef: 'r0070', colRef: 'c0030', value: 50, currency: 'CZK' }],
+            dataGaps: url.includes('F12.01')
+              ? [{ code: 'ALLOWANCE_CLOSING_NOT_TIED_TO_LEDGER', affectedScope: 'F12.01: GL 1400 CZK', reason: difference }]
+              : [{ code: 'ACCRUED_INTEREST_NOT_CLASSIFIED', affectedScope: 'F12.02/r0070', reason: 'principal only' }],
+          },
+    ), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<LanguageProvider><RegulatoryPage /></LanguageProvider>)
+
+    const card = screen.getByText('CNB — FINREP: loan loss allowances (F 12)').closest('.card') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: /Expand details/ }))
+    expect(within(card).getByText(/F 12\.00 is only for national GAAP/)).toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('button', { name: 'Preview export' }))
+
+    await waitFor(() => expect(screen.getByText('F12.01 · Opravné položky k úvěrům, stupeň 2 – Konečný stav')).toBeInTheDocument())
+    expect(screen.getByText('F12.02 · Úvěry a pohledávky – Přesun ze stupně 2 do stupně 3')).toBeInTheDocument()
+    expect(screen.getByText(difference)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export preview as JSON' })).toBeDisabled()
+  })
+
   it('does not present an implemented endpoint as live data when the BFF cannot load it', async () => {
     const fetchMock = vi.fn(async () => new Response('upstream unavailable', { status: 502 }))
     vi.stubGlobal('fetch', fetchMock)

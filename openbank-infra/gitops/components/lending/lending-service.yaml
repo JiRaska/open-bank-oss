@@ -54,7 +54,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: lending-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-lending-service:sandbox-204d86b0@sha256:9e2b1a82891a4c4879193ae1611b008e1cba798783086043f68d57e92aaeb412
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-lending-service:sandbox-a935cd6d@sha256:bf77202a9864717788362b75308f9262620522c32fd2a6e4ebbe303382b24370
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

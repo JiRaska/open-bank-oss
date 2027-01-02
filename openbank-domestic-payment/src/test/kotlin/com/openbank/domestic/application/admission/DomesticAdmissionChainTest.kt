@@ -10,7 +10,9 @@ import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
+import com.openbank.domestic.application.port.out.ScreenedName
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
@@ -32,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -48,6 +51,7 @@ class DomesticAdmissionChainTest {
     private var standing: AccountStandingLookup = AccountStandingLookup.Known(owner, mayDebit = true, reason = null)
     private var creditorStatus = ScreeningMatchStatus.CLEAR
     private var screeningDown = false
+    private var truncated: Boolean? = null
     private var matchedEntity: String? = "Listed Entity 7"
     private var fraud = FraudScoreOutcome(FraudVerdict.ALLOW, 3, "rules-1", emptyList())
     private val calls = mutableListOf<String>()
@@ -59,13 +63,18 @@ class DomesticAdmissionChainTest {
         }
     }
     private val screeningPort = object : SanctionsScreeningPort {
-        override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult {
+        override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName {
             calls += "sanctions:$role"
             if (screeningDown) throw ScreeningUnavailableException(IllegalStateException("down"))
             val status = if (role == ScreeningRole.CREDITOR) creditorStatus else ScreeningMatchStatus.CLEAR
             val matched = if (status == ScreeningMatchStatus.CLEAR) null else matchedEntity
             // Below the policy's block threshold, so a POTENTIAL_HIT is a review and not a block.
-            return ScreeningResult(name, role, status, if (matched == null) 0.0 else 0.8, matched)
+            return ScreenedName(
+                ScreeningResult(name, role, status, if (matched == null) 0.0 else 0.8, matched),
+                truncated,
+                listOfNotNull(matched?.let { ListMatch("UN", "UN-7", it, 0.8) }),
+                Instant.now(),
+            )
         }
     }
     private val fraudPort = object : FraudScoringPort {
@@ -86,10 +95,11 @@ class DomesticAdmissionChainTest {
         mockk(relaxed = true),
         fraudEnforced,
         Duration.ofSeconds(30),
+        Clock.systemUTC(),
     )
 
     private fun admit(payment: DomesticPayment = payment(), fraudEnforced: Boolean = true) =
-        runBlocking { chain(fraudEnforced).admit(payment) { remembered += it } }
+        runBlocking { chain(fraudEnforced).admit(payment, "evaluation-1") { remembered += it } }
 
     @Test
     fun `good standing, a clear screen and a real fraud ALLOW admit the payment`() {
@@ -158,6 +168,7 @@ class DomesticAdmissionChainTest {
         val evidence = (review[AdmissionStep.SANCTIONS].outcome as StepOutcome.Decided).evidence.attributes
         assertThat(evidence).containsEntry("creditor_status", "POTENTIAL_HIT")
             .containsEntry("creditor_matched_entity", "Listed Entity 7")
+            .containsEntry("creditor_matches_01", "\"UN\" \"UN-7\" \"Listed Entity 7\" 0.8")
         assertThat(evidence.values).noneMatch { it.contains("Creditor Name") || it.contains("Debtor Name") }
 
         creditorStatus = ScreeningMatchStatus.HIT
@@ -177,6 +188,22 @@ class DomesticAdmissionChainTest {
         assertThat(result.decision).isEqualTo(AdmissionDecision.HOLD)
         assertThat(result[AdmissionStep.SANCTIONS].outcome)
             .isEqualTo(StepOutcome.Unavailable(UnavailableCause.DEPENDENCY_DOWN))
+    }
+
+    @Test
+    fun `an incomplete match list holds in every screened scope and asks for no review`() {
+        truncated = true
+        for (scope in DomesticTransferScope.entries.filter(DomesticScreeningScope::isScreened)) {
+            for (status in listOf(ScreeningMatchStatus.CLEAR, ScreeningMatchStatus.POTENTIAL_HIT)) {
+                creditorStatus = status
+                val held = admit(payment(scope = scope))
+                assertThat(held.decision).describedAs("%s %s", scope, status).isEqualTo(AdmissionDecision.HOLD)
+                assertThat(held[AdmissionStep.SANCTIONS].outcome)
+                    .isEqualTo(StepOutcome.Unavailable(UnavailableCause.MISSING_DATA))
+            }
+            creditorStatus = ScreeningMatchStatus.HIT
+            assertThat(admit(payment(scope = scope)).decision).isEqualTo(AdmissionDecision.REJECT)
+        }
     }
 
     @Test

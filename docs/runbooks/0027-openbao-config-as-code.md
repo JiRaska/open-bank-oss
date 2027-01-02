@@ -62,6 +62,9 @@ Nobody types an OpenBao token. The admin token comes from SSO and expires in 15 
 to the admin token, so the token cannot widen its own grant. A change to either one is a
 bootstrap-class change: review the PR, then apply with the privileged identity, as in Bootstrap.
 
+The admin may also read, and only read, the policy and role of `openbao-breakglass` and of `posture-audit-reader`. `tofu plan` refreshes every object of the
+stack, and the break-glass identity is refused its own policy and role, so without this read neither SSO login can plan the whole stack.
+
 ## MFA (#11797)
 
 Every SSO login to OpenBao requires a second factor:
@@ -219,6 +222,55 @@ the Account role before promoting the Account rollout. Account uses the `openban
 already mounted for its internal TLS listener. The opening decision stays in shadow while
 `openbank_product_shadow_compared_total{consumer="account"}` and the corresponding divergence
 and non-comparable counters establish evidence for ADR-0352 §9.
+
+## Party tax-id key (#16898)
+
+Party-service seals `parties.tax_id` with the OpenBao Transit key `party-tax-id`. This stack owns the key and the
+access to it (`party-tax-id.tf`). The rollout of the encryption itself is a separate runbook, `0038`.
+
+| Object | Kind | Grant |
+|---|---|---|
+| `transit/keys/party-tax-id` | Transit key, `aes256-gcm96` | not exportable, no plaintext backup, deletion disallowed |
+| `party-tax-id` | policy | `update` on `transit/encrypt/party-tax-id` and `transit/decrypt/party-tax-id` only |
+| `party-tax-id` | kubernetes-auth role | SA `party/party-service` → `party-tax-id`, 10 min |
+
+The workload cannot create, rotate, rewrap, export or delete the key. The index pepper is not in this stack,
+because its value would land in state.
+
+**Order.** The service account change starts a canary as soon as it is synced. Read the live party application first:
+with automated sync on, the merge starts it; while automated sync is paused, nothing happens until an operator syncs.
+Wait for promotion and retirement of the previous revision. Check the stable pod uses `party/party-service`,
+storage is still `plaintext`, and the backfill is off. Only the application container should mount the
+read-only projection at `/var/run/secrets/kubernetes.io/serviceaccount`. Its `token` file rotates in place.
+The projection uses the API server's default audience for the existing Kubernetes auth configuration.
+Confirm the expected audience before bootstrap. Stop if the identity, audience or mounts differ.
+
+**First apply is bootstrap-class.** The change widens `openbao-config-admin.hcl` with these named paths, and the
+admin token cannot widen itself. Apply it with the privileged identity, as in *Bootstrap*. Enable the `transit` mount
+first if it does not exist (see *Product IR signing*). The plan must show one key, one policy, one role and the
+changed admin policy, and nothing destroyed.
+
+**Verify the workload after bootstrap.** The plaintext service makes no login attempt. Have an operator
+use an approved in-workload check with synthetic data before changing modes. If the check is unavailable,
+keep the rollout on hold. Keep credentials inside the workload and record only pass or fail for each check.
+
+- Check the key type and the export, backup and deletion settings against the table above.
+- Check the application's Kubernetes login with its mounted identity and the `party-tax-id` role.
+  Confirm the returned policy and a lease of at most ten minutes. The namespace's default identity
+  must receive an explicit authorization denial for that role.
+- Check the effective permissions of the workload session. Expect `update` only for
+  `transit/encrypt/party-tax-id` and `transit/decrypt/party-tax-id`. Expect denial on the key,
+  key configuration, rotation, rewrap, export and decryption under a different key.
+- Confirm a round trip with the original party's associated data and an explicit authentication
+  failure with another party's associated data. An unavailable service, a missing key, a denied
+  request or an unrecognized response leaves the check inconclusive. Repeat the positive control
+  after the refusal and after the projected token rotates.
+
+Keep the storage mode and backfill unchanged until these checks pass. Follow runbook 0038 for the
+separate rollout decision.
+
+**Removing it.** Revert the policy and the role only while no environment has run in `dual` or `encrypted`. Never
+remove the key: every sealed tax id depends on it.
 
 ## TLS listeners (#18710 phase 2)
 

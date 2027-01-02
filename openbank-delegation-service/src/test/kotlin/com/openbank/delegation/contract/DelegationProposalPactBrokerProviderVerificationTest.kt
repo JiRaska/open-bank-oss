@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.contract
 
+import au.com.dius.pact.core.model.Pact
 import au.com.dius.pact.provider.junit5.HttpTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
@@ -13,6 +14,8 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
 import com.openbank.delegation.integration.PaymentProposalApiIT
+import com.openbank.delegation.integration.SwitchableApprovalSca
+import com.openbank.delegation.integration.SwitchableMandateDirectory
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.http.TestHTTPResource
@@ -22,6 +25,8 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
+import jakarta.inject.Inject
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
@@ -36,7 +41,7 @@ import java.util.UUID
 @TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
-@TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR"])
+@TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR", "ROLE_API"])
 @OidcSecurity(
     claims = [
         Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
@@ -54,8 +59,22 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
     @TestHTTPResource
     lateinit var applicationUrl: URL
 
+    @Inject
+    lateinit var mandates: SwitchableMandateDirectory
+
+    @Inject
+    lateinit var sca: SwitchableApprovalSca
+
+    private lateinit var replayed: Pact
+
+    private val held by lazy { HeldPaymentProviderFixture(mandates, sca) }
+
+    @AfterEach
+    fun stopSca() = held.close()
+
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
+        context?.let { replayed = it.pact }
         context?.target = HttpTestTarget(applicationUrl.host, applicationUrl.port)
     }
 
@@ -91,4 +110,11 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
 
     @State("an MCP grant allowed to make a payment proposal exists for the customer")
     fun grantWithoutMandate() = seedMandateGrant(withMandate = false)
+
+    // #15759 — customer-edge's held payment calls; same states as their @PactFolder class.
+    @State(HeldPaymentProviderFixture.TWO_SIGNATURES)
+    fun heldPaymentTwoSignatures() = held.twoSignatures()
+
+    @State(HeldPaymentProviderFixture.CLAIMED_AND_SIGNED)
+    fun heldPaymentClaimedAndSigned() = held.claimedAndSigned(replayed)
 }

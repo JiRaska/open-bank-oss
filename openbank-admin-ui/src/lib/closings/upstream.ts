@@ -42,6 +42,9 @@ export async function forwardToStatementService(
   if (!accessToken) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
+  if ((session?.user?.roles ?? []).includes('ROLE_DEMO')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 })
+  }
   if (requiredPermission && !hasPermission(session?.user?.roles ?? [], requiredPermission)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }

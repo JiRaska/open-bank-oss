@@ -12,6 +12,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.domestic.infrastructure.client.SanctionsServiceClient
 import com.openbank.domestic.infrastructure.client.ScreenRequest
@@ -45,7 +46,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-sanctions-service", pactVersion = PactSpecVersion.V3)
 class SanctionsScreenPactConsumerTest {
 
-    private val objectMapper = jacksonObjectMapper()
+    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
 
     /** Exactly what SanctionsScreeningAdapter sends: ENTITY_TYPE INDIVIDUAL, the name, no aliases. */
     private fun request(name: String, key: String): String = objectMapper.writeValueAsString(
@@ -66,6 +67,7 @@ class SanctionsScreenPactConsumerTest {
         .body(
             newJsonBody { o ->
                 o.stringValue("status", "CLEAR")
+                o.stringMatcher("checkedAt", INSTANT, "2027-01-01T00:00:00Z")
                 o.decimalType("overallScore", 0.0)
                 o.array("matches")
             }.build(),
@@ -86,10 +88,12 @@ class SanctionsScreenPactConsumerTest {
         .body(
             newJsonBody { o ->
                 o.stringValue("status", "HIT")
+                o.stringMatcher("checkedAt", INSTANT, "2027-01-01T00:00:00Z")
                 o.decimalType("overallScore", 1.0)
                 o.minArrayLike("matches", 1) { m ->
                     m.stringType("matchedName", SEEDED_SANCTIONED_NAME)
                     m.decimalType("matchScore", 1.0)
+                    m.stringType("listType", "EU")
                 }
             }.build(),
         )
@@ -170,6 +174,9 @@ class SanctionsScreenPactConsumerTest {
     private companion object {
         /** sanctions-service's NEGATIVE_AUTH_STATE, served by its NegativeAuth provider class. */
         const val NEGATIVE_AUTH_STATE = "no valid M2M identity is presented"
+
+        /** ISO 8601 in UTC, with or without a fraction of a second. */
+        const val INSTANT = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z"
 
         const val CONSUMER = "openbank-domestic-payment"
         const val PROVIDER = "openbank-sanctions-service"

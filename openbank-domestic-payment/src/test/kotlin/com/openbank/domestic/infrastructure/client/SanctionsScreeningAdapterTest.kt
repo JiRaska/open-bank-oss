@@ -4,6 +4,9 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningRole
@@ -14,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Instant
 
 class SanctionsScreeningAdapterTest {
 
@@ -35,13 +39,26 @@ class SanctionsScreeningAdapterTest {
             ),
         )
 
-        val result = adapter().screen("Jan Novak", ScreeningRole.DEBTOR, "idem-1")
+        val result = adapter().screen("Jan Novak", ScreeningRole.DEBTOR, "idem-1").result
 
         assertThat(result.subject).isEqualTo("Jan Novak")
         assertThat(result.role).isEqualTo(ScreeningRole.DEBTOR)
         assertThat(result.status).isEqualTo(ScreeningMatchStatus.CLEAR)
         assertThat(result.score).isEqualTo(0.12)
         assertThat(result.matchedEntity).isEqualTo("Other Name")
+    }
+
+    @Test
+    fun `every list entry of the answer is passed on`(): Unit = runBlocking {
+        stub(
+            ScreenResponse(
+                status = "POTENTIAL_HIT",
+                matches = listOf(ScreenMatch("Entry A", 0.8, "UN", "UN-1"), ScreenMatch("Entry B", 0.7, "EU", null)),
+            ),
+        )
+
+        assertThat(adapter().screen("Name", ScreeningRole.DEBTOR, "idem-m").matches)
+            .containsExactly(ListMatch("UN", "UN-1", "Entry A", 0.8), ListMatch("EU", null, "Entry B", 0.7))
     }
 
     @Test
@@ -55,16 +72,38 @@ class SanctionsScreeningAdapterTest {
 
         for ((remote, expected) in cases) {
             stub(ScreenResponse(status = remote))
-            val result = adapter().screen("Name", ScreeningRole.CREDITOR, "idem-$remote")
+            val result = adapter().screen("Name", ScreeningRole.CREDITOR, "idem-$remote").result
             assertThat(result.status).isEqualTo(expected)
         }
+    }
+
+    @Test
+    fun `the completeness flag is passed on as received`(): Unit = runBlocking {
+        for (flag in listOf(true, false, null)) {
+            stub(ScreenResponse(status = "CLEAR", truncated = flag))
+            assertThat(adapter().screen("Name", ScreeningRole.DEBTOR, "idem-$flag").truncated).isEqualTo(flag)
+        }
+    }
+
+    @Test
+    fun `the completeness flag is read from the wire name`() {
+        val mapper = jacksonObjectMapper()
+        assertThat(mapper.readValue<ScreenResponse>("""{"status":"CLEAR","truncated":true}""").truncated).isTrue()
+        assertThat(mapper.readValue<ScreenResponse>("""{"status":"CLEAR"}""").truncated).isNull()
+    }
+
+    @Test
+    fun `the time of the screening is passed on`(): Unit = runBlocking {
+        val at = Instant.parse("2026-12-31T10:00:00Z")
+        stub(ScreenResponse(status = "CLEAR", checkedAt = at))
+        assertThat(adapter().screen("Name", ScreeningRole.DEBTOR, "idem-t").checkedAt).isEqualTo(at)
     }
 
     @Test
     fun `unknown remote status fails safe to ESCALATED`(): Unit = runBlocking {
         stub(ScreenResponse(status = "SOMETHING_WEIRD"))
 
-        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-x")
+        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-x").result
 
         assertThat(result.status).isEqualTo(ScreeningMatchStatus.ESCALATED)
     }
@@ -73,7 +112,7 @@ class SanctionsScreeningAdapterTest {
     fun `null remote status fails safe to ESCALATED`(): Unit = runBlocking {
         stub(ScreenResponse(status = null))
 
-        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-null")
+        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-null").result
 
         assertThat(result.status).isEqualTo(ScreeningMatchStatus.ESCALATED)
     }
@@ -82,7 +121,7 @@ class SanctionsScreeningAdapterTest {
     fun `null overall score defaults to zero and empty matches yield no matched entity`(): Unit = runBlocking {
         stub(ScreenResponse(status = "CLEAR", overallScore = null, matches = emptyList()))
 
-        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-z")
+        val result = adapter().screen("Name", ScreeningRole.DEBTOR, "idem-z").result
 
         assertThat(result.score).isEqualTo(0.0)
         assertThat(result.matchedEntity).isNull()

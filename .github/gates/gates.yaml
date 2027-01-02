@@ -1831,6 +1831,17 @@ gates:
         echo "so the gate's failure path is NOT shown to be reachable. Output was:"; cat "$d/out"
         exit 1
       fi
+      # The files run in parallel: one red file must turn the run red beside a green one, also
+      # when both have the same name.
+      mkdir "$d/red" "$d/green"
+      cp "$d/selftest_test.yaml" "$d/red/x_test.yaml"
+      printf 'rule_files:\n  - prometheus-rules-db.yaml\ntests:\n  - interval: 1m\n    input_series: []\n    alert_rule_test:\n      - eval_time: 1m\n        alertname: NoSuchAlertExists\n        exp_alerts: []\n' > "$d/green/x_test.yaml"
+      if bash openbank-infra/tests/promtool/run.sh "$d/red/x_test.yaml" "$d/green/x_test.yaml" >"$d/mixed" 2>&1; then
+        echo "SELF-TEST FAIL: a failing file was lost beside a passing one"; cat "$d/mixed"; exit 1
+      fi
+      if ! grep -q "NoSuchAlertExists" "$d/mixed" || ! grep -q "SUCCESS" "$d/mixed"; then
+        echo "SELF-TEST FAIL: expected one red and one green file"; cat "$d/mixed"; exit 1
+      fi
       echo "SELF-TEST PASS"
       python3 openbank-infra/tests/canary/check.py --self-test
     run: |
@@ -9423,6 +9434,23 @@ gates:
     run: |
       python3 -m unittest openbank-infra/scripts/check_argocd_sync_integrity_test.py
       python3 .github/scripts/check-argocd-sync-integrity.py --check-wiring
+
+  # The live question (is an image in use about to expire from ECR for good) needs the cluster and the
+  # registry, so the image-expiry-watch CronJob asks it daily. This gate holds the other half: the
+  # evaluation still classifies its known cases, and the CronJob still runs THAT script.
+  - id: image-expiry-watch
+    name: "the check for images in use that ECR is about to expire still classifies, and is still wired (#14189, enforced)"
+    group: gitops
+    budget_seconds: 15
+    mode: enforced
+    rationale: "Patched images live only in our registry; an expired one surfaces at the next node change as ImagePullBackOff. The detector runs in the cluster, so only this gate notices it being unwired or its evaluation being broken."
+    review_after: "2027-06-30"
+    selftest_inputs: [".github/scripts/check-running-image-expiry.py", ".github/scripts/ecr-live-tags.py", "openbank-infra/gitops/components/image-expiry-watch/image-expiry-watch.yaml", "openbank-infra/gitops/apps/image-expiry-watch.yaml"]
+    selftest: python3 .github/scripts/check-running-image-expiry.py --self-test
+    selftest_expect: pass
+    min_subjects: 5   # pulled digests, pod specs, workload templates, CronJobs, database clusters
+    run: |
+      python3 .github/scripts/check-running-image-expiry.py --check-wiring
 
   # Audit Top-50 follow-ups (2026-09-03, docs/audit-2026-09-03-top50.md).
   # no-epoch-instant-default: an `Instant = Instant.EPOCH` default on a field meaning "when did

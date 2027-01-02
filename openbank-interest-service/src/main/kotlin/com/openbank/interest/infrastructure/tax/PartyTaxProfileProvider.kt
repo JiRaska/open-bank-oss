@@ -14,6 +14,7 @@ import com.openbank.interest.infrastructure.client.AccountServiceClient
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
 import com.openbank.interest.infrastructure.client.PartyServiceClient
+import com.openbank.interest.infrastructure.client.resumeOnCallerContext
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -78,9 +79,10 @@ class PartyTaxProfileProvider @Inject constructor(
                 accountId,
                 failure.message,
             )
-            registry.ifResolvable { it.counter(FAIL_SAFE_COUNTER).increment() }
+            registry.ifResolvable { it.counter(TaxProfileFailSafeMetrics.COUNTER).increment() }
             TaxProfile.FAIL_SAFE_DEFAULT
         }
+        .resumeOnCallerContext()
 
     private fun resolveProfile(accountId: UUID): Uni<TaxProfile> = accounts.getAccount(accountId).flatMap { lookup ->
         when (lookup) {
@@ -133,10 +135,6 @@ class PartyTaxProfileProvider @Inject constructor(
     private companion object {
         const val RESOLVE_TIMEOUT_MS: Long = 5000
         const val DOMESTIC = "CZ"
-
-        /** One per fail-safe resolution — alert when it grows: party-service is down and every
-         *  account is being withheld at the conservative default. */
-        const val FAIL_SAFE_COUNTER = "openbank.interest.tax_profile_resolution.fail_safe.total"
 
         /** Mirrors party-service `PartyType`. Read as a string over the wire; a type not listed
          *  here (or an absent one) fails safe to withholding, never to LEGAL_ENTITY. */

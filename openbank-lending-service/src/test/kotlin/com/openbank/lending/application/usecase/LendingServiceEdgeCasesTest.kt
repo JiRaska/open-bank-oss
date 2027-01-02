@@ -27,6 +27,7 @@ import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanApplicationRequest
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.PartyLoan
 import com.openbank.lending.domain.model.WriteOffRequest
 import com.openbank.lending.infrastructure.adapter.NoOpCreditBureauPort
 import com.openbank.lending.infrastructure.adapter.NoOpOriginationWorkflowPort
@@ -324,9 +325,11 @@ class LendingServiceEdgeCasesTest {
         every { loans.findById(loanId) } returns Uni.createFrom().item(loan)
         every { loans.findByParty(partyId) } returns Uni.createFrom().item(listOf(loan))
         every { installments.findByLoan(loanId) } returns Uni.createFrom().item(schedule)
+        every { installments.findByLoans(listOf(loanId.value)) } returns Uni.createFrom().item(schedule)
 
         assertThat(service.getLoan(loanId).await().indefinitely()).isEqualTo(loan)
-        assertThat(service.listLoans(partyId).await().indefinitely()).containsExactly(loan)
+        assertThat(service.listLoans(partyId).await().indefinitely())
+            .containsExactly(PartyLoan(loan, schedule.single().principal))
         assertThat(service.getSchedule(loanId).await().indefinitely()).isEqualTo(schedule)
     }
 

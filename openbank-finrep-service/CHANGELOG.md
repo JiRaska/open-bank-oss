@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v2.1.0...finrep-service-v2.1.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **finrep:** report a failed upstream read as an upstream failure ([#20932](https://github.com/JiRaska/open-bank-oss/issues/20932)) ([6d65884](https://github.com/JiRaska/open-bank-oss/commit/6d65884a35c253c0306bbddfbcb82b2a2d93975e))
+
 ## [2.1.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v2.0.0...finrep-service-v2.1.0) (2026-12-28)
 
 

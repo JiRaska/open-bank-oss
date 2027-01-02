@@ -106,17 +106,28 @@ class PanacheAccountingDayRepository(
      * tied out, as `late`). Latest = highest `seq`, never a timestamp.
      */
     private fun requireParticipantsComplete(record: AccountingDayRecord, required: Set<String>?): Uni<Unit> {
-        if (record.status != AccountingDayStatus.TIED_OUT) return Uni.createFrom().item(Unit)
+        if (record.status != AccountingDayStatus.TIED_OUT && record.status != AccountingDayStatus.ADJUSTED) {
+            return Uni.createFrom().item(Unit)
+        }
         return Panache.getSession().flatMap { session ->
             CloseParticipationLocks.lockDay(session, record.businessDate).flatMap {
                 session.createNativeQuery<Array<Any>>(LATEST_OUTCOMES_SQL)
                     .setParameter("d", record.businessDate)
                     .resultList
             }
-        }.map { rows ->
+        }.flatMap { rows ->
             val latest = rows.associate { it[0].toString() to it[1].toString() }
-            val pending = required.orEmpty().filterTo(linkedSetOf()) { latest[it] == null || latest[it] == REFUSED }
+            // ADJUSTED still holds the participant lock and requires every receipt. Only the
+            // same-transaction verifier may resolve a refusal against the exact locked report.
+            val pending = required.orEmpty().filterTo(linkedSetOf()) {
+                latest[it] == null || (latest[it] == REFUSED && record.status != AccountingDayStatus.ADJUSTED)
+            }
             if (pending.isNotEmpty()) throw CloseParticipantsPendingException(pending)
+            if (record.status == AccountingDayStatus.ADJUSTED) {
+                closeEvidence.requireAdjustmentVerifier()
+            } else {
+                Uni.createFrom().item(Unit)
+            }
         }
     }
 

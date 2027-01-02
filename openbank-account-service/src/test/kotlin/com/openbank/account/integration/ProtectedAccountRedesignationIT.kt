@@ -80,6 +80,36 @@ class ProtectedAccountRedesignationIT {
             Claim(key = "sub", value = "legal-rd"),
         ],
     )
+    fun `a call stored without its caller's subject is repeated, and the deadline stays`() {
+        val (id, _) = seedEstablished(UUID.randomUUID())
+        fun stored(column: String) = db.query("SELECT $column FROM protected_account_requests WHERE id = ?", id)
+        fun call(letter: String) = json().body(mapOf("letterReference" to letter, "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then()
+        call("LTR-1").statusCode(200)
+        // The username alone changes, as an older replica (or a rename between two cycles) leaves it.
+        db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'legal-former' WHERE id = ?", id)
+        assertThat(stored("redesignation_requested_by_sub")).isNull()
+        val due = stored("redesignation_due_by")
+
+        call("LTR-2").statusCode(422)
+        call("LTR-1").statusCode(200)
+
+        assertThat(stored("redesignation_requested_by_sub")).isEqualTo("legal-rd")
+        assertThat(stored("redesignation_requested_by")).isEqualTo("legal-rd")
+        assertThat(stored("redesignation_superseded_requested_by")).isEqualTo("legal-former")
+        assertThat(stored("redesignation_due_by")).isEqualTo(due)
+        call("LTR-1").statusCode(422)
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd"),
+            Claim(key = "sub", value = "legal-rd"),
+        ],
+    )
     fun `call, designate, confirm by a different identity switches the enforced account`() {
         val party = UUID.randomUUID()
         val (id, oldSource) = seedEstablished(party)
@@ -102,12 +132,20 @@ class ProtectedAccountRedesignationIT {
 
         // maker == checker: the same identity recorded the designation (and issued the call).
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403)
-        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z' WHERE id = ?", id)
+        // An older replica writes the username alone: the previous person's subject is dropped with it.
+        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-y' WHERE id = ?", id)
+        assertThat(db.query("SELECT redesignation_designated_by_sub FROM protected_account_requests WHERE id = ?", id))
+            .isNull()
+        takenBy(id, "redesignation_designated_by", "intake-z")
         confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
         assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
             .isEqualTo(oldSource.toString())
 
-        db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z' WHERE id = ?", id)
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z', " +
+                "redesignation_requested_by_sub = 'officer-z' WHERE id = ?",
+            id,
+        )
         val done = confirmation(version).post("$PATH/$id/redesignation/confirm")
             .then().statusCode(200).extract().jsonPath()
         assertThat(done.getString("enforcedAccountId")).isEqualTo(newSource.toString())
@@ -215,11 +253,8 @@ class ProtectedAccountRedesignationIT {
         val originalVersion = json().body(mapOf("accountId" to own, "documentReference" to "S"))
             .post("$PATH/$id/redesignation/designation").then().statusCode(200)
             .extract().jsonPath().getLong("redesignation.reviewVersion")
-        db.sql(
-            "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
-                "redesignation_requested_by = 'o' WHERE id = ?",
-            id,
-        )
+        takenBy(id, "redesignation_designated_by", "i")
+        takenBy(id, "redesignation_requested_by", "o")
         rejection(originalVersion, "signature mismatch").post("$PATH/$id/redesignation/reject")
             .then().statusCode(200).extract().jsonPath().also {
                 assertThat(it.getString("redesignation.status")).isEqualTo("REQUESTED")
@@ -231,7 +266,7 @@ class ProtectedAccountRedesignationIT {
             .post("$PATH/$id/redesignation/designation").then().statusCode(200).extract().jsonPath()
         val replacementVersion = replacement.getLong("redesignation.reviewVersion")
         assertThat(replacementVersion).isGreaterThan(originalVersion)
-        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'i' WHERE id = ?", id)
+        takenBy(id, "redesignation_designated_by", "i")
         val beforeEvents = db.outboxTypes(id)
 
         json().body("""{"expectedVersion":$replacementVersion.5}""")
@@ -280,7 +315,8 @@ class ProtectedAccountRedesignationIT {
             val (id, _) = seedEstablished(UUID.randomUUID())
             db.sql(
                 "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
-                    "redesignation_requested_by = 'o', redesignation_requested_on = ?, " +
+                    "redesignation_requested_by = 'o', redesignation_requested_by_sub = 'o', " +
+                    "redesignation_requested_on = ?, " +
                     "redesignation_letter_ref = 'POISON', redesignation_due_by = ?, " +
                     "redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
                     "WHERE id = ?",
@@ -393,6 +429,10 @@ class ProtectedAccountRedesignationIT {
         assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id)).isNull()
     }
 
+    /** Hands a stored step to another person: username and `sub` change together. */
+    private fun takenBy(id: UUID, step: String, person: String) =
+        db.sql("UPDATE protected_account_requests SET $step = '$person', ${step}_sub = '$person' WHERE id = ?", id)
+
     private fun assertConfirmationRejected(status: Int, id: UUID, oldSource: UUID) {
         assertThat(status).isEqualTo(422)
         assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id))
@@ -422,7 +462,9 @@ class ProtectedAccountRedesignationIT {
             .extract().jsonPath().getLong("redesignation.reviewVersion")
         db.sql(
             "UPDATE protected_account_requests SET redesignation_requested_by = 'intake-race', " +
-                "redesignation_designated_by = 'officer-race' WHERE id = ?",
+                "redesignation_requested_by_sub = 'intake-race', " +
+                "redesignation_designated_by = 'officer-race', " +
+                "redesignation_designated_by_sub = 'officer-race' WHERE id = ?",
             id,
         )
         return DesignationSeed(id to oldSource, designatedAccount, version)
@@ -447,6 +489,7 @@ class ProtectedAccountRedesignationIT {
         db.sql(
             """
             UPDATE protected_account_requests SET status = 'ESTABLISHED', approved_by = 'approver-x',
+                approved_by_sub = 'approver-x',
                 opened_account_id = ?, account_id = ?, established_on = ?, debtor_enforced_account_id = ?
             WHERE id = ?
             """.trimIndent(),

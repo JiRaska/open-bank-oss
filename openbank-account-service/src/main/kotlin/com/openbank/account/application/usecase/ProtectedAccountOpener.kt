@@ -48,14 +48,16 @@ class ProtectedAccountOpener(
      * deadline whatever the catalog offers now, on the account and pin it already has.
      */
     suspend fun openVerified(request: ProtectedAccountRequest, checker: String): UUID {
-        alreadyOpened(request)?.let { return it }
+        openedFor(request)?.let { return it }
         val offering = resolveOffering(request.id)
         val product = offering.revision.offeringId
         val directory = parties.find(request.partyId)
         val ineligibility = when {
             directory == null -> "debtor is not in the party directory"
+
             normalise(directory.legalName) != normalise(request.debtorLegalName) ->
                 "debtor name does not match the party directory"
+
             else -> null
         }
         if (ineligibility != null || directory == null) {
@@ -91,11 +93,11 @@ class ProtectedAccountOpener(
     }
 
     /**
-     * The account an interrupted approval of this request opened, or null. The key alone proves
+     * The account an approval of this request opened, or null. The key alone proves
      * nothing: the account must be the debtor's, and the stored fingerprint must be the one this
      * request writes for that account's own product. A missing fingerprint is a mismatch.
      */
-    private suspend fun alreadyOpened(request: ProtectedAccountRequest): UUID? {
+    suspend fun openedFor(request: ProtectedAccountRequest): UUID? {
         val key = openingKey(request)
         val account = stored.findByIdempotencyKey(key) ?: return null
         if (account.partyId != request.partyId ||
@@ -115,6 +117,7 @@ class ProtectedAccountOpener(
     private suspend fun resolveOffering(requestId: UUID): QualifyingOffering =
         when (val answer = offerings.qualifying(PROTECTED_ACCOUNT_CAPABILITY, JURISDICTION, clock.instant())) {
             QualifyingOfferings.Unavailable -> throw ProtectedAccountProductUnavailableException(requestId)
+
             is QualifyingOfferings.Answered -> answer.offerings.singleOrNull()
                 ?: throw ProtectedAccountProductAmbiguousException(requestId, answer.offerings.map { it.offeringCode })
         }

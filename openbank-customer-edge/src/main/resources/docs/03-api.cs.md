@@ -33,6 +33,7 @@ Edge idempotenční klíče **neukládá**. U cest, jejichž upstream klíč vy�
 - **`POST /domestic-payments`, `POST /sepa-payments`** — `Idempotency-Key` je kontraktem **vyžadován** a přeposílá se, aby retry aplikace přehrál a neduplikoval.
 - **`POST /sca/challenges`** — `Idempotency-Key` je volitelný a přeposílá se, je-li přítomen.
 - **`POST /onboarding/start`** — edge generuje čerstvý klíč na každé volání (každý pokus o onboarding je odlišná party); stabilní klíč od klienta je budoucí vylepšení.
+- **`POST /transfers`, `POST /accounts/{accountId}/pockets/{currency}/convert` a `.../exchange`** — klíč volajícího se do transaction-service posílá svázaný s ověřenou party. UUID a denní autopilot klíč aplikace se přeposílají beze změny; jiná hodnota se nahradí otiskem, takže stejná party a klíč se stále přehrají.
 - Prázdný/chybějící klíč na přeposílaném POSTu spadne na edge-generované UUID, aby byl upstream kontrakt vždy splněn.
 
 ## Přehled endpointů
@@ -314,6 +315,16 @@ v odpověď „žádný příjemce pro toto číslo“.
 
 Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).
 
+## Zdroje čistého jmění
+
+`GET /customer/v1/net-worth` čte hotovost z account-service (prvních 50 účtů volajícího; je-li jich víc, větev
+nese `truncated`) a `bookedAmount` každé kapsy z balance-service. Hodnota, kterou nelze přečíst, označí svou
+větev jako `UNAVAILABLE`, nikdy se nepočítá jako nula.
+
+Úvěry se počítají částkou `outstandingPrincipal` z lending-service, v měně úvěru a bez úroků. Úvěr, na kterém
+zákazník nic nedluží, se neuvádí. Když lending-service částku neumí uvést, třeba u odepsaného úvěru, je větev
+`LOANS` `UNAVAILABLE` a `totals.complete` je `false`.
+
 ## Pohledávky firmy ve faktoringu
 
 Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
@@ -321,6 +332,12 @@ jednajícímu za firmu oprávnění `business.factoring.read`. Použijte přímo
 relaci a právě jednu hlavičku `X-Acting-For` s UUID firmy. U obou dotazů edge ověří
 aktuální oprávnění k zastupování. Identitu člověka a firmy předá dál na základě
 ověřené relace a oprávnění.
+
+Přístup uděluje banka v `FACTORING_READ_GRANTS`. Je to čárkami oddělený seznam dvojic
+UUID `člověk:firma`, uložený v Secretu, protože identifikuje zákazníky. S prázdným
+seznamem zůstávají cesty zavřené a vracejí 403. Totéž platí, když chybí
+`FACTORING_SERVICE_URL`. Factoring-service má vlastní oprávnění a firmu znovu ověří
+v KYB. Po změně seznamu restartujte pody.
 
 - `GET /customer/v1/business/factoring/receivables` vrátí až 20 faktur seřazených
   podle splatnosti a poté podle ID. Začněte od nuly. Dokud je `hasMore` rovno

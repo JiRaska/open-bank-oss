@@ -33,6 +33,25 @@ path "auth/oidc/role/openbank-sso-writer" {
   capabilities = ["create", "read", "update"]
 }
 
+# This stack also declares the break-glass policy and role, so a plan has to refresh them. Read only: a
+# change to either one stays bootstrap-class (runbook 0027).
+path "sys/policies/acl/openbao-breakglass" {
+  capabilities = ["read"]
+}
+
+path "auth/oidc/role/openbao-breakglass" {
+  capabilities = ["read"]
+}
+
+# The posture audit reader: refreshed by every plan, changed only with the privileged identity.
+path "sys/policies/acl/posture-audit-reader" {
+  capabilities = ["read"]
+}
+
+path "auth/kubernetes/role/posture-audit-reader" {
+  capabilities = ["read"]
+}
+
 # Platform review is required to provision or change the transfer owner (runbook 0027).
 # Routine plans only refresh the two definitions.
 path "sys/policies/acl/openbank-sandbox-transfer-owner" {
@@ -40,6 +59,19 @@ path "sys/policies/acl/openbank-sandbox-transfer-owner" {
 }
 
 path "auth/oidc/role/openbank-sandbox-transfer-owner" {
+  capabilities = ["read"]
+}
+
+# Snapshots (runbook 0044): refreshed by every plan, changed only with the privileged identity.
+path "sys/policies/acl/openbao-snapshot" {
+  capabilities = ["read"]
+}
+
+path "sys/policies/acl/openbao-restore-check" {
+  capabilities = ["read"]
+}
+
+path "auth/kubernetes/role/openbao-snapshot" {
   capabilities = ["read"]
 }
 
@@ -153,5 +185,22 @@ path "transit/keys/mcp-hosted-oauth-custody" {
 }
 
 path "transit/keys/mcp-hosted-oauth-custody/config" {
+  capabilities = ["create", "update"]
+}
+
+# #16898: party tax-id key administration, same locks as above (no `delete`).
+path "sys/policies/acl/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "auth/kubernetes/role/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/party-tax-id/config" {
   capabilities = ["create", "update"]
 }

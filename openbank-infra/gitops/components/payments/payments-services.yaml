@@ -469,7 +469,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-payment-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "53d10710f07daa02"
+        openbank.tech/policy-checksum: "52d6588114c2a353"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -497,7 +497,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-eef874dc@sha256:5881d5410e05b0b30928580e41a80fa190f31d22dc87b05a4e54dff5083013f8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-16e1cb52@sha256:529d2dd6c426bed1236058d98eec8fa707c76fbdc4dca1fe924e097d725aa66e
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -506,6 +506,13 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://sepa-payment-db-rw.payments.svc:5432/openbank_sepa_payment
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -891,7 +898,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-9ef03d78@sha256:7dff32177928dc9f0a55ea4fb4ce0c1c693037be433986390fc8db1b8483a79f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-ad0926f3@sha256:f1057408f4e80eff49fa51ea55c333feedf1b0c797148d6b98b117b58dbdc2af
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1310,7 +1317,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-instant-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "0a17a99089de15ad"
+        openbank.tech/policy-checksum: "d75db48c350b8e4d"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1324,7 +1331,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-1240d299@sha256:c4b4ec4eeb6f7c59a5e0f3f46387bd970bd02b3d79bcb5d5cf941dbc3a7df60a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-16e1cb52@sha256:662a2b6773ad926be8ce84f18ad010892f82e772e3560f978194ecae42d1812f
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1333,6 +1340,13 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://sepa-instant-db-rw.payments.svc:5432/openbank_sepa_instant
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -1392,6 +1406,8 @@ spec:
               value: "http://tempo.observability.svc:4317"
             - name: OTEL_TRACES_SAMPLER_ARG
               value: "0.1"
+            - name: ACCOUNT_SERVICE_URL
+              value: http://account-service.accounts.svc:8100
             - name: SANCTIONS_SERVICE_URL
               value: http://sanctions-service.sanctions.svc:8123
             # aml-service's private-CA mTLS listener (8443, client auth REQUIRED, %prod bucket
@@ -2643,7 +2659,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-3f31304b@sha256:11a0013803b3c11afb4088fe20db0a40ad307f1f47d247332cf2a4dd5cbc48d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-16e1cb52@sha256:6402327403c23bf36fb42e6f4db58c64fe84844ba7e1c0c957204be4b695f40c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

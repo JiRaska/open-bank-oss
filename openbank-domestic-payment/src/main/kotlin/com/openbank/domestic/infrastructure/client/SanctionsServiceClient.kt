@@ -15,6 +15,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
+import java.time.Instant
 
 /**
  * RestClient binding to `openbank-sanctions-service` synchronous screen
@@ -48,7 +49,14 @@ data class ScreenResponse(
     val status: String? = null,
     val overallScore: Double? = null,
     val matches: List<ScreenMatch> = emptyList(),
+    val truncated: Boolean? = null,
+    val checkedAt: Instant? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class ScreenMatch(val matchedName: String? = null, val matchScore: Double? = null)
+data class ScreenMatch(
+    val matchedName: String? = null,
+    val matchScore: Double? = null,
+    val listType: String? = null,
+    val matchedId: String? = null,
+)

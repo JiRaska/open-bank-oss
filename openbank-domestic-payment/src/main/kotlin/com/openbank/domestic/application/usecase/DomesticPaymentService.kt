@@ -109,6 +109,10 @@ class DomesticPaymentService(
         Clock.systemUTC(),
     )
 
+    /** A field for the same reason as [delegationAuthorityPort]. */
+    @Inject
+    lateinit var paymentLimits: PaymentLimitGuard
+
     /**
      * Field injection, not a constructor parameter, and that is forced rather than stylistic:
      * `config/detekt/detekt.yml` sets `constructorThreshold: 9` and `LongParameterList` fires AT
@@ -405,7 +409,7 @@ class DomesticPaymentService(
         // screening → shadow fraud scoring → scheme submission → settle; the legacy in-service flow
         // (applyScreening/applyFraudGate/submitToScheme/attemptSettlement) is retired. Fire-and-forget
         // start; the payment is returned RECEIVED and the workflow drives it to its terminal state.
-        startWorkflow(received.id)
+        startWorkflow(received)
         return DelegatedDomesticPaymentResult.Accepted(CreateDomesticPaymentResult(received, replayed = false))
     }
 
@@ -416,8 +420,8 @@ class DomesticPaymentService(
         synthetic = synthetic,
     )
 
-    private fun startWorkflow(paymentId: UUID) {
-        DomesticPaymentRuns(workflowClient, temporalTaskQueue).start(paymentId, chainOn = admission.enabled)
+    private fun startWorkflow(payment: DomesticPayment) {
+        DomesticPaymentRuns(workflowClient, temporalTaskQueue).start(payment.id, chainOn = payment.admissionRequired)
     }
 
     private fun DelegatedDomesticPaymentResult.acceptedOrNull(): CreateDomesticPaymentResult? =
@@ -474,6 +478,7 @@ class DomesticPaymentService(
             initiatedByPartyId = command.actorId,
             initiator = command.initiator,
             initiatedByPsd2 = command.initiatorScope is InitiatorScope.ThirdParty,
+            admissionRequired = admission.enabled,
             requestFingerprint = requestFingerprint,
             customerSubmissionScope = command.customerSubmissionScope,
             originalSubmissionKeyDigest = command.originalSubmissionKeyDigest,
@@ -547,6 +552,8 @@ class DomesticPaymentService(
             command.targetStatus == DomesticPaymentStatus.CANCELLED
         val endsBeforeAcceptance = endsPayment && payment.status != DomesticPaymentStatus.SENT_TO_CLEARING
         val saved = persistTransition(payment.id, updated, statusChanged, command, endsBeforeAcceptance)
+        // The write above succeeds only for a payment that was never sent.
+        if (endsBeforeAcceptance) paymentLimits.release(saved)
 
         // Only paymentSubmitted() was ever called for this rail (createPayment, above) --
         // paymentCompleted()/paymentProcessingDuration() had no call site anywhere in this file, so
@@ -598,10 +605,10 @@ class DomesticPaymentService(
     /**
      * ADR-0374 D13: why the status endpoint may not make this move, or null when it may.
      *
-     * Leaving HELD is the admission chain's and the case decision's alone. With the chain on so is
-     * leaving RECEIVED, for as long as something can still act on the payment: a status written
-     * here restarts no workflow, so it would move a payment past controls that never ran, or orphan
-     * the run working on it.
+     * Leaving HELD is the admission chain's and the case decision's alone. So is leaving RECEIVED, with
+     * the chain on or for a payment that only admission admits, for as long as something can still act on
+     * the payment: a status written here restarts no workflow, so it would move a payment past controls
+     * that never ran, or orphan the run working on it.
      *
      * "As long as something can still act" is the part that has an end. A RECEIVED payment whose
      * re-drive budget is spent and which has no open run is picked up by nothing, ever, so refusing
@@ -609,13 +616,14 @@ class DomesticPaymentService(
      * REJECTED or CANCELLED and nothing else: an operator may refuse a payment admission never
      * finished with, and may not wave it through.
      *
-     * While the chain is off a RECEIVED payment keeps the exit it always had.
+     * With the chain off a RECEIVED payment that was not created for admission has every exit its status allows.
      */
     private suspend fun admissionRefusal(payment: DomesticPayment, target: DomesticPaymentStatus): String? {
         val owned = "A ${payment.status} domestic payment leaves that status only through payment admission"
+        val decidedByChain = admission.enabled || payment.admissionRequired
         return when {
             payment.status == DomesticPaymentStatus.HELD -> owned
-            payment.status != DomesticPaymentStatus.RECEIVED || !admission.enabled -> null
+            payment.status != DomesticPaymentStatus.RECEIVED || !decidedByChain -> null
             paymentRepository.redriveAttempts(payment.id) < redrive.maxAttempts ->
                 "$owned; its re-drive has attempts left"
             hasOpenRun(payment.id) -> "$owned; a workflow run is open for it"

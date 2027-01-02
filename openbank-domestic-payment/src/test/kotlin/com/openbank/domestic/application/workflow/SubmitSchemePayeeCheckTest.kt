@@ -68,6 +68,7 @@ class SubmitSchemePayeeCheckTest {
         fraudEnforcementEnabled = false,
         debtorStanding = debtorStandingCheck(),
         noticeRetry = mockk(relaxed = true),
+        paymentLimits = noPaymentLimits(),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }

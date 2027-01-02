@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
   annotations:
-    openbank.tech/policy-checksum: "a36fae31c5cc831c"
+    openbank.tech/policy-checksum: "9a2b57059a008494"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1210,7 +1210,9 @@ data:
       input.principal.id == "service-account-openbank-legal-process"
       input.principal.service_account
       input.action == "audit.producer.watermark.inspect"
-      input.resource == "legal-process-service"
+
+      # The PDP sends the resource as {type, id}; the producer is the path parameter in `id`.
+      input.resource.id == "legal-process-service"
     }
 
     allowed_reasons contains "auditor-audit-oversight-read" if {

@@ -5,7 +5,7 @@ metadata:
   name: factoring-opa-bundle
   namespace: factoring
   annotations:
-    openbank.tech/policy-checksum: "ba56d7a5e5926fc1"
+    openbank.tech/policy-checksum: "a76aed1d3783a56c"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1198,6 +1198,15 @@ data:
         some role in {"ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_VIEWER"}
         role in input.principal.roles
         input.action == "factoring.company"
+    }
+
+    # The edge reads one verified seller's own invoices. The service also checks its grant and KYB.
+    allowed_reasons contains "factoring-customer-read" if {
+    	input.action == "factoring.customerReceivables"
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	input.principal.client_id == "openbank-edge"
+    	machine_named("service-account-openbank-edge")
     }
 
     # Temporary sandbox hold (#20341). Veto every grant path, including inherited admin roles.

@@ -48,7 +48,10 @@ info:
   # A customer-edge token without that header is refused instead of reading the operator inbox.
   # 1.41 -> 1.42 (#15724): additive — payment rails reserve, confirm and release a payment's part of
   # the account's payment limits (ADR-0374 D5).
-  version: 1.42.0
+  # 1.42.0 -> 1.42.1 (#18908): descriptions only — which protected-account steps may be repeated.
+  # 1.42.1 -> 1.43.0 (#18908): additive — ProtectedAccountRequest reports requestedBy, the staff
+  # member who filed it.
+  version: 1.43.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -356,7 +359,8 @@ paths:
         against the inbound data-box store, which must name this debtor (VERIFIED / UNVERIFIED).
         One inbound message backs one request only (422 on reuse). A notice received
         after the statutory deadline does not move dueBy; operationalDueBy becomes the next
-        working day after receipt.
+        working day after receipt. On a READY request the same notice may be recorded again when it
+        was unverified, or when the system does not hold its recorder's token subject.
       operationId: recordProtectedAccountCourtNotice
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -464,7 +468,10 @@ paths:
     post:
       tags: [ProtectedAccounts]
       summary: "Checker: reject the proposal; the request returns to READY"
-      description: ROLE_LEGAL_APPROVER, never the proposer or the notice recorder. A reason is required.
+      description: >
+        ROLE_LEGAL_APPROVER, never the proposer or the notice recorder. A reason is required. Also
+        returns an OPENING request to READY when the system does not hold its approver's token subject,
+        because nobody could resume it.
       operationId: rejectProtectedAccountProposal
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -531,7 +538,7 @@ paths:
         '404':
           description: Unknown request
         '422':
-          description: Already opening, established, withdrawn, or a withdrawal is already pending
+          description: Already opening, opened, established, withdrawn, or a withdrawal is already pending
   /api/v1/protected-account-requests/{id}/withdrawal/confirm:
     post:
       tags: [ProtectedAccounts]
@@ -735,7 +742,7 @@ paths:
       tags: [ProtectedAccounts]
       summary: "§304c(4): record the bank's call on the debtor to designate a new enforced account"
       description: >
-        ROLE_LEGAL_OFFICER, interactive staff only. Only on an ESTABLISHED request with no open re-designation. The deadline (default 14 calendar days after requestedOn, evaluated by the shared legal-deadline evaluator; its provenance is returned as deadlineBasis) is frozen at the call.
+        ROLE_LEGAL_OFFICER, interactive staff only. Only on an ESTABLISHED request with no open re-designation; an open call whose caller's token subject is not held may be repeated with the same letter and date. The deadline (default 14 calendar days after requestedOn, evaluated by the shared legal-deadline evaluator; its provenance is returned as deadlineBasis) is frozen at the call.
       operationId: requestProtectedAccountRedesignation
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -2944,7 +2951,17 @@ components:
           type: string
           enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN]
         declaredNoOtherProtectedAccount: { type: boolean }
-        enforcedAccountId: { type: [string, 'null'], format: uuid }
+        enforcedAccountId:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The debtor's account under enforcement at this bank, as entered when the request was filed
+            or as switched by a confirmed re-designation. Null when none was entered.
+        requestedBy:
+          type: [string, 'null']
+          description: >-
+            Username of the staff member who filed the request. Null when it is unknown, because the
+            request was filed before the filer was recorded.
         requestedOn: { type: string, format: date }
         dueBy: { type: string, format: date }
         operationalDueBy: { type: string, format: date }

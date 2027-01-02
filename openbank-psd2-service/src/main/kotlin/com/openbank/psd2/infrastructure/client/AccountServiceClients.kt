@@ -9,6 +9,7 @@ import com.openbank.clients.account.AccountLookup
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.model.AccountStanding
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.LinkedAccount
@@ -93,11 +94,23 @@ class RestAccountServiceClient(private val gateway: AccountServiceGateway) : Acc
             // Dormant and frozen accounts still belong to the PSU, who can still see them. A closed or
             // never activated one is not an accessible payment account.
             open = account.status in OPEN_STATUSES,
+            debitable = account.mayPay(),
         )
+    }
+
+    /** The bank's own standing decides: an ACTIVE account can still be restricted. Unknown is not a yes. */
+    private fun AccountResponse.mayPay(): Boolean? {
+        val standing = standing
+        return when {
+            status != null && status != AccountResponse.Status.ACTIVE -> false
+            standing?.restrictionReason == NOT_ESTABLISHED -> null
+            else -> standing?.mayDebit
+        }
     }
 
     private companion object {
         const val UPSTREAM = "account-service"
+        val NOT_ESTABLISHED = AccountStanding.RestrictionReason.ACCOUNT_RESTRICTION_UNKNOWN
         val OPEN_STATUSES = setOf(
             AccountResponse.Status.ACTIVE,
             AccountResponse.Status.DORMANT,

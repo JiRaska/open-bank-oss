@@ -37,6 +37,7 @@ The edge does **not** store idempotency keys. For routes whose upstream requires
 - **`POST /domestic-payments`, `POST /sepa-payments`** — `Idempotency-Key` is **required** by the contract and forwarded so an app retry replays rather than duplicates.
 - **`POST /sca/challenges`** — `Idempotency-Key` is optional and forwarded when present.
 - **`POST /onboarding/start`** — the edge generates a fresh key per call (each onboarding attempt is a distinct party); a stable client-supplied key is a future enhancement.
+- **`POST /transfers`, `POST /accounts/{accountId}/pockets/{currency}/convert` and `.../exchange`** — the caller's key is sent to transaction-service bound to the authenticated party. A UUID and the app's day-scoped autopilot key are forwarded unchanged; any other value is replaced by a digest, so the same party and key still replay.
 - A blank/absent key on a forwarded POST falls back to an edge-generated UUID so the upstream contract is always satisfied.
 
 ## Endpoint summary
@@ -373,6 +374,16 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
 `not_verifiable` and `unavailable` never mean that the name matches.
 
+## Net worth sources
+
+`GET /customer/v1/net-worth` reads cash from account-service (the caller's first 50 accounts; more mark the
+branch `truncated`) and `bookedAmount` of every balance-service pocket. A figure that cannot be read makes its
+branch `UNAVAILABLE`, never zero.
+
+Loans count with `outstandingPrincipal` from lending-service, in the loan's own currency and without interest. A
+loan that owes nothing is not listed. If lending-service cannot state the amount, as for a written-off loan,
+`LOANS` is `UNAVAILABLE` and `totals.complete` is `false`.
+
 ## Business factoring receivables
 
 Access is closed until the bank verifies the seller relationship and grants
@@ -380,6 +391,12 @@ Access is closed until the bank verifies the seller relationship and grants
 session and send exactly one `X-Acting-For` header with the business UUID. The edge
 checks the current mandate on both reads. It derives both downstream identities from
 the verified session and mandate.
+
+The bank grants access through `FACTORING_READ_GRANTS`, a comma-separated list of
+`person:company` UUID pairs. It comes from a Secret because it identifies customers. An empty
+list keeps the routes closed with 403, and so does a missing `FACTORING_SERVICE_URL`.
+Factoring-service holds its own grant and checks the company again with KYB. Restart
+the pods after changing the list.
 
 - `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
   and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`

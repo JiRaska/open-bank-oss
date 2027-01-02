@@ -54,9 +54,10 @@ class EidasMtlsFilter(
         // prefix checks below match either form (#10997 — without this the gate never ran).
         val path = ctx.uriInfo.path.removePrefix("/")
         // Gate both the deprecated bespoke surface (`open-banking/`) and the Berlin Group XS2A
-        // surface (`v1/`, ADR-0090) with the same eIDAS QWAC + TPP role check; the sandbox is open.
+        // surfaces (`v1/`, `v2/`, ADR-0090) with the same eIDAS QWAC + TPP role check; the sandbox is open.
         val gated = (path.startsWith("open-banking/") && !path.startsWith("open-banking/sandbox/")) ||
-            path.startsWith("v1/")
+            path.startsWith("v1/") ||
+            path.startsWith("v2/")
         if (!gated) return Uni.createFrom().nullItem()
 
         // From the verified TLS peer certificate only (#15016), never from a request header.
@@ -69,6 +70,8 @@ class EidasMtlsFilter(
         }
 
         val requiredRole = when {
+            path.startsWith("v1/funds-confirmations") || path.startsWith("v2/consents/confirmation-of-funds") ->
+                "PIISP"
             path.contains("/payments") -> "PISP"
             else -> "AISP"
         }

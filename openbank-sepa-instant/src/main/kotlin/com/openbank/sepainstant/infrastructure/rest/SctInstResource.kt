@@ -15,6 +15,7 @@ import com.openbank.sepainstant.domain.error.SctInstSchemeRules
 import com.openbank.sepainstant.infrastructure.rest.dto.RecallRequest
 import com.openbank.sepainstant.infrastructure.rest.dto.SctInstPaymentResponse
 import com.openbank.sepainstant.infrastructure.rest.dto.SubmitSctInstRequest
+import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -22,6 +23,7 @@ import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -43,6 +45,8 @@ class SctInstResource @Inject constructor(
     private val recallUseCase: RecallSctInstPaymentUseCase,
     private val taintContext: SyntheticTaintContext,
 ) {
+    @Inject
+    lateinit var identity: SecurityIdentity
 
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
@@ -52,8 +56,9 @@ class SctInstResource @Inject constructor(
         Response.ok(list.map(::toResponse)).build()
     }
 
+    // ROLE_API is admitted for psd2-service only, under its own key namespace (#15016).
     @POST
-    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
     @Authorize(action = "sctInstPayment.create")
     @Operation(summary = "Submit SCT Inst payment")
     fun submit(@HeaderParam("Idempotency-Key") idempotencyKey: String?, body: SubmitSctInstRequest?): Uni<Response> {
@@ -61,7 +66,9 @@ class SctInstResource @Inject constructor(
         // first field access threw NPE and this answered 500 (#3038). libs-runtime maps
         // IllegalArgumentException to 400.
         requireNotNull(body) { "request body is required" }
+        ThirdPartyInitiator.requireStaffRoleOrCaller(identity, WRITE_ROLES)
         val key = idempotencyKey ?: body.idempotencyKey
+        ThirdPartyInitiator.requireOwnKey(identity, key)
         // #11604: Money is built here, BEFORE the use case looks the idempotency key up — an amount
         // or currency it cannot hold is a 400 (kernel InvalidMoneyException: AMOUNT_SCALE_EXCEEDED /
         // CURRENCY_UNSUPPORTED / VALIDATION_ERROR) that leaves no row, event, screening call or
@@ -97,8 +104,16 @@ class SctInstResource @Inject constructor(
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
     @Authorize(action = "sctInstPayment.read", resource = "#paymentId")
     @Operation(summary = "Get SCT Inst payment by ID")
-    fun getById(@PathParam("paymentId") paymentId: UUID): Uni<Response> =
-        getUseCase.getById(paymentId).map { Response.ok(toResponse(it)).build() }
+    fun getById(@PathParam("paymentId") paymentId: UUID): Uni<Response> {
+        val thirdParty = ThirdPartyInitiator.isCaller(identity)
+        return getUseCase.getById(paymentId).map { payment ->
+            // The same answer as for an absent one, so another customer's payment is not even confirmed to exist.
+            if (thirdParty && !ThirdPartyInitiator.owns(payment.idempotencyKey)) {
+                throw NotFoundException("Payment $paymentId not found")
+            }
+            Response.ok(toResponse(payment)).build()
+        }
+    }
 
     @GET
     @Path("/debtor/{debtorAccountId}")
@@ -133,4 +148,8 @@ class SctInstResource @Inject constructor(
         executionTimeoutAt = p.executionTimeoutAt, settledAt = p.settledAt, createdAt = p.createdAt,
         schemeDispatchedAt = p.schemeDispatchedAt,
     )
+
+    private companion object {
+        val WRITE_ROLES = listOf("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    }
 }

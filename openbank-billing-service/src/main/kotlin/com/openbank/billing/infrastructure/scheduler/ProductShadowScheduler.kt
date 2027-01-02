@@ -4,7 +4,6 @@
 
 package com.openbank.billing.infrastructure.scheduler
 
-import com.openbank.billing.application.port.out.ProductShadowQueuePort
 import com.openbank.billing.application.usecase.ProductShadowService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
@@ -29,7 +28,6 @@ import java.time.Duration
 @ApplicationScoped
 class ProductShadowScheduler(
     private val service: ProductShadowService,
-    private val queue: ProductShadowQueuePort,
     private val domainMetrics: DomainMetrics,
     // No Kotlin defaults on these (rules.yaml: a defaulted @ConfigProperty constructor parameter makes Arc
     // build the bean through the synthetic constructor and never apply the config); application.yaml
@@ -93,7 +91,7 @@ class ProductShadowScheduler(
         var erased = 0
         var batches = 0
         do {
-            val n = queue.eraseExpiredFacts(factRetention, batchSize)
+            val n = service.eraseExpiredFacts(factRetention, batchSize)
             erased += n
             batches++
         } while (n == batchSize && batches < maxBatches)

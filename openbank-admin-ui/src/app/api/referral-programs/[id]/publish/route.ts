@@ -8,6 +8,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,8 @@ const referralServiceUrl = process.env.REFERRAL_SERVICE_URL ??
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const access = await requireApiPermission('referral:program:publish')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
   const session = await auth()
   if (!session?.user?.accessToken) {
     return NextResponse.json({ error: 'unauthenticated' }, { status: 401 })

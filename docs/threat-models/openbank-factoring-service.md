@@ -38,7 +38,12 @@ The internal `GET /api/v1/factoring/customer/receivables` route is separate from
 the staff portfolio. The only intended machine caller is customer-edge. It needs
 a verified service token for this audience, the named client check in
 `ServiceAccountIdentity` and a dedicated `factoring.customerReceivables` OPA
-decision. The route has no production policy grant or mandate provider. Even when
+decision, granted to `service-account-openbank-edge` alone. The mandate provider,
+`ConfiguredFactoringReadMandate`, reads bank-issued grants from a deployment Secret. Each
+grant binds one person, one company, one facility and one KYB case, and KYB re-attests
+that company and case on every read. No grants exist by default. A malformed or ambiguous
+list refuses the read. Whoever can write that Secret can expose a seller's invoices, so
+treat it as an access-control change. Even when
 OPA enforcement is disabled for a local test, forged staff names and headers
 alone cannot authorize this read.
 
@@ -54,9 +59,10 @@ pagination. This also keeps another seller's rows out of the next-page signal.
 Only a small customer projection leaves the service. It excludes debtor identifiers,
 operator identities, accounting references and events. A new workflow state must
 be classified for disclosure before it can enter that projection. The read cannot
-approve, fund, assign or change a receivable. The two authorities, the edge's
-machine audience and an explicit internal policy decision remain activation
-dependencies. Tests: `CustomerReceivablesResourceTest` and `CustomerReceivablesQueryIT`.
+approve, fund, assign or change a receivable. Both grant Secrets and the edge's
+machine audience remain activation dependencies. The edge calls the HTTPS listener on
+8443. Tests: `CustomerReceivablesResourceTest`, `ConfiguredFactoringReadMandateTest` and
+`CustomerReceivablesQueryIT`.
 The [edge threat model](openbank-customer-edge.md) covers the customer's session.
 
 ## Buyer limit decisions and company exposure
@@ -109,3 +115,28 @@ Tokens are checked for audience `openbank-factoring-service`. `application.yaml`
 ## Residual risks / non-production limits
 
 Temporal workflow changes require replay/versioning review. Signals are not atomically committed with domain rows; retries and the dispatcher provide eventual delivery instead. No real invoice verification, payout, bank-statement ingestion, sanctions screening, persistent AI proposal store, legal/accounting approval, multi-currency support or calibrated credit policy. Ledger receivable account 1200 is a sandbox proxy, not an approved factoring chart of accounts. Closed accounting dates require an explicit operator retry after the business calendar is corrected; this PoC never silently changes the accounting date. Receivables settled before this version never had their reserve released and get no backfill; their synthetic reserve stays in deposit control. A refused operation blocks its receivable until an operator resolves it; there is no cancel. Failed allocations conservatively retain their cash reservation. Sandbox CNPG is a single instance and has no claimed backup until IAM and an actual S3 object are verified. The manifests are in Git, but Argo CD does not apply them yet.
+
+## Reserve payable and seller balances (#20341)
+
+A retained reserve is a liability to the seller that has not yet been released. Crediting a
+customer deposit-control account without its customer dimension prevents reconciliation.
+Adding the seller dimension to the reserve would overstate the seller's spendable balance.
+Funding therefore credits the seller only for the advance. The held amount is credited to
+a separate CZK liability GL. A credit note, recourse and reserve release debit that GL.
+Only the actual customer delta carries a customer account and is passed to record-only.
+
+Before enabling dispatch, Accounting must approve a posting, non-deposit CZK liability
+and bind its id as `OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE`. The client rejects a missing
+or aliased GL when building a request. The chart and posting permissions remain bank-owned.
+Prior to changing this binding, reconcile pending, posted and failed operations against the
+original instruction and posting intent. Do not retry an uncertain post with new line facts.
+Keep dispatch paused under operator control during the approved migration window. A rollback
+must preserve the bank's original journal identities and control-account reconciliation.
+
+A receivable funded before the change has its reserve on deposit control. Debiting the payable for
+it would create a negative liability and leave the original reserve in place. The service records
+per receivable whether it posted the funding with the payable, defaulting to no. Without it, a
+credit note or recourse is refused, and a queued operation that would debit the reserve stops
+before the ledger call. Only an approved reclassification may change that record. The image is under
+a deploy hold until the chart binding and this treatment are approved.
+

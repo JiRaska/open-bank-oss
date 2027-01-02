@@ -46,7 +46,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-ed77b420@sha256:7b9b2f265283f108fab4bc83c16b43d5497e4febfbbdfd2db46b2db7a9c527e7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-ad0926f3@sha256:43f285f84ab46c2f1ff08507e1eef2f318ce84cd305beae1fbdbed874a0cd3f4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -93,6 +93,14 @@ spec:
             # hibernate_sequences renumber. The DDL is equivalent, so repair the
             # history checksums (no re-run) before migrating forward to 1.2.1.
             - name: QUARKUS_FLYWAY_REPAIR_AT_START
+              value: "true"
+            # An image can start on a schema that a newer version has extended, and
+            # repair-at-start keeps the newer rows of the Flyway history. Roll this out before an
+            # image that adds a migration. Safe only for an image that can still read and write
+            # its tables on the newer schema and does not miss a rule that depends on it. This
+            # applies to every older image, not only the previous one; otherwise restore or roll
+            # forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             # Reactive + JDBC (Flyway) legs onto the same CNPG primary; username
             # is the `openbank` owner, password from the CNPG-generated app secret.

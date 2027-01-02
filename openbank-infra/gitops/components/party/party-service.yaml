@@ -27,6 +27,10 @@ spec:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
     spec:
+      # #16898: party-service's own identity, so the OpenBao role for the tax-id key is bound to this
+      # workload and not to every pod running as `default` in the namespace.
+      serviceAccountName: party-service
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -37,7 +41,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: party-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-fb5a5ee8@sha256:cad65fb39f7ca5e0bd9ca92154361bd937c4d372aae488f051ac10bbfdc3e9f1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-ad0926f3@sha256:bd79aa02e95018d119c4d95c931fe842125e5a9d57ed1a4755a1005a4af2769b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -52,6 +56,22 @@ spec:
               value: clamav.party.svc
             - name: OPENBANK_MALWARE_SCANNER_PORT
               value: "3310"
+            # #16898: tax-id encryption, runbook 0038 step 3a. Every pod must be able to read a ciphertext before
+            # any pod writes one, so the mode changes in a later rollout of its own.
+            - name: PARTY_TAX_ID_STORAGE_MODE
+              value: plaintext
+            - name: PARTY_TAX_ID_OPENBAO_ADDRESS
+              value: https://openbao.vault.svc:8203
+            - name: PARTY_TAX_ID_OPENBAO_CA_FILE
+              value: /mnt/internal-tls/ca.crt
+            - name: PARTY_TAX_ID_INDEX_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: party-tax-id-index
+                  key: PARTY_TAX_ID_INDEX_PEPPER
+                  # Not silent: in `dual` and `encrypted` the service itself refuses to start without the value,
+                  # so the canary stops. In `plaintext` a missing Secret must not keep the pod from starting.
+                  optional: true
             # Parallel private-CA TLS listener for new east-west clients. HTTP/8111 remains for
             # existing callers until their independently reviewed migrations complete.
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
@@ -270,6 +290,10 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            # OpenBaoKubernetesLogin reads the rotating token here. Keep it out of the sidecars.
+            - name: party-tax-id-login
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             - name: internal-tls
               mountPath: /mnt/internal-tls
               readOnly: true
@@ -410,6 +434,13 @@ spec:
               cpu: 100m
               memory: 64Mi
       volumes:
+        - name: party-tax-id-login
+          projected:
+            sources:
+              - serviceAccountToken:
+                  # Use the API server's default audience, as required by the existing TokenReview flow.
+                  path: token
+                  expirationSeconds: 600
         - name: tmp
           emptyDir: {}
         - name: internal-tls
@@ -459,6 +490,15 @@ spec:
         - setWeight: 30
         - pause:
             duration: 5m
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: party-service
+  namespace: party
+  labels:
+    app.kubernetes.io/name: party-service
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Service

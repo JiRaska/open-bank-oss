@@ -59,7 +59,14 @@ Keep revisions, review decisions and evidence links for reconciliation during ro
 The customer edge supplies the verified business in `X-Customer-Party-Id` and the person
 acting for it in `X-Factoring-Actor-Id`. The service checks the edge identity and resolves
 that pair to a seller and facility through an independent read mandate. Access stays
-closed until the bank provides this binding and enables the policy for the edge.
+closed until the bank provides this binding.
+
+The bank provides it in `FACTORING_CUSTOMER_READ_GRANTS`, one entry per person and company in the
+form `actor:business:facility:kybCase`, separated by commas. Store the value in a Secret, because it
+identifies customers. The edge needs its own `actor:business` entry in `FACTORING_READ_GRANTS`. On every
+read KYB must still attest the same company under the same case, so a closed, merged or re-onboarded
+company loses access at once. One malformed entry refuses every read and logs an error. To withdraw a
+grant, remove it from both Secrets and restart the pods.
 
 `GET /api/v1/factoring/customer/receivables` matches both the invoice and its facility
 to the seller before sorting or paging. `GET /api/v1/factoring/customer/receivables/{id}/estimate`
@@ -67,6 +74,18 @@ checks the same scope and uses the facility's current terms and remaining seller
 capacity. Only submitted, verified or approved invoices awaiting funding qualify for
 an illustration. The estimate leaves the shared debtor limit untouched. The seller
 receives the reserve only after the debtor pays in full.
+
+## Reserve posting prerequisites
+
+The retained purchase price is a liability to the seller. Before enabling accounting, verify that
+the reserve payable is a separate, approved CZK liability account. The worker checks for four
+distinct nonzero ledger account identifiers when it builds a journal. That check cannot establish
+the accounting classification. An operation can already be queued when the check fails. Stop
+dispatch and reconcile pending and failed operations before retrying with the original keys.
+
+Invoices funded before the reserve had its own account keep it on deposit control. For them a credit
+note or recourse is refused, and an automatic reserve release stops for an operator, until an
+approved accounting reclassification. Collections continue.
 
 ## Not included
 

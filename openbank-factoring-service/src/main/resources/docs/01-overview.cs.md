@@ -60,7 +60,14 @@ přehled firmy. Při návratu verze zachovejte číslování revizí, rozhodnut�
 Zákaznická brána předá ověřenou firmu v hlavičce `X-Customer-Party-Id` a člověka,
 který za ni jedná, v `X-Factoring-Actor-Id`. Služba ověří identitu brány a z nezávislého
 oprávnění ke čtení určí dodavatele a jeho rámec. Přístup zůstává uzavřený, dokud
-banka tuto vazbu nedodá a nepovolí čtení v pravidlech pro bránu.
+banka tuto vazbu nedodá.
+
+Banka ji dodá v `FACTORING_CUSTOMER_READ_GRANTS`. Každý člověk a firma mají jeden záznam ve tvaru
+`actor:business:facility:kybCase`, záznamy se oddělují čárkou. Hodnotu uložte do Secretu, protože
+identifikuje zákazníky. Brána potřebuje vlastní záznam `actor:business` ve `FACTORING_READ_GRANTS`.
+Při každém čtení musí KYB dál potvrzovat stejnou firmu ve stejném případu, takže zaniklá, sloučená nebo
+znovu přijatá firma přijde o přístup hned. Jediný chybný záznam uzavře všechna čtení a zapíše chybu do
+logu. Přístup odeberete tak, že záznam odstraníte z obou Secretů a restartujete pody.
 
 `GET /api/v1/factoring/customer/receivables` před řazením a stránkováním ověří,
 že faktura i její rámec patří danému dodavateli.
@@ -69,6 +76,18 @@ a použije aktuální podmínky rámce a jeho nevyčerpanou část. Orientační
 je dostupný pro podané, ověřené nebo schválené faktury, které čekají na financování.
 Výpočet nečerpá společný limit odběratele. Dodavatel dostane rezervu až po úplném
 zaplacení faktury odběratelem.
+
+## Podmínky účtování rezervy
+
+Zadržená část kupní ceny je závazkem vůči dodavateli. Před zapnutím účtování ověřte, že má
+samostatný schválený závazkový účet v CZK. Při sestavení zápisu služba kontroluje čtyři
+různé nenulové identifikátory účtů hlavní knihy. Účetní klasifikaci tato kontrola nedokládá.
+Při chybě už může být operace ve frontě. Zastavte odesílání a před opakováním s původními
+klíči prověřte čekající i neúspěšné operace.
+
+Faktury profinancované dříve, než měla rezerva vlastní účet, ji mají na kontrolním účtu vkladů.
+Dobropis a regres se u nich odmítnou a automatické uvolnění rezervy se zastaví pro operátora,
+dokud účetní neschválí přeúčtování. Inkasa pokračují.
 
 ## Co chybí
 

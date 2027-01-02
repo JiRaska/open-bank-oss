@@ -11,6 +11,8 @@ import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegatedSpendBindingRepository
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.port.out.PaymentLimitPort
+import com.openbank.domestic.application.port.out.PaymentLimitSettlement
 import com.openbank.domestic.application.workflow.PaymentAdmissionConfig
 import com.openbank.domestic.application.workflow.ScreeningRedriveConfig
 import com.openbank.domestic.domain.error.DomesticSchemeErrorCode
@@ -63,6 +65,10 @@ class DomesticPaymentServiceTest {
 
     private lateinit var service: DomesticPaymentService
 
+    private val limitPort: PaymentLimitPort = mockk {
+        coEvery { release(any()) } returns PaymentLimitSettlement.DONE
+    }
+
     @BeforeEach
     fun setUp() {
         paymentRepository = mockk()
@@ -80,6 +86,7 @@ class DomesticPaymentServiceTest {
             "openbank-domestic-payments",
             workflowClient,
         )
+        service.paymentLimits = PaymentLimitGuard(limitPort, mockk(relaxed = true), enabled = true)
 
         coEvery { paymentRepository.save(any(), any()) } answers { firstArg() }
         coEvery { paymentRepository.update(any(), any()) } answers { firstArg() }
@@ -313,6 +320,20 @@ class DomesticPaymentServiceTest {
         coVerify(exactly = 1) { paymentRepository.update(any(), any()) }
     }
 
+    @Test
+    fun `a payment created for admission stays the chain's on a pod that reads the switch as off`() {
+        val received = payment(status = DomesticPaymentStatus.RECEIVED).copy(admissionRequired = true)
+        coEvery { paymentRepository.findById(received.id) } returns received
+        coEvery { paymentRepository.redriveAttempts(received.id) } returns 0
+
+        for (switch in listOf(true, false)) {
+            service.admission = PaymentAdmissionConfig(enabled = switch)
+            assertThatThrownBy { move(received, DomesticPaymentStatus.VALIDATED) }.describedAs("switch $switch")
+                .isInstanceOf(InvalidDomesticPaymentStateTransitionException::class.java)
+        }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
     private fun exhaustedReceived(openRun: Boolean? = false): DomesticPayment {
         val received = payment(status = DomesticPaymentStatus.RECEIVED)
         coEvery { paymentRepository.findById(received.id) } returns received
@@ -358,6 +379,7 @@ class DomesticPaymentServiceTest {
         assertThat(move(stranded, DomesticPaymentStatus.REJECTED).status).isEqualTo(DomesticPaymentStatus.REJECTED)
         assertThat(move(stranded, DomesticPaymentStatus.CANCELLED).status).isEqualTo(DomesticPaymentStatus.CANCELLED)
         coVerify(exactly = 2) { paymentRepository.endIfUndispatched(any(), any(), any()) }
+        coVerify(exactly = 2) { limitPort.release(any()) }
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }
 
@@ -396,6 +418,7 @@ class DomesticPaymentServiceTest {
                 .isInstanceOf(InvalidDomesticPaymentStateTransitionException::class.java)
                 .hasMessageContaining("may already have been sent")
         }
+        coVerify(exactly = 0) { limitPort.release(any()) }
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
         verify(exactly = 0) { metrics.paymentCompleted(any(), any(), any()) }
     }
@@ -409,6 +432,7 @@ class DomesticPaymentServiceTest {
         assertThat(move(accepted, DomesticPaymentStatus.REJECTED).status).isEqualTo(DomesticPaymentStatus.REJECTED)
         coVerify(exactly = 1) { paymentRepository.update(any(), any()) }
         coVerify(exactly = 0) { paymentRepository.endIfUndispatched(any(), any(), any()) }
+        coVerify(exactly = 0) { limitPort.release(any()) }
     }
 
     @Test

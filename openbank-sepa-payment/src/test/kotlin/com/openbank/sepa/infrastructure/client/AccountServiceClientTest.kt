@@ -4,12 +4,16 @@
 
 package com.openbank.sepa.infrastructure.client
 
+import com.openbank.libs.fincrime.admission.UnavailableCause
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.oidc.client.OidcClient
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
+import jakarta.ws.rs.ProcessingException
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -29,6 +33,29 @@ class AccountServiceClientTest {
     @Test
     fun `a failed lookup leaves the party unresolved`(): Unit = runBlocking {
         assertThat(lookupFailingWith(IOException("down")).findPartyByAccountId(UUID.randomUUID())).isNull()
+    }
+
+    @Test
+    fun `only the account lookup's own code says that the account does not exist`() {
+        fun response(status: Int, body: () -> AccountErrorDto?) = mockk<Response> {
+            every { this@mockk.status } returns status
+            every { readEntity(AccountErrorDto::class.java) } answers { body() }
+        }
+        assertThat(response(404) { AccountErrorDto("ACCOUNT_NOT_FOUND") }.saysAccountNotFound()).isTrue()
+        assertThat(response(404) { AccountErrorDto("NOT_FOUND") }.saysAccountNotFound()).isFalse()
+        assertThat(response(404) { null }.saysAccountNotFound()).isFalse()
+        assertThat(response(404) { throw ProcessingException("not json") }.saysAccountNotFound()).isFalse()
+        assertThat(response(403) { AccountErrorDto("ACCOUNT_NOT_FOUND") }.saysAccountNotFound()).isFalse()
+    }
+
+    @Test
+    fun `a failed standing lookup is no answer and a cancelled one stays cancelled`(): Unit = runBlocking {
+        assertThat(lookupFailingWith(IOException("down")).debtorStanding(UUID.randomUUID()))
+            .isEqualTo(AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN))
+        val cancelled = runCatching {
+            lookupFailingWith(CancellationException("stopping")).debtorStanding(UUID.randomUUID())
+        }
+        assertThat(cancelled.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
     }
 
     @Test

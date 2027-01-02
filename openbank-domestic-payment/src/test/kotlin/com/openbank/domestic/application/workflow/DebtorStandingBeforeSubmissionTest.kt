@@ -19,6 +19,8 @@ import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.port.out.ScreenedName
+import com.openbank.domestic.application.usecase.PaymentLimitGuard
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -32,12 +34,14 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.temporal.activity.Activity
 import io.temporal.api.history.v1.HistoryEvent
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowOptions
@@ -57,6 +61,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** A check that always answers "may debit", for tests about something else. */
@@ -68,6 +73,9 @@ internal fun debtorStandingCheck(
     },
     mockk(relaxed = true),
 )
+
+/** Limits switched off, for tests about something else. */
+internal fun noPaymentLimits() = PaymentLimitGuard(mockk(), mockk(), enabled = false)
 
 /** ADR-0374 D4: what `submitScheme` does about the debtor account right before it claims the dispatch. */
 class DebtorStandingBeforeSubmissionTest {
@@ -112,7 +120,7 @@ class DebtorStandingBeforeSubmissionTest {
     private val lookup: AccountLookupPort = mockk { coEvery { findPartyByAccountId(any()) } returns owner }
     private val screening: SanctionsScreeningPort = mockk {
         coEvery { screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
     }
     private val fraud: FraudScoringPort = mockk {
@@ -154,6 +162,7 @@ class DebtorStandingBeforeSubmissionTest {
             DebtorStandingMetrics().also { it.bindTo(registry) },
         ),
         noticeRetry = retryPort,
+        paymentLimits = noPaymentLimits(),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }
@@ -393,24 +402,47 @@ class DebtorStandingBeforeSubmissionTest {
         coEvery { lookup.findPartyByAccountId(any()) } returns null
         standing = unavailable
 
-        val waited = TestWorkflowEnvironment.newInstance().use { env ->
-            val worker = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
-            worker.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
-            worker.registerActivitiesImplementations(
-                object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications, endMetrics) {
-                    override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
-                },
-            )
-            env.start()
-            TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE).schedule(payment.id)
-            val workflowId = PaymentFailedNoticeRun.workflowId(payment.id)
-            env.workflowClient.newUntypedWorkflowStub(workflowId).getResult(Void::class.java)
-            timeUntilFirstActivityEnded(env.workflowClient.fetchHistory(workflowId).events)
-        }
+        val waited = generateSequence { runUntilGivenUp() }.take(MAX_RUNS)
+            .firstOrNull { !reachedTheBound(it) }
+            ?.let(::timeUntilFirstActivityEnded)
 
         assertThat(waited).isBetween(Duration.ofDays(7).minusMinutes(10), Duration.ofDays(7).plusMinutes(10))
         verify(exactly = 1) { endMetrics.recordNoticeGivenUp() }
         coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
+    }
+
+    /** One notice run to its end. The attempts are bounded, so a run that never gives up fails the test in seconds. */
+    private fun runUntilGivenUp(): List<HistoryEvent> = TestWorkflowEnvironment.newInstance().use { env ->
+        clearMocks(endMetrics, answers = false)
+        val worker = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
+        worker.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
+        worker.registerActivitiesImplementations(
+            object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications, endMetrics) {
+                override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
+
+                override fun sendPaymentFailedNotice(paymentId: UUID) {
+                    if (Activity.getExecutionContext().info.attempt > MORE_ATTEMPTS_THAN_SEVEN_DAYS_HOLD) {
+                        throw ApplicationFailure.newNonRetryableFailure("still retried after seven days", NOT_GIVEN_UP)
+                    }
+                    super.sendPaymentFailedNotice(paymentId)
+                }
+            },
+        )
+        env.start()
+        TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE).schedule(payment.id)
+        val workflowId = PaymentFailedNoticeRun.workflowId(payment.id)
+        env.workflowClient.newUntypedWorkflowStub(workflowId).getResult(2, TimeUnit.MINUTES, Void::class.java)
+        env.workflowClient.fetchHistory(workflowId).events
+    }
+
+    /**
+     * The Temporal test server (1.25.1, `TestServiceRetryState`) reads a deadline that falls on a whole second as
+     * no deadline and retries without end. Its clock counts milliseconds, so that is about one run in a thousand.
+     * A run that reached the bound is therefore repeated; a workflow without the limit reaches it every time. The
+     * repeat can go once the test server compares the whole deadline; the bound on the attempts stays useful.
+     */
+    private fun reachedTheBound(history: List<HistoryEvent>): Boolean = history.any {
+        it.activityTaskFailedEventAttributes.failure.applicationFailureInfo.type == NOT_GIVEN_UP
     }
 
     /**
@@ -554,5 +586,10 @@ class DebtorStandingBeforeSubmissionTest {
 
     private companion object {
         const val TASK_QUEUE = "test-debtor-standing"
+        const val MAX_RUNS = 3
+
+        /** Seven days hold about 2,023 attempts: the interval doubles from two seconds up to five minutes. */
+        const val MORE_ATTEMPTS_THAN_SEVEN_DAYS_HOLD = 2_100
+        const val NOT_GIVEN_UP = "NotGivenUp"
     }
 }

@@ -40,6 +40,23 @@ class ProductShadowService(
 ) {
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
+    init {
+        // Every series an alert reads must be 0, not absent, until its first event.
+        recorder.registerEagerly(
+            ShadowNotComparable.NO_IR,
+            ShadowNotComparable.REVISION_UNAVAILABLE,
+            ShadowNotComparable.VERIFICATION_DISABLED,
+            ShadowNotComparable.VERIFICATION_FAILED,
+            ShadowNotComparable.VERIFIER_UNAVAILABLE,
+            ShadowNotComparable.RULE_UNMAPPED,
+            ShadowNotComparable.IR_EVALUATION_FAILED,
+        )
+        recorder.registerLosses(
+            RETRIED_OUTCOMES.map { "$it$EXHAUSTED_SUFFIX" } + CLAIM_EXHAUSTED +
+                ProductShadowRecorder.CAUSE_PERSIST_FAILED + ProductShadowRecorder.CAUSE_LOST_LEASE,
+        )
+    }
+
     /** Enqueues newly committed legacy rows; each is counted as a queued input. */
     suspend fun intake(lookbackDays: Long, limit: Int): Int {
         val n = sources.queue.intake(lookbackDays, limit)
@@ -82,7 +99,7 @@ class ProductShadowService(
     private suspend fun renew(item: QueuedShadowInput): Boolean? = runCatching { sources.queue.touch(item) }
         .fold(
             onSuccess = { held ->
-                if (!held) count(LOST_LEASE)
+                if (!held) count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
                 held
             },
             onFailure = { e ->
@@ -108,11 +125,15 @@ class ProductShadowService(
                 }
             }
         }.onSuccess { written ->
-            if (written) outcome.emit.forEach { it() } else count(LOST_LEASE)
+            if (written) {
+                outcome.emit.forEach { it() }
+            } else {
+                count(LOST_LEASE, ProductShadowRecorder.CAUSE_LOST_LEASE)
+            }
         }.onFailure { e ->
             if (e is CancellationException || e is Error) throw e
             log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
-            count(PERSIST_FAILED)
+            count(PERSIST_FAILED, ProductShadowRecorder.CAUSE_PERSIST_FAILED)
         }
     }
 
@@ -123,6 +144,7 @@ class ProductShadowService(
                 Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", done.completion.outcome)
                     .register(it).increment()
             }
+            if (done.completion.outcome.endsWith(EXHAUSTED_SUFFIX)) recorder.evidenceLost(done.completion.outcome)
         }
         return written
     }
@@ -193,8 +215,9 @@ class ProductShadowService(
         return if (retry) Outcome.Retry(label, emit) else Outcome.Done(ShadowCompletion(label), emit)
     }
 
-    private fun count(name: String) {
+    private fun count(name: String, lossCause: String) {
         meters?.let { Counter.builder(name).tag(TAG_CONSUMER, CONSUMER).register(it).increment() }
+        recorder.evidenceLost(lossCause)
     }
 
     companion object {
@@ -207,6 +230,13 @@ class ProductShadowService(
         /** Every attempt was used up by claims whose worker never wrote the row. */
         const val CLAIM_EXHAUSTED = "CLAIM_EXHAUSTED"
         const val EXHAUSTED_SUFFIX = "_EXHAUSTED"
+
+        /** Every outcome that is retried, so each can also end with [EXHAUSTED_SUFFIX]. */
+        private val RETRIED_OUTCOMES = listOf(
+            ShadowNotComparable.REVISION_UNAVAILABLE.name,
+            ShadowNotComparable.VERIFIER_UNAVAILABLE.name,
+            TRANSIENT_FAILURE,
+        )
 
         /** One increment per terminal queue row, by outcome. */
         const val COMPLETED = "openbank_product_shadow_completed_total"

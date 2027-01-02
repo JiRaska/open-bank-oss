@@ -88,15 +88,40 @@ if [ ${#tests[@]} -eq 0 ]; then
   tests=($(find "$HERE" -name '*_test.yaml' | sort))
 fi
 
-status=0
+# The test files are independent, and run one after another they are most of this gate's wall
+# time. Run a bounded number at once. Each file records its own exit code; a file with no
+# recorded 0 fails the run, so a worker that dies or is never started cannot read as a pass.
+jobs="${PROMTOOL_JOBS:-4}"
+case "$jobs" in ''|*[!0-9]*) jobs_ok=0 ;; *) jobs_ok=$((10#$jobs > 0)) ;; esac
+[ "$jobs_ok" = 1 ] || { echo "PROMTOOL_JOBS must be a positive integer, got '$jobs'"; exit 2; }
+
+# rule_files: are written relative to the test file; run from the unwrapped dir so the
+# bare filenames resolve there. Copy and result are keyed by position: every file is copied
+# before any runs, so two files with the same name must not overwrite each other.
+i=0
 for t in "${tests[@]}"; do
-  # rule_files: are written relative to the test file; run from the unwrapped dir so the
-  # bare filenames resolve there.
-  cp "$t" "$WORK/$(basename "$t")"
-  # `set -e` would abort on the first red test before the loop could record it, so the
-  # failure is captured by the `if` rather than read from `$?` after the fact.
-  if ! ( cd "$WORK" && promtool test rules "$(basename "$t")" ); then
+  mkdir "$WORK/result-$i"
+  copy="$i-$(basename "$t")"
+  cp "$t" "$WORK/$copy"
+  printf '%s\0%s\0' "$i" "$copy"
+  i=$((i + 1))
+done >"$WORK/queue"
+
+# The worker always exits 0: xargs stops scheduling on 255, and the verdict is read below.
+( cd "$WORK" && xargs -0 -n 2 -P "$jobs" bash -c '
+  promtool test rules "$2" >"result-$1/out" 2>&1
+  echo "$?" >"result-$1/rc"
+' worker <queue ) || true
+
+status=0
+i=0
+for t in "${tests[@]}"; do
+  cat "$WORK/result-$i/out" 2>/dev/null || true
+  if [ "$(cat "$WORK/result-$i/rc" 2>/dev/null)" != "0" ]; then
+    echo "FAILED: $t"
     status=1
   fi
+  i=$((i + 1))
 done
+echo "promtool unit tests: ${#tests[@]} files, $jobs at a time"
 exit $status

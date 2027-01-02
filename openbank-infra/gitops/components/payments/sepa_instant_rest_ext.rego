@@ -62,3 +62,13 @@ allowed_reasons contains "service-agent-sct-inst-read" if {
 	machine_named("service-account-openbank-agent")
 	input.action in {"sctInstPayment.list", "sctInstPayment.read"}
 }
+
+# #15016 — psd2-service, paying for a PSU who approved the payment at a third party, and reading that
+# payment back. Keycloak client `openbank-psd2`, ROLE_API only. SctInstResource confines it further, to payments under
+# its own Idempotency-Key namespace, which this policy cannot see.
+allowed_reasons contains "service-psd2-sct-inst" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-psd2")
+	input.action in {"sctInstPayment.create", "sctInstPayment.read"}
+}

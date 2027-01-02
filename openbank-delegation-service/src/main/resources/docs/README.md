@@ -13,6 +13,12 @@ KYB listener over mTLS in deployed profiles. The client declares 2-second connec
 Pact replays current, stale, and unauthorized revisions against KYB. The JOINT signing flow consumes
 this contract once its source and transport prerequisites are deployed.
 
+## Initiator's signature of a held payment / Podpis iniciátora čekající platby
+
+The initiator's consumed SCA challenge is the first signature of a held instruction. It counts only when sca-service reports that it signed the same amount, currency and creditor. A masked account counts only for a domestic payment whose account customer-edge resolved from its own payment session (`creditorFromPaymentSession`). An `APPROVAL` challenge must also belong to a verified payee (`payee-verification:<hash>`) and counts only for SEPA and SEPA Instant. The `railRequest` must state the same debit account, amount, currency and creditor as the instruction, and its rail must belong to the kind of the instruction, otherwise the answer is HTTP 400. A challenge that signed anything else returns HTTP 403 with code `SCA_NOT_VERIFIED`. If sca-service does not report what was signed, the answer is HTTP 503 with code `SCA_UNAVAILABLE` and nothing is held.
+
+Spotřebovaná SCA výzva iniciátora je prvním podpisem čekajícího pokynu. Platí jen tehdy, když sca-service uvede, že podepsala stejnou částku, měnu a příjemce. Maskovaný účet platí jen u domácí platby, jejíž účet zjistil customer-edge z vlastní platební relace (`creditorFromPaymentSession`). Výzva `APPROVAL` musí navíc patřit k ověřenému příjemci (`payee-verification:<hash>`) a platí jen pro SEPA a okamžitou SEPA platbu. `railRequest` musí uvádět stejný účet plátce, částku, měnu a příjemce jako pokyn a jeho platební kanál musí odpovídat druhu pokynu, jinak je odpověď HTTP 400. Výzva, která podepsala cokoli jiného, vrací HTTP 403 s kódem `SCA_NOT_VERIFIED`. Pokud sca-service neuvede, co bylo podepsáno, je odpověď HTTP 503 s kódem `SCA_UNAVAILABLE` a nic se nezadrží.
+
 ## Interface
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.

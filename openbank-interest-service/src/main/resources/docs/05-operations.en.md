@@ -17,6 +17,18 @@ The container image is assembled by `.github/workflows/Dockerfile.deploy`, which
 
 Image build is host-side fast-jar (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYs `quarkus-app/` onto the golden runtime. Generic build: `openbank-infra/scripts/build-push-service.sh interest-service`.
 
+## Tax profile fail-safe
+
+A failed tax profile read falls back to the CZ-resident-individual profile and increments
+`openbank_interest_tax_profile_resolution_fail_safe_total`. The counter is registered at startup and
+reads `0` on a cold pod. The `InterestTaxProfileFailSafe` alert fires on any increase; see the runbook
+`docs/runbooks/interest-tax-profile-fail-safe.md`.
+
+An error status or a timeout from account-service or party-service arrives off the request's Vert.x
+context. The tax-profile, account-directory and ledger-posting calls resume on the caller's context
+(`resumeOnCallerContext`), so capitalization continues with the fail-safe profile instead of failing
+with `HR000068`. A new outbound call that is followed by a database step needs the same.
+
 ## Endpoints & ports
 
 | Path | Port | Purpose |
@@ -258,7 +270,7 @@ ADR-0403 D5 (#18533): `openbank.interest.product-shadow.verification.accepted-ke
 
 Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a verdict on the IR and closes an input as `IR_EVALUATION_FAILED` on its first attempt. An outage is not: a failed OpenBao login is `VERIFIER_UNAVAILABLE`, and any other unexpected failure (for example a database error) is stored on the row as `TRANSIENT_FAILURE`; both are retried. An input gets 12 attempts with a back-off that grows by 10 minutes, about 11 hours in all, and then ends under its reason with the suffix `_EXHAUSTED`. A claim whose worker died or could not write the row expires after 15 minutes and counts as an attempt; a row that only ever lost its workers ends as `CLAIM_EXHAUSTED`. The worker renews its claim before each input and writes only while it still holds it, so a late worker cannot change a row another one has taken over or finished.
 
-A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="interest"`. Comparison metrics are counted only after the row is written.
+A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="interest"`. Comparison metrics are counted only after the row is written. `ProductShadowEvidenceLost` fires when an input ends `_EXHAUSTED`, `ProductShadowOutcomeNotWritten` when a row could not be written or a claim was lost and the process still runs 15 minutes later. `ProductShadowStalled` can also mean that every attempt fails as `TRANSIENT_FAILURE`, not only that the scheduler is dead.
 
 A claim covers a whole batch, and when it expires every row still in it is charged an attempt, including rows the worker never reached. About 12 expired claims in a row, roughly 3 hours of a worker that keeps crashing, can therefore close rows as `CLAIM_EXHAUSTED` that were never processed. Attempts already used by retries count towards the same 12. Such an outcome says nothing about the IR or about that row; look for the crash first.
 
@@ -302,6 +314,10 @@ interval. Skipped and failed units are counted in
 `openbank_workflow_units_total{workflow,outcome="failed",reason}`, with reasons
 `accrual_failed`, `balance_unavailable`, `listing_failed`, `capitalization_failed` and
 `refused_closed_day`. Capitalization refusals did not affect liveness before this change.
+
+`InterestAccrualBalanceUnavailable` alerts on any increase of the accrual's `balance_unavailable`
+count over 2 days. The service registers that series at zero at boot, so the first failure after a
+restart is visible to Prometheus.
 
 ## Schema management
 

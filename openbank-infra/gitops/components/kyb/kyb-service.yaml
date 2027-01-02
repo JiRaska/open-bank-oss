@@ -61,7 +61,7 @@ spec:
         - name: kyb-service
           # First build lands via auto-deploy on the merge that adds openbank-kyb-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-eef874dc@sha256:3669d25aade30c0d8f72a6b28ebea7a4a042a41728a56fb8d14e3dcde3a28123
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-ad0926f3@sha256:f66ed019b97fe09e96d4b5a33e13d7decc48e219f249390c6b95f8d603ef838e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -128,6 +128,9 @@ spec:
             # Sandbox demo company (IČO 00000001, "OpenBank Demo s.r.o."). This cluster is the sandbox;
             # never set this where real customers are onboarded.
             - name: OPENBANK_KYB_DEMO_ENTITY_ENABLED
+              value: "true"
+            # Let the demo company use the synthetic factoring sandbox. Never set this elsewhere.
+            - name: OPENBANK_KYB_DEMO_ENTITY_FACTORING_EVIDENCE
               value: "true"
             # Entity party + representation mandates (ADR-0284 D3).
             - name: PARTY_SERVICE_URL
