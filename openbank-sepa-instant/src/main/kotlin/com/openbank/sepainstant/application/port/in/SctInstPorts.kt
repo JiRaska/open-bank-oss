@@ -36,4 +36,6 @@ data class SubmitSctInstCommand(
     val remittanceInfo: String?,
     val endToEndId: String,
     val synthetic: Boolean = false,
+    /** Verified staff tenant at first submission. Unknown for legacy and third-party payments. */
+    val originatingTenant: String? = null,
 )

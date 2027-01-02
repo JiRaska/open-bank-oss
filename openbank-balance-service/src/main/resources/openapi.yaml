@@ -2,6 +2,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 openapi: 3.1.0
 info:
+  # 1.23.1 -> 1.24.0 (#20857): independent approval review for paused balance commands.
+  version: 1.24.0
   title: Balance Service API
   # 1.10.0 -> 1.11.0 (#11604): additive — holds/credit/debit/initialize/overdraft-limit document
   # 400 AMOUNT_SCALE_EXCEEDED / CURRENCY_UNSUPPORTED / VALIDATION_ERROR (amount + currency are built
@@ -23,7 +25,6 @@ info:
   # availableBalance/currentBalance/lastUpdatedAt, which it never sent. No served behaviour changed.
   # 1.23.0 -> 1.23.1: initialize opens an empty pocket only; a non-zero initialAmount or
   # arrangedOverdraftLimit answers 400.
-  version: 1.23.1
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -629,6 +630,7 @@ paths:
 
   /api/v1/balances/{accountId}/credit:
     post:
+      x-four-eyes-action: "balance.credit"
       tags: [Balances]
       summary: Credit an account
       description: >-
@@ -643,6 +645,14 @@ paths:
         standing refusal cannot leave the payer debited.
       operationId: creditAccount
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/accountId'
       requestBody:
         required: true
@@ -651,6 +661,19 @@ paths:
             schema:
               $ref: '#/components/schemas/MoneyMovementRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Updated balance
           content:
@@ -668,6 +691,7 @@ paths:
 
   /api/v1/balances/{accountId}/debit:
     post:
+      x-four-eyes-action: "balance.debit"
       tags: [Balances]
       summary: Debit an account
       description: >-
@@ -676,6 +700,14 @@ paths:
         already-debited balance without re-checking funds.
       operationId: debitAccount
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/accountId'
       requestBody:
         required: true
@@ -684,6 +716,19 @@ paths:
             schema:
               $ref: '#/components/schemas/MoneyMovementRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Updated balance
           content:
@@ -833,6 +878,67 @@ paths:
                 $ref: '#/components/schemas/ApprovalResponse'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/balances/approvals/{id}/review:
+    get:
+      tags: [Balances]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to balance.credit, balance.debit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Balances]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [balance.credit, balance.debit] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   securitySchemes:
@@ -1253,7 +1359,7 @@ components:
 
     MoneyMovementRequest:
       type: object
-      required: [amount, currency, referenceId, description]
+      required: [amount, currency, referenceId]
       properties:
         amount:
           type: number
@@ -1263,6 +1369,8 @@ components:
           type: string
         description:
           type: string
+          deprecated: true
+          description: Ignored for both movements. The native operation records only the reference ID.
 
     InitializeBalanceRequest:
       type: object

@@ -2,6 +2,8 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 openapi: 3.1.0
 info:
+  # 1.55.0 -> 1.56.0 (#20857): independent approval review and fingerprint-bound disposition.
+  version: 1.56.0
   title: Lending Service API
   # 1.22.0 -> 1.23.0: additive — GET /api/v1/lending/risk/portfolio/summary and the
   # CreditPortfolioSummary schema. Classified additive by the contract gate's own oasdiff run, so
@@ -65,7 +67,6 @@ info:
   #        the customer still owes. Null when lending cannot state it; never zero in its place.
   # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
   #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
-  version: 1.55.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -1279,6 +1280,7 @@ paths:
         '422': { description: Application is not awaiting signature }
   /api/v1/lending/applications/{id}/disburse:
     post:
+      x-four-eyes-action: "lending.disburse"
       tags: [Lending]
       operationId: disburseLoan
       summary: Disburse an approved application, booking the loan and its schedule
@@ -1287,8 +1289,29 @@ paths:
         no recorded four-eyes decision (`error` FOUR_EYES_DECISION_MISSING) or when the disburser
         proposed or approved it (`error` SEGREGATION_OF_DUTIES).
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/IdPath'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '201':
           description: Loan disbursed and booked
           content:
@@ -1525,6 +1548,7 @@ paths:
           $ref: '#/components/responses/Conflict'
   /api/v1/lending/loans/{id}/collateral:
     post:
+      x-four-eyes-action: "lending.collateralRegister"
       tags: [Lending]
       operationId: registerCollateral
       summary: Register collateral against a loan (maker; PENDING until a checker approves it)
@@ -1537,6 +1561,14 @@ paths:
         collateral instead of stacking a duplicate a checker could approve twice. Once the
         original is decided, an identical new registration is legitimate and persists.
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/IdPath'
       requestBody:
         required: true
@@ -1545,6 +1577,19 @@ paths:
             schema:
               $ref: '#/components/schemas/CollateralRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '201':
           description: Collateral registered (PENDING)
           content:
@@ -1693,6 +1738,68 @@ paths:
                     nullable: true
         '404':
           description: No pending approval with that id
+  /api/v1/lending/approvals/{id}/review:
+    get:
+      tags: [Lending]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to lending.disburse, lending.collateralRegister.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Lending]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [lending.disburse, lending.collateralRegister] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+
   /api/v1/lending/compliance-packs/proposals:
     post:
       tags: [Lending]

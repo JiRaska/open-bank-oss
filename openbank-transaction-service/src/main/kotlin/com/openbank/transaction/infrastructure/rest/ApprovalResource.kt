@@ -7,6 +7,8 @@ package com.openbank.transaction.infrastructure.rest
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.web.ApprovalEndpointSupport
 import com.openbank.libs.approval.web.DecideApprovalRequest
+import com.openbank.libs.approval.web.ReviewedApprovals
+import com.openbank.libs.approval.web.ReviewedDisposition
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
@@ -29,10 +31,9 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
  * `POST /{transactionId}/reverse` call on a `four_eyes_required` action is paused by
  * [com.openbank.libs.authz.AuthorizeInterceptor] with HTTP 202 and a
  * `PendingApproval` id; a DIFFERENT operator decides it here, then the maker
- * retries the original call with an `X-Approval-Id` header. Note `transaction.reverse`
- * also permits `Roles.API` (M2M) makers, unlike account.freeze's human-only maker
- * set — this endpoint's checker role set is unaffected either way, since
- * `authz.four-eyes.enforce` stays false and no blocking behavior is introduced here.
+ * retries the original call with an `X-Approval-Id` header. The native rollout has
+ * its own switch. A machine or a legacy proposal with no verified staff tenant
+ * cannot supply the own-tenant proof required by either decision route.
  *
  * The shared body (`limit` clamping, null-body 400, unknown-id 404, checker id resolution,
  * self-approval propagation, wire DTOs) lives in `ApprovalEndpointSupport` (libs-runtime,
@@ -44,6 +45,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 class ApprovalResource(approvalStore: ApprovalStore) {
 
     private val support = ApprovalEndpointSupport(approvalStore)
+    private val reviewedApprovals = ReviewedApprovals(approvalStore, "transaction.reverse")
 
     @Inject
     lateinit var identity: SecurityIdentity
@@ -54,13 +56,14 @@ class ApprovalResource(approvalStore: ApprovalStore) {
      * approval id and no way to hand it over except out of band, and the Redis TTL (24h) then
      * expires the request silently. Read-only, and deliberately NOT filtered to "approvals
      * someone else made" — the self-approval guard lives in RedisApprovalStore.decide; seeing the
-     * queue is not authority over it.
+     * queue is not authority over it. Only a scoped checker sees reversals from the same tenant.
      */
     @GET
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "transaction.approval.read", resource = "")
     @Operation(summary = "List pending four-eyes approvals, oldest first (ADR-0227 D2)")
-    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response = support.listPending(limit)
+    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response =
+        support.listPending(limit, identity)
 
     @PATCH
     @Path("/{id}")
@@ -71,4 +74,19 @@ class ApprovalResource(approvalStore: ApprovalStore) {
         // Null body -> 400, unknown id -> 404, maker == checker -> SelfApprovalNotAllowedException
         // from ApprovalStore.decide: all in ApprovalEndpointSupport (libs-runtime).
         support.decide(id, request) { identity }
+
+    @GET
+    @Path("/{id}/review")
+    @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
+    @Authorize(action = "transaction.approval.read", resource = "")
+    @Operation(summary = "Inspect an intact pending request as an independent staff checker")
+    suspend fun inspectApproval(@PathParam("id") id: String): Response = reviewedApprovals.inspect(id, identity)
+
+    @PATCH
+    @Path("/{id}/review")
+    @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
+    @Authorize(action = "transaction.approval.decide", resource = "#id")
+    @Operation(summary = "Record a separate decision on a previously inspected request")
+    suspend fun reviewedDecision(@PathParam("id") id: String, request: ReviewedDisposition?): Response =
+        reviewedApprovals.decide(id, request, identity)
 }

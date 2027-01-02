@@ -34,7 +34,7 @@ class SctInstWriteBoundaryTest {
     @Test
     fun `psd2-service submits a payment under its own key`() {
         assertThat(submit(ownKey, PSD2, "ROLE_API").status).isEqualTo(201)
-        verify(exactly = 1) { useCase.submit(match { it.idempotencyKey == ownKey }) }
+        verify(exactly = 1) { useCase.submit(match { it.idempotencyKey == ownKey && it.originatingTenant == null }) }
     }
 
     @Test
@@ -58,16 +58,42 @@ class SctInstWriteBoundaryTest {
         refused("customer-key-1", "openbank-billing", "ROLE_API")
     }
 
+    @Test
+    fun `only the verified human tenant enters the payment command`() {
+        submit("staff-key", "openbank-admin-ui", "ROLE_OPERATOR", human = true)
+        verify(exactly = 1) { useCase.submit(match { it.originatingTenant == "org-01" }) }
+    }
+
+    @Test
+    fun `a human submission with missing provenance creates no tenant binding`() {
+        submit("missing-person", "openbank-admin-ui", "ROLE_OPERATOR", human = true, personId = null)
+        submit("missing-tenant", "openbank-admin-ui", "ROLE_OPERATOR", human = true, tenant = null)
+        verify(exactly = 2) { useCase.submit(match { it.originatingTenant == null }) }
+    }
+
     private fun refused(key: String?, client: String, role: String, bodyKey: String = "body-key-1") {
         assertThatThrownBy { submit(key, client, role, bodyKey) }.`as`("$client $key $bodyKey")
             .isInstanceOf(ForbiddenException::class.java)
         verify(exactly = 0) { useCase.submit(any()) }
     }
 
-    private fun submit(key: String?, client: String, role: String, bodyKey: String = "body-key-1"): Response {
+    private fun submit(
+        key: String?,
+        client: String,
+        role: String,
+        bodyKey: String = "body-key-1",
+        human: Boolean = false,
+        personId: String? = "synthetic-person",
+        tenant: String? = "org-01",
+    ): Response {
         every { useCase.submit(any()) } answers { Uni.createFrom().item(stored(firstArg())) }
-        val name = "service-account-$client"
+        val name = if (human) "synthetic-operator" else "service-account-$client"
         val token = mockk<JsonWebToken>(relaxed = true)
+        every { token.getClaim<Any?>("tenant") } returns tenant
+        every { token.getClaim<Any?>("client_id") } returns null
+        every { token.getClaim<Any?>("clientId") } returns null
+        every { token.getClaim<Any?>("person_id") } returns personId
+        every { token.getClaim<Any?>("amr") } returns null
         every { token.name } returns name
         every { token.subject } returns "synthetic-subject"
         every { token.getClaim<Any?>("azp") } returns client

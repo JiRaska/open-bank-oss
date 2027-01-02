@@ -430,6 +430,9 @@ export const PERMISSIONS = {
   // SCA and settlement durable operator approvals (#11903, #11915): both services gate the
   // queue, the evidence read and the decision on @RolesAllowed(OPERATOR, ADMIN) and deny every
   // service-account principal in rego. Compliance sees the inbox, but not these workbenches.
+  // The issuer's operator role is necessary for the independent lifecycle checker.
+  // Live admission also requires the service-owned reviewed-decision feature.
+  "delegations:lifecycle:decide": [ROLES.ADMIN, ROLES.OPERATOR],
   "operator-approvals:decide": [ROLES.ADMIN, ROLES.OPERATOR],
   // DevOps findings are readable by system:view, but the devops-agent POST approval/rejection
   // endpoints are ADMIN-only. Keep HITL decision authority explicit in the UI matrix.

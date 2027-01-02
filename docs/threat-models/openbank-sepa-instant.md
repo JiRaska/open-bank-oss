@@ -406,3 +406,26 @@ Only definitive refusals restore capacity. A lost scheme response, an uncertain 
 settlement can consume capacity without a completed payment. Reconcile against scheme records before
 releasing any amount. The switch is off by default. Configuration that would bypass dispatch while
 requiring limits fails startup.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘sctInstPayment.recall’ on
+`/api/v1/sepa-instant/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.
+
+### Recall isolation (#20857)
+
+A caller-supplied tenant could redirect an existing payment into a different approval
+scope. Only the authenticated human submitter's verified tenant and staff provenance
+can establish scope at insert. Flyway V8 prevents reassignment, including from NULL.
+The resolver projects only the stored tenant by payment UUID. Legacy, unassigned and
+missing payments fail closed for recall. Tenant matching supplements native OPA and
+independent human review. See `RecallTenantResolverIT` and `SctInstWriteBoundaryTest`.

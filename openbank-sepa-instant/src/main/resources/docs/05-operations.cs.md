@@ -1,5 +1,18 @@
 # Provoz
 
+## Schvalování odvolání platby
+
+Migrace V8 ukládá při prvním vložení platby údaj `tenant` z ověřeného tokenu pracovníka,
+kterého vydavatel identifikuje také pomocí `person_id`. Opakované podání zachová původní
+přiřazení. Platby před V8, podání služeb a platby bez těchto údajů zůstanou bez přiřazení.
+Při návratu ke starší verzi ponechte sloupec v databázi a pozastavte odvolávání plateb.
+
+Pro nový test zadejte přes nativní API novou syntetickou platbu pod oprávněným pracovníkem
+testovacího tenantu. Po vypořádání použijte její ID. Návrh i schválení vyžadují dvě různé
+oprávněné osoby ze stejného tenantu. Schvalovatel se silně ověří a po schválení navrhovatel
+zopakuje původní příkaz. Pokud tenant chybí, prověřte údaje u vydavatele identity a původní
+podání. Tenant nelze odvodit z IBAN, těla požadavku, schválení ani současného operátora.
+
 ## Build
 
 ```
@@ -129,3 +142,43 @@ potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokáz
 
 Při návratu zastavte nové platby, porovnejte rezervace se záznamy schématu a pak přepínač vypněte.
 Neúspěšná potvrzení a uvolnění řešte přes původní službu se stejným ID platby.
+
+## Nezávislá kontrola čekající žádosti
+
+**Rozsah kontroly.** `sctInstPayment.recall`.
+
+Přiřaďte žádost o vrácení k původní okamžité platbě. Připsání vrácených peněz ověřte zvlášť.
+
+Na adrese `/api/v1/sepa-instant/approvals/{id}/review` použijte UUID žádosti z této služby.
+Schvalovatel potřebuje jednu z rolí `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`, interaktivní přihlášení
+zaměstnance, silné ověření a ověřenou totožnost. Od zadavatele se musí
+lišit účet i fyzická osoba. Služba pro GET ověřuje `sctInstPayment.approval.read`
+a pro PATCH `sctInstPayment.approval.decide`. Samotná role k vyřízení nestačí.
+
+1. Pomocí GET načtěte jednu žádost ve stavu `PENDING`. Zkontrolujte cíl
+   a celé zadání v `approval.summary`. Při chybějících, zkrácených nebo
+   skrytých údajích kontrolu zastavte.
+2. V administraci připraví hlas nástroj `admin.approvals.sepaInstantDisposition`. Relace musí
+   zahrnovat roli operátora nebo správce, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` i příslušnou roli služby. Schvalovatel v konzoli po dodatečném ověření
+   zkontroluje podklady, znovu zadá UUID žádosti a jednou potvrdí svou volbu
+   (ADR-0224 D7).
+3. PATCH předá výslovný hlas `approve` a přesné hodnoty `requestFingerprint`,
+   `action` a `createdAt` z GET. Služba znovu ověří obě identity a uloží
+   jedno konečné rozhodnutí. Po `APPROVED` může pouze původní zadavatel
+   zopakovat totožný příkaz s `X-Approval-Id` při zachování pravidel pro
+   podpis, případné silné ověření klienta a idempotenci. Stav `REJECTED` tento návrh uzavírá.
+
+Při 401/403 ověřte přihlášení, oprávnění a nezávislost schvalovatele.
+Při 404/409 znovu načtěte frontu služby. Po vypršení časového limitu nejdřív
+ověřte výsledek podle záznamu žádosti a identifikátoru volání. Podklady
+ani otisk požadavku neukládejte do logů.
+
+**Provozní ověření.** Při `AUTHZ_FOUR_EYES_NATIVE=true` (výchozí nastavení knihovny)
+vyžadují uvedené příkazy obsluhy kladné rozhodnutí autorizační politiky, silné přihlášení
+a dvě různé fyzické osoby. Odpověď `202` obsahuje `status: PENDING_APPROVAL` a `approvalId`.
+Po nezávislém schválení zopakuje původní zadavatel nezměněný požadavek s hlavičkou
+`X-Approval-Id: <approvalId>`. Používá-li příkaz klíč idempotence, zachovejte stejný klíč.
+Před dalším pokusem ověřte konečný stav. Přepínač `AUTHZ_FOUR_EYES_ENFORCE` řídí ostatní
+akce. Po nasazení ověřte úložiště, frontu, zamítnutí vlastního hlasu, nezávislý hlas
+a ochranu před dvojím provedením.

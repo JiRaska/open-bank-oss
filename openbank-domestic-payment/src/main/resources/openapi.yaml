@@ -20,7 +20,8 @@ info:
   # 1.17.0 -> 1.18.0 (#16000 part 3): additive route POST /api/v1/domestic-payments/delegated, a
   # delegated payment bound to its spend reservation, for the verified customer-edge identity only.
   # 1.20.0 -> 1.21.0 (#15016): add lookup by third-party initiation for the verified PSD2 client.
-  version: 1.21.0
+  # Add unsigned staff proposal and independent disposition, isolated from payment creation.
+  version: 1.22.0
   description: >-
     Czech domestic payment lifecycle (CZ-specific rails, SIPO). On create, debtor and creditor names
     are synchronously screened against the sanctions lists (ADR-0032): a clean payment is returned
@@ -379,10 +380,19 @@ paths:
 
   /api/v1/domestic-payments/{paymentId}/status:
     patch:
+      x-four-eyes-action: "domestic-payment.transitionStatus"
       tags: [Domestic Payments]
       summary: Transition payment status
       operationId: transitionDomesticPaymentStatus
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/paymentId'
       requestBody:
         required: true
@@ -391,6 +401,19 @@ paths:
             schema:
               $ref: '#/components/schemas/TransitionStatusRequest'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Updated payment
         '403':
@@ -406,6 +429,150 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+
+  /api/v1/domestic-payments/operator-proposals:
+    post:
+      tags: [Operator payment proposals]
+      summary: Park one unsigned instruction for a different person
+      operationId: proposeDomesticOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDomesticPaymentRequest'
+      responses:
+        '202':
+          description: Pending independent review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
+        '503':
+          description: Proposal state unavailable
+
+  /api/v1/domestic-payments/operator-proposals/{id}:
+    get:
+      tags: [Operator payment proposals]
+      summary: Check a pending instruction digest as a different person
+      operationId: inspectDomesticOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN, ROLE_PAYMENTS]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Unresolved proposal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Reviewed instruction differs or a decision has already been recorded
+        '503':
+          description: Proposal state unavailable
+
+  /api/v1/domestic-payments/operator-proposals/{id}/decision:
+    post:
+      tags: [Operator payment proposals]
+      summary: Record an order-bound second-person decision without payment release
+      operationId: decideDomesticOperatorPayment
+      description: >-
+        Requires an interactive staff token with a single verified person identifier and second factor.
+        No funds move. Approval leaves the instruction awaiting separate transaction-bound signing.
+        The checker independently supplies the same complete order. A conflict or timeout requires reconciliation.
+      security:
+        - bearerAuth: [ROLE_ADMIN, ROLE_OPERATOR, ROLE_PAYMENTS]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            One key per confirmed staff operation. A matching replay returns the original receipt
+            for 24 hours. An in-flight operation or different request under this key returns 409.
+            Reconcile an unknown outcome before issuing another key.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._:-]+$'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorPaymentDecision'
+      responses:
+        '200':
+          description: Unsigned disposition recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentProposalReceipt'
+        '400':
+          description: Missing or invalid instruction
+        '401':
+          description: Staff login required
+        '403':
+          description: Role, human, second factor or separation of duty refused
+        '404':
+          description: No live proposal on this rail
+        '409':
+          description: Order or state conflict, idempotency key reused, or previous attempt unresolved
+        '503':
+          description: Proposal state unavailable
 
   /api/v1/domestic-payments/approvals:
     get:
@@ -479,6 +646,67 @@ paths:
             RedisApprovalStore.decide, not per-service.
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/domestic-payments/approvals/{id}/review:
+    get:
+      tags: [Domestic Payments]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to domestic-payment.transitionStatus.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Domestic Payments]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [domestic-payment.transitionStatus] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
   /api/v1/business-payment-batches:
     get:
@@ -690,6 +918,33 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    OperatorPaymentDecision:
+      type: object
+      required: [approve, order]
+      properties:
+        approve:
+          type: boolean
+        order:
+          $ref: '#/components/schemas/CreateDomesticPaymentRequest'
+    PaymentProposalReceipt:
+      type: object
+      required: [approvalId, action, state, orderDigest, released]
+      properties:
+        approvalId:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: ['operator.domestic-payment.create']
+        state:
+          type: string
+          enum: [PENDING, REJECTED, AWAITING_SIGNATURE]
+        orderDigest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        released:
+          type: boolean
+          enum: [false]
     ThirdPartyPaymentLookup:
       type: object
       required: [outcome]
@@ -940,6 +1195,29 @@ components:
           type: string
         reason:
           type: string
+          deprecated: true
+          description: Historical documentation field. The service uses rejectReason for REJECTED.
+        rejectReason:
+          type: string
+          enum:
+            - INVALID_ACCOUNT_NUMBER
+            - INVALID_BANK_CODE
+            - BENEFICIARY_ACCOUNT_CLOSED
+            - INSUFFICIENT_FUNDS
+            - AMOUNT_LIMIT_EXCEEDED
+            - AML_HOLD
+            - SANCTIONS_HIT
+            - FRAUD_SUSPECTED
+            - DEBTOR_ACCOUNT_BLOCKED
+            - TECHNICAL_ERROR
+            - DECLINED
+          description: >-
+            DECLINED is the customer-facing projection of a refusal and is reserved
+            for reads. For an operator transition, preserve the original rail code.
+            Native rejection code required when targetStatus is REJECTED. Omit for all other transitions.
+        rejectDetail:
+          type: string
+          description: Optional explanation of the rejection. Omit for all other transitions.
 
     DomesticPaymentResponse:
       type: object

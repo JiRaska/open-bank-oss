@@ -117,8 +117,8 @@ export default function DelegationApprovalDetailPage() {
           </div>
           <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
             {t(
-              'Tato obrazovka je pouze pro čtení. Rozhodnutí ani změnu delegace z admin portálu neposílá.',
-              'This screen is read-only. It cannot submit a decision or change the delegation.',
+              'Tato obrazovka je pouze pro čtení. Ve schvalovací frontě může jiná oprávněná osoba ověřit možnost nezávislé kontroly.',
+              'This screen is read-only. A different authorized person can check eligibility for independent review in the approval queue.',
             )}
           </p>
           <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>

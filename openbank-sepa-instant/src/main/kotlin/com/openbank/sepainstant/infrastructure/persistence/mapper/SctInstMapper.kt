@@ -23,6 +23,7 @@ class SctInstMapper {
         rejectReason = e.rejectReason, rejectDetail = e.rejectDetail,
         submittedAt = e.submittedAt, createdAt = e.createdAt, updatedAt = e.updatedAt,
         synthetic = e.synthetic == true,
+        originatingTenant = e.originatingTenant,
         schemeCleared = e.schemeCleared,
         schemeDispatchedAt = e.schemeDispatchedAt,
     )
@@ -31,6 +32,7 @@ class SctInstMapper {
         e.id = d.id
         e.paymentId = d.paymentId
         e.idempotencyKey = d.idempotencyKey
+        e.originatingTenant = d.originatingTenant
         e.status = d.status.name
         e.debtorAccountId = d.debtorAccountId
         e.debtorIban = d.debtorIban

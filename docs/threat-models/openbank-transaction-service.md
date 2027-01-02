@@ -975,6 +975,20 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 - **Information disclosure:** the cursor is client input that names a transaction. The cursor row is read with the same account filter as the page, so a cursor of another account is refused with the same `400` as one that does not exist, and the page itself is always filtered by `accountId`. Who may ask for an account is decided by the caller and `@Authorize`, as before.
 - **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows, with `limit` capped at 200 and refused below 1, and its time bound can use the index on `initiated_at`.
 
+### Independent review of a paused request (#20857)
+
+The service admits ‘transaction.reverse’ on
+`/api/v1/transactions/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.
+
 ## 2026-12-31 — A payment whose ledger answer was lost
 
 - **Tampering / repudiation:** the ledger could commit a journal while every answer to the posting attempts was lost. The workflow then released the hold and recorded `FAILED` although the money had moved, and the customer could pay again. After a failed posting the workflow now asks the ledger for the journals of the transaction (`GET /api/v1/journals/transaction/{id}`, an existing call under the existing `ledger.read` grant) and acts on the answer.
@@ -988,3 +1002,22 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 - **Cost:** a payment the ledger refuses for good fails about 30 seconds later than before, because an earlier attempt may have landed and the empty answer has to be repeated.
 - **Residual:** a lost answer to `placeHold` leaves the hold in place; the workflow does not know its id. No money moves. Releasing expired holds is tracked in #19254.
 - **Rollout:** running payments keep the behavior of the worker version they are pinned to (ADR-0355), and `Workflow.getVersion` keeps older histories replayable. The change takes effect only when new payments are routed to a worker built from it.
+
+## Institution evidence for native reversals (#20857)
+
+**Spoofing and disclosure.** The checker cannot set an institution in a request.
+For either decision route the service loads the pending proposal by its own ID
+and requires a human reversal maker, verified person and original resource. The
+maker's staff issuer must supply a protected, single-valued tenant claim before
+the record is issued. Redis stores that tenant with the immutable approval fields.
+An unscoped historical proposal cannot be decided. List and detail enforce this
+boundary before disclosing evidence. The queue filters only the bounded page it reads.
+
+**Tampering and repudiation.** Only a matching institution may reach the existing
+operator policy for disposition. The domain still requires an independent human
+checker and strong authentication. An alias cannot decide for the maker. The
+store transitions once. An approved reversal can be consumed only by the same
+verified maker in the original institution, against the exact transaction and
+request. The decision never executes a reversal. Confirm the trusted issuer
+mapping and staff transfers with the identity owner before rollout. Verify
+the negative cases in TransactionApprovalTenantResolverTest and ReviewedApprovalsTest.

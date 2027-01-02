@@ -13,6 +13,8 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
@@ -134,6 +136,15 @@ class MergeSweepApprovalBindingIT {
     @Test
     @Order(1)
     @TestSecurity(user = MAKER, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "person_id", value = "person-$MAKER"),
+            Claim(key = "tenant", value = "bank-a"),
+        ],
+    )
     fun `a four-eyes sweep is paused and mints a pending approval`() {
         val paused = postSweep(sweepPayload(KEY_A, "MERGE-2026-0001"))
 
@@ -146,14 +157,44 @@ class MergeSweepApprovalBindingIT {
         assertThat(approvalForSweepA).isNotBlank()
     }
 
+    @Test
+    @Order(2)
+    @TestSecurity(user = CHECKER, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = CHECKER),
+            Claim(key = "sub", value = CHECKER),
+            Claim(key = "person_id", value = "person-$CHECKER"),
+            Claim(key = "tenant", value = "bank-b"),
+        ],
+    )
+    fun `a different tenant cannot decide the sweep`() {
+        RestAssured.given()
+            .contentType("application/json")
+            .body("""{"approve": true}""")
+            .patch("/api/v1/transactions/approvals/$approvalForSweepA")
+            .then()
+            .statusCode(403)
+    }
+
     /**
      * Step 2 — a DIFFERENT operator approves it. The decide response echoes the stored
      * `resourceId`, so this reads the real persisted binding produced by the real HTTP request in
      * step 1. A null here is the #4754 defect itself.
      */
     @Test
-    @Order(2)
+    @Order(3)
     @TestSecurity(user = CHECKER, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = CHECKER),
+            Claim(key = "sub", value = CHECKER),
+            Claim(key = "person_id", value = "person-$CHECKER"),
+            Claim(key = "tenant", value = "bank-a"),
+        ],
+    )
     fun `the stored approval is bound to the specific sweep`() {
         val approved = RestAssured.given()
             .contentType("application/json")
@@ -181,8 +222,17 @@ class MergeSweepApprovalBindingIT {
      * on an approval nobody granted for it.
      */
     @Test
-    @Order(3)
+    @Order(4)
     @TestSecurity(user = MAKER, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "person_id", value = "person-$MAKER"),
+            Claim(key = "tenant", value = "bank-a"),
+        ],
+    )
     fun `an approval issued for sweep A does not satisfy sweep B by the same maker`() {
         val replayed = postSweep(sweepPayload(KEY_B, "MERGE-2026-0002"), approvalId = approvalForSweepA)
 
@@ -204,8 +254,17 @@ class MergeSweepApprovalBindingIT {
      * the four-eyes gate let it through, which is what is under test here.
      */
     @Test
-    @Order(4)
+    @Order(5)
     @TestSecurity(user = MAKER, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "sub", value = MAKER),
+            Claim(key = "person_id", value = "person-$MAKER"),
+            Claim(key = "tenant", value = "bank-a"),
+        ],
+    )
     fun `the approval still satisfies the exact sweep it was issued for`() {
         val replayed = postSweep(sweepPayload(KEY_A, "MERGE-2026-0001"), approvalId = approvalForSweepA)
 

@@ -52,6 +52,8 @@ data class SctInstPayment(
      * must not be submitted again. Cleared only when the gateway proves nothing left.
      */
     val schemeDispatchedAt: OffsetDateTime? = null,
+    /** Verified staff tenant at first submission. Unknown for legacy and third-party payments. */
+    val originatingTenant: String? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
     val currency: String get() = amount.currency.code

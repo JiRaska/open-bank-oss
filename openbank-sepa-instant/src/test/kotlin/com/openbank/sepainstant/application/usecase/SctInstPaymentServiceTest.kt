@@ -245,8 +245,8 @@ class SctInstPaymentServiceTest {
 
     @Test
     fun `submit returns existing payment for same idempotency key`() {
-        val existing = payment(status = SctInstStatus.PROCESSING)
-        val command = command()
+        val existing = payment(status = SctInstStatus.PROCESSING).copy(originatingTenant = "org-01")
+        val command = command().copy(originatingTenant = "org-02")
 
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().item(existing)
 
@@ -282,7 +282,7 @@ class SctInstPaymentServiceTest {
         val limits = mockk<PaymentLimitPort>()
         every { limits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
         every { limits.settle(any(), any()) } returns Uni.createFrom().voidItem()
-        val command = command(idempotencyKey = "idem-scheme-acsc")
+        val command = command(idempotencyKey = "idem-scheme-acsc").copy(originatingTenant = "org-01")
         every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
         clearScreening()
         every { schemeGatewayPort.submit(any()) } returns
@@ -293,6 +293,7 @@ class SctInstPaymentServiceTest {
         val result = buildService(true, limits).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.SETTLED)
+        assertThat(result.originatingTenant).isEqualTo("org-01")
         verify(exactly = 1) { schemeGatewayPort.submit(any()) }
         verify(exactly = 1) { settlementPort.settle(any()) }
         // Issue #5049 follow-up: paymentCompleted() was already wired (correctly, per PR #5068's
@@ -672,7 +673,7 @@ class SctInstPaymentServiceTest {
     @Test
     fun `recall works only for settled payments`() {
         val paymentId = UUID.fromString("44444444-4444-4444-4444-444444444444")
-        val settled = payment(status = SctInstStatus.SETTLED, paymentId = paymentId)
+        val settled = payment(SctInstStatus.SETTLED, paymentId).copy(originatingTenant = "org-01")
 
         every { repo.findByPaymentId(paymentId) } returns Uni.createFrom().item(settled)
 
@@ -680,6 +681,7 @@ class SctInstPaymentServiceTest {
 
         assertThat(result.paymentId).isEqualTo(paymentId)
         assertThat(result.status).isEqualTo(SctInstStatus.RECALLED)
+        assertThat(result.originatingTenant).isEqualTo("org-01")
         assertThat(result.recalledAt).isNotNull
         assertThat(result.recallReason).isEqualTo("Customer requested")
 

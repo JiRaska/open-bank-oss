@@ -11,7 +11,8 @@ vi.mock('@/auth', () => ({
 }))
 
 import { auth } from '@/auth'
-import { parseApprovalInbox } from '@/lib/approvals/evidence'
+import { getProxyAllowlist } from '@/lib/services/fleet'
+import { APPROVAL_DOMAINS, parseAgentProposalList, parseApprovalInbox } from '@/lib/approvals/evidence'
 
 const SESSION = { user: { accessToken: 'operator-token', roles: ['ROLE_ADMIN'] } }
 
@@ -42,6 +43,77 @@ describe('federated approvals inbox (ADR-0227 D2)', () => {
     expect(res.status).toBe(403)
     expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+
+  it('keeps an authority-by-authority outage explicit when every upstream transport fails', async () => {
+    const transport = vi.fn().mockRejectedValue(new Error('private upstream diagnostics'))
+    vi.stubGlobal('fetch', transport)
+    const result = await (await route()).GET()
+    expect(result.status).toBe(200)
+    const body = await result.json()
+    expect(parseApprovalInbox(body)).toEqual({
+      items: [],
+      sources: Object.fromEntries(APPROVAL_DOMAINS.map(domain => [domain, 'unavailable'])),
+    })
+    expect(JSON.stringify(body)).not.toContain('private upstream diagnostics')
+  })
+
+  it('retains the communication queue in a partial outage and refuses provider rows missing required checker evidence', async () => {
+    vi.stubEnv('SERVICES_HOST', 'container')
+    vi.stubEnv('KUBERNETES_SERVICE_HOST', undefined)
+    try {
+      const row = {
+        id: 'style-1', action: 'commstyle.publish', resourceId: 'style', makerId: 'editor',
+        createdAt: '2026-09-11T12:00:00Z', summary: 'Publish saved style revision',
+      }
+      const transport = vi.fn(async (url: string) => {
+        if (String(url).includes('/api/v1/communications/approvals')) return Response.json([row])
+        if (String(url).includes('/api/v1/proposals?')) return new Response('forbidden', { status: 403 })
+        if (['/treasury/deals', '/compliance-packs/proposals/pending', '/campaigns', '/audiences',
+          '/parties/cases', '/sca/approvals', '/settlements/approvals'].some(path => String(url).includes(path))) {
+          return Response.json([{ id: 'partial' }])
+        }
+        return new Response(null, { status: 503 })
+      })
+      vi.stubGlobal('fetch', transport)
+      const result = await (await route()).GET()
+      const proxyTargets = Object.values(getProxyAllowlist()).map(target => target.container + ':' + target.port)
+      const hosts = transport.mock.calls.map(([url]) => new URL(url).host)
+      expect(hosts).toHaveLength(APPROVAL_DOMAINS.length)
+      for (const host of hosts.filter(host => host !== 'openbank-agent-service:8109')) {
+        expect(proxyTargets).toContain(host)
+      }
+      expect(hosts).toContain('openbank-account-service:8100')
+      const inbox = parseApprovalInbox(await result.json())
+      expect(inbox?.sources.agent).toBe('forbidden')
+      expect(inbox?.sources.communication).toBe('ok')
+      for (const domain of ['treasury', 'compliance-pack', 'campaign', 'audience', 'identity-case', 'sca', 'settlement'] as const) {
+        expect(inbox?.sources[domain], domain).toBe('unavailable')
+      }
+      expect(inbox?.items).toHaveLength(1)
+      expect(inbox?.items[0]).toMatchObject({
+        domain: 'communication', id: row.id, action: row.action, proposedAt: row.createdAt, maker: row.makerId,
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('rejects malformed or duplicate evidence before rendering it as a decision candidate', () => {
+    const row = {
+      id: '24b6a604-2cae-4e16-9eaa-844e5c4d709c', domain: 'settlement', maker: 'operator',
+      resourceId: null, proposedAt: '2026-10-19T13:00:00Z', action: 'settlement.create',
+    }
+    const sources = Object.fromEntries(APPROVAL_DOMAINS.map(domain => [domain, 'ok']))
+    for (const body of [null, { items: [] }, { items: [null], sources }, { items: [row, row], sources }]) {
+      expect(parseApprovalInbox(body)).toBeNull()
+    }
+    expect(parseAgentProposalList([null])).toBeNull()
+    expect(parseAgentProposalList([{
+      id: row.id, title: 'Review', rationale: 'Resolve a case', suggestedAction: 'case.review',
+      proposedBy: row.maker, proposedAt: row.proposedAt, state: 'PROPOSED', modelId: null,
+      decidedBy: null, decidedAt: null, decisionReason: null, agent: null,
+    }])).toBeNull()
   })
 
   it('merges every configured domain queue into canonical items, sorted by proposedAt', async () => {

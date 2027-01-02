@@ -102,3 +102,12 @@ The `cards` table is the **authoritative source** for card existence and state. 
 - Replaying an event older than the window comes from the Kafka topic or audit-service, not from this table.
 - Signals: `openbank_outbox_purged_total{service,status="SENT"}`, `openbank_outbox_purge_failed_total`, and workflow liveness `outbox-sent-retention`.
 - Opt-out: `openbank.outbox.retention.enabled=false` (logs a WARN at boot). Don't lower `sent-days` below what any reader of SENT rows needs.
+
+## Lifecycle revision (V14)
+
+Flyway adds `cards.lifecycle_version` with an initial value of zero. Every update advances this
+counter once, including a status round trip, bulk erasure or mixed-version writer. Hibernate uses
+the reviewed revision in the update predicate. A conflict rolls back the status and its outbox
+event together. Deploy the migration first, allow all writers to adopt version checks, then enable
+operator review. The schema may stay during application rollback. Removing V14 requires the queue
+to be empty and every version-aware writer to have stopped. The migration records the SQL reversal.

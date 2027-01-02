@@ -4,12 +4,17 @@
 
 package com.openbank.sepainstant.e2e
 
-import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
-import io.quarkus.test.common.QuarkusTestResource
+import com.openbank.sepainstant.it.RecallClock
+import com.openbank.sepainstant.it.RecallProfile
+import com.openbank.sepainstant.it.RecallReview
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
-import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.ClaimType
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -17,7 +22,11 @@ import io.restassured.response.Response
 import io.restassured.response.ValidatableResponse
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.MethodOrderer
+import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.TestMethodOrder
 import java.util.UUID
 
 /**
@@ -29,11 +38,11 @@ import java.util.UUID
  * Driven through the real HTTP surface (`@QuarkusTest` + RestAssured + `@TestSecurity`)
  * against a real Postgres (full Flyway chain), Redpanda and Valkey via
  * `PostgresRedpandaRedisTestResource`. No use case, repository or domain object is touched
- * directly and nothing is mocked out of the request path.
+ * directly. The review goes through the native HTTP endpoints and approval store.
  *
  * ### Service boundaries — stated, not pretended
  *
- * Three hops leave this service and none of them is travelled here.
+ * The profile supplies only the expected operator decisions in place of the OPA sidecar.
  *
  *  * **Kafka dispatch.** The outbox events channel is switched to the in-memory connector, so
  *    the payment's outbox row is written to this service's own database but nothing reaches a
@@ -53,12 +62,16 @@ import java.util.UUID
  * deduplicated" from "the retry inserted a second payment".
  */
 @QuarkusTest
-@QuarkusTestResource(SctInstJourneyE2E.InMemoryKafkaResource::class)
-@QuarkusTestResource(
-    value = PostgresRedpandaRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_sepa_instant_e2e")],
-)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation::class)
+@TestProfile(SctInstJourneyE2E.JourneyProfile::class)
 class SctInstJourneyE2E {
+    private lateinit var recall: RecallReview
+
+    class JourneyProfile : RecallProfile("openbank_sepa_instant_e2e") {
+        override fun testResources() = super.testResources() +
+            QuarkusTestProfile.TestResourceEntry(InMemoryKafkaResource::class.java)
+    }
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> =
@@ -75,8 +88,21 @@ class SctInstJourneyE2E {
     )
 
     @Test
-    @TestSecurity(user = ACTOR, roles = ["ROLE_OPERATOR"])
-    fun `a submitted instant payment is stored, listed, replays on retry, and refuses recall before settlement`() {
+    @Order(1)
+    @TestSecurity(user = "sct-maker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-maker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000101"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-maker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `a submitted instant payment is stored, listed, replays on retry, and proposes recall before settlement`() {
         val payment = submitFreshPayment()
 
         // The committed row agrees with what the handler returned in memory — over a
@@ -96,11 +122,8 @@ class SctInstJourneyE2E {
         // payment comes back, and no second row exists for the debtor.
         replayDoesNotDuplicate(payment)
 
-        // The service's own rule: only SETTLED payments can be recalled. This payment never
-        // reaches the scheme (submission flag off), so the recall must be refused with 400 —
-        // the assertion is about this service's rule, and the unreachable scheme path is
-        // never claimed.
-        recallBeforeSettlementIsRefused(payment.paymentId)
+        recall = RecallReview(payment.paymentId, "journey probe")
+        recall.propose()
 
         // The euro-only scheme rule refuses a non-EUR payment BEFORE anything is persisted:
         // a 400 and the debtor list is unchanged — no row, no event, no screening behind.
@@ -141,15 +164,42 @@ class SctInstJourneyE2E {
         assertThat(debtorList(payment.debtorAccountId)).containsExactly(payment.paymentId)
     }
 
-    private fun recallBeforeSettlementIsRefused(paymentId: String) {
-        Given {
-            contentType("application/json")
-            body("""{"reason": "journey probe"}""")
-        } When {
-            post("/api/v1/sepa-instant/$paymentId/recall")
-        } Then {
-            statusCode(400)
-        }
+    @Test
+    @Order(2)
+    @TestSecurity(user = "sct-checker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-checker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000202"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-checker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `a different person reviews the recall of the processing payment`() {
+        recall.approve()
+    }
+
+    @Test
+    @Order(3)
+    @TestSecurity(user = "sct-maker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "sct-maker"),
+            Claim(key = "sub", value = "00000000-0000-4000-8000-000000000101"),
+            Claim(key = "acr", value = "passkey-stepup"),
+            Claim(key = "auth_time", value = RecallClock.STEP_UP),
+            Claim(key = "person_id", value = "person-sct-maker"),
+            Claim(key = "tenant", value = "bank-a"),
+            Claim(key = "amr", value = """["pwd","otp"]""", type = ClaimType.JSON_ARRAY),
+        ],
+    )
+    fun `the scheme rule refuses the approved recall before settlement`() {
+        recall.retry().statusCode(400)
     }
 
     private fun nonEuroPaymentLeavesNothingBehind(payment: JourneyPayment) {
@@ -198,7 +248,6 @@ class SctInstJourneyE2E {
         extract().body().jsonPath().getList<String>(field)
 
     private companion object {
-        const val ACTOR = "e2e-journey-operator"
         val STORED_FIELDS = listOf(
             "paymentId",
             "status",

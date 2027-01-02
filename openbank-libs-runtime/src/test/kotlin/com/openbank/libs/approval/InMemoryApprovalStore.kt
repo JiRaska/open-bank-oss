@@ -28,6 +28,7 @@ class InMemoryApprovalStore(
     private val namespace: String = "test",
     private val backing: MutableMap<String, PendingApproval> = mutableMapOf(),
     private val maxPendingPerMakerAction: Int = 20,
+    private val approvalId: (Int) -> String = { "approval-$it" },
 ) : ApprovalStore {
     val created = mutableListOf<PendingApproval>()
     private var nextId = 0
@@ -62,7 +63,7 @@ class InMemoryApprovalStore(
             .count { it.status == ApprovalStatus.PENDING && it.action == action && it.makerId == makerId }
         if (open >= maxPendingPerMakerAction) throw ApprovalLimitExceededException(action, maxPendingPerMakerAction)
         val approval = PendingApproval(
-            id = "approval-${nextId++}",
+            id = approvalId(nextId++),
             action = action,
             resourceId = resourceId,
             makerId = makerId,
@@ -72,6 +73,7 @@ class InMemoryApprovalStore(
             summary = binding?.summary,
             makerActorKind = makerActorKind,
             makerPersonId = makerPersonId,
+            tenant = binding?.tenant,
         )
         created += approval
         backing[key(approval.id)] = approval

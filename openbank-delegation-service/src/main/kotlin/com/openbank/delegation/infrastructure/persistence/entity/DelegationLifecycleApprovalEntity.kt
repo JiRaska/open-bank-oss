@@ -42,6 +42,12 @@ class DelegationLifecycleApprovalEntity : PanacheEntityBase() {
     @Column(name = "proposed_by", nullable = false, updatable = false, length = 200)
     lateinit var proposedBy: String
 
+    @Column(name = "maker_person", updatable = false)
+    var makerPerson: String? = null
+
+    @Column(name = "checker_person")
+    var checkerPerson: String? = null
+
     @Column(name = "proposed_at", nullable = false, updatable = false)
     lateinit var proposedAt: OffsetDateTime
 
@@ -69,6 +75,8 @@ class DelegationLifecycleApprovalEntity : PanacheEntityBase() {
         action = DelegationLifecycleAction(delegationId, operation, requestedReason),
         requestKey = requestKey,
         proposedBy = proposedBy,
+        makerPerson = makerPerson,
+        checkerPerson = checkerPerson,
         proposedAt = proposedAt.toInstant(),
         expectedLifecycleRevision = expectedLifecycleRevision,
         state = state,
@@ -82,6 +90,7 @@ class DelegationLifecycleApprovalEntity : PanacheEntityBase() {
         require(id == value.id) { "Cannot apply a decision from another approval" }
         state = value.state
         decidedBy = value.decidedBy
+        checkerPerson = value.checkerPerson
         decidedAt = value.decidedAt?.let { OffsetDateTime.ofInstant(it, ZoneOffset.UTC) }
         decisionReason = value.decisionReason
         executedAt = value.executedAt?.let { OffsetDateTime.ofInstant(it, ZoneOffset.UTC) }

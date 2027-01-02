@@ -45,13 +45,15 @@ data class PendingApproval(
      * `null` when the token carried none or the store does not keep it.
      */
     val makerPersonId: String? = null,
+    /** Immutable staff tenant at issue time. Historical requests have no tenant proof. */
+    val tenant: String? = null,
 )
 
 /**
  * What a [PendingApproval] is bound to. [fingerprint] is compared for equality on execution;
  * [summary] is informational only and is never used for the comparison.
  */
-data class ApprovalRequestBinding(val fingerprint: String, val summary: String?) {
+data class ApprovalRequestBinding(val fingerprint: String, val summary: String?, val tenant: String? = null) {
     init {
         require(fingerprint.isNotBlank()) { "fingerprint must not be blank" }
         require(summary == null || summary.length <= MAX_SUMMARY_LENGTH) {

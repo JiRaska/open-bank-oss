@@ -778,3 +778,17 @@ Evidence: `LegalFundsIT`.
 state is always zero; booked funds change only through movements and the arranged overdraft limit
 only through its supervisory operation. account-service, the in-repo HTTP caller, already sends
 zero for both. Covered over HTTP by `BalanceInitializeFundingIT`.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘balance.credit’, ‘balance.debit’ on
+`/api/v1/balances/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

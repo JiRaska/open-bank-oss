@@ -31,7 +31,6 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
-import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -151,7 +150,7 @@ class SctInstRealKafkaOutboxIT {
             Claim(key = "sub", value = "isolated-sepa-instant-fixture-subject"),
         ],
     )
-    fun `trusted synthetic origin survives later unmarked transitions through Kafka`() {
+    fun `synthetic origin survives settlement through Kafka and machine recall emits no event`() {
         val paymentId = submitClaimingSyntheticSctInstPayment()
         assertThat(paymentOrigin(paymentId)).isTrue()
         assertThat(rows(paymentId).single().synthetic).isTrue()
@@ -160,12 +159,12 @@ class SctInstRealKafkaOutboxIT {
         given().contentType(ContentType.JSON)
             .body("""{"reason":"Isolated fixture recall"}""")
             .post("/api/v1/sepa-instant/$paymentId/recall")
-            .then().statusCode(200).body("status", equalTo("RECALLED"))
+            .then().statusCode(403)
 
         assertThat(paymentOrigin(paymentId)).isTrue()
         val pending = rows(paymentId)
         assertThat(pending.map { it.eventType })
-            .containsExactly("SctInstPaymentSubmitted", "SctInstPaymentSettled", "SctInstPaymentRecalled")
+            .containsExactly("SctInstPaymentSubmitted", "SctInstPaymentSettled")
         assertThat(pending.map { it.synthetic }).containsOnly(true)
         assertThat(pending.map { it.status }).containsOnly("PENDING")
 

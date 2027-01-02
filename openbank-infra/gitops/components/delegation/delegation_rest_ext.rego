@@ -96,8 +96,8 @@ prohibited if {
 
 # Durable lifecycle approvals are enumerated rather than inheriting the broad delegation prefix:
 # this is the bank-side capability boundary that eventually replaces direct console writes.
-# The mutation handlers also carry a default-false application gate; OPA remains authoritative
-# about WHO may reach the read/propose/decide verbs once that gate is deliberately enabled.
+# OPA authorizes each lifecycle verb. The service can suspend writes independently.
+# It verifies strong authentication and compares the two verified people under lock.
 allowed_reasons contains "operator-delegation-approval" if {
     input.principal.type == "HUMAN"
     not principal_is_machine

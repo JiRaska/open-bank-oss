@@ -471,3 +471,17 @@ New inbound: three operator endpoints under `/api/v1/swift/{id}/dispatch-resolut
 - **Denial of service:** a hold and the request for its case commit in one transaction. The case of a rejection is opened again until it succeeds. The request for the case of a hold is stored and sent again until aml-service reports a case with the key of the hold and the origin of the intake. A missing case of either kind is alerted after 10 minutes. A failure of the format check itself never rejects a message; it is retried and alerted. A record that cannot be processed goes to its own dead letter topic and does not stop the channel.
 - **Residual risk:** the grant `transaction.search` is not limited to one account: a compromised swift-service identity could search any. The code asks only for the ordering account of a held message. A message can be stored without a creator, and some tokens carry no person id; such a message cannot be resolved or cleared here, only rejected or handled by the runbook. The person id is only as good as the identity provider that assigns it. The service cannot see a booking made by hand directly in the ledger, and does not recognise a debit in another currency that names nothing of the payment. The second person must confirm that check. A debit can still be made by hand between the check and the booking. Two people who act together can record a false answer; the evidence reference makes that visible afterwards.
 - **Evidence:** `SwiftDispatchResolutionServiceTest`, `SwiftDispatchResolutionIT`, `AccountDebitAdapterTest`, `SwiftScreeningCasesTest`, `SwiftScreeningHoldIT`, `swift_rest_ext_test.rego`, `transaction_rest_ext_test.rego`.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘swift.send’ on
+`/api/v1/swift/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

@@ -10,6 +10,9 @@ import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.hasCutSummary
 import com.openbank.libs.approval.toApprovalItem
+import com.openbank.libs.authz.ApprovalTenant
+import com.openbank.libs.authz.NativeFourEyes
+import com.openbank.libs.authz.VerifiedTenant
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.StaffIdentities
 import io.quarkus.arc.Arc
@@ -61,9 +64,13 @@ class ApprovalEndpointSupport internal constructor(
     constructor(approvalStore: ApprovalStore) : this(approvalStore, ::personRequired, ::domainMetrics)
 
     /** Pending queue, oldest first; `limit` is clamped to `1..MAX_PENDING_LIMIT` (Redis scan amplification). */
-    suspend fun listPending(limit: Int): Response {
+    suspend fun listPending(limit: Int): Response = listPending(limit, null)
+
+    suspend fun listPending(limit: Int, identity: SecurityIdentity?): Response {
+        val tenant = identity?.let(VerifiedTenant::from)
         val pending = approvalStore.findPending(limit.coerceIn(1, MAX_PENDING_LIMIT))
-        return Response.ok(pending.map { it.toApprovalResponse() }).build()
+        return Response.ok(pending.filter { ApprovalTenant.visible(it, tenant) }.map { it.toApprovalResponse() })
+            .header("Cache-Control", "private, no-store").build()
     }
 
     /**
@@ -100,9 +107,21 @@ class ApprovalEndpointSupport internal constructor(
         identityProvider: () -> SecurityIdentity,
     ): Response {
         requireNotNull(request) { "request body is required" }
+        // A service-owned proposal requires its typed disposition, which checks the live
+        // target, version and other domain evidence. The generic queue may only list it.
+        val pending = approvalStore.find(id)
+        if (pending?.action?.startsWith("operator.") == true) {
+            throw ForbiddenException("a service-specific operator decision is required")
+        }
         val identity = identityProvider()
+        pending?.let { ApprovalTenant.checkAccess(it, identity) }
         val checker = checkerId(identity)
-        val checkerPerson = StaffIdentities.personOf(identity)
+        val checkerPerson = if (pending != null && pending.action in NativeFourEyes.actions) {
+            if (request.approve) pending.requireReviewEvidence()
+            verifiedChecker(identity).also { pending.requireIndependentStaff(checker, it) }
+        } else {
+            StaffIdentities.personOf(identity)
+        }
         refuseUndecidable(id, checker, checkerPerson, request.approve)
         val decided = record(id, checker, checkerPerson, request.approve)
             ?: throw NotFoundException("no pending approval with id=$id")

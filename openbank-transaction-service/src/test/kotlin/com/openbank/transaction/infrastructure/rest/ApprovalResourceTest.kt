@@ -6,17 +6,23 @@ package com.openbank.transaction.infrastructure.rest
 
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.approval.web.ApprovalResponse
 import com.openbank.libs.approval.web.DecideApprovalRequest
+import com.openbank.libs.approval.web.ReviewedDisposition
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.identity.SecurityIdentity
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.NotFoundException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.security.Principal
 import java.time.OffsetDateTime
@@ -25,15 +31,49 @@ import java.time.OffsetDateTime
  *  not-found branch, without booting a full @QuarkusTest. */
 class ApprovalResourceTest {
 
+    private val fingerprint = "b".repeat(64)
+    private val reversal = PendingApproval(
+        id = "appr-1",
+        action = "transaction.reverse",
+        resourceId = "txn-1",
+        makerId = "maker",
+        status = ApprovalStatus.PENDING,
+        createdAt = OffsetDateTime.parse("2026-07-12T00:00:00Z"),
+        makerActorKind = MakerActorKind.HUMAN,
+        makerPersonId = "maker-person",
+        requestFingerprint = fingerprint,
+        summary = "action=transaction.reverse endpoint=POST resource=txn-1 args={}",
+        tenant = "tenant-a",
+    )
+
+    private fun disposition(approve: Boolean) =
+        ReviewedDisposition(approve, fingerprint, reversal.action, reversal.createdAt.toString())
+
     private fun resourceWith(store: ApprovalStore, principalName: String?): ApprovalResource {
+        val principal = principalName?.let {
+            mockk<Principal>().also { p -> every { p.name } returns it }
+        }
+        return withPrincipal(store, principal)
+    }
+
+    private fun withPrincipal(store: ApprovalStore, principal: Principal?): ApprovalResource {
         val resource = ApprovalResource(store)
         val identity = mockk<SecurityIdentity>()
-        val principal = principalName?.let {
-            mockk<Principal>().also { p -> io.mockk.every { p.name } returns it }
-        }
-        io.mockk.every { identity.principal } returns principal
+        every { identity.principal } returns principal
         resource.identity = identity
         return resource
+    }
+
+    private fun staffMember(tenant: String?, person: String? = "checker-person"): JsonWebToken = mockk(relaxed = true) {
+        every { name } returns "checker"
+        every { subject } returns "checker-subject"
+        every { getClaim<Any?>("preferred_username") } returns "checker"
+        every { getClaim<Any?>("azp") } returns "openbank-admin-ui"
+        every { getClaim<Any?>("person_id") } returns person
+        every { getClaim<Any?>("amr") } returns listOf("otp")
+        every { getClaim<Any?>("tenant") } returns tenant
+        every { getClaim<Any?>("client_id") } returns null
+        every { getClaim<Any?>("clientId") } returns null
     }
 
     @Test
@@ -41,6 +81,7 @@ class ApprovalResourceTest {
         runBlocking {
             val approval = PendingApproval(
                 id = "appr-3",
+                tenant = "tenant-a",
                 action = "transaction.reverse",
                 resourceId = "txn-3",
                 makerId = "maker",
@@ -48,9 +89,13 @@ class ApprovalResourceTest {
                 createdAt = OffsetDateTime.parse("2026-08-19T00:00:00Z"),
             )
             val store = mockk<ApprovalStore>()
-            coEvery { store.findPending(50) } returns listOf(approval)
+            coEvery { store.findPending(50) } returns listOf(
+                approval,
+                approval.copy(id = "other", tenant = "tenant-b"),
+                approval.copy(id = "old", tenant = null),
+            )
 
-            val response = resourceWith(store, "checker").listPending(50)
+            val response = withPrincipal(store, staffMember("tenant-a")).listPending(50)
 
             assertThat(response.status).isEqualTo(200)
             @Suppress("UNCHECKED_CAST")
@@ -74,31 +119,26 @@ class ApprovalResourceTest {
     fun `decide resolves the checker id from the security identity and returns the mapped response`(): Unit =
         runBlocking {
             val decidedAt = OffsetDateTime.parse("2026-07-12T00:00:00Z")
-            val approval = PendingApproval(
-                id = "appr-1",
-                action = "transaction.reverse",
-                resourceId = "txn-1",
-                makerId = "maker",
-                status = ApprovalStatus.APPROVED,
-                createdAt = decidedAt.minusHours(1),
-                decidedBy = "checker",
-                decidedAt = decidedAt,
-            )
+            val pending = reversal.copy(createdAt = decidedAt.minusHours(1))
+            val approval = pending.copy(status = ApprovalStatus.APPROVED, decidedBy = "checker", decidedAt = decidedAt)
             val store = mockk<ApprovalStore>()
-            coEvery { store.find("appr-1") } returns approval
-            coEvery { store.decide("appr-1", "checker", true) } returns approval
+            val checker = staffMember("tenant-a")
+            coEvery { store.find("appr-1") } returns pending
+            coEvery { store.decideByPerson("appr-1", "checker", "checker-person", true) } returns approval
 
-            val response = resourceWith(store, "checker").decide("appr-1", DecideApprovalRequest(approve = true))
+            val response = withPrincipal(store, checker).decide("appr-1", DecideApprovalRequest(approve = true))
 
             assertThat(response.status).isEqualTo(200)
             val body = response.entity as ApprovalResponse
             assertThat(body.id).isEqualTo("appr-1")
             assertThat(body.status).isEqualTo("APPROVED")
+            assertThat(body.decidedBy).isEqualTo("checker")
         }
 
     @Test
     fun `decide falls back to anonymous when the security identity has no principal`(): Unit = runBlocking {
         val store = mockk<ApprovalStore>()
+        coEvery { store.find("appr-2") } returns null
         coEvery { store.decide("appr-2", "anonymous", false) } returns null
 
         assertThatThrownBy {
@@ -128,5 +168,69 @@ class ApprovalResourceTest {
         assertThatThrownBy {
             runBlocking { resourceWith(guarding, maker).decide("appr-1", DecideApprovalRequest(approve = true)) }
         }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+    }
+
+    @Test
+    fun `same tenant inspection is read only and a separate decision records the independent staff member`(): Unit =
+        runBlocking {
+            val store = mockk<ApprovalStore>()
+            coEvery { store.find(reversal.id) } returns reversal
+            val api = withPrincipal(store, staffMember("tenant-a"))
+            assertThat(api.inspectApproval(reversal.id).status).isEqualTo(200)
+            coVerify(exactly = 0) { store.decideByPerson(any(), any(), any(), any()) }
+            coEvery { store.decideByPerson(reversal.id, "checker", "checker-person", true) } returns
+                reversal.copy(
+                    status = ApprovalStatus.APPROVED,
+                    decidedBy = "checker",
+                    decidedAt = reversal.createdAt.plusMinutes(1),
+                )
+
+            assertThat(api.reviewedDecision(reversal.id, disposition(true)).status).isEqualTo(200)
+            coVerify(exactly = 1) { store.decideByPerson(reversal.id, "checker", "checker-person", true) }
+            coVerify(exactly = 0) { store.markExecuted(any()) }
+        }
+
+    @Test
+    fun `same tenant never lets the maker use a second login to vote on the reversal`() {
+        val store = mockk<ApprovalStore>()
+        val api = withPrincipal(store, staffMember("tenant-a", person = reversal.makerPersonId))
+        coEvery { store.find(reversal.id) } returns reversal
+        for (approve in listOf(true, false)) {
+            assertThatThrownBy { runBlocking { api.decide(reversal.id, DecideApprovalRequest(approve)) } }
+                .isInstanceOf(ForbiddenException::class.java)
+            assertThatThrownBy { runBlocking { api.reviewedDecision(reversal.id, disposition(approve)) } }
+                .isInstanceOf(ForbiddenException::class.java)
+        }
+        coVerify(exactly = 0) { store.decideByPerson(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { store.decide(any(), any(), any()) }
+    }
+
+    @Test
+    fun `neither native PATCH records a cross-tenant vote or accepts missing ownership`() {
+        val store = mockk<ApprovalStore>()
+        val attempts = listOf(
+            "tenant-a" to staffMember("tenant-b"),
+            "tenant-a" to staffMember(null),
+            null to staffMember("tenant-a"),
+            "tenant-a" to staffMember("tenant-a", person = null),
+        )
+        for ((owner, checker) in attempts) {
+            coEvery { store.find(reversal.id) } returns reversal.copy(tenant = owner)
+            coEvery { store.findPending(50) } returns listOf(reversal.copy(tenant = owner))
+            val api = withPrincipal(store, checker)
+            val queue = runBlocking { api.listPending(50) }
+            assertThat(queue.entity as List<*>).isEmpty()
+            assertThatThrownBy { runBlocking { api.inspectApproval(reversal.id) } }
+                .isInstanceOf(ForbiddenException::class.java)
+            for (approve in listOf(true, false)) {
+                val review = disposition(approve)
+                assertThatThrownBy { runBlocking { api.decide(reversal.id, DecideApprovalRequest(approve)) } }
+                    .isInstanceOf(ForbiddenException::class.java)
+                assertThatThrownBy { runBlocking { api.reviewedDecision(reversal.id, review) } }
+                    .isInstanceOf(ForbiddenException::class.java)
+            }
+        }
+        coVerify(exactly = 0) { store.decideByPerson(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { store.decide(any(), any(), any()) }
     }
 }

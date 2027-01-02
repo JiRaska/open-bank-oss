@@ -611,3 +611,12 @@ balance-service now refuses a direct credit when the payee's published standing 
 - Unchanged: every movement keeps its reference id, so a retried activity is deduplicated by that
   reference and moves the money once. A cancelled reversal is retried and is no longer recorded as failed.
   No new caller, endpoint, credential or privilege.
+
+### Retained transaction workers (#20857)
+
+Both retained transaction deployments in `transaction-temporal-workers.yaml`
+set `AUTHZ_FOUR_EYES_NATIVE`. An older worker image might ignore that setting.
+Before routing work, verify enforcement on the actual revision and keep the
+service's own checks for settlement journal postings independent of transaction review.
+Verify that retrying an approved transaction leaves a single journal effect per settlement reference.
+The worker setting changes neither this service's ingress nor its grants.

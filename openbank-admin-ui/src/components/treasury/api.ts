@@ -70,8 +70,10 @@ export async function postJson<T>(url: string, body: unknown, schema: z.ZodType<
 export type DealAction = 'submit' | 'approve' | 'reject' | 'cancel' | 'confirm' | 'settle' | 'mature' | 'reverse' | 'override-limit'
 
 /** POST /deals/{id}/{action}; reject, reverse and override-limit carry `{reason}`. */
-export const dealActionUrl = (dealId: string, action: DealAction) =>
-  treasuryUrl(`/deals/${encodeURIComponent(dealId)}/${action}`)
+export const dealActionUrl = (dealId: string, action: DealAction, reviewRevision?: string | null) =>
+  treasuryUrl(`/deals/${encodeURIComponent(dealId)}/${action}`,
+    (action === 'approve' || action === 'reject') && reviewRevision ? { reviewRevision } : undefined,
+  )
 
 /** POST /nostro/statements, GET /nostro/statements/{id}/reconciliation (#10896). */
 export const nostroStatementsUrl = () => treasuryUrl('/nostro/statements')

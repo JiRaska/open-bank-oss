@@ -529,6 +529,7 @@ data class Deal(
     fun reject(actor: Actor, reason: String, at: Instant): Deal {
         requireHuman(actor, "reject")
         requireState(DealState.PENDING_APPROVAL, "reject")
+        requireSecondPerson(actor)
         require(reason.isNotBlank()) { "a rejection needs a reason" }
         return transition(DealState.DRAFT, actor, at, "rejected: $reason")
             .copy(submittedBy = null, limitCheck = null, limitOverride = null)
@@ -700,7 +701,7 @@ data class Deal(
             in termEditors -> "draft editor"
             else -> return
         }
-        throw FourEyesViolationException("four-eyes: the approver must not be the deal's $role")
+        throw FourEyesViolationException("four-eyes: the checker must not be the deal's $role")
     }
 
     private fun requireState(expected: DealState, action: String) =

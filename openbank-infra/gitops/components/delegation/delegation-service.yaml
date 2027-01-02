@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2198d573650ca04b"
+        openbank.tech/policy-checksum: "2c4aa8ae304ff6be"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -258,6 +258,9 @@ spec:
             # is scoped to the customer action set, delegation.check is the only M2M action), and
             # the sole declared caller is the admin-ui relaying a human operator's token.
             - name: AUTHZ_ENFORCE
+              value: "true"
+            # ADR-0224 D7. Require a reviewed decision and distinct verified people.
+            - name: OPENBANK_DELEGATION_LIFECYCLE_APPROVALS_MUTATIONS_ENABLED
               value: "true"
           resources:
             requests:

@@ -110,6 +110,7 @@ class ApprovalReconciliationSchedulerIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `a scheduler-dispatched run reports the claim that had no status change`() {
@@ -148,6 +149,7 @@ class ApprovalReconciliationSchedulerIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `a healthy executed claim leaves the gauge at zero on a demonstrable run`() {
@@ -182,6 +184,7 @@ class ApprovalReconciliationSchedulerIT {
             Claim(key = "azp", value = "openbank-admin-ui"),
             Claim(key = "sub", value = MAKER),
             Claim(key = "preferred_username", value = MAKER),
+            Claim(key = "person_id", value = "person-maker"),
         ],
     )
     fun `a claim inside the recency window may still be running and is not reported`() {
@@ -242,11 +245,13 @@ class ApprovalReconciliationSchedulerIT {
     private fun approvedTransition(payment: UUID, target: String): String {
         val paused = transition(payment, target)
         assertThat(paused.statusCode).isEqualTo(PAUSED)
-        return paused.jsonPath().getString("approvalId").also { decide(it, CHECKER, approve = true) }
+        return paused.jsonPath().getString("approvalId").also(::approveTransition)
     }
 
-    private fun decide(id: String, checker: String, approve: Boolean) =
-        runOnSafeVertxContext { store.decide(id, checker, approve) }
+    private fun approveTransition(id: String) {
+        val approved = runOnSafeVertxContext { store.decideByPerson(id, CHECKER, "person-checker", true) }
+        assertThat(approved?.status).isEqualTo(ApprovalStatus.APPROVED)
+    }
 
     private fun claim(id: String) = runOnSafeVertxContext { store.markExecuted(id) }
 

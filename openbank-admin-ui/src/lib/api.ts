@@ -45,6 +45,26 @@ export async function fetchAllGovernanceManifests(): Promise<{ byService: Record
   return res.json()
 }
 
+// Keep the exact body and service-issued reference in this tab only. The retry
+// is an explicit maker action. Neither the UI nor MCP accepts a caller's header.
+export type PausedFreeze = { status: 'PENDING_APPROVAL'; approvalId: string; resume: () => Promise<Account | PausedFreeze> }
+
+async function submitFreeze(id: string, body: string, reviewed?: string): Promise<Account | PausedFreeze> {
+  const response = await fetch(`${ACCOUNT_SERVICE}/api/v1/accounts/${pathSegment(id)}/freeze`, {
+    method: 'POST', cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json', ...(reviewed ? { 'X-Approval-Id': reviewed } : {}) },
+    body,
+  })
+  const record = await response.json().catch(() => null)
+  if (response.status === 202 && record?.status === 'PENDING_APPROVAL' && typeof record.approvalId === 'string'
+    && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record.approvalId)) {
+    const approvalId = record.approvalId
+    return { status: 'PENDING_APPROVAL', approvalId, resume: () => submitFreeze(id, body, approvalId) }
+  }
+  if (response.status !== 200 || record?.id !== id || record.status !== 'FROZEN') throw new Error('Unconfirmed freeze')
+  return record
+}
+
 export const accountApi = {
   list: (partyId: string, cursor?: string) => {
     const params = new URLSearchParams({ partyId })
@@ -63,7 +83,7 @@ export const accountApi = {
   close: (id: string, reason?: string) =>
     apiFetchSimple<Account>(`${ACCOUNT_SERVICE}/api/v1/accounts/${pathSegment(id)}/close`, { method: 'POST', body: JSON.stringify({ reason }) }),
   freeze: (id: string, reason: string) =>
-    apiFetchSimple<Account>(`${ACCOUNT_SERVICE}/api/v1/accounts/${pathSegment(id)}/freeze`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    submitFreeze(id, JSON.stringify({ reason })),
   unfreeze: (id: string, reason: string) =>
     apiFetchSimple<Account>(`${ACCOUNT_SERVICE}/api/v1/accounts/${pathSegment(id)}/unfreeze`, { method: 'POST', body: JSON.stringify({ reason }) }),
 }

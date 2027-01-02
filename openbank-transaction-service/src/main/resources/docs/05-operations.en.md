@@ -170,3 +170,52 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Independent review of a pending request
+
+**Scope.** `transaction.reverse`.
+
+Check the original transaction and reversal rationale. Verify the payment service’s automated reversal path separately before rollout.
+
+Use `/api/v1/transactions/approvals/{id}/review` with the approval UUID from this service. The checker
+needs a service role (`ROLE_OPERATOR`, `ROLE_ADMIN`), an interactive staff session with strong authentication
+and a verified person identity. Both the account and the person must differ
+from the human maker. The service authorizes GET with `transaction.approval.read` and
+PATCH with `transaction.approval.decide`. The role alone cannot authorize either call.
+
+For `transaction.sweep`, the generic decision route checks the institution stored at
+proposal time against the independent operator’s verified tenant. The original
+operator must retry the exact sweep under the same institution. A pending sweep
+without verified ownership requires a new proposal. Never infer the owner on retry.
+
+For a reversal, the queue and both PATCH routes require the tenant recorded by this service
+from the verified human maker's session. An unscoped legacy proposal cannot be decided.
+The existing own-tenant operator rule additionally needs ROLE_OPERATOR on the independent
+checker's session and an exact tenant match. ROLE_ADMIN alone does not satisfy this rule.
+A vote concerns only that proposal. It cannot run the reversal or replace the maker's retry.
+
+1. Use GET to inspect one `PENDING` request. Verify the target and complete
+   instruction in `approval.summary`. Stop if fields are missing, cut or masked.
+2. In Admin MCP, `admin.approvals.transactionDisposition` prepares the vote. Its staff session
+   needs an operator or admin seat, `agent:view`, `agent:execute`,
+   `operator-approvals:decide` and the service role. During human review,
+   the checker inspects the evidence, retypes the approval
+   UUID and confirms once in the stepped-up console (ADR-0224 D7).
+3. PATCH binds an explicit Boolean `approve` to the exact `requestFingerprint`,
+   `action` and `createdAt` from GET. The service records one terminal vote
+   and repeats the identity checks. After `APPROVED`, only the original maker
+   may retry the identical command with `X-Approval-Id` and its usual signing,
+   SCA, authorization and idempotency checks where applicable. `REJECTED` ends this proposal.
+
+For 401/403 check authentication, authority and independence. For 404/409
+refresh the service queue. After a timeout, reconcile the approval record and
+request ID before acting again. Keep evidence and fingerprints out of logs.
+
+**Runtime check.** With `AUTHZ_FOUR_EYES_NATIVE=true` (the runtime default), staff commands
+in scope require a positive authorization decision, strong authentication and two distinct
+people. A `202` response contains `status: PENDING_APPROVAL` and `approvalId`.
+Keep the request unchanged. After an independent vote, submit the same command under the
+original staff identity with `X-Approval-Id: <approvalId>`. Preserve the original idempotency
+key where applicable. Confirm the final business status before any further attempt.
+The service-wide `AUTHZ_FOUR_EYES_ENFORCE` setting governs the other actions.
+Verify the store, queue, self-review denial, independent vote and single-use retry after rollout.

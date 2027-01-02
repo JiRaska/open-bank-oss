@@ -108,6 +108,21 @@ class RedisApprovalStoreIT : ApprovalStoreContractTest() {
         ds.execute(args[0], *args.drop(1).toTypedArray()).awaitSuspending()?.toString()
 
     @Test
+    fun `issuer tenant remains immutable through vote and consumption`(): Unit = runBlocking {
+        val store = newStore("tenant-proof", 2)
+        val row = store.createByPerson(
+            action = "transaction.reverse",
+            resourceId = "transaction-1",
+            makerId = "maker",
+            makerPersonId = "person-a",
+            binding = ApprovalRequestBinding("f".repeat(64), "summary", tenant = "bank-a"),
+        )
+        assertThat(store.find(row.id)?.tenant).isEqualTo("bank-a")
+        assertThat(store.decideByPerson(row.id, "checker", "person-b", true)?.tenant).isEqualTo("bank-a")
+        assertThat(store.markExecuted(row.id)?.tenant).isEqualTo("bank-a")
+    }
+
+    @Test
     fun `records live under the service namespace with the approval TTL, and findPending reads the index`(): Unit =
         runBlocking {
             val store = newStore(namespace = "openbank-interest-service")

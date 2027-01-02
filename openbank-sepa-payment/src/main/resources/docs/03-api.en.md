@@ -177,3 +177,12 @@ party, and reads those payments back. No other `ROLE_API` caller gains these rig
   final: a submission still running can commit afterwards, so the caller repeats with the same key or waits.
 
 psd2-service checks account ownership and standing and the PSU's approval before it calls, and refuses accounts not owned by an individual. Customer payment limits have to be applied to these payments before the client is enabled.
+
+## Staff proposals
+
+[Unsigned proposal and independent disposition](operator-proposals.en.md) documents the isolated maker and checker endpoints.
+
+The native status checker uses `GET /api/v1/sepa-payments/approvals/{id}/review` to inspect the pending bound transition.
+An independent staff member sends a PATCH decision to that same path with its exact action, creation timestamp and fingerprint.
+The domain service checks a live, complete and immutable request. The original maker must retry the status change through
+the ordinary domain gates. The unsigned staff-order queue above has no execution transition.
