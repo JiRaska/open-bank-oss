@@ -15,6 +15,7 @@ import { AuthGuard } from '@/components/auth/AuthGuard'
 import { PartySearch, type PartyHit } from '@/components/party/PartySearch'
 import { accountPartySelection } from '@/lib/accounts/partySelection'
 import { AccountOpeningContractError, parseAccountOpeningProducts, parseOpenedAccount, type AccountOpeningCatalogue } from '@/lib/accounts/openingContract'
+import { loadStudioAccountProducts, type StudioAccountProducts } from '@/lib/accounts/studioProducts'
 import { classifyBffFailure, svcUrl } from '@/lib/services/bff'
 
 
@@ -42,7 +43,9 @@ export default function NewAccountPage() {
   // interrupted response instead of opening a second account.
   const openingInFlight = useRef(false)
   const idempotencyKey = useRef<string | null>(null)
-  const [{ products, withoutCurrentTerms }, setCatalogue] = useState<AccountOpeningCatalogue>({ products: [], withoutCurrentTerms: [] })
+  const [{ products: listedProducts, withoutCurrentTerms }, setCatalogue] = useState<AccountOpeningCatalogue>({ products: [], withoutCurrentTerms: [] })
+  const [studio, setStudio] = useState<StudioAccountProducts | null>(null)
+  const products = [...listedProducts, ...(studio?.products ?? []).filter(item => !listedProducts.some(listed => listed.id === item.id))]
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsUnavailable, setProductsUnavailable] = useState(false)
 
@@ -60,6 +63,11 @@ export default function NewAccountPage() {
       if (error instanceof DOMException && error.name === 'AbortError') return
       setProductsUnavailable(true)
     }).finally(() => setProductsLoading(false))
+    void loadStudioAccountProducts(controller.signal).then(loaded => {
+      if (!controller.signal.aborted) setStudio(loaded)
+    }).catch(() => {
+      if (!controller.signal.aborted) setStudio({ products: [], incomplete: true })
+    })
     return () => controller.abort()
   }, [])
 
@@ -227,6 +235,12 @@ export default function NewAccountPage() {
                 {withoutCurrentTerms.length > 0 && <span role="status" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                   {t('Nelze otevřít, chybí platné obchodní podmínky:', 'Not available, no terms currently in force:')}{' '}
                   {withoutCurrentTerms.map(product => `${product.name} (${product.code})`).join(', ')}
+                </span>}
+                {!studio && !productsLoading && !productsUnavailable && <span role="status" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {t('Načítám další produkty z Product Studia…', 'Loading more products from Product Studio…')}
+                </span>}
+                {studio?.incomplete && !productsUnavailable && <span role="status" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {t('Produkty z Product Studia se nepodařilo načíst všechny; seznam může být neúplný.', 'Not every Product Studio product could be loaded; the list may be incomplete.')}
                 </span>}
               </div>
 
