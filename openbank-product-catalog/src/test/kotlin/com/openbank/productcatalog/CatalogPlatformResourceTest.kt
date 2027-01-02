@@ -21,6 +21,7 @@ import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.greaterThanOrEqualTo
 import org.hamcrest.Matchers.nullValue
@@ -126,6 +127,88 @@ class CatalogPlatformResourceTest {
             body("offeringId", equalTo(offeringId.toString()))
             body("state", equalTo("PUBLISHED"))
             body("content.attributes.interest.annualRate", equalTo("0.0425"))
+        }
+    }
+
+    @Test
+    fun aDepositAuthoredThroughTheApiIsReadableByAccountServiceOncePublished() {
+        val productId = createDepositSpecification("STUDIO_SAVER_E2E", schemaVersion = 3)
+        val offeringId = createOffering(productId, "STUDIO_SAVER_E2E")
+        val revisionId = createDepositRevision(offeringId, 3, withV3Classes(DEPOSIT_ATTRIBUTES), MIDNIGHT)
+        assertAccountReads(productId, 404)
+
+        setMaker(revisionId, "independent-deposit-author")
+        publish(offeringId, revisionId)
+
+        assertAccountReads(productId, 200)
+        Given { this } When {
+            get("/api/v1/products/$productId")
+        } Then {
+            body("id", equalTo(productId.toString()))
+            body("code", equalTo("STUDIO_SAVER_E2E"))
+            body("type", equalTo("SAVINGS"))
+            body("currency", equalTo("CZK"))
+            body("baseRate", equalTo(0.0425f))
+        }
+        Given { this } When {
+            get("/api/v2/legacy-products/$productId/published-revision")
+        } Then {
+            body("id", equalTo(revisionId.toString()))
+        }
+    }
+
+    @Test
+    fun aPublishedDepositThatAccountsCannotHoldStaysUnreadableByAccountService() {
+        fun published(code: String, schemaVersion: Int = 3, attributes: String): UUID {
+            val productId = createDepositSpecification(code, schemaVersion)
+            val offeringId = createOffering(productId, code)
+            val revisionId = createDepositRevision(offeringId, schemaVersion, attributes)
+            setMaker(revisionId, "independent-deposit-author")
+            publish(offeringId, revisionId)
+            return productId
+        }
+
+        assertAccountReads(published("STUDIO_TIERED_E2E", attributes = withV3Classes(TIERED_DEPOSIT_ATTRIBUTES)), 404)
+        assertAccountReads(published("STUDIO_OLDER_E2E", schemaVersion = 2, attributes = DEPOSIT_ATTRIBUTES), 404)
+    }
+
+    @Test
+    fun aDepositThatWouldNotEarnItsInterestCannotBePublished() {
+        val attributes = withV3Classes(DEPOSIT_ATTRIBUTES)
+        fun refused(code: String, effectiveFrom: String?, effectiveTo: String?, reason: String, offer: String = code) {
+            val productId = createDepositSpecification(code, schemaVersion = 3)
+            val offering = createOffering(productId, offer)
+            val revisionId = createDepositRevision(offering, 3, attributes, effectiveFrom, effectiveTo)
+            setMaker(revisionId, "independent-deposit-author")
+            Given {
+                contentType("application/json")
+                body("""{"reason":"approve a deposit"}""")
+                header("If-Match", "\"0\"")
+            } When {
+                post("/api/v2/offerings/$offering/revisions/$revisionId/publish")
+            } Then {
+                statusCode(422)
+                body("violations.size()", equalTo(1))
+                body("violations[0].message", containsString(reason))
+            }
+            assertAccountReads(productId, 404)
+        }
+
+        refused("STUDIO_NO_START", null, null, "effectiveFrom must be set to midnight UTC")
+        refused("STUDIO_AFTERNOON", "2026-01-01T14:07:00Z", null, "effectiveFrom must be set to midnight UTC")
+        refused("STUDIO_ODD_END", MIDNIGHT, "2099-01-01T14:07:00Z", "effectiveTo must be midnight UTC")
+        refused("STUDIO_TWO_OFFERS", MIDNIGHT, null, "must have the code of its specification", "STUDIO_PROMO")
+    }
+
+    private fun withV3Classes(attributes: String): String = attributes.dropLast(1) +
+        ""","accountingClass":"CUSTOMER_DEPOSIT_SAVINGS",""" +
+        """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}}"""
+
+    private fun quoted(value: String?): String = value?.let { "\"$it\"" } ?: "null"
+
+    private fun assertAccountReads(productId: UUID, expectedStatus: Int) {
+        listOf("/api/v1/products/$productId", "/api/v2/legacy-products/$productId/published-revision").forEach { path ->
+            Given { this } When { get(path) } Then { statusCode(expectedStatus) }
         }
     }
 
@@ -583,11 +666,11 @@ class CatalogPlatformResourceTest {
             ).extract().jsonPath().getString("id"),
     )
 
-    private fun createDepositSpecification(code: String): UUID = UUID.fromString(
+    private fun createDepositSpecification(code: String, schemaVersion: Int = 2): UUID = UUID.fromString(
         (
             Given {
                 contentType("application/json")
-                body("""{"code":"$code","schemaRef":{"id":"org.openbank.banking.deposit","version":2}}""")
+                body("""{"code":"$code","schemaRef":{"id":"org.openbank.banking.deposit","version":$schemaVersion}}""")
             } When {
                 post("/api/v2/specifications")
             } Then {
@@ -634,13 +717,20 @@ class CatalogPlatformResourceTest {
             ).extract().jsonPath().getString("id"),
     )
 
-    private fun createDepositRevision(offeringId: UUID): UUID = UUID.fromString(
+    private fun createDepositRevision(
+        offeringId: UUID,
+        schemaVersion: Int = 2,
+        attributes: String = DEPOSIT_ATTRIBUTES,
+        effectiveFrom: String? = null,
+        effectiveTo: String? = null,
+    ): UUID = UUID.fromString(
         (
             Given {
                 contentType("application/json")
                 body(
-                    """{"schemaRef":{"id":"org.openbank.banking.deposit","version":2},""" +
-                        """"name":{"en":"Declarative savings"},"attributes":$DEPOSIT_ATTRIBUTES}""",
+                    """{"schemaRef":{"id":"org.openbank.banking.deposit","version":$schemaVersion},""" +
+                        """"name":{"en":"Declarative savings"},"attributes":$attributes,""" +
+                        """"effectiveFrom":${quoted(effectiveFrom)},"effectiveTo":${quoted(effectiveTo)}}""",
                 )
             } When {
                 post("/api/v2/offerings/$offeringId/revisions")
@@ -1015,6 +1105,9 @@ class CatalogPlatformResourceTest {
             """{"coverage":{"amount":"100000.00","currency":"EUR"},"termYears":20,"premiumModel":"CALCULATED"}"""
         const val INSURANCE_ATTRIBUTES =
             """{"coverage":{"amount":"100000.00","currency":"EUR"},"termYears":20,"smokerAccepted":true,"premiumModel":"FIXED","premium":{"amount":"12.3400","currency":"EUR","cadence":"MONTHLY"},"perils":[{"code":"DEATH","description":"Death during the insured term"}],"exclusions":[{"code":"FRAUD","description":"Fraud or deliberate misrepresentation"}],"limits":[{"kind":"PER_EVENT","amount":"100000.00","currency":"EUR"}],"deductibles":[{"kind":"PER_CLAIM","amount":"0","currency":"EUR"}],"underwritingQuestions":[{"id":"smoker","question":"Do you use tobacco?","answerType":"BOOLEAN","required":true}]}"""
+        const val MIDNIGHT = "2026-01-01T00:00:00Z"
+        const val TIERED_DEPOSIT_ATTRIBUTES =
+            """{"currency":"CZK","productType":"SAVINGS","interest":{"rateType":"TIERED","dayCount":"ACT_365","payoutFrequency":"MONTHLY","tiers":[{"fromBalance":"0","annualRate":"0.03"}]}}"""
         const val DEPOSIT_ATTRIBUTES =
             """{"currency":"CZK","productType":"SAVINGS","interest":{"rateType":"FIXED","dayCount":"ACT_365","payoutFrequency":"MONTHLY","annualRate":"0.0425"}}"""
     }

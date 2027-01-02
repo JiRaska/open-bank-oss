@@ -41,6 +41,7 @@ import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
@@ -74,6 +75,9 @@ class GenericCatalogService(
     private val simulationGate: PublishSimulationGate,
     private val legalTerms: LegalTermsPort,
 ) {
+    @Inject
+    internal lateinit var publicationRule: PublicationRule
+
     suspend fun listSchemas(): List<CatalogSchema> = repository.listSchemas()
 
     suspend fun findSchema(ref: SchemaRef): CatalogSchema = repository.findSchema(ref)
@@ -307,7 +311,7 @@ class GenericCatalogService(
         }
     }
 
-    private fun requirePublicationAdmission(
+    private suspend fun requirePublicationAdmission(
         draft: ProductRevision,
         expectedRevision: Long,
         checkerId: String,
@@ -321,6 +325,13 @@ class GenericCatalogService(
             throw CatalogForbiddenException("maker cannot publish their own revision")
         }
         require(reason.isNotBlank()) { "publication reason must not be blank" }
+        requireExecutable(draft)
+    }
+
+    private suspend fun requireExecutable(draft: ProductRevision) {
+        val offering = findOffering(draft.offeringId)
+        val violations = publicationRule.violations(findSpecification(offering.specificationId), offering, draft)
+        if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 
     private suspend fun publishChecked(
