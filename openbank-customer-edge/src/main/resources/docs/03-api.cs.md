@@ -311,6 +311,11 @@ příjemce v account-service. Seznam je stránkovaný objekt (`data` a `paginati
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
 
+Když party-service vyhledání telefonu odmítne nebo selže, vrací tato cesta 502
+`phone directory unavailable`. 404 znamená, že na dané číslo nelze platbu adresovat:
+nikdo dohledatelný ho nemá, nebo se k němu nepodařilo určit účet pro připsání.
+`POST /customer/v1/directory/lookup` vrací stejnou 502 při každém neúspěšném vyhledání.
+
 ### Firemní platba příjemci poblízku nebo kontaktu
 
 Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).

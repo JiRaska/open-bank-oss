@@ -2428,11 +2428,15 @@ class CustomerEdgeResource(
             "phoneHashes",
             objectMapper.valueToTree(hashes.take(MAX_DIRECTORY_HASHES)),
         )
-        return upstream.post(
+        val lookup = upstream.post(
             "$partyServiceUrl/api/v1/parties/directory/lookup",
             customer.partyId.toString(),
             out.toString(),
         )
+        // party-service answers 200 also when nothing matches. Any other status is a fault between the
+        // two services (a 401/403 is about the edge's own credential), so the customer gets neither it
+        // nor its body.
+        return if (lookup.status == Response.Status.OK.statusCode) lookup else directoryUnavailable()
     }
 
     /**
@@ -2503,10 +2507,12 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             """{"phoneHashes":["$phoneHash"]}""",
         )
-        if (lookup.status != 200) return notFoundPayee()
-        val match = runCatching { objectMapper.readTree(lookup.entity?.toString() ?: "") }.getOrNull()
-            ?.path("matches")?.takeIf { it.isArray && it.size() > 0 }?.get(0)
-            ?: return notFoundPayee()
+        // An unknown number is a 200 with an empty list, so any other answer says nothing about the number.
+        val matches = lookup.takeIf { it.status == Response.Status.OK.statusCode }
+            ?.let { runCatching { objectMapper.readTree(it.entity?.toString() ?: "") }.getOrNull() }
+            ?.path("matches")?.takeIf { it.isArray }
+            ?: return directoryUnavailable()
+        val match = matches.firstOrNull() ?: return notFoundPayee()
         val payeePartyId = match.path("partyId").asText(null) ?: return notFoundPayee()
         val payeeName = match.path("legalName").asText(null) ?: return notFoundPayee()
 
@@ -2529,6 +2535,11 @@ class CustomerEdgeResource(
         out.put("expiresInSeconds", PaymentSessionStore.TTL_MS / MILLIS_PER_SECOND)
         return Response.ok(objectMapper.writeValueAsString(out)).type(MediaType.APPLICATION_JSON).build()
     }
+
+    /** party-service refused or failed the lookup. The answer does not depend on the number asked about. */
+    private fun directoryUnavailable(): Response = Response.status(Response.Status.BAD_GATEWAY)
+        .entity("""{"error":"phone directory unavailable"}""")
+        .type(MediaType.APPLICATION_JSON).build()
 
     /** Same answer for "no such number", "not discoverable" and "nothing payable" — see [directoryPayee]. */
     private fun notFoundPayee(): Response = Response.status(Response.Status.NOT_FOUND)

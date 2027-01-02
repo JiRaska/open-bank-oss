@@ -85,7 +85,9 @@ info:
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
   # 1.116.0 -> 1.117.0: additive — the access log lists neutral categories; the Art. 15 export
   # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
-  version: 1.117.0
+  # 1.117.0 -> 1.118.0: additive — 502 on POST /directory/lookup and POST /directory/payee when
+  # party-service refuses or fails the lookup.
+  version: 1.118.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -2145,6 +2147,8 @@ paths:
                 $ref: '#/components/schemas/DirectoryLookupResponse'
         '400':
           description: phoneHashes missing or not an array
+        '502':
+          description: The phone directory refused or failed the lookup
 
   /directory/discoverable:
     put:
@@ -2210,6 +2214,8 @@ paths:
           description: phoneHash missing/malformed, or the hash resolves to the caller themselves
         '404':
           description: No payee for that number — indistinguishable from opted-out or not creditable
+        '502':
+          description: The phone directory refused or failed the lookup; says nothing about the number
 
   /accounts:
     get:
