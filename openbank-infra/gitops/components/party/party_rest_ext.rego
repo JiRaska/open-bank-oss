@@ -44,6 +44,7 @@ allowed_reasons contains "operator-party-write" if {
     not startswith(input.action, "party.mcpNativePasskeyAgePolicy.")
     not startswith(input.action, "party.erasure")
     input.action != "party.payer-name.disclose"
+    input.action != "party.directory.lookup"
 }
 
 # GDPR Art. 17 follow-up (#15755). People only: this file's operator rule is role-only and machine
@@ -107,6 +108,9 @@ allowed_reasons contains "staff-party-full-record" if {
 #         party-service through the edge's own M2M token (CustomerEdgeResource, PATCH
 #         /api/v1/parties/{id}/consent).
 #       party:resolve — the ADR-0072 dedup lookup during onboarding (POST /api/v1/parties/resolve).
+#       party.directory.lookup — pay to a phone number (POST /api/v1/parties/directory/lookup). Only
+#         the edge: operator-party-write above excludes it, and PartyResource checks the same
+#         principal in code.
 #
 # Deliberately narrow: party.update and party.merge have NO in-repo M2M caller (party.merge is an
 # operator-console-only identity-remediation action, ADR-0179; contact-detail edits by a customer
@@ -118,6 +122,7 @@ allowed_reasons contains "service-edge-party-m2m" if {
 	input.action in {
         "party.create",
 		"party.consent.update",
+		"party.directory.lookup",
 		"party:resolve",
 	}
 }

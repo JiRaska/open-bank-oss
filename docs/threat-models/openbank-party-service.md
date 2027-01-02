@@ -89,3 +89,12 @@ Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in c
 | psd2-service, or whoever holds its credential, reads party records | The endpoint returns the legal name only. The policy admits this one action for `service-account-openbank-psd2`; no other party action is granted. | The holder of that credential can resolve a known party id to a name. `PartyPayerNameApiIT` and the rego tests cover refusal of other callers. |
 | Another service account uses the endpoint | The verified client binding is checked in code and in the policy. | None known. |
 | A party that may not pay is named as a payer | Only an ACTIVE individual has a payer name; any other status, and a business, which may need several signatures, answers 404. | psd2-service checks whether the account may be debited. |
+
+## Phone directory lookup
+
+`POST /api/v1/parties/directory/lookup` matches phone-number hashes against parties who opted into being found. customer-edge calls it when a customer pays to a phone number.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| Staff, or another service, use the lookup to find out whose number it is | customer-edge holds ROLE_OPERATOR, as staff do, so the role does not decide. The verified client binding of `service-account-openbank-edge` is checked in code and in the policy (`party.directory.lookup`), and the general operator rule excludes this action. | Whoever holds the credential of customer-edge can look up hashes. `PartyDirectoryLookupAccessIT` covers refusal of an operator, an administrator, another service account and a borrowed name; the rego tests cover the same callers. |
+| The lookup is walked to enumerate customers | Only parties with `discoverable` set are returned, the number of hashes per request is limited, and the answer is a party id and a name. | Phone numbers are guessable; customer-edge limits the number of hashes it forwards. |

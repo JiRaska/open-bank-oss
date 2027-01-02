@@ -17,6 +17,7 @@ V produkčním prostředí `/api/*` na HTTP i mTLS listeneru používá autentiz
 | Endpoint | Role |
 |---|---|
 | `GET /parties`, `GET /parties/search`, `GET /parties/{id}`, `GET /parties/{id}/documents` | `ROLE_VIEWER`, `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_KYC`, `ROLE_API` |
+| `POST /parties/directory/lookup` | Jen customer-edge (`ROLE_OPERATOR` nebo `ROLE_API` na jejím vlastním ověřeném servisním účtu) s autorizací `party.directory.lookup`. Zaměstnanci přístup nemají. |
 | `POST /parties`, `POST /parties/{id}/documents` | `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_KYC` |
 | `PATCH /parties/{id}` | `ROLE_OPERATOR`, `ROLE_ADMIN` (+ `@Authorize(action="party.update")` přes OPA, advisory) |
 | `PUT /parties/{id}/kyc-status` | `ROLE_ADMIN`, `ROLE_KYC` |

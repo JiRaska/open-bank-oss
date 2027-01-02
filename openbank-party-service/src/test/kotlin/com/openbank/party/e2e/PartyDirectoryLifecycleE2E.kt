@@ -243,9 +243,16 @@ class PartyDirectoryLifecycleE2E {
 
     @Test
     @Order(7)
-    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "sub", value = "directory-lookup-e2e"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
     fun `7 - the phone-hash directory lookup answers opted-in parties and never the others`() {
-        // ROLE_API — the customer edge, never a browser; the hashes are of the E.164 forms the
+        // The customer edge with the role it really holds, never a browser; the hashes are of the E.164 forms the
         // domain's PhoneDirectory normalisation produces. Both numbers are queried: the
         // opted-out party must not come back even though its hash was submitted.
         val hash = PhoneDirectory.hash(PHONE)

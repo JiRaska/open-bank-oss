@@ -241,7 +241,11 @@ class PartyResource {
     }
 
     /**
-     * Pay-to-phone directory lookup (ROLE_API — the customer edge, never a browser).
+     * Pay-to-phone directory lookup, for customer-edge only.
+     *
+     * The edge's service account holds ROLE_OPERATOR, which staff hold as well, so the role admits it
+     * and the verified client decides. The `service-edge-party-m2m` policy rule pins the same
+     * principal; staff have no use for this lookup.
      *
      * POST, not GET: the request body is a list of phone-number hashes derived from the caller's
      * address book, and those have no business sitting in a URL, an access log or a proxy cache.
@@ -250,10 +254,15 @@ class PartyResource {
      */
     @POST
     @Path("/directory/lookup")
-    @RolesAllowed("ROLE_API")
-    @Operation(summary = "Match phone-number hashes against parties who opted into being discoverable")
-    suspend fun lookupDirectory(req: DirectoryLookupRequest): Response =
-        Response.ok(mapOf("matches" to partyUseCase.lookupByPhoneHashes(req.requireHashes()))).build()
+    @RolesAllowed("ROLE_API", "ROLE_OPERATOR")
+    @Authorize(action = "party.directory.lookup")
+    @Operation(summary = "Match phone-number hashes against discoverable parties (customer-edge only)")
+    suspend fun lookupDirectory(req: DirectoryLookupRequest): Response {
+        if (!ServiceAccountIdentity.isPrincipal(securityIdentity, DEFAULT_CUSTOMER_EDGE_PRINCIPAL)) {
+            throw ForbiddenException("Caller is not permitted")
+        }
+        return Response.ok(mapOf("matches" to partyUseCase.lookupByPhoneHashes(req.requireHashes()))).build()
+    }
 
     /** Turn this party's pay-to-phone findability on or off. Revocable at any time. */
     @PUT
