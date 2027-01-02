@@ -204,6 +204,8 @@ class GdprSubjectAccessViaEdgeIT {
             decidedBy = checker,
             requestFingerprint = binding.captured.fingerprint,
             makerPersonId = "EMP-1",
+            decidedByPersonId = checker?.let { "EMP-2" },
+            decidedByRoles = if (checker == null) emptySet() else setOf("ROLE_ADMIN"),
         )
         coEvery { store.createByPerson(any(), any(), "dpo.maker", "EMP-1", any(), capture(binding), any()) } answers {
             approval(ApprovalStatus.PENDING, null)

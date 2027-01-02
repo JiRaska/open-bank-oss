@@ -363,6 +363,7 @@ public final class com/openbank/libs/approval/impl/RedisApprovalStore : com/open
 	public fun createByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun decide (Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun decideByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun decideByPersonInRoles (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun find (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun findPending (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getMaxSummaryLength ()I

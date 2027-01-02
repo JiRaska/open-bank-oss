@@ -49,6 +49,11 @@ The approvals `AuthorizeInterceptor` issues (ADR-0155) also use the person id, m
 - **Coverage:** `RedisApprovalStore` and the Postgres stores of settlement and sca keep the maker's person
   id. The Postgres store of domestic-payment has no column for it yet, so its decisions are
   account-only and counted, and with the property on it refuses every decision on a person's request.
+- **Checking the decision when it is used:** the record also carries `decidedByPersonId`, and `decidedByRoles` when
+  the endpoint decides through `decideByPersonInRoles`. `RedisApprovalStore` keeps both. The Postgres stores return neither;
+  settlement and sca store the person, but the record does not carry it. A caller that needs them
+  must refuse a record without them: empty means "not known". Party's complete-record export does this, whatever
+  `openbank.approval.require-person-id` says.
 
 The person id is not part of the approval API response and is never logged.
 

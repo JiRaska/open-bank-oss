@@ -45,6 +45,13 @@ data class PendingApproval(
      * `null` when the token carried none or the store does not keep it.
      */
     val makerPersonId: String? = null,
+    /** The verified person behind [decidedBy]; `null` when the token carried none or the store does not return it. */
+    val decidedByPersonId: String? = null,
+    /**
+     * Roles the checker held when deciding, as passed to [ApprovalStore.decideByPersonInRoles]; empty when the
+     * endpoint passed none or the store does not keep them. Empty is "not known", never "no role needed".
+     */
+    val decidedByRoles: Set<String> = emptySet(),
 )
 
 /**
@@ -170,6 +177,19 @@ interface ApprovalStore {
         decidedByPersonId: String?,
         approve: Boolean,
     ): PendingApproval? = decide(id, decidedBy, approve)
+
+    /**
+     * [decideByPerson], also recording which of the roles that admit a checker this one held, for a caller that
+     * checks them again when the approval is used. The default is for a store that cannot keep them: the record
+     * then has no [PendingApproval.decidedByRoles], and such a caller must refuse it.
+     */
+    suspend fun decideByPersonInRoles(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        decidedByRoles: Set<String>,
+        approve: Boolean,
+    ): PendingApproval? = decideByPerson(id, decidedBy, decidedByPersonId, approve)
 
     /**
      * One-time consumption: an EXECUTED approval can never be replayed. APPROVED -> EXECUTED is

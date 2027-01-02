@@ -184,6 +184,28 @@ class RedisApprovalStoreIT : ApprovalStoreContractTest() {
     }
 
     @Test
+    fun `a decision stored without the checker's fields reads as person and roles unknown`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.createByPerson("interest.create", null, "maker-1", "EMP-1")
+        store.decideByPersonInRoles(pending.id, "checker-1", "EMP-2", setOf("ROLE_ADMIN"), approve = true)
+        cmd("HDEL", "approval-v2:svc-a:${pending.id}", "decidedByPerson", "decidedByRoles")
+
+        val stored = store.find(pending.id)
+        assertThat(stored?.status).isEqualTo(ApprovalStatus.APPROVED)
+        assertThat(stored?.decidedByPersonId).isNull()
+        assertThat(stored?.decidedByRoles).isEmpty()
+    }
+
+    @Test
+    fun `a role name holding the separator is not stored as two roles`(): Unit = runBlocking {
+        val store = newStore()
+        val pending = store.create("interest.create", null, "maker-1")
+        val roles = setOf("x,ROLE_ADMIN", "ROLE_DPO")
+        val decided = store.decideByPersonInRoles(pending.id, "checker-1", "EMP-2", roles, approve = true)
+        assertThat(decided?.decidedByRoles).containsExactly("ROLE_DPO")
+    }
+
+    @Test
     fun `a summary at the store's limit round-trips unchanged`(): Unit = runBlocking {
         val store = newStore()
         val summary = "s".repeat(store.maxSummaryLength)

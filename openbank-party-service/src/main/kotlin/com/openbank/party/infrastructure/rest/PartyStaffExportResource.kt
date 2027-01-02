@@ -53,7 +53,8 @@ data class PartyFullExportRequest(val purpose: PartyFullExportPurpose?, val case
  * person decides it on [PartyFullExportApprovalResource]; the requester then repeats the call with
  * `X-Approval-Id`. The approval is created and consumed here rather than by the interceptor, so it
  * does not depend on `authz.four-eyes.enforce`. Both sides need a verified person in the token; without
- * one the call is refused rather than compared by account.
+ * one the call is refused rather than compared by account. The stored decision must name the checker's
+ * person, different from the requester's, and a role allowed to decide; a decision without them is refused.
  */
 @Path("/api/v1/parties")
 @Produces(MediaType.APPLICATION_JSON)
@@ -142,12 +143,17 @@ class PartyStaffExportResource {
                 makerId == maker &&
                 makerPersonId == person &&
                 requestFingerprint == binding.fingerprint &&
-                isSecondPerson(decidedBy, maker)
+                isSecondPerson(decidedBy, maker) &&
+                isOtherPerson(decidedByPersonId, person) &&
+                decidedByRoles.any { it in PartyFullExportApprovalResource.DECIDING_ROLES }
 
         private fun isSecondPerson(checker: String?, maker: String) = checker != null &&
             checker != maker &&
             checker != "anonymous" &&
             !checker.startsWith(ServiceAccountIdentity.PRINCIPAL_PREFIX)
+
+        private fun isOtherPerson(checkerPerson: String?, person: String) =
+            !checkerPerson.isNullOrBlank() && checkerPerson != person
 
         // Joining is unambiguous: a UUID, an enum name and a matched reference never contain "|".
         private fun binding(id: UUID, purpose: PartyFullExportPurpose, caseReference: String) = ApprovalRequestBinding(

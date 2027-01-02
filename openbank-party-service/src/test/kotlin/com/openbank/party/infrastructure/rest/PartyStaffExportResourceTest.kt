@@ -74,6 +74,8 @@ class PartyStaffExportResourceTest {
         decidedBy: String?,
         resourceId: UUID = partyId,
         makerPerson: String? = "EMP-1",
+        checkerPerson: String? = "EMP-2",
+        checkerRoles: Set<String> = setOf("ROLE_ADMIN"),
     ) = PendingApproval(
         id = APPROVAL,
         action = PartyStaffExportResource.ACTION,
@@ -86,6 +88,8 @@ class PartyStaffExportResourceTest {
         summary = binding.captured.summary,
         makerActorKind = MakerActorKind.HUMAN,
         makerPersonId = makerPerson,
+        decidedByPersonId = checkerPerson,
+        decidedByRoles = checkerRoles,
     )
 
     private fun resource(
@@ -237,6 +241,33 @@ class PartyStaffExportResourceTest {
             }
             assertNothingLeft()
         }
+
+    @Test
+    fun `a decision needs another verified person who held a role allowed to decide`(): Unit = runBlocking {
+        val unusable = listOf<Pair<String?, Set<String>>>(
+            null to setOf("ROLE_ADMIN"),
+            " " to setOf("ROLE_ADMIN"),
+            "EMP-1" to setOf("ROLE_ADMIN"),
+            "EMP-2" to emptySet(),
+            "EMP-2" to setOf("ROLE_OPERATOR"),
+            null to emptySet(),
+        )
+        unusable.forEach { (person, roles) ->
+            val resource = requested {
+                approval(ApprovalStatus.APPROVED, "admin.checker", checkerPerson = person, checkerRoles = roles)
+            }
+            assertConflict { resource.exportFullRecord(partyId, request, APPROVAL) }
+            coVerify(exactly = 0) { resource.partyUseCase.exportPartyData(any()) }
+        }
+        assertNothingLeft()
+
+        PartyFullExportApprovalResource.DECIDING_ROLES.forEach { role ->
+            val resource = requested {
+                approval(ApprovalStatus.APPROVED, "admin.checker", checkerRoles = setOf("ROLE_OPERATOR", role))
+            }
+            assertThat(resource.exportFullRecord(partyId, request, APPROVAL).status).isEqualTo(200)
+        }
+    }
 
     @Test
     fun `an approval does not cover another purpose, another case or another requester`(): Unit = runBlocking {

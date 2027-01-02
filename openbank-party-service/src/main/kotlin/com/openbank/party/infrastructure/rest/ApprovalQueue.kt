@@ -15,9 +15,14 @@ import com.openbank.libs.approval.PendingApproval
  * Every member of [ApprovalStore] is written out and nothing is delegated with `by`: a delegated member
  * would reach the approvals of the other queue. `ApprovalQueueTest` fails when the port gains a member
  * that is missing here. A queue creates nothing.
+ *
+ * With [deciderRoles] every decision by a person also records those roles; the supplier is read at the decision.
  */
-internal class ApprovalQueue(private val store: ApprovalStore, private val covers: (PendingApproval) -> Boolean) :
-    ApprovalStore {
+internal class ApprovalQueue(
+    private val store: ApprovalStore,
+    private val deciderRoles: (() -> Set<String>)? = null,
+    private val covers: (PendingApproval) -> Boolean,
+) : ApprovalStore {
 
     override val maxSummaryLength: Int
         get() = store.maxSummaryLength
@@ -70,7 +75,22 @@ internal class ApprovalQueue(private val store: ApprovalStore, private val cover
         decidedBy: String,
         decidedByPersonId: String?,
         approve: Boolean,
-    ): PendingApproval? = find(id)?.let { store.decideByPerson(id, decidedBy, decidedByPersonId, approve) }
+    ): PendingApproval? = find(id)?.let {
+        if (deciderRoles == null) {
+            store.decideByPerson(id, decidedBy, decidedByPersonId, approve)
+        } else {
+            store.decideByPersonInRoles(id, decidedBy, decidedByPersonId, deciderRoles.invoke(), approve)
+        }
+    }
+
+    override suspend fun decideByPersonInRoles(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        decidedByRoles: Set<String>,
+        approve: Boolean,
+    ): PendingApproval? =
+        find(id)?.let { store.decideByPersonInRoles(id, decidedBy, decidedByPersonId, decidedByRoles, approve) }
 
     override suspend fun markExecuted(id: String): PendingApproval? = find(id)?.let { store.markExecuted(id) }
 
