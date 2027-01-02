@@ -209,3 +209,14 @@ except for customer-edge's own verified service-account, which reads only for a 
 three balance reads it gets 404 without the header (#17816).
 No identity returns 401 and an unrelated role returns 403. Hold reasons and reference ids are
 sensitive financial metadata; the assistant's `get_balance_holds` tool passes this response through.
+
+## Low-balance alert setting
+
+`GET` and `PUT /api/v1/balances/{accountId}/{currency}/low-balance-alert` read and set the customer's
+alert threshold for one pocket. They are for customer-edge only: its service account holds
+`ROLE_OPERATOR`, which staff hold as well, so the service checks the verified token client and the
+policy rule `edge-owned-balance-alert` pins the same account. Every other caller gets 403.
+
+customer-edge sends the customer in `X-Customer-Party-Id`. An account that party does not own returns
+404, as does a `GET` when no setting is stored. Saving a setting does not move or reserve money. Alerts
+are sent only when `openbank.balance.low-alerts-enabled` is on; it is off by default.
