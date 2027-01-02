@@ -77,6 +77,7 @@ Flyway, immutable forward-only skripty (`migrate-at-start: true`):
 | `V4__transfer_scope_and_technical_account_code.sql` | `transfer_scope` (NOT NULL default `INTERNAL_CLIENT`) + `technical_account_code` |
 | `V5__hibernate_sequences.sql` | `domestic_payments_seq`, `domestic_payment_outbox_seq` (`INCREMENT BY 50`). **Rollback:** `DROP SEQUENCE domestic_payments_seq, domestic_payment_outbox_seq;` |
 | `V27__domestic_payment_initiator.sql` | `initiated_by_account`, `initiator_person_id`: účet, který platbu vytvořil, a osoba za ním, z ověřeného tokenu; událost `PAYMENT_HELD` je nese jako `initiatedBy` a `initiatorPersonId`. Nullable, bez zpětného doplnění. **Rollback:** sloupce mohou zůstat, nebo je smaž až po návratu kódu |
+| `V29__domestic_payment_admission_required.sql` | `admission_required`, `admitted_at`: zda platbu smí přijmout jen řetězec přijetí a kdy ji přijal (ADR-0374). Nullable, bez doplňování starých řádků. Návrat: vypnout řetězec, počkat, až žádná platba s `admission_required` není `RECEIVED` ani `HELD`, potom vrátit aplikaci; sloupce mohou zůstat |
 
 > Nikdy nepřepisuj aplikovanou migraci (checksum mismatch → pád startu); `QUARKUS_FLYWAY_REPAIR_AT_START=true` použij jen jako dočasnou nápravu.
 

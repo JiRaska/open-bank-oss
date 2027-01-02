@@ -4,6 +4,7 @@
 
 package com.openbank.lending.integration
 
+import com.openbank.lending.application.port.out.ErasedFacts
 import com.openbank.lending.application.port.out.RepaymentShadowCompletion
 import com.openbank.lending.domain.model.ComponentAmounts
 import com.openbank.lending.domain.model.LegacyRepaymentDecision
@@ -123,10 +124,21 @@ class ProductShadowQueueIT {
         val late = onEventLoop { queue.claim(10) }.single()
         expireLease()
         rows.sql("UPDATE lending_product_shadow_input SET created_at = now() - interval '31 days'")
-        assertThat(onEventLoop { queue.eraseExpiredFacts(Duration.ofDays(30), 10) }).isEqualTo(1)
+        assertThat(onEventLoop { queue.eraseExpiredFacts(Duration.ofDays(30), 10) }).isEqualTo(ErasedFacts(1, 1))
 
         assertThat(onEventLoop { queue.complete(late, RepaymentShadowCompletion("AGREED", true)) }).isFalse()
         assertThat(state()).containsExactly("DONE|0|FACTS_EXPIRED|t")
+    }
+
+    @Test
+    fun `erasing the amounts of a finished input closes nothing`() {
+        store()
+        val item = onEventLoop { queue.claim(10) }.single()
+        assertThat(onEventLoop { queue.complete(item, RepaymentShadowCompletion("DIVERGED", false)) }).isTrue()
+        rows.sql("UPDATE lending_product_shadow_input SET created_at = now() - interval '31 days'")
+
+        assertThat(onEventLoop { queue.eraseExpiredFacts(Duration.ofDays(30), 10) }).isEqualTo(ErasedFacts(1, 0))
+        assertThat(state()).containsExactly("DONE|0|DIVERGED|t")
     }
 
     @Test

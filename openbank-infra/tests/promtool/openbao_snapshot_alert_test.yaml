@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+# The 26 h budget (93600) of vault/openbao-snapshot. Without its arm in
+# openbank:cronjob_max_success_age_seconds the job has no budget and the firing cases fail.
+rule_files:
+- prometheus-rules-jobs.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  name: 'last success at 10h: quiet for 26 h, then fires'
+  input_series:
+  - series: kube_cronjob_annotations{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot",annotation_openbank_tech_max_success_age_seconds="93600"}
+    values: 1x4000
+  - series: kube_cronjob_created{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: '0x4000'
+  - series: kube_cronjob_spec_suspend{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: '0x4000'
+  - series: kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: 36000x4000
+  alert_rule_test:
+  - alertname: CronJobSuccessStale
+    eval_time: 35h
+    exp_alerts: []
+  - alertname: CronJobSuccessStale
+    eval_time: 36h10m
+    exp_alerts: []
+  - alertname: CronJobSuccessStale
+    eval_time: 36h20m
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: vault
+        cronjob: openbao-snapshot
+      exp_annotations:
+        summary: CronJob vault/openbao-snapshot has not succeeded for 1d 2h 20m 0s
+        description: Its declared budget (annotation openbank.tech/max-success-age-seconds) is exceeded. The latest run may have failed, hung, been skipped or never been scheduled. A CronJob with spec.suspend=true is exempt, so this one is not suspended. If it is a control (a drift scanner, verifier or probe), nothing it guards has been checked for that long. Start with kubectl -n vault get cronjob openbao-snapshot -o wide and kubectl -n vault get jobs --sort-by=.status.startTime
+- interval: 1m
+  name: 'never succeeded: measured from the creation'
+  input_series:
+  - series: kube_cronjob_annotations{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot",annotation_openbank_tech_max_success_age_seconds="93600"}
+    values: 1x4000
+  - series: kube_cronjob_created{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: 36000x4000
+  - series: kube_cronjob_spec_suspend{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: '0x4000'
+  alert_rule_test:
+  - alertname: CronJobSuccessStale
+    eval_time: 35h
+    exp_alerts: []
+  - alertname: CronJobSuccessStale
+    eval_time: 36h20m
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: platform
+        namespace: vault
+        cronjob: openbao-snapshot
+      exp_annotations:
+        summary: CronJob vault/openbao-snapshot has not succeeded for 1d 2h 20m 0s
+        description: Its declared budget (annotation openbank.tech/max-success-age-seconds) is exceeded. The latest run may have failed, hung, been skipped or never been scheduled. A CronJob with spec.suspend=true is exempt, so this one is not suspended. If it is a control (a drift scanner, verifier or probe), nothing it guards has been checked for that long. Start with kubectl -n vault get cronjob openbao-snapshot -o wide and kubectl -n vault get jobs --sort-by=.status.startTime
+- interval: 1m
+  name: 'suspended until it is switched on: quiet'
+  input_series:
+  - series: kube_cronjob_annotations{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot",annotation_openbank_tech_max_success_age_seconds="93600"}
+    values: 1x4000
+  - series: kube_cronjob_created{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: '0x4000'
+  - series: kube_cronjob_spec_suspend{job="kube-state-metrics",namespace="vault",cronjob="openbao-snapshot"}
+    values: 1x4000
+  alert_rule_test:
+  - alertname: CronJobSuccessStale
+    eval_time: 60h
+    exp_alerts: []

@@ -1,0 +1,165 @@
+# Daily OpenBao snapshot to S3 (runbook 0044).
+#
+# SUSPENDED until the bucket (aws/envs/sandbox-platform/openbao-snapshots.tf) and the login
+# (aws/envs/sandbox-openbao/snapshot.tf) exist. The runbook says how to switch it on.
+#
+# Only `take` can log in to OpenBao; `store`, with the larger image, cannot. The upload role is given to the
+# whole pod, and it can only add objects.
+# Alerting: CronJobSuccessStale after 26 h without a success. A job that never succeeded is measured
+# from its creation. A suspended job is exempt from that alert.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-snapshot
+  namespace: vault
+  labels:
+    app.kubernetes.io/part-of: openbao
+    open-bank.tech/plane: platform
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-snapshot
+  namespace: vault
+  labels:
+    app.kubernetes.io/part-of: openbao
+    open-bank.tech/plane: platform
+  annotations:
+    openbank.tech/max-success-age-seconds: "93600"
+    open-bank.tech/description: "Saves one OpenBao raft snapshot a day to a locked S3 bucket"
+    open-bank.tech/runbook: "docs/runbooks/0044-openbao-snapshot-restore.md"
+spec:
+  suspend: true
+  schedule: "40 1 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: openbao-snapshot
+            app.kubernetes.io/part-of: openbao
+            open-bank.tech/plane: platform
+        spec:
+          serviceAccountName: openbao-snapshot
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: take
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/quay/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  umask 077
+                  BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=openbao-snapshot jwt=@/login/token)"
+                  export BAO_TOKEN
+                  bao operator raft snapshot save /work/openbao.snap
+                  test -s /work/openbao.snap
+              env:
+                - name: BAO_ADDR
+                  value: "https://openbao.vault.svc:8203"
+                - name: BAO_CACERT
+                  value: /openbao-ca/ca.crt
+                - name: HOME
+                  value: /work
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: login
+                  mountPath: /login
+                  readOnly: true
+                - name: openbao-ca
+                  mountPath: /openbao-ca
+                  readOnly: true
+          containers:
+            - name: store
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  umask 077
+                  cd /work
+                  mkdir -p check
+                  tar -xzf openbao.snap -C check
+                  (cd check && sha256sum -c SHA256SUMS)
+                  rm -rf check
+                  sum="$(python3 -c 'import base64,hashlib;print(base64.b64encode(hashlib.sha256(open("openbao.snap","rb").read()).digest()).decode())')"
+                  key="raft/$(date -u +%Y/%m/%dT%H%M%SZ).snap"
+                  # S3 refuses the object if it does not hash to this value.
+                  stored="$(aws s3api put-object --bucket "$SNAPSHOT_BUCKET" --key "$key" --body openbao.snap \
+                    --checksum-algorithm SHA256 --checksum-sha256 "$sum" --query ChecksumSHA256 --output text)"
+                  test "$stored" = "$sum"
+                  echo "stored $key ($(wc -c < openbao.snap) bytes)"
+              env:
+                # Must equal the bucket in aws/envs/sandbox-platform/openbao-snapshots.tf.
+                - name: SNAPSHOT_BUCKET
+                  value: openbank-sandbox-openbao-snapshots
+                - name: AWS_REGION
+                  value: eu-north-1
+                - name: HOME
+                  value: /work
+                - name: TMPDIR
+                  value: /work
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: login
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 600
+            # Only ca.crt: the private key of the listener stays in the server pod.
+            - name: openbao-ca
+              secret:
+                secretName: openbao-tls
+                items:
+                  - key: ca.crt
+                    path: ca.crt

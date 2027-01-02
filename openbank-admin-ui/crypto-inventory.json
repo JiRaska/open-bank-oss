@@ -19,7 +19,7 @@
       "unknown-default": 82
     },
     "at-rest": {
-      "compliant": 102,
+      "compliant": 103,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4462,6 +4462,17 @@
       "acknowledged": null
     },
     {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fopenbao-snapshots.tf:openbao_snapshots",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/openbao-snapshots.tf",
+      "subject": "openbao_snapshots",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
       "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fprowler.tf:prowler_reports",
       "category": "at-rest",
       "kind": "s3-bucket-sse",
@@ -4676,7 +4687,7 @@
       "kind": "hash-usage",
       "file": "openbank-customer-edge",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 10 file(s)",
+      "algorithm": "SHA-256 in 11 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

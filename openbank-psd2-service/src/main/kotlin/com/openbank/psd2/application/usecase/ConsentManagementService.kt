@@ -6,8 +6,10 @@ package com.openbank.psd2.application.usecase
 
 import com.openbank.psd2.application.port.`in`.AuthorisationQuery
 import com.openbank.psd2.application.port.`in`.ConsentAuthorisation
+import com.openbank.psd2.application.port.`in`.ConsentKind
 import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
+import com.openbank.psd2.application.port.`in`.CreateFundsConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
 import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.ScaStatusOb
@@ -44,6 +46,10 @@ private const val FREQUENCY_PER_DAY = 4
 private const val MAX_DAYS_AHEAD = 89L
 private const val MAX_ACCOUNTS = 20
 
+/** consent-service keeps a consent without account reading for at most 365 x 24 hours. */
+private const val MAX_FUNDS_DAYS_AHEAD = 364L
+private const val FUNDS_CONSENTS = "/v2/consents/confirmation-of-funds"
+
 /**
  * The life of an account-information consent, on consent-service and sca-service (#15016).
  *
@@ -57,6 +63,7 @@ class ConsentManagementService(
     private val approvals: PsuApprovalClient,
     private val authorisations: ConsentAuthorisationStore,
     private val clock: Clock,
+    private val fundsConfirmation: FundsConfirmationSwitch,
 ) : ConsentManagementUseCase {
 
     override suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse {
@@ -102,8 +109,43 @@ class ConsentManagementService(
         )
     }
 
+    override suspend fun createFundsConsent(command: CreateFundsConsentCommand): ObConsentResponse {
+        fundsConfirmation.requireOn()
+        val today = LocalDate.now(clock)
+        val validUntil = today.plusDays(MAX_FUNDS_DAYS_AHEAD)
+        val partyId = ownerOf(listOf(command.iban))
+        val (consentId, challengeId) = askPsu(ApprovalRequest(command.tppId, partyId)) {
+            consentClient.createConsent(
+                NewConsent(
+                    partyId = partyId,
+                    granteeId = command.tppId,
+                    granteeName = command.tppName,
+                    scopes = setOf(FUNDS_CONFIRMATION),
+                    accountIbans = listOf(command.iban),
+                    validUntil = validUntil,
+                    redirectUri = command.redirectUri,
+                    requestId = command.requestId,
+                ),
+            )
+        }
+        return ObConsentResponse(
+            consentId = consentId,
+            consentStatus = ConsentStatusOb.RECEIVED,
+            access = ObAccess(accounts = null, balances = null, transactions = null, additionalInformation = null),
+            recurringIndicator = true,
+            validUntil = validUntil,
+            frequencyPerDay = 0,
+            lastActionDate = today,
+            links = ObLinks(
+                self = "$FUNDS_CONSENTS/$consentId",
+                status = "$FUNDS_CONSENTS/$consentId/status",
+                scaStatus = "$FUNDS_CONSENTS/$consentId/authorisations/$challengeId",
+            ),
+        )
+    }
+
     override suspend fun getConsent(query: GetConsentQuery): ObConsentResponse {
-        val consent = settled(consentClient.requireAccountInformation(query.consentId, query.tppId)).consent
+        val consent = settled(consentClient.requireKind(query.kind, query.consentId, query.tppId)).consent
         return ObConsentResponse(
             consentId = consent.consentId,
             consentStatus = statusOf(consent.status),
@@ -118,17 +160,17 @@ class ConsentManagementService(
     }
 
     override suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb =
-        statusOf(settled(consentClient.requireAccountInformation(query.consentId, query.tppId)).consent.status)
+        statusOf(settled(consentClient.requireKind(query.kind, query.consentId, query.tppId)).consent.status)
 
     /** A consent that is already over stays as it ended; deleting it again changes nothing. */
     override suspend fun deleteConsent(command: DeleteConsentCommand) {
-        val consent = consentClient.requireAccountInformation(command.consentId, command.tppId)
+        val consent = consentClient.requireKind(command.kind, command.consentId, command.tppId)
         when (consent.status) {
             ACTIVE -> consentClient.revokeConsent(consent)
             PENDING_SCA -> {
                 consentClient.rejectConsent(consent.consentId, "Withdrawn by the third party")
                 // The customer may have approved it meanwhile; then there is an active consent to end.
-                val after = consentClient.requireAccountInformation(command.consentId, command.tppId)
+                val after = consentClient.requireKind(command.kind, command.consentId, command.tppId)
                 when (after.status) {
                     ACTIVE -> consentClient.revokeConsent(after)
                     PENDING_SCA -> throw UpstreamUnavailableException("consent-service")
@@ -139,14 +181,14 @@ class ConsentManagementService(
 
     override suspend fun startAuthorisation(query: GetConsentQuery): ConsentAuthorisation {
         // Settled first: an approval given to an earlier challenge must not be asked for twice.
-        val consent = settled(consentClient.requireAccountInformation(query.consentId, query.tppId)).consent
+        val consent = settled(consentClient.requireKind(query.kind, query.consentId, query.tppId)).consent
         if (consent.status != PENDING_SCA) throw ConsentNotPendingException()
         val request = ApprovalRequest(query.tppId, consent.partyId, consent.consentId)
         return ConsentAuthorisation(askPsu(request) { consent.consentId }.second, ScaStatusOb.STARTED)
     }
 
     override suspend fun getAuthorisation(query: AuthorisationQuery): ConsentAuthorisation {
-        val consent = consentClient.requireAccountInformation(query.consentId, query.tppId)
+        val consent = consentClient.requireKind(query.kind, query.consentId, query.tppId)
         val known = authorisations.of(consent.consentId).map(UUID::toString)
         if (query.authorisationId !in known) throw AuthorisationNotFoundException()
         val id = UUID.fromString(query.authorisationId)
@@ -202,14 +244,13 @@ class ConsentManagementService(
     }
 }
 
-/** What a consent for account information may contain; a consent for anything else is not managed here. */
-private val ACCOUNT_INFORMATION =
-    setOf("ACCOUNTS_READ", "BALANCES_READ", "TRANSACTIONS_READ", "STANDING_ORDERS_READ", "DIRECT_DEBITS_READ")
-
 /** The same refusal for a consent of another kind as for an unknown one. */
-private suspend fun ConsentServiceClient.requireAccountInformation(consentId: String, tppId: String): ConsentSnapshot =
-    requireOwn(consentId, tppId).takeIf { ACCOUNT_INFORMATION.containsAll(it.scopes) }
-        ?: throw ConsentUnauthorizedException("The consent is unknown")
+private suspend fun ConsentServiceClient.requireKind(
+    kind: ConsentKind,
+    consentId: String,
+    tppId: String,
+): ConsentSnapshot = requireOwn(consentId, tppId).takeIf { kind.scopes.containsAll(it.scopes) }
+    ?: throw ConsentUnauthorizedException("The consent is unknown")
 
 /**
  * consent-service grants every scope on every listed account, so a request for different accounts per

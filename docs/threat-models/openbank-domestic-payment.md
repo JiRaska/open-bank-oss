@@ -298,9 +298,9 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     of that control's evidence, canonical and order-insensitive), and `release` validates only if
     every "review" in the fresh evaluation is among them. A review whose evidence does not say what
     was found (a potential match with no matched entry) is never covered: such a payment is never
-    released by a case and ends by its expiry. Residual: the screening contract returns no entry id
-    and no list version, so the fingerprint is of status, score and matched entry per role; an
-    entry changed in place under the same name and score is not told apart. Anything else keeps the payment HELD and requests a further review as
+    released by a case and ends by its expiry. The fingerprint covers status and score per role and
+    every matched list entry with its list, entry id, name and score. Residual: the screening
+    contract returns no list version, so a change to other data of an entry is not told apart. Anything else keeps the payment HELD and requests a further review as
     a case of its own (`hold_review`, key `payment-hold:domestic:<paymentId>:<n>`). **Trust
     boundary, aml decision to rail:** the case key arrives from another service and is never parsed
     to authorise. The rail computes the one canonical key of the review number on the row and
@@ -319,7 +319,8 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
     CANCELLED and still refuses VALIDATED: an operator can refuse a payment admission never finished
     with and cannot wave it through. When Temporal cannot say whether a run is open the endpoint
     refuses. The state is counted (`openbank_domestic_payments_redrive_exhausted`) and alerted on.
-    With the chain off a RECEIVED payment keeps the exit it had.
+    With the chain off this holds for a payment created for admission; any other keeps the exits its
+    status allows.
   - **Denial of service, a hold without a run:** the hold lives on the payment's row (`held_at`,
     `hold_case_requested_at`, `hold_decision`) and the run keeps no state of it, so a run that dies
     loses nothing. Admission activities retry without limit and are re-entrant on the row, the
@@ -1527,6 +1528,41 @@ Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEv
 
 Tests: `PaymentLimitBeforeSubmissionTest`, `DomesticPaymentServiceTest`, `AccountStandingPactConsumerTest` with the
 provider replay in account-service. Rollback: turn the switch off; no data changes.
+
+## 2027-01-01 — Screening evidence of the admission chain (#15724, ADR-0374)
+
+Applies to the admission chain, which is off by default (`openbank.domestic.admission.enabled`).
+
+- **Tampering:** each evaluation of a payment asks sanctions-service under request keys of its own, so its result
+  comes from the lists as they are then. The keys are derived from the Temporal run and activity id, so a retried
+  attempt of an evaluation repeats them and creates no second screening. A screening that is 24 hours old does not
+  decide a payment: the name is screened again, once per 24 hours of the evaluation. An answer that does not say
+  when it was made gives the step no result.
+- **Elevation of privilege:** the case shows every list entry that matched, and the evidence fingerprint covers all
+  of them. A decision covers exactly the entries the case was shown, in any order. When the entries cannot all be
+  shown, the step has no result: the payment stays HELD and no decision covers it.
+- **Information disclosure:** `PAYMENT_HELD` carries the list, entry id, name and score of each matched entry. It
+  does not carry the debtor or creditor name. The topic, its readers and their grants stay the same, and the payment
+  API returns none of it.
+- **Residual risk:** a list change within 24 hours is not seen by a repeated attempt of the same evaluation.
+- No new caller, endpoint, credential or privilege.
+
+Tests: `AdmissionScreeningTest`, `ScreeningAgeTest`, `DomesticAdmissionChainTest`, `SanctionsScreeningAdapterTest`. Rollback: the
+previous image.
+
+## 2027-01-01 — The payment row says that admission decides (#15724, ADR-0374)
+
+- **Elevation of privilege:** a payment created while the chain is on carries `admission_required`. The
+  status endpoint, the re-drive and the steps outside the chain follow the row, not the switch of the pod
+  they run on. Only the chain sets `admitted_at`, and such a payment is sent only with it.
+  The one step outside the chain that still ends such a payment is the abandoned-submission sweep: it rejects a
+  `VALIDATED` payment that was never sent and whose run failed.
+- **Tampering / race:** a write that ends a hold proves under the row lock that the case request, the review
+  and the decision are still the ones it evaluated.
+- **Rollout:** the switch goes on only when no pod of an earlier image runs.
+- **Rollback:** the switch off, then the previous image once no payment with `admission_required` is
+  `RECEIVED` or `HELD`.
+
 
 ## 2026-12-30 — Independent review of staff instructions and pending status changes (#20857, ADR-0224)
 

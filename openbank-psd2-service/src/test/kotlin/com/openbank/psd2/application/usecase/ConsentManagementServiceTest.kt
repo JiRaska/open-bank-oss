@@ -6,6 +6,7 @@ package com.openbank.psd2.application.usecase
 
 import com.openbank.psd2.application.port.`in`.AuthorisationQuery
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
+import com.openbank.psd2.application.port.`in`.CreateFundsConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
 import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.ScaStatusOb
@@ -67,6 +68,7 @@ class ConsentManagementServiceTest {
         approvals,
         store,
         Clock.fixed(Instant.parse("2024-01-15T10:00:00Z"), ZoneOffset.UTC),
+        FundsConfirmationSwitch("true"),
     )
 
     private val challenge = UUID.fromString("22222222-2222-4222-8222-222222222222")
@@ -98,6 +100,36 @@ class ConsentManagementServiceTest {
         store.rows += CONSENT to challenge
         coEvery { consents.getConsent(CONSENT) } returnsMany listOf(consent("PENDING_SCA"), consent(after))
         coEvery { approvals.spendConsentApproval(challenge, PARTY, CONSENT) } returns decision
+    }
+
+    @Test
+    fun `a consent to confirm funds asks for that and nothing else`(): Unit = runBlocking {
+        val asked = slot<NewConsent>()
+        coEvery { accounts.findByIban(IBAN) } returns account(PARTY)
+        coEvery { consents.createConsent(capture(asked)) } returns CONSENT
+        coEvery { approvals.requestConsentApproval(PARTY, CONSENT) } returns challenge
+
+        val created = service.createFundsConsent(CreateFundsConsentCommand(TPP, "Synthetic Card", IBAN, null, "req-1"))
+
+        assertThat(asked.captured.scopes).containsExactly("FUNDS_CONFIRMATION")
+        assertThat(asked.captured.partyId).isEqualTo(PARTY)
+        assertThat(asked.captured.accountIbans).containsExactly(IBAN)
+        assertThat(asked.captured.validUntil).isEqualTo(today.plusDays(364))
+        assertThat(created.consentStatus).isEqualTo(ConsentStatusOb.RECEIVED)
+        assertThat(created.links.scaStatus)
+            .isEqualTo("/v2/consents/confirmation-of-funds/$CONSENT/authorisations/$challenge")
+    }
+
+    @Test
+    fun `a consent to confirm funds for a closed account is not created`() {
+        coEvery { accounts.findByIban(IBAN) } returns account(PARTY, open = false)
+
+        assertThatThrownBy {
+            runBlocking {
+                service.createFundsConsent(CreateFundsConsentCommand(TPP, "Synthetic Card", IBAN, null, "req-1"))
+            }
+        }.isInstanceOf(Psd2RequestFormatException::class.java)
+        coVerify(exactly = 0) { consents.createConsent(any()) }
     }
 
     @Test

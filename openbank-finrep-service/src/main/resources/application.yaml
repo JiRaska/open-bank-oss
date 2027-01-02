@@ -61,7 +61,8 @@ quarkus:
       url: ${RISK_ENGINE_URL:http://localhost:8159}
       connect-timeout: 2000
       read-timeout: 5000
-    # #9888: the loan book's recorded credit quality for F 18.00 / F 19.00 (read-only aggregates).
+    # #9888, #9889: the loan book's recorded credit quality (F 18.00, F 19.00) and allowance movements
+    # (F 12.01, F 12.02), read-only aggregates.
     # Used only while openbank.finrep.lending.enabled is on; the deployed URL is LENDING_SERVICE_URL.
     lending-service:
       url: ${LENDING_SERVICE_URL:http://localhost:8126}
@@ -121,7 +122,8 @@ openbank:
       # (ADR-0313 D6). Off, C 02.00 still renders — every credit-risk row a gap saying so.
       enabled: ${OPENBANK_FINREP_RISK_ENGINE_ENABLED:false}
     lending:
-      # Off, F 18.00 and F 19.00 still render, with no cells and a data gap saying why (#9888).
+      # Off, F 12.01, F 12.02, F 18.00 and F 19.00 still render, with no cells and a data gap saying
+      # why (#9888, #9889).
       enabled: ${OPENBANK_FINREP_LENDING_ENABLED:false}
   service:
     name: finrep-service
