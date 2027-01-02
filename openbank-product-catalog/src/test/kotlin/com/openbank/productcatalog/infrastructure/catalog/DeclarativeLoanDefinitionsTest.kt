@@ -56,9 +56,22 @@ class DeclarativeLoanDefinitionsTest {
                 behaviour(it).remove("repayment")
                 behaviour(it).putObject("hooks")
             }
-        }.isInstanceOf(IllegalArgumentException::class.java)
+        }.hasMessageContaining("allocation order null")
         assertThatThrownBy { check { behaviour(it).put("irVersion", 99) } }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a code or a name the catalog would refuse later is refused now`() {
+        fun check(field: String, value: String) {
+            val copy = sandbox()
+            (copy[0] as ObjectNode).put(field, value)
+            DeclarativeLoanDefinitions.parse(mapper, copy, "test.json").single().validateIdentity()
+        }
+
+        check("name", "Loan")
+        assertThatThrownBy { check("code", "loan-x") }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { check("name", " ") }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

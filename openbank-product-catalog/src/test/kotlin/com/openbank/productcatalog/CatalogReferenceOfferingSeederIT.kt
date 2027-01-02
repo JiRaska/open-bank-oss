@@ -187,6 +187,7 @@ class CatalogReferenceOfferingSeederIT {
         // The read lending makes when an application names the offering.
         given().get("/api/v2/products/$offeringId").then().statusCode(200)
             .body("id", equalTo(revisionId))
+            .body("number", equalTo(1))
             .body("schemaRef.id", equalTo("org.openbank.banking.loan"))
             .body("contentHash", notNullValue())
             .body("marketCountries", equalTo(listOf("CZ")))
