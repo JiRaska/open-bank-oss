@@ -4,11 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
-import org.xml.sax.SAXException
-import java.io.IOException
 import java.math.BigDecimal
+import javax.xml.stream.XMLStreamException
 
 /** The fields of an inbound `pacs.009` that the scheme simulator needs to decide and answer. */
 data class ReceivedInstitutionCreditTransfer(
@@ -30,16 +27,14 @@ class Pacs009ParseException(message: String, cause: Throwable? = null) : Runtime
 
 /**
  * Reads the key fields out of an inbound `pacs.009.001.08` (ADR-0104 D2). Mirrors
- * [Pacs008Reader]: namespace-aware, parsed only through the hardened [SecureXml] factory (wire
+ * [Pacs008Reader]: namespace-aware, parsed only through the hardened [StaxMessage] factory (wire
  * input), and every malformed document surfaces as the typed [Pacs009ParseException].
  */
 class Pacs009Reader {
     fun read(xml: String): ReceivedInstitutionCreditTransfer {
-        val doc = parseDocument(xml)
-        doc.documentElement.normalize()
-        val root = doc.documentElement
+        val root = parseDocument(xml)
         val sttlmInf = root.requireChild("SttlmInf")
-        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
+        val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
         val amountEl = tx.requireChild("IntrBkSttlmAmt")
         val clrSys = sttlmInf.firstByLocal("ClrSys")
         return ReceivedInstitutionCreditTransfer(
@@ -48,7 +43,7 @@ class Pacs009Reader {
             transactionId = tx.firstByLocal("TxId")?.textContent?.trim(),
             uetr = tx.firstByLocal("UETR")?.textContent?.trim(),
             amount = positiveAmount(amountEl.textContent.trim(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.getAttribute("Ccy").ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
+            currency = amountEl.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
             instructingAgentBic = tx.requireChild("InstgAgt").requireText("BICFI"),
             instructedAgentBic = tx.requireChild("InstdAgt").requireText("BICFI"),
             creditorBic = tx.requireChild("Cdtr").requireText("BICFI"),
@@ -58,22 +53,18 @@ class Pacs009Reader {
     }
 
     private fun parseDocument(xml: String) = try {
-        SecureXml.parse(xml)
-    } catch (e: SAXException) {
+        StaxMessage.parse(xml, NS)
+    } catch (e: XMLStreamException) {
         throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
-    } catch (e: IOException) {
-        throw Pacs009ParseException("pacs.009 could not be read: ${e.message}", e)
     }
 
     private fun fail(detail: String): Nothing = throw Pacs009ParseException("pacs.009 $detail")
 
     private fun missing(local: String): Nothing = fail("missing required element: $local")
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+    private fun StaxMessage.Field.requireChild(local: String): StaxMessage.Field = firstByLocal(local) ?: missing(local)
 
-    private fun Element.requireChild(local: String): Element = firstByLocal(local) ?: missing(local)
-
-    private fun Element.requireText(local: String): String = requireChild(local).textContent.trim()
+    private fun StaxMessage.Field.requireText(local: String): String = requireChild(local).textContent.trim()
 
     private companion object {
         const val NS = Pacs009Builder.NAMESPACE

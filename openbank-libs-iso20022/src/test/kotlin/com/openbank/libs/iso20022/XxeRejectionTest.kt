@@ -75,6 +75,8 @@ class XxeRejectionTest {
                 "Pacs008Reader" to Entry { xml -> thrown { Pacs008Reader().read(xml) } },
                 "Pacs004Reader" to Entry { xml -> thrown { Pacs004Reader().read(xml) } },
                 "Pacs002Reader" to Entry { xml -> thrown { Pacs002Reader().read(xml) } },
+                "Pacs009Reader" to Entry { xml -> thrown { Pacs009Reader().read(xml) } },
+                "Semt002Reader" to Entry { xml -> thrown { Semt002Reader().read(xml) } },
                 "Iso20022Validator" to Entry { xml ->
                     when (val r = validator.validate(xml)) {
                         is Iso20022ValidationResult.Valid -> null

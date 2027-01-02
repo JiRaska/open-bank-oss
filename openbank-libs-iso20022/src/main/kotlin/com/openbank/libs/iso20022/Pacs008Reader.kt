@@ -4,11 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
-import org.xml.sax.SAXException
-import java.io.IOException
 import java.math.BigDecimal
+import javax.xml.stream.XMLStreamException
 
 /** The fields of an inbound `pacs.008` that the scheme simulator needs to decide and to notify. */
 data class ReceivedCreditTransfer(
@@ -97,45 +94,37 @@ class Pacs008ParseException(message: String, cause: Throwable? = null) : Runtime
 class Pacs008Reader {
     fun read(xml: String): ReceivedCreditTransfer {
         // Untrusted wire input: parsed only through the fleet-wide hardened factory (SecureXml).
-        val doc = parseDocument(xml)
-        doc.documentElement.normalize()
+        val root = parseDocument(xml)
 
-        val root = doc.documentElement
-        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
+        val tx = root.singleTransaction("CdtTrfTxInf", ::fail)
         val amountEl = tx.firstByLocal("IntrBkSttlmAmt") ?: missing("IntrBkSttlmAmt")
         // Scoped to this transaction's own PmtTpInf by direct-child steps, never a descendant
         // search: a SvcLvl/LclInstrm/Cd anywhere else in the document must not be read as the type.
-        val pmtTpInf = tx.directChild("PmtTpInf")
+        val pmtTpInf = tx.child("PmtTpInf")
 
         return ReceivedCreditTransfer(
             messageId = root.requireText("MsgId"),
             endToEndId = tx.requireText("EndToEndId"),
             transactionId = tx.firstByLocal("TxId")?.trimmedText(),
             amount = positiveAmount(amountEl.trimmedText(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.getAttribute("Ccy").ifBlank {
+            currency = amountEl.currency.ifBlank {
                 throw Pacs008ParseException("pacs.008 IntrBkSttlmAmt missing Ccy attribute")
             },
             creditorName = tx.requireChild("Cdtr").requireText("Nm"),
             creditorIban = tx.requireChild("CdtrAcct").requireText("IBAN"),
             creditorAgentBic = tx.requireChild("CdtrAgt").requireText("BICFI"),
             debtorIban = tx.requireChild("DbtrAcct").requireText("IBAN"),
-            serviceLevelCodes = pmtTpInf?.directChildren("SvcLvl")
-                ?.mapNotNull { it.directChild("Cd")?.trimmedText() }
+            serviceLevelCodes = pmtTpInf?.children("SvcLvl")
+                ?.mapNotNull { it.child("Cd")?.trimmedText() }
                 .orEmpty(),
-            localInstrumentCode = pmtTpInf?.directChild("LclInstrm")?.directChild("Cd")?.trimmedText(),
+            localInstrumentCode = pmtTpInf?.child("LclInstrm")?.child("Cd")?.trimmedText(),
         )
     }
 
-    // The input is XML from OUTSIDE the trust boundary (inbound clearing). A malformed document
-    // must surface as the typed Pacs008ParseException, not a raw SAXParseException/IOException —
-    // callers catch the former to return a clean 4xx; an unwrapped throwable becomes a 500.
-    // (Found by fuzzing: empty/'<'/truncated input leaked SAXParseException.)
     private fun parseDocument(xml: String) = try {
-        SecureXml.parse(xml)
-    } catch (e: SAXException) {
+        StaxMessage.parse(xml, NS)
+    } catch (e: XMLStreamException) {
         throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
-    } catch (e: IOException) {
-        throw Pacs008ParseException("pacs.008 could not be read: ${e.message}", e)
     }
 
     private fun fail(detail: String): Nothing = throw Pacs008ParseException("pacs.008 $detail")
@@ -143,25 +132,12 @@ class Pacs008Reader {
     private fun missing(local: String): Nothing =
         throw Pacs008ParseException("pacs.008 missing required element: $local")
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+    private fun StaxMessage.Field.trimmedText(): String = textContent.trim()
 
-    private fun Element.directChildren(local: String): List<Element> {
-        val out = mutableListOf<Element>()
-        var n = firstChild
-        while (n != null) {
-            if (n is Element && n.namespaceURI == NS && n.localName == local) out += n
-            n = n.nextSibling
-        }
-        return out
-    }
+    private fun StaxMessage.Field.requireText(local: String): String =
+        (firstByLocal(local) ?: missing(local)).trimmedText()
 
-    private fun Element.directChild(local: String): Element? = directChildren(local).firstOrNull()
-
-    private fun Element.trimmedText(): String = textContent.trim()
-
-    private fun Element.requireText(local: String): String = (firstByLocal(local) ?: missing(local)).trimmedText()
-
-    private fun Element.requireChild(local: String): Element = firstByLocal(local) ?: missing(local)
+    private fun StaxMessage.Field.requireChild(local: String): StaxMessage.Field = firstByLocal(local) ?: missing(local)
 
     private companion object {
         const val NS = Pacs008Builder.NAMESPACE

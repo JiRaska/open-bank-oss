@@ -4,9 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
 import java.time.OffsetDateTime
+import javax.xml.stream.XMLStreamException
 
 /** Thrown when a `pacs.004` cannot be parsed into a [PaymentReturn]. */
 class Pacs004ParseException(message: String) : RuntimeException(message)
@@ -20,17 +19,14 @@ class Pacs004ParseException(message: String) : RuntimeException(message)
  */
 class Pacs004Reader {
     fun read(xml: String): PaymentReturn {
-        // Wrap the XML parse: the document comes off the wire, so malformed input
-        // (SAXParseException, IOException) must surface as the reader's own
-        // Pacs004ParseException rather than leaking a raw parser exception to callers.
-        val doc = runCatching {
-            SecureXml.parse(xml)
-        }.getOrElse { fail("malformed XML: ${it.message}") }
-        doc.documentElement.normalize()
+        val root = try {
+            StaxMessage.parse(xml, NS)
+        } catch (failure: XMLStreamException) {
+            fail("malformed XML: ${failure.message}")
+        }
 
-        val root = doc.documentElement
         val grpHdr = root.firstByLocal("GrpHdr") ?: fail("missing GrpHdr")
-        val txInf = root.singleTransaction(NS, "TxInf", ::fail)
+        val txInf = root.singleTransaction("TxInf", ::fail)
 
         val messageId = (grpHdr.firstByLocal("MsgId") ?: fail("missing MsgId")).textContent.trim()
         val creDtTmText = (grpHdr.firstByLocal("CreDtTm") ?: fail("missing CreDtTm")).textContent.trim()
@@ -46,7 +42,7 @@ class Pacs004Reader {
 
         val amtEl = txInf.firstByLocal("RtrdIntrBkSttlmAmt") ?: fail("missing RtrdIntrBkSttlmAmt")
         val returnedAmount = positiveAmount(amtEl.textContent.trim(), "RtrdIntrBkSttlmAmt", ::fail)
-        val currency = amtEl.getAttribute("Ccy").trim().ifEmpty { fail("missing Ccy attribute") }
+        val currency = amtEl.currency.trim().ifEmpty { fail("missing Ccy attribute") }
 
         val rtrRsnInf = txInf.firstByLocal("RtrRsnInf")
         val returnReasonCode = rtrRsnInf?.firstByLocal("Rsn")?.firstByLocal("Cd")?.textContent?.trim()
@@ -67,8 +63,6 @@ class Pacs004Reader {
     }
 
     private fun fail(detail: String): Nothing = throw Pacs004ParseException("pacs.004 $detail")
-
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
 
     private companion object {
         const val NS = Pacs004Builder.NAMESPACE
