@@ -93,11 +93,39 @@ Missing data means unknown exposure. Malformed issuer data or an unreachable iss
 without exposure. Never fall back to stale links. Buyer usage spans the whole portfolio, so staff
 restricted to one supplier need a scoped aggregate before receiving factoring access.
 
-Apply V9 before V10 (V4–V8 are reserved for customer intake, signing and booking) and deploy the issuer claim mapping, OPA bundle and new service together with
+Apply V9 before V10 (V4–V8 are reserved for customer intake, signing and booking; see the
+migration order note under the assignment review boundary) and deploy the issuer claim mapping, OPA bundle and new service together with
 the console. Drain old writers before accepting proposals. On rollback disable limit commands,
 retain the decision trail and revision counters, and keep the original direct writer offline.
 Reconcile outstanding proposals against the last effective revision before restoring writes.
 If the issuer check is unavailable during rollback, disable the company projection. Retain the evidence links for audit.
+
+## Assignment review boundary (V12)
+
+A decision covers one retained document, facility, ceremony and ordered signer list. An independent
+staff policy must authorize each operation. The proposing person, their other accounts and the
+signers cannot serve as checker. Revalidate representation and the exact evidence revision before
+returning a decision. A changed party link or a withdrawal ends eligibility. The register records
+a decision for delegation only. Funding and client submission require separate controls.
+
+The database appends a `factoring_events` row in the same transaction as each proposal, decision
+and withdrawal. A withdrawal needs an account, a person and a coded reason. `TRUNCATE` is refused on
+both tables. These triggers do not restrain the table owner or a superuser, who can disable them.
+
+**Open: the signer conflict check is not effective.** Signer ids are customer party UUIDs. A staff
+`person_id` is an identity-provider attribute (`staff-0001` in the realm template), and no mapping
+links the two. An employee who is also a named signer is therefore not detected. The issuer requires
+a UUID `person_id`, so the template's staff values are refused today. Do not enable a writer until a
+verified staff-to-party link or another conflict control exists.
+
+The JDBC integration test uses synthetic staff, case and representation data, a test-only OPA
+extension and a disposable PostgreSQL database. There is no request handler or deployed assignment
+rule in this change. Before enabling a writer, independently verify authenticated staff and case
+sources, live representation, directory freshness, database privileges, retention and audit access.
+Apply V10 first. V4–V8 are reserved and unused, and V11 is unused. Flyway refuses a version below
+the applied maximum, so a change that arrives with a reserved version must be renumbered above the
+current maximum. To roll back,
+stop the writer and retain the review history and withdrawals. Never infer a grant from a missing row.
 
 ## STRIDE
 

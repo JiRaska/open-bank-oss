@@ -54,6 +54,21 @@ Apply V9 before V10 and drain old direct writers before accepting proposals. If 
 review policy or KYB access fails, stop the affected commands or hide the company view.
 Keep revisions, review decisions and evidence links for reconciliation during rollback.
 
+## Retain a bank decision for one assignment
+
+V12 stores one bank review for one retained document, facility, ceremony and ordered signer list.
+The proposing person, their other accounts and the named signers cannot decide the same review.
+A later read rechecks representation and the exact evidence revision. A changed party link or a
+withdrawal ends eligibility. The register records a decision for delegation only. Funding and
+client submission need separate controls.
+
+This change has no request handler and no deployed assignment rule. Before enabling a writer,
+verify authenticated staff and case sources, live representation, directory freshness, database
+privileges, retention and audit access. The database records each proposal, decision and withdrawal
+in `factoring_events` in the same transaction. Staff person ids and signer party ids are not yet
+linked, so an employee who is also a signer is not detected. Apply V10 before V12. To roll back, stop the writer and retain the review history and
+withdrawals. Never infer a grant from a missing row.
+
 ## Customer reads
 
 The customer edge supplies the verified business in `X-Customer-Party-Id` and the person
