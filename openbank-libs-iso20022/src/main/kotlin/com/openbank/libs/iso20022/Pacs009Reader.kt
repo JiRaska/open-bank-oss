@@ -4,10 +4,7 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
 import org.xml.sax.SAXException
-import java.io.IOException
 import java.math.BigDecimal
 
 /** The fields of an inbound `pacs.009` that the scheme simulator needs to decide and answer. */
@@ -30,52 +27,84 @@ class Pacs009ParseException(message: String, cause: Throwable? = null) : Runtime
 
 /**
  * Reads the key fields out of an inbound `pacs.009.001.08` (ADR-0104 D2). Mirrors
- * [Pacs008Reader]: namespace-aware, parsed only through the hardened [SecureXml] factory (wire
+ * [Pacs008Reader]: namespace-aware, parsed through hardened XML factories (wire
  * input), and every malformed document surfaces as the typed [Pacs009ParseException].
  */
 class Pacs009Reader {
-    fun read(xml: String): ReceivedInstitutionCreditTransfer {
-        val doc = parseDocument(xml)
-        doc.documentElement.normalize()
-        val root = doc.documentElement
-        val sttlmInf = root.requireChild("SttlmInf")
-        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
-        val amountEl = tx.requireChild("IntrBkSttlmAmt")
-        val clrSys = sttlmInf.firstByLocal("ClrSys")
-        return ReceivedInstitutionCreditTransfer(
-            messageId = root.requireText("MsgId"),
-            endToEndId = tx.requireText("EndToEndId"),
-            transactionId = tx.firstByLocal("TxId")?.textContent?.trim(),
-            uetr = tx.firstByLocal("UETR")?.textContent?.trim(),
-            amount = positiveAmount(amountEl.textContent.trim(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.getAttribute("Ccy").ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
-            instructingAgentBic = tx.requireChild("InstgAgt").requireText("BICFI"),
-            instructedAgentBic = tx.requireChild("InstdAgt").requireText("BICFI"),
-            creditorBic = tx.requireChild("Cdtr").requireText("BICFI"),
-            settlementMethod = sttlmInf.requireText("SttlmMtd"),
-            clearingSystem = clrSys?.let { (it.firstByLocal("Cd") ?: it.firstByLocal("Prtry"))?.textContent?.trim() },
-        )
+    private val validated by lazy { ValidatedXml(Pacs009Builder.SCHEMA_RESOURCE) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs009ParseException] on invalid input. */
+    fun validateAndRead(xml: String): ReceivedInstitutionCreditTransfer {
+        val transfer = Pacs009Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
     }
 
-    private fun parseDocument(xml: String) = try {
-        SecureXml.parse(xml)
-    } catch (e: SAXException) {
-        throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
-    } catch (e: IOException) {
-        throw Pacs009ParseException("pacs.009 could not be read: ${e.message}", e)
+    fun read(xml: String): ReceivedInstitutionCreditTransfer {
+        val fields = Pacs009Fields()
+        try {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
+            throw Pacs009ParseException("pacs.009 is not well-formed XML: ${e.message}", e)
+        }
+        if (!fields.settlement.found) missing("SttlmInf")
+        fields.checkTransaction(::fail)
+        val amount = fields.amount.value ?: missing("IntrBkSttlmAmt")
+        return ReceivedInstitutionCreditTransfer(
+            messageId = fields.messageId.value ?: missing("MsgId"),
+            endToEndId = fields.endToEnd.value ?: missing("EndToEndId"),
+            transactionId = fields.transactionId.value,
+            uetr = fields.uetr.value,
+            amount = positiveAmount(amount, "IntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
+            instructingAgentBic = fields.sender.value ?: missing(if (fields.instructing.found) "BICFI" else "InstgAgt"),
+            instructedAgentBic = fields.receiver.value ?: missing(if (fields.instructed.found) "BICFI" else "InstdAgt"),
+            creditorBic = fields.bic.value ?: missing(if (fields.creditor.found) "BICFI" else "Cdtr"),
+            settlementMethod = fields.method.value ?: missing("SttlmMtd"),
+            clearingSystem = fields.code.value ?: fields.proprietary.value,
+        )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs009ParseException("pacs.009 $detail")
 
     private fun missing(local: String): Nothing = fail("missing required element: $local")
+}
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+private class Pacs009Fields : TransferFields(Pacs009Builder.NAMESPACE) {
+    val settlement = Section()
+    val system = Section()
+    val instructing = Section()
+    val instructed = Section()
+    val creditor = Section()
+    val method = Leaf()
+    val code = Leaf()
+    val proprietary = Leaf()
+    val uetr = Leaf()
+    val sender = Leaf()
+    val receiver = Leaf()
+    val bic = Leaf()
 
-    private fun Element.requireChild(local: String): Element = firstByLocal(local) ?: missing(local)
+    override fun documentField(name: String) {
+        when (name) {
+            "SttlmInf" -> settlement.open()
+            "SttlmMtd" -> if (settlement.active) method.open()
+            "ClrSys" -> if (settlement.active) system.open()
+            "Cd" -> if (system.active) code.open()
+            "Prtry" -> if (system.active) proprietary.open()
+        }
+    }
 
-    private fun Element.requireText(local: String): String = requireChild(local).textContent.trim()
-
-    private companion object {
-        const val NS = Pacs009Builder.NAMESPACE
+    override fun transactionField(name: String) {
+        when (name) {
+            "UETR" -> uetr.open()
+            "InstgAgt" -> instructing.open()
+            "InstdAgt" -> instructed.open()
+            "Cdtr" -> creditor.open()
+            "BICFI" -> {
+                if (instructing.active) sender.open()
+                if (instructed.active) receiver.open()
+                if (creditor.active) bic.open()
+            }
+        }
     }
 }

@@ -50,6 +50,25 @@ class Pacs009BuilderTest {
     )
 
     @Test
+    fun `validated transfer isolates agents from intermediary and debtor and clears optional fields`() {
+        val rich = instruction(
+            clearingSystem = ClearingSystem(proprietary = "CERTIS"),
+            intermediary = "COBADEFFXXX",
+        ).copy(instructedAgentBic = "DEUTDEFFXXX", debtorBic = "KOMBCZPPXXX")
+        val simple = instruction(clearingSystem = null, uetr = null)
+        for (item in listOf(rich, simple)) {
+            val xml = builder.build(item)
+            assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+        }
+    }
+
+    @Test
+    fun `validated read preserves all fields`() {
+        val xml = builder.build(instruction())
+        assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+    }
+
+    @Test
     fun `an RTGS pacs_009 with a clearing-system code validates and carries the agents`() {
         val xml = builder.build(instruction())
         assertThat(validator.validate(xml)).isEqualTo(Iso20022ValidationResult.Valid)

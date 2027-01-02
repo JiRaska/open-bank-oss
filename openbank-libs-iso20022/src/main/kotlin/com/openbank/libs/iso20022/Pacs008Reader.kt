@@ -4,10 +4,7 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
 import org.xml.sax.SAXException
-import java.io.IOException
 import java.math.BigDecimal
 
 /** The fields of an inbound `pacs.008` that the scheme simulator needs to decide and to notify. */
@@ -88,82 +85,99 @@ class Pacs008ParseException(message: String, cause: Throwable? = null) : Runtime
 /**
  * Reads the key fields out of an inbound `pacs.008.001.08` XML document (ADR-0104 D2).
  *
- * The scheme simulator validates the message against the XSD ([Iso20022Validator]) first, then
- * uses this reader to pull the references/amount/parties needed to build the `pacs.002` status
- * and the `camt.054` notification. Namespace-aware and XXE-hardened (no DTD, no external
- * entities) — this parses content that arrives over the wire, so the parser must be locked down.
- * Stateless and thread-safe.
+ * [validateAndRead] maps hardened, schema-validated SAX events. [read] maps SAX events without XSD.
+ * Both paths check transaction count and amount. Instances can be shared across threads.
  */
 class Pacs008Reader {
-    fun read(xml: String): ReceivedCreditTransfer {
-        // Untrusted wire input: parsed only through the fleet-wide hardened factory (SecureXml).
-        val doc = parseDocument(xml)
-        doc.documentElement.normalize()
+    private val validated by lazy { ValidatedXml(Pacs008Builder.SCHEMA_RESOURCE) }
 
-        val root = doc.documentElement
-        val tx = root.singleTransaction(NS, "CdtTrfTxInf", ::fail)
-        val amountEl = tx.firstByLocal("IntrBkSttlmAmt") ?: missing("IntrBkSttlmAmt")
-        // Scoped to this transaction's own PmtTpInf by direct-child steps, never a descendant
-        // search: a SvcLvl/LclInstrm/Cd anywhere else in the document must not be read as the type.
-        val pmtTpInf = tx.directChild("PmtTpInf")
-
-        return ReceivedCreditTransfer(
-            messageId = root.requireText("MsgId"),
-            endToEndId = tx.requireText("EndToEndId"),
-            transactionId = tx.firstByLocal("TxId")?.trimmedText(),
-            amount = positiveAmount(amountEl.trimmedText(), "IntrBkSttlmAmt", ::fail),
-            currency = amountEl.getAttribute("Ccy").ifBlank {
-                throw Pacs008ParseException("pacs.008 IntrBkSttlmAmt missing Ccy attribute")
-            },
-            creditorName = tx.requireChild("Cdtr").requireText("Nm"),
-            creditorIban = tx.requireChild("CdtrAcct").requireText("IBAN"),
-            creditorAgentBic = tx.requireChild("CdtrAgt").requireText("BICFI"),
-            debtorIban = tx.requireChild("DbtrAcct").requireText("IBAN"),
-            serviceLevelCodes = pmtTpInf?.directChildren("SvcLvl")
-                ?.mapNotNull { it.directChild("Cd")?.trimmedText() }
-                .orEmpty(),
-            localInstrumentCode = pmtTpInf?.directChild("LclInstrm")?.directChild("Cd")?.trimmedText(),
-        )
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs008ParseException] on invalid input. */
+    fun validateAndRead(xml: String): ReceivedCreditTransfer {
+        val transfer = Pacs008Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
     }
 
-    // The input is XML from OUTSIDE the trust boundary (inbound clearing). A malformed document
-    // must surface as the typed Pacs008ParseException, not a raw SAXParseException/IOException —
-    // callers catch the former to return a clean 4xx; an unwrapped throwable becomes a 500.
-    // (Found by fuzzing: empty/'<'/truncated input leaked SAXParseException.)
-    private fun parseDocument(xml: String) = try {
-        SecureXml.parse(xml)
-    } catch (e: SAXException) {
-        throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
-    } catch (e: IOException) {
-        throw Pacs008ParseException("pacs.008 could not be read: ${e.message}", e)
+    fun read(xml: String): ReceivedCreditTransfer {
+        val fields = Pacs008Fields()
+        try {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
+            throw Pacs008ParseException("pacs.008 is not well-formed XML: ${e.message}", e)
+        }
+        fields.checkTransaction(::fail)
+        val amount = fields.amount.value ?: missing("IntrBkSttlmAmt")
+        return ReceivedCreditTransfer(
+            messageId = fields.messageId.value ?: missing("MsgId"),
+            endToEndId = fields.endToEnd.value ?: missing("EndToEndId"),
+            transactionId = fields.transactionId.value,
+            amount = positiveAmount(amount, "IntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifBlank { fail("IntrBkSttlmAmt missing Ccy attribute") },
+            creditorName = fields.nameText.value ?: missing(if (fields.creditor.found) "Nm" else "Cdtr"),
+            creditorIban = fields.iban.value ?: missing(if (fields.account.found) "IBAN" else "CdtrAcct"),
+            creditorAgentBic = fields.bic.value ?: missing(if (fields.agent.found) "BICFI" else "CdtrAgt"),
+            debtorIban = fields.debtorIban.value ?: missing(if (fields.debtor.found) "IBAN" else "DbtrAcct"),
+            serviceLevelCodes = fields.levels,
+            localInstrumentCode = fields.instrumentCode.value,
+        )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs008ParseException("pacs.008 $detail")
 
-    private fun missing(local: String): Nothing =
-        throw Pacs008ParseException("pacs.008 missing required element: $local")
+    private fun missing(local: String): Nothing = fail("missing required element: $local")
+}
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+private class Pacs008Fields : TransferFields(Pacs008Builder.NAMESPACE) {
+    val creditor = Section()
+    val account = Section()
+    val agent = Section()
+    val debtor = Section()
+    val paymentType = Section()
+    val instrument = Section()
+    val nameText = Leaf()
+    val iban = Leaf()
+    val bic = Leaf()
+    val debtorIban = Leaf()
+    val instrumentCode = Leaf()
 
-    private fun Element.directChildren(local: String): List<Element> {
-        val out = mutableListOf<Element>()
-        var n = firstChild
-        while (n != null) {
-            if (n is Element && n.namespaceURI == NS && n.localName == local) out += n
-            n = n.nextSibling
+    private val service = Section()
+    private val code = Leaf()
+    val levels = mutableListOf<String>()
+
+    override fun finished(field: Section) {
+        if (field === service) {
+            code.value?.let { levels.add(it) }
+            code.value = null
+            code.level = 0
+            service.level = 0
         }
-        return out
     }
 
-    private fun Element.directChild(local: String): Element? = directChildren(local).firstOrNull()
+    override fun transactionField(name: String) {
+        when (name) {
+            "Cdtr" -> creditor.open()
+            "CdtrAcct" -> account.open()
+            "CdtrAgt" -> agent.open()
+            "DbtrAcct" -> debtor.open()
+            "Nm" -> if (creditor.active) nameText.open()
+            "IBAN" -> {
+                if (account.active) iban.open()
+                if (debtor.active) debtorIban.open()
+            }
+            "BICFI" -> if (agent.active) bic.open()
+            else -> paymentField(name)
+        }
+    }
 
-    private fun Element.trimmedText(): String = textContent.trim()
-
-    private fun Element.requireText(local: String): String = (firstByLocal(local) ?: missing(local)).trimmedText()
-
-    private fun Element.requireChild(local: String): Element = firstByLocal(local) ?: missing(local)
-
-    private companion object {
-        const val NS = Pacs008Builder.NAMESPACE
+    private fun paymentField(name: String) {
+        when (name) {
+            "PmtTpInf" -> if (tx.direct()) paymentType.open()
+            "LclInstrm" -> if (paymentType.direct()) instrument.open()
+            "SvcLvl" -> service.childOf(paymentType)
+            "Cd" -> {
+                if (instrument.direct()) instrumentCode.open()
+                code.childOf(service)
+            }
+        }
     }
 }

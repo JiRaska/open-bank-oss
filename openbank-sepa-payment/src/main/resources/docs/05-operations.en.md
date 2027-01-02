@@ -217,6 +217,8 @@ Payment activities run on Temporal threads and read and write the database on a 
 
 The activity commits `scheme_dispatched_at` before it calls the scheme. An attempt that finds it does not submit again. The outgoing message ID is the full payment UUID in hexadecimal, independent of the customer end-to-end ID. A final answer must be a valid pacs.002 with exactly one transaction, the matching `OrgnlGrpInf/OrgnlMsgId`, the original pacs.008 message name, and the matching `OrgnlEndToEndId`. The scheme gateway must support these original references before SEPA submissions are enabled. On acceptance, the same recorded dispatch time pins the booking clock and value date for the first write and any recovery.
 
+The gateway uses `Pacs002Reader.validateAndRead` to validate the entire response and check the original message type in one SAX pass. Even a matching `ACSC` in a schema-invalid report leaves the payment on hold for reconciliation. Do not resubmit it.
+
 | What happened | Result |
 |---|---|
 | No connection, no service token, or an open circuit breaker | Nothing left. The marker is cleared, the payment stays `VALIDATED` and can be sent later. |

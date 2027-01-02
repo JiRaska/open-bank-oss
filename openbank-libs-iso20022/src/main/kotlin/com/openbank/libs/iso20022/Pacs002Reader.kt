@@ -4,10 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
+import org.xml.sax.Attributes
 import org.xml.sax.SAXException
-import java.io.IOException
 
 /** The status a rail needs from an inbound `pacs.002`: the verdict and (on reject) why. */
 data class ReceivedStatusReport(
@@ -27,39 +25,64 @@ class Pacs002ParseException(message: String) : RuntimeException(message)
  * The payment rail submits a `pacs.008` to the scheme gateway and gets back a `pacs.002`; this
  * reader turns that response into the [PaymentStatus] (`ACSC` settled / `RJCT` rejected / …) and
  * the optional `ExternalStatusReason1Code` so the rail can advance or reject the payment. Mirrors
- * [Pacs008Reader]: namespace-aware and XXE-hardened (it parses content from the wire). Stateless.
+ * [Pacs008Reader]: namespace-aware and XXE-hardened (it parses content from the wire). Safe to share across threads.
  */
 class Pacs002Reader {
-    fun read(xml: String): ReceivedStatusReport {
-        val doc = try {
-            SecureXml.parse(xml)
-        } catch (failure: SAXException) {
-            fail("malformed XML: ${failure.message}")
-        } catch (failure: IOException) {
-            fail("unreadable XML: ${failure.message}")
-        }
-        doc.documentElement.normalize()
+    private val validated by lazy { ValidatedXml(Pacs002Builder.SCHEMA_RESOURCE) }
 
-        val root = doc.documentElement
-        val txSts = root.singleTransaction(NS, "TxInfAndSts", ::fail)
-        val statusCode = (txSts.firstByLocal("TxSts") ?: fail("missing TxSts")).textContent.trim()
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs002ParseException] on invalid input. */
+    fun validateAndRead(xml: String): ReceivedStatusReport = status(xml, null)
+
+    /** Also require the exact original message type when correlating a scheme response. */
+    fun validateAndRead(xml: String, expectedOriginalMessageName: String): ReceivedStatusReport =
+        status(xml, expectedOriginalMessageName)
+
+    private fun status(xml: String, expectedName: String?): ReceivedStatusReport {
+        val report = Pacs002Handler(expectedName)
+        validated.parse(xml, report, ::fail)
+        return report.result(::fail)
+    }
+
+    fun read(xml: String): ReceivedStatusReport {
+        val fields = Pacs002Fields()
+        try {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
+            fail("malformed XML: ${e.message}")
+        }
+        fields.checkTransaction(::fail)
+        val statusCode = fields.status.value ?: fail("missing TxSts")
         val status = runCatching { PaymentStatus.valueOf(statusCode) }
             .getOrElse { fail("unknown TxSts: $statusCode") }
-
         return ReceivedStatusReport(
-            originalEndToEndId = txSts.firstByLocal("OrgnlEndToEndId")?.textContent?.trim(),
+            originalEndToEndId = fields.endToEnd.value,
             status = status,
-            reasonCode = txSts.firstByLocal("StsRsnInf")?.firstByLocal("Cd")?.textContent?.trim(),
-            originalMessageId = txSts.firstByLocal("OrgnlMsgId")?.textContent?.trim(),
-            originalUetr = txSts.firstByLocal("OrgnlUETR")?.textContent?.trim(),
+            reasonCode = fields.reason.value,
+            originalMessageId = fields.messageId.value,
+            originalUetr = fields.uetr.value,
         )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs002ParseException("pacs.002 $detail")
+}
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+private class Pacs002Fields : PacsFields(Pacs002Builder.NAMESPACE, "TxInfAndSts") {
+    val status = Leaf()
+    val endToEnd = Leaf()
+    val reason = Leaf()
+    val messageId = Leaf()
+    val uetr = Leaf()
+    val reasonInfo = Section()
 
-    private companion object {
-        const val NS = Pacs002Builder.NAMESPACE
+    override fun field(name: String, reader: Attributes) {
+        if (!tx.active) return
+        when (name) {
+            "TxSts" -> status.open()
+            "OrgnlEndToEndId" -> endToEnd.open()
+            "StsRsnInf" -> reasonInfo.open()
+            "Cd" -> if (reasonInfo.active) reason.open()
+            "OrgnlMsgId" -> messageId.open()
+            "OrgnlUETR" -> uetr.open()
+        }
     }
 }

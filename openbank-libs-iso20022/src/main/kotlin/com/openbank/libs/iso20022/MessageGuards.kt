@@ -4,26 +4,14 @@
 
 package com.openbank.libs.iso20022
 
-import org.w3c.dom.Element
 import java.math.BigDecimal
 
 // The readers return ONE transaction, so a message carrying more must be refused rather than
 // answered from its first: the rest would be dropped with nothing to show for it.
 
-/**
- * The message's one [local] element. Refused: none in [namespace]; more than one element of that local name
- * anywhere in the document, whatever its namespace or depth; a `GrpHdr/NbOfTxs` that is not numerically 1.
- */
-internal fun Element.singleTransaction(namespace: String, local: String, fail: (String) -> Nothing): Element {
-    val found = getElementsByTagNameNS(namespace, local)
-    if (found.length == 0) fail("missing required element: $local")
-    // Counted in any namespace: a look-alike elsewhere would never be read, so it must not pass unnoticed.
-    val total = getElementsByTagNameNS("*", local).length
+internal fun checkTransactionCount(local: String, total: Int, declared: String?, fail: (String) -> Nothing) {
     if (total > 1) fail("carries $total $local elements, exactly one is supported")
-    val header = getElementsByTagNameNS(namespace, "GrpHdr").item(0) as? Element
-    val declared = header?.getElementsByTagNameNS(namespace, "NbOfTxs")?.item(0)?.textContent?.trim()
     if (declared != null && !(COUNT.matches(declared) && declared.toLong() == 1L)) fail("declares NbOfTxs other than 1")
-    return found.item(0) as Element
 }
 
 /** A positive ISO 20022 amount: plain decimal notation, at most 18 digits of which 5 are fraction. */

@@ -6,6 +6,11 @@ NON-PRODUCTION scheme/clearing counterparty (ADR-0104 D2).
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.
 
+Both pacs.008 and pacs.009 go through `validateAndRead` before the simulator makes a clearing
+decision. The reader validates the full document against its XSD in one SAX pass and requires
+a single transaction. A malformed tail or schema violation yields `RJCT` with reason `FF01`,
+even if the first transaction was complete.
+
 ## Customer credit transfers (pacs.008)
 
 `POST /api/v1/clearing/credit-transfers` returns a pacs.002 status report. For a valid, parsed

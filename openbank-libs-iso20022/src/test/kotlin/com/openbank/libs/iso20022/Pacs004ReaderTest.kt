@@ -29,6 +29,24 @@ class Pacs004ReaderTest {
     )
 
     @Test
+    fun `validated return takes only the first additional info and preserves split text`() {
+        val xml = builder.build(fullReturn()).replace(
+            "returned: AC04</AddtlInf>",
+            "ret<![CDATA[urned]]>: AC04</AddtlInf><AddtlInf>second</AddtlInf>",
+        )
+        assertThat(xml).contains("second")
+        assertThat(reader.validateAndRead(xml)).isEqualTo(fullReturn())
+        assertThatThrownBy { reader.validateAndRead(xml.replace("12.34", "0.00")) }
+            .isInstanceOf(Pacs004ParseException::class.java)
+    }
+
+    @Test
+    fun `validated read preserves all fields`() {
+        val xml = builder.build(fullReturn())
+        assertThat(reader.validateAndRead(xml)).isEqualTo(reader.read(xml))
+    }
+
+    @Test
     fun `round-trip with all fields set`() {
         val original = fullReturn()
         val xml = builder.build(original)

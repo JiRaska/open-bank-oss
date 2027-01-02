@@ -38,10 +38,6 @@ object SecureXml {
     private const val EXTERNAL_PARAMETER = "http://xml.org/sax/features/external-parameter-entities"
     private const val LOAD_EXTERNAL_DTD = "http://apache.org/xml/features/nonvalidating/load-external-dtd"
 
-    private val REFUSING_RESOLVER = EntityResolver { _, systemId ->
-        throw SAXException("external entity resolution is disabled ($systemId)")
-    }
-
     // Used ONLY for empty output documents, never for parsing. JAXP builders are not
     // thread-safe, so serialize the tiny newDocument call; document mutation stays local
     // to each caller. This avoids rebuilding and validating a parser for every message.
@@ -105,25 +101,11 @@ object SecureXml {
         return builder.parse(xml)
     }
 
-    /**
-     * Streams untrusted [xml] into [handler] with SAX. Same inline-hardening rule as [parse]: the
-     * factory is configured and the parse happens in this one function.
-     */
+    /** Streams untrusted [xml] into [handler] with the same hardened SAX parser as [saxReader]. */
     @JvmStatic
     @JvmOverloads
     fun saxParse(xml: InputStream, handler: DefaultHandler, namespaceAware: Boolean = true) {
-        val factory = SAXParserFactory.newInstance()
-        factory.isNamespaceAware = namespaceAware
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-        factory.isXIncludeAware = false
-        val parser = factory.newSAXParser()
-        parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-        parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-        parser.parse(xml, handler)
+        saxParser(namespaceAware).parse(xml, handler)
     }
 
     /** [parse] over bytes. */
@@ -168,4 +150,28 @@ object SecureXml {
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
         return factory
     }
+}
+
+private val REFUSING_RESOLVER = EntityResolver { _, systemId ->
+    throw SAXException("external entity resolution is disabled ($systemId)")
+}
+
+/** A fresh hardened reader for SAX pipelines. Give it exclusive ownership of one parse at a time. */
+fun SecureXml.saxReader(): org.xml.sax.XMLReader = saxParser(true).xmlReader.apply {
+    entityResolver = REFUSING_RESOLVER
+}
+
+private fun saxParser(namespaceAware: Boolean): javax.xml.parsers.SAXParser {
+    val factory = SAXParserFactory.newInstance()
+    factory.isNamespaceAware = namespaceAware
+    factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    factory.isXIncludeAware = false
+    val parser = factory.newSAXParser()
+    parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+    parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+    return parser
 }

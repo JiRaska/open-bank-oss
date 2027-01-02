@@ -291,6 +291,8 @@ public final class com/openbank/libs/iso20022/Pacs002ParseException : java/lang/
 public final class com/openbank/libs/iso20022/Pacs002Reader {
 	public fun <init> ()V
 	public final fun read (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedStatusReport;
+	public final fun validateAndRead (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedStatusReport;
+	public final fun validateAndRead (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedStatusReport;
 }
 
 public final class com/openbank/libs/iso20022/Pacs004Builder {
@@ -311,6 +313,7 @@ public final class com/openbank/libs/iso20022/Pacs004ParseException : java/lang/
 public final class com/openbank/libs/iso20022/Pacs004Reader {
 	public fun <init> ()V
 	public final fun read (Ljava/lang/String;)Lcom/openbank/libs/iso20022/PaymentReturn;
+	public final fun validateAndRead (Ljava/lang/String;)Lcom/openbank/libs/iso20022/PaymentReturn;
 }
 
 public final class com/openbank/libs/iso20022/Pacs008Builder {
@@ -332,6 +335,7 @@ public final class com/openbank/libs/iso20022/Pacs008ParseException : java/lang/
 public final class com/openbank/libs/iso20022/Pacs008Reader {
 	public fun <init> ()V
 	public final fun read (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedCreditTransfer;
+	public final fun validateAndRead (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedCreditTransfer;
 }
 
 public final class com/openbank/libs/iso20022/Pacs009Builder {
@@ -354,6 +358,7 @@ public final class com/openbank/libs/iso20022/Pacs009ParseException : java/lang/
 public final class com/openbank/libs/iso20022/Pacs009Reader {
 	public fun <init> ()V
 	public final fun read (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedInstitutionCreditTransfer;
+	public final fun validateAndRead (Ljava/lang/String;)Lcom/openbank/libs/iso20022/ReceivedInstitutionCreditTransfer;
 }
 
 public final class com/openbank/libs/iso20022/PaymentCancellationRequest {
@@ -607,6 +612,7 @@ public final class com/openbank/libs/iso20022/Semt002Reader {
 	public fun <init> ()V
 	public final fun read (Ljava/lang/String;)Lcom/openbank/libs/iso20022/SecuritiesHoldingsStatement;
 	public final fun read ([B)Lcom/openbank/libs/iso20022/SecuritiesHoldingsStatement;
+	public final fun validateAndRead (Ljava/lang/String;)Lcom/openbank/libs/iso20022/SecuritiesHoldingsStatement;
 }
 
 public final class com/openbank/libs/iso20022/Semt002Reader$Companion {

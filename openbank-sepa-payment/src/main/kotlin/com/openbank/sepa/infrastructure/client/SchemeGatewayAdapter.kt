@@ -8,14 +8,12 @@ import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
-import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.Pacs002Reader
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentTypeInformation
 import com.openbank.libs.iso20022.ReceivedStatusReport
 import com.openbank.libs.iso20022.SettlementMethod
-import com.openbank.libs.xml.SecureXml
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepa.application.port.out.SchemeSubmissionOutcome
@@ -63,7 +61,6 @@ class SchemeGatewayAdapter(
     private val builder = Pacs008Builder()
     private val validator = Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE)
     private val statusReader = Pacs002Reader()
-    private val statusValidator = Iso20022Validator.forSchema(Pacs002Builder.SCHEMA_RESOURCE)
     private val log = Logger.getLogger(SchemeGatewayAdapter::class.java)
 
     /**
@@ -115,18 +112,8 @@ class SchemeGatewayAdapter(
     }
 
     /** The rail submits one credit transfer and can only act on one schema-conforming status report. */
-    private fun readSingleStatus(xml: String): ReceivedStatusReport {
-        check(statusValidator.validate(xml) is Iso20022ValidationResult.Valid) { "non-conforming pacs.002" }
-        val document = SecureXml.parse(xml)
-        check(document.getElementsByTagNameNS(Pacs002Builder.NAMESPACE, "TxInfAndSts").length == 1) {
-            "scheme must return exactly one transaction status"
-        }
-        val messageName = document.getElementsByTagNameNS(Pacs002Builder.NAMESPACE, "OrgnlMsgNmId").item(0)?.textContent
-        check(messageName == Pacs008Builder.NAMESPACE.substringAfterLast(':')) {
-            "scheme response does not name a pacs.008 message"
-        }
-        return statusReader.read(xml)
-    }
+    private fun readSingleStatus(xml: String): ReceivedStatusReport =
+        statusReader.validateAndRead(xml, Pacs008Builder.NAMESPACE.substringAfterLast(':'))
 
     // Resilience tuning constants (mirrors the established SanctionsScreeningAdapter values).
     // Retries ONLY an attempt that proved nothing was sent. A timeout, reset or HTTP error is not

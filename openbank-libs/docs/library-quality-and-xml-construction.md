@@ -87,6 +87,40 @@ The existing `Iso20022Bench.buildPacs008` workload measures the allocation effec
 using the same JVM, heap, collector, workload and multiple forks. Allocation budgets are not raised
 to hide regressions; throughput and timing observations need comparable hardware and load.
 
+## Validating and reading ISO 20022 input
+
+Use `reader.validateAndRead(xml)` when the entire message must match the bundled XSD before
+the application can use the result. The pacs.002, pacs.004, pacs.008, pacs.009 and semt.002
+readers feed SAX events through a schema-specific `ValidatorHandler` directly into per-message
+fields. A malformed tail invalidates the entire message. The validated path builds neither a DOM
+nor an element index. It buffers split text for the current field, the requested service levels
+and one set of values per securities holding. Only after validation succeeds does it construct
+the result.
+
+Standalone `read` streams SAX events without XSD directly into the requested fields. Each call tracks the
+depth of matching sections and collects text only inside selected leaves. It consumes the entire
+input before returning. PACS counts transactions across namespaces and extracts values only from
+the expected namespace. Preserve the distinction between direct children and descendants when
+adding a field. SEMT reuses one set of fields across holdings and retains the resulting positions.
+A malformed tail takes precedence over a holding error.
+
+The validated handlers rely on the pinned schema for required elements and nesting. When extending a
+schema, check for new uses of the same leaf name in other sections. Compare both reader paths
+on matching documents, especially account IDs, bank identifiers and transaction status codes.
+
+Reuse reader instances across messages. Standalone reads share up to eight idle hardened SAX
+parsers. Each validated reader separately retains up to eight idle parser and validator pairs
+bound to its schema. Each call owns its parser exclusively. If all are busy, a call creates a
+fresh parser without waiting. Surplus parsers are released when the idle slots are full.
+The limit applies to idle objects only. It does not cap concurrent XML work or memory.
+Per-document handlers are detached after parsing and failed parses never return to the pool.
+Use typed exceptions for malformed input because parser diagnostic text can vary.
+
+The combined
+operation fails fast with the reader's parse exception. Use `Iso20022Validator.validate` for
+a list of schema violations and `read` when the caller only needs extraction and reader checks.
+In particular, `Semt002Reader.read` continues to accept compatible statement revisions.
+
 ## Canonical JSON allocation and compatibility
 
 `CanonicalJson` sorts a copied array of object entry references instead of allocating a

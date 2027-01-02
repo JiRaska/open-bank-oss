@@ -6123,3 +6123,7 @@ public final class com/openbank/libs/xml/SecureXml {
 	public static final fun xmlInputFactory ()Ljavax/xml/stream/XMLInputFactory;
 }
 
+public final class com/openbank/libs/xml/SecureXmlKt {
+	public static final fun saxReader (Lcom/openbank/libs/xml/SecureXml;)Lorg/xml/sax/XMLReader;
+}
+

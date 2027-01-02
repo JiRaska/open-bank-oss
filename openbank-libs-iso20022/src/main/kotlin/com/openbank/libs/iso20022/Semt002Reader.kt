@@ -5,8 +5,7 @@
 package com.openbank.libs.iso20022
 
 import com.openbank.libs.domain.portfolio.PortfolioQuantityBasis
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
+import org.xml.sax.Attributes
 import org.xml.sax.SAXException
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -58,13 +57,35 @@ class Semt002ParseException(message: String, cause: Throwable? = null) : Illegal
  * - a balance without an ISIN — the return reports per ISIN, and a description is not an identity;
  * - the same ISIN twice — two lines for one instrument cannot both be the holding.
  *
- * XXE-hardened through [SecureXml] (the input is an upload). Stateless.
+ * XXE-hardened through [SaxMessage] (the input is an upload). Safe to share across threads.
  */
 class Semt002Reader {
+    private val validated by lazy { ValidatedXml(SCHEMA) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Semt002ParseException] on invalid input. */
+    fun validateAndRead(xml: String): SecuritiesHoldingsStatement {
+        val fields = Semt002Handler()
+        validated.parse(xml, fields, ::fail)
+        return convert {
+            checkPage(fields.page, fields.last)
+            checkUpdate(fields.updateType)
+            val date = date(fields.date, fields.dateTime)
+            val account = fields.account ?: fail("missing SfkpgAcct/Id")
+            val holdings = fields.balances.mapIndexed { i, balance -> balance.holding(i + 1) }
+            statement(fields.statementId, date, account, holdings)
+        }
+    }
+
     fun read(xml: ByteArray): SecuritiesHoldingsStatement = try {
-        readDocument(SecureXml.parse(xml).documentElement)
+        val fields = StatementFields()
+        StandaloneXml.parse(xml, fields)
+        convert { fields.result() }
     } catch (e: SAXException) {
         throw Semt002ParseException("semt.002 is not well-formed XML: ${e.message}", e)
+    }
+
+    private inline fun convert(block: () -> SecuritiesHoldingsStatement): SecuritiesHoldingsStatement = try {
+        block()
     } catch (e: DateTimeParseException) {
         throw Semt002ParseException("semt.002 carries an invalid date: ${e.parsedString}", e)
     } catch (e: NumberFormatException) {
@@ -73,88 +94,222 @@ class Semt002Reader {
 
     fun read(xml: String): SecuritiesHoldingsStatement = read(xml.toByteArray(Charsets.UTF_8))
 
-    private fun readDocument(root: Element): SecuritiesHoldingsStatement {
-        val report = root.child("SctiesBalCtdyRpt") ?: fail("missing SctiesBalCtdyRpt")
-        report.child("Pgntn")?.let { pg ->
-            val page = pg.child("PgNb")?.text()
-            val last = pg.child("LastPgInd")?.xmlBoolean("Pgntn/LastPgInd") ?: fail("missing Pgntn/LastPgInd")
-            if (page != "1" || !last) {
-                fail("is page $page (last=$last) of a paginated report; upload the complete statement as one page")
-            }
-        }
-        val general = report.child("StmtGnlDtls") ?: fail("missing StmtGnlDtls")
-        val updateType = general.child("UpdTp")?.let { (it.child("Cd") ?: it.child("Prtry"))?.text() }
-        if (updateType != "COMP") fail("UpdTp is '$updateType'; only a complete (COMP) statement is a snapshot")
-        val statementDate = date(general.child("StmtDtTm") ?: fail("missing StmtGnlDtls/StmtDtTm"))
-        val account = report.child("SfkpgAcct")?.child("Id")?.text() ?: fail("missing SfkpgAcct/Id")
-        val holdings = report.children("BalForAcct").mapIndexed { i, bal -> holding(i + 1, bal) }
-        holdings.groupBy { it.isin }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
-            fail("states ISIN $it more than once")
-        }
-        return SecuritiesHoldingsStatement(
-            statementId = general.child("StmtId")?.text(),
-            statementDate = statementDate,
-            safekeepingAccount = account,
-            holdings = holdings,
-        )
-    }
-
-    private fun holding(n: Int, bal: Element): SecuritiesHolding {
-        val isin = bal.child("FinInstrmId")?.child("ISIN")?.text() ?: fail("BalForAcct[$n] has no FinInstrmId/ISIN")
-        val cfi = bal.child("FinInstrmAttrbts")?.child("ClssfctnTp")?.child("ClssfctnFinInstrm")?.text()
-        val qtyChoice = bal.child("AggtBal")?.child("Qty")?.child("Qty")
-            ?: fail("BalForAcct[$n] ($isin) has no AggtBal/Qty/Qty")
-        val (type, quantityEl) = QUANTITY_ELEMENTS.firstNotNullOfOrNull { (name, type) ->
-            qtyChoice.child(name)?.let { type to it }
-        } ?: fail("BalForAcct[$n] ($isin) states no Unit, FaceAmt or AmtsdVal quantity")
-        val holdingValue = bal.child("AcctBaseCcyAmts")?.child("HldgVal")
-        val amount = holdingValue?.child("Amt")
-        val magnitude = amount?.text()?.let { BigDecimal(it) }
-        if (magnitude?.signum() == -1) fail("BalForAcct[$n] ($isin) holding amount is negative")
-        val positive = holdingValue?.child("Sgn")?.xmlBoolean("BalForAcct[$n]/HldgVal/Sgn") ?: true
-        return SecuritiesHolding(
-            isin = isin,
-            cfi = cfi,
-            quantity = BigDecimal(quantityEl.text() ?: fail("BalForAcct[$n] ($isin) quantity is empty")),
-            quantityType = type,
-            holdingValue = magnitude?.let { if (positive) it else it.negate() },
-            holdingValueCurrency = amount?.getAttribute("Ccy")?.takeIf { it.isNotBlank() },
-        )
-    }
-
-    /** `Dt`, or the date part of `DtTm` as written (the custodian's own calendar day, never shifted). */
-    private fun date(choice: Element): LocalDate {
-        choice.child("Dt")?.text()?.let { return LocalDate.parse(it) }
-        val raw = choice.child("DtTm")?.text() ?: fail("StmtDtTm states neither Dt nor DtTm")
-        return runCatching {
-            OffsetDateTime.parse(raw).toLocalDate()
-        }.getOrElse { LocalDateTime.parse(raw).toLocalDate() }
-    }
-
-    private fun fail(detail: String): Nothing = throw Semt002ParseException("semt.002 $detail")
-
-    private fun Element.xmlBoolean(field: String): Boolean = when (text()) {
-        "true", "1" -> true
-        "false", "0" -> false
-        else -> fail("$field is not an XML boolean")
-    }
-
-    private fun Element.children(local: String): List<Element> {
-        val nodes = childNodes
-        return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }.filter { it.localName == local }
-    }
-
-    private fun Element.child(local: String): Element? = children(local).firstOrNull()
-
-    private fun Element.text(): String? = textContent?.trim()?.takeIf { it.isNotEmpty() }
-
     companion object {
         const val SCHEMA = "semt.002.001.11.xsd"
+    }
+}
 
-        private val QUANTITY_ELEMENTS = listOf(
-            "Unit" to HoldingQuantityType.UNIT,
-            "FaceAmt" to HoldingQuantityType.FACE_AMOUNT,
-            "AmtsdVal" to HoldingQuantityType.AMORTISED_VALUE,
-        )
+private fun checkPage(page: String?, indicator: String?) {
+    val last = indicator?.xmlBoolean("Pgntn/LastPgInd") ?: fail("missing Pgntn/LastPgInd")
+    if (page != "1" || !last) {
+        fail("is page $page (last=$last) of a paginated report; upload the complete statement as one page")
+    }
+}
+
+private fun checkUpdate(updateType: String?) {
+    if (updateType != "COMP") fail("UpdTp is '$updateType'; only a complete (COMP) statement is a snapshot")
+}
+
+private fun statement(
+    id: String?,
+    date: LocalDate,
+    account: String,
+    holdings: List<SecuritiesHolding>,
+): SecuritiesHoldingsStatement {
+    holdings.groupingBy { it.isin }.eachCount().entries.firstOrNull { it.value > 1 }?.let {
+        fail("states ISIN ${it.key} more than once")
+    }
+    return SecuritiesHoldingsStatement(id, date, account, holdings)
+}
+
+private fun BalanceFields.holding(n: Int): SecuritiesHolding {
+    val identifier = isin ?: fail("BalForAcct[$n] has no FinInstrmId/ISIN")
+    val magnitude = amount?.let { BigDecimal(it) }
+    if (magnitude?.signum() == -1) fail("BalForAcct[$n] ($identifier) holding amount is negative")
+    val positive = sign?.xmlBoolean("BalForAcct[$n]/HldgVal/Sgn") ?: true
+    return SecuritiesHolding(
+        isin = identifier,
+        cfi = cfi,
+        quantity = BigDecimal(quantity ?: fail("BalForAcct[$n] ($identifier) quantity is empty")),
+        quantityType = type,
+        holdingValue = magnitude?.let { if (positive) it else it.negate() },
+        holdingValueCurrency = currency?.takeIf { it.isNotBlank() },
+    )
+}
+
+/** Preserve the custodian's calendar day without shifting the offset. */
+private fun date(day: String?, timestamp: String?): LocalDate {
+    day?.let { return LocalDate.parse(it) }
+    val raw = timestamp ?: fail("StmtDtTm states neither Dt nor DtTm")
+    return runCatching {
+        OffsetDateTime.parse(raw).toLocalDate()
+    }.getOrElse { LocalDateTime.parse(raw).toLocalDate() }
+}
+
+private fun fail(detail: String): Nothing = throw Semt002ParseException("semt.002 $detail")
+
+private fun String.xmlBoolean(field: String): Boolean = when (this) {
+    "true", "1" -> true
+    "false", "0" -> false
+    else -> fail("$field is not an XML boolean")
+}
+
+/** Standalone statements accept multiple revisions, but only direct children on the selected paths. */
+private class StatementFields : SaxMessage() {
+    private val report = Section()
+    private val pagination = Section()
+    private val page = Leaf()
+    private val last = Leaf()
+    private val general = Section()
+    private val update = Section()
+    private val code = Leaf()
+    private val proprietary = Leaf()
+    private val choice = Section()
+    private val day = Leaf()
+    private val timestamp = Leaf()
+    private val account = Section()
+    private val identifier = Leaf()
+    private val statementId = Leaf()
+    private val position = Position()
+    private val holdings = mutableListOf<SecuritiesHolding>()
+    private var holdingError: IllegalArgumentException? = null
+
+    override fun finished(field: Section) {
+        if (field !== position) return
+        // A malformed tail or invalid statement header takes precedence over a bad holding.
+        try {
+            holdings.add(position.result(holdings.size + 1))
+        } catch (failure: IllegalArgumentException) {
+            holdingError = failure
+        }
+        position.reset()
+    }
+
+    override fun start(uri: String, name: String, reader: Attributes) {
+        when {
+            depth == 2 && name == "SctiesBalCtdyRpt" -> report.open()
+            report.direct() -> when (name) {
+                "Pgntn" -> pagination.open()
+                "StmtGnlDtls" -> general.open()
+                "SfkpgAcct" -> account.open()
+                "BalForAcct" -> if (holdingError == null) position.open()
+            }
+            position.active -> position.field(name, reader)
+            else -> details(name)
+        }
+    }
+
+    private fun details(name: String) {
+        when (name) {
+            "PgNb" -> page.childOf(pagination)
+            "LastPgInd" -> last.childOf(pagination)
+            "StmtId" -> statementId.childOf(general)
+            "UpdTp" -> update.childOf(general)
+            "Cd" -> code.childOf(update)
+            "Prtry" -> proprietary.childOf(update)
+            "StmtDtTm" -> choice.childOf(general)
+            "Dt" -> day.childOf(choice)
+            "DtTm" -> timestamp.childOf(choice)
+            "Id" -> identifier.childOf(account)
+        }
+    }
+
+    fun result(): SecuritiesHoldingsStatement {
+        if (!report.found) fail("missing SctiesBalCtdyRpt")
+        if (pagination.found) checkPage(page.nonBlank, last.value)
+        if (!general.found) fail("missing StmtGnlDtls")
+        checkUpdate(if (code.found) code.nonBlank else proprietary.nonBlank)
+        if (!choice.found) fail("missing StmtGnlDtls/StmtDtTm")
+        val date = date(day.nonBlank, timestamp.nonBlank)
+        val id = identifier.nonBlank ?: fail("missing SfkpgAcct/Id")
+        holdingError?.let { throw it }
+        return statement(statementId.nonBlank, date, id, holdings)
+    }
+
+    private inner class Position : Section() {
+        private val slots = mutableListOf<Section>()
+
+        fun reset() {
+            level = 0
+            currency = null
+            for (slot in slots) {
+                slot.level = 0
+                if (slot is Leaf) slot.value = null
+            }
+        }
+
+        private fun <T : Section> T.slot(): T = also { slots.add(it) }
+
+        private val instrument = Section().slot()
+        private val isin = Leaf().slot()
+        private val attributes = Section().slot()
+        private val classification = Section().slot()
+        private val cfi = Leaf().slot()
+        private val aggregate = Section().slot()
+        private val quantity = Section().slot()
+        private val units = Section().slot()
+        private val unit = Leaf().slot()
+        private val face = Leaf().slot()
+        private val amortised = Leaf().slot()
+        private val amounts = Section().slot()
+        private val value = Section().slot()
+        private val amount = Leaf().slot()
+        private val sign = Leaf().slot()
+        private var currency: String? = null
+
+        fun field(name: String, reader: Attributes) {
+            when (name) {
+                "FinInstrmId" -> instrument.childOf(this)
+                "ISIN" -> isin.childOf(instrument)
+                "FinInstrmAttrbts" -> attributes.childOf(this)
+                "ClssfctnTp" -> classification.childOf(attributes)
+                "ClssfctnFinInstrm" -> cfi.childOf(classification)
+                "AcctBaseCcyAmts" -> amounts.childOf(this)
+                "HldgVal" -> value.childOf(amounts)
+                "Sgn" -> sign.childOf(value)
+                "Amt" -> if (value.direct() && !amount.found) {
+                    currency = reader.getValue("", "Ccy")
+                    amount.open()
+                }
+                else -> quantityField(name)
+            }
+        }
+
+        private fun quantityField(name: String) {
+            when (name) {
+                "AggtBal" -> aggregate.childOf(this)
+                "Qty" -> when {
+                    aggregate.direct() -> quantity.open()
+                    quantity.direct() -> units.open()
+                }
+                "Unit" -> unit.childOf(units)
+                "FaceAmt" -> face.childOf(units)
+                "AmtsdVal" -> amortised.childOf(units)
+            }
+        }
+
+        fun result(n: Int): SecuritiesHolding {
+            val id = isin.nonBlank ?: fail("BalForAcct[$n] has no FinInstrmId/ISIN")
+            if (!units.found) fail("BalForAcct[$n] ($id) has no AggtBal/Qty/Qty")
+            val fields = BalanceFields()
+            fields.isin = id
+            fields.cfi = cfi.nonBlank
+            val selected = when {
+                unit.found -> unit
+                face.found -> face
+                amortised.found -> amortised
+                else -> fail("BalForAcct[$n] ($id) states no Unit, FaceAmt or AmtsdVal quantity")
+            }
+            fields.type = when (selected) {
+                unit -> HoldingQuantityType.UNIT
+                face -> HoldingQuantityType.FACE_AMOUNT
+                else -> HoldingQuantityType.AMORTISED_VALUE
+            }
+            fields.quantity = selected.nonBlank
+            fields.amount = amount.nonBlank
+            fields.currency = currency
+            fields.sign = sign.value
+            return fields.holding(n)
+        }
     }
 }

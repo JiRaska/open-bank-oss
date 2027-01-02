@@ -8,6 +8,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.xml.sax.InputSource
+import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.StringReader
 import java.nio.file.Files
@@ -19,6 +21,15 @@ import javax.xml.stream.XMLStreamException
 import javax.xml.transform.stream.StreamSource
 
 class SecureXmlTest {
+    @Test
+    fun `pipeline reader is namespace aware and rejects a doctype`() {
+        val reader = SecureXml.saxReader()
+        assertThat(reader.getFeature("http://xml.org/sax/features/namespaces")).isTrue()
+        reader.errorHandler = DefaultHandler()
+        assertThatThrownBy { reader.parse(InputSource(StringReader("<!DOCTYPE a><a/>"))) }
+            .isInstanceOf(SAXParseException::class.java)
+    }
+
     @Test
     fun `concurrent output documents have independent ownership and contents`() {
         val executor = Executors.newFixedThreadPool(8)

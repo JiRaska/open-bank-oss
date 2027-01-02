@@ -4,8 +4,8 @@
 
 package com.openbank.libs.iso20022
 
-import com.openbank.libs.xml.SecureXml
-import org.w3c.dom.Element
+import org.xml.sax.Attributes
+import org.xml.sax.SAXException
 import java.time.OffsetDateTime
 
 /** Thrown when a `pacs.004` cannot be parsed into a [PaymentReturn]. */
@@ -16,61 +16,90 @@ class Pacs004ParseException(message: String) : RuntimeException(message)
  *
  * Used by the SEPA payment return handler (ADR-0109) when a scheme gateway or counterparty
  * returns funds for a previously settled `pacs.008`. Namespace-aware and XXE-hardened (it
- * parses content from the wire). Mirrors [Pacs002Reader]. Stateless.
+ * parses content from the wire). Mirrors [Pacs002Reader]. Safe to share across threads.
  */
 class Pacs004Reader {
+    private val validated by lazy { ValidatedXml(Pacs004Builder.SCHEMA_RESOURCE) }
+
+    /** Check XSD and [read] invariants in one pass. Throws [Pacs004ParseException] on invalid input. */
+    fun validateAndRead(xml: String): PaymentReturn {
+        val transfer = Pacs004Handler()
+        validated.parse(xml, transfer, ::fail)
+        return transfer.result(::fail)
+    }
+
     fun read(xml: String): PaymentReturn {
-        // Wrap the XML parse: the document comes off the wire, so malformed input
-        // (SAXParseException, IOException) must surface as the reader's own
-        // Pacs004ParseException rather than leaking a raw parser exception to callers.
-        val doc = runCatching {
-            SecureXml.parse(xml)
-        }.getOrElse { fail("malformed XML: ${it.message}") }
-        doc.documentElement.normalize()
-
-        val root = doc.documentElement
-        val grpHdr = root.firstByLocal("GrpHdr") ?: fail("missing GrpHdr")
-        val txInf = root.singleTransaction(NS, "TxInf", ::fail)
-
-        val messageId = (grpHdr.firstByLocal("MsgId") ?: fail("missing MsgId")).textContent.trim()
-        val creDtTmText = (grpHdr.firstByLocal("CreDtTm") ?: fail("missing CreDtTm")).textContent.trim()
+        val fields = Pacs004Fields()
+        try {
+            StandaloneXml.parse(xml.toByteArray(Charsets.UTF_8), fields)
+        } catch (e: SAXException) {
+            fail("malformed XML: ${e.message}")
+        }
+        if (!fields.header.found) fail("missing GrpHdr")
+        fields.checkTransaction(::fail)
+        val messageId = fields.messageId.value ?: fail("missing MsgId")
+        val creDtTmText = fields.created.value ?: fail("missing CreDtTm")
         val creationDateTime = runCatching { OffsetDateTime.parse(creDtTmText) }
             .getOrElse { fail("invalid CreDtTm: $creDtTmText") }
-
-        val sttlmMtdText = (
-            grpHdr.firstByLocal("SttlmInf")?.firstByLocal("SttlmMtd")
-                ?: fail("missing SttlmInf/SttlmMtd")
-            ).textContent.trim()
+        val sttlmMtdText = fields.method.value ?: fail("missing SttlmInf/SttlmMtd")
         val settlementMethod = runCatching { SettlementMethod.valueOf(sttlmMtdText) }
             .getOrElse { fail("unknown SttlmMtd: $sttlmMtdText") }
-
-        val amtEl = txInf.firstByLocal("RtrdIntrBkSttlmAmt") ?: fail("missing RtrdIntrBkSttlmAmt")
-        val returnedAmount = positiveAmount(amtEl.textContent.trim(), "RtrdIntrBkSttlmAmt", ::fail)
-        val currency = amtEl.getAttribute("Ccy").trim().ifEmpty { fail("missing Ccy attribute") }
-
-        val rtrRsnInf = txInf.firstByLocal("RtrRsnInf")
-        val returnReasonCode = rtrRsnInf?.firstByLocal("Rsn")?.firstByLocal("Cd")?.textContent?.trim()
-        val additionalInfo = rtrRsnInf?.firstByLocal("AddtlInf")?.textContent?.trim()
-
+        val amount = fields.amount.value ?: fail("missing RtrdIntrBkSttlmAmt")
         return PaymentReturn(
             messageId = messageId,
             creationDateTime = creationDateTime,
             settlementMethod = settlementMethod,
-            returnId = txInf.firstByLocal("RtrId")?.textContent?.trim(),
-            originalEndToEndId = txInf.firstByLocal("OrgnlEndToEndId")?.textContent?.trim(),
-            originalTransactionId = txInf.firstByLocal("OrgnlTxId")?.textContent?.trim(),
-            returnedAmount = returnedAmount,
-            currency = currency,
-            returnReasonCode = returnReasonCode,
-            additionalInfo = additionalInfo,
+            returnId = fields.returnId.value,
+            originalEndToEndId = fields.endToEnd.value,
+            originalTransactionId = fields.original.value,
+            returnedAmount = positiveAmount(amount, "RtrdIntrBkSttlmAmt", ::fail),
+            currency = fields.currency.ifEmpty { fail("missing Ccy attribute") },
+            returnReasonCode = fields.reason.value,
+            additionalInfo = fields.info.value,
         )
     }
 
     private fun fail(detail: String): Nothing = throw Pacs004ParseException("pacs.004 $detail")
+}
 
-    private fun Element.firstByLocal(local: String): Element? = getElementsByTagNameNS(NS, local).item(0) as? Element
+private class Pacs004Fields : PacsFields(Pacs004Builder.NAMESPACE, "TxInf") {
+    val messageId = Leaf()
+    val created = Leaf()
+    val method = Leaf()
+    val amount = Leaf()
+    val reason = Leaf()
+    val info = Leaf()
+    val returnId = Leaf()
+    val endToEnd = Leaf()
+    val original = Leaf()
+    val settlement = Section()
+    val reasonInfo = Section()
+    val reasonChoice = Section()
+    var currency = ""
 
-    private companion object {
-        const val NS = Pacs004Builder.NAMESPACE
+    override fun field(name: String, reader: Attributes) {
+        when (name) {
+            "MsgId" -> if (header.active) messageId.open()
+            "CreDtTm" -> if (header.active) created.open()
+            "SttlmInf" -> if (header.active) settlement.open()
+            "SttlmMtd" -> if (settlement.active) method.open()
+            else -> if (tx.active) transactionField(name, reader)
+        }
+    }
+
+    private fun transactionField(name: String, reader: Attributes) {
+        when (name) {
+            "RtrdIntrBkSttlmAmt" -> if (!amount.found) {
+                currency = reader.getValue("", "Ccy").orEmpty().trim()
+                amount.open()
+            }
+            "RtrRsnInf" -> reasonInfo.open()
+            "Rsn" -> if (reasonInfo.active) reasonChoice.open()
+            "Cd" -> if (reasonChoice.active) reason.open()
+            "AddtlInf" -> if (reasonInfo.active) info.open()
+            "RtrId" -> returnId.open()
+            "OrgnlEndToEndId" -> endToEnd.open()
+            "OrgnlTxId" -> original.open()
+        }
     }
 }
