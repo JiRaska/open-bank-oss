@@ -19,7 +19,7 @@
       "unknown-default": 82
     },
     "at-rest": {
-      "compliant": 102,
+      "compliant": 103,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4473,6 +4473,17 @@
       "file": "openbank-infra/aws/envs/sandbox-platform/langfuse-s3.tf",
       "subject": "langfuse",
       "algorithm": "aws:kms",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fopenbao-snapshots.tf:openbao_snapshots",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/openbao-snapshots.tf",
+      "subject": "openbao_snapshots",
+      "algorithm": "AES256",
       "cnsaStatus": "compliant",
       "basis": "explicit SSE configuration",
       "acknowledged": null

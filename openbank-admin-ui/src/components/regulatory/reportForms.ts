@@ -107,6 +107,47 @@ export const FINREP_LAYOUTS: Record<string, TemplateLayout> = {
       r('r0690', 'Attributable to owners of the parent', 1),
     ],
   },
+  // F 12.01 is table F_12.01.a (IFRS). F 12.00, the national GAAP variant, is not reported by an IFRS bank.
+  'F12.01': {
+    templateId: 'F12.01',
+    title: 'F 12.01 - Movements in allowances and provisions for credit losses',
+    columns: [
+      { code: 'c0010', label: 'Opening balance' },
+      { code: 'c0020', label: 'Increases due to origination and acquisition' },
+      { code: 'c0030', label: 'Decreases due to derecognition' },
+      { code: 'c0040', label: 'Changes due to change in credit risk (net)' },
+      { code: 'c0050', label: 'Changes due to modifications without derecognition (net)' },
+      { code: 'c0070', label: 'Changes due to update in the estimation methodology (net)' },
+      { code: 'c0080', label: 'Decrease due to write-offs' },
+      { code: 'c0090', label: 'Other adjustments' },
+      { code: 'c0100', label: 'Closing balance' },
+      { code: 'c0110', label: 'Recoveries of previously written-off amounts' },
+      { code: 'c0120', label: 'Amounts written off directly to profit or loss' },
+      { code: 'c0125', label: 'Gains or losses on derecognition of debt instruments' },
+    ],
+    rows: [
+      r('r0010', 'Allowances for financial assets without increase in credit risk (Stage 1)', 0, true),
+      r('r0080', 'Loans and advances', 1),
+      r('r0180', 'Allowances for debt instruments with significant increase in credit risk (Stage 2)', 0, true),
+      r('r0250', 'Loans and advances', 1),
+      r('r0360', 'Allowances for credit-impaired debt instruments (Stage 3)', 0, true),
+      r('r0430', 'Loans and advances', 1),
+      r('r0520', 'Total allowance for debt instruments', 0, true),
+    ],
+  },
+  'F12.02': {
+    templateId: 'F12.02',
+    title: 'F 12.02 - Transfers between impairment stages (gross basis)',
+    columns: [
+      { code: 'c0010', label: 'To Stage 2 from Stage 1' },
+      { code: 'c0020', label: 'To Stage 1 from Stage 2' },
+      { code: 'c0030', label: 'To Stage 3 from Stage 2' },
+      { code: 'c0040', label: 'To Stage 2 from Stage 3' },
+      { code: 'c0050', label: 'To Stage 3 from Stage 1' },
+      { code: 'c0060', label: 'To Stage 1 from Stage 3' },
+    ],
+    rows: [r('r0070', 'Loans and advances')],
+  },
   // F 18.00 / F 19.00: the EBA column headers are nested; the labels here flatten that nesting.
   'F18.00': {
     templateId: 'F18.00',
