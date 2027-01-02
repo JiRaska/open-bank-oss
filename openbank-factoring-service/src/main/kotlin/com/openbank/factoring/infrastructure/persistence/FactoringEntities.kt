@@ -53,6 +53,7 @@ class ReceivableEntity(
     @Column(name = "funding_record_only_id") var fundingRecordOnlyId: String? = null,
     @Column(name = "created_at", nullable = false) var createdAt: Instant = Instant.now(),
     @Version @Column(nullable = false) var version: Long = 0,
+    @Column(name = "reserve_on_payable", nullable = false) var reserveOnPayable: Boolean = false,
 )
 
 @Entity

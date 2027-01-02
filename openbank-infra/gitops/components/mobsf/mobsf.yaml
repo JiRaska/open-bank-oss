@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mobsf
-          # v4.7.1, multi-arch (the cluster runs Graviton nodes).
+          # The first signed platform build needs a reviewed repository and digest change.
           image: docker.io/opensecurity/mobile-security-framework-mobsf@sha256:1b45341273da0e3e520a979903b5c75a5814d165e31e3093fe20540ae70dec96
           securityContext:
             allowPrivilegeEscalation: false

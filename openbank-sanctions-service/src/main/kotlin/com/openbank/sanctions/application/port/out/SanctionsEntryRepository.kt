@@ -13,7 +13,8 @@ interface SanctionsEntryRepository {
 
     /**
      * Fuzzy search across [listTypes] using pg_trgm similarity on the denormalized
-     * [SanctionsEntry.searchText] column.  Returns matches ordered by score DESC.
+     * [SanctionsEntry.searchText] column.  Returns matches ordered PEP list last, then score DESC,
+     * then entry id. A result of exactly [limit] rows may be cut.
      * @param normalizedQuery  caller must pre-normalize (unaccent + lowercase).
      * @param threshold        minimum similarity score (0.0–1.0); 0.30 is a good default.
      */
