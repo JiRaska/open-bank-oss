@@ -148,6 +148,11 @@ spec:
             # the AML side is recorded in aml-service's own docs/ only (#5785).
             - name: OPENBANK_AML_AUTO_CLEAR
               value: "true"
+            # ADR-0374 D13: opens one case for each payment a rail stops for compliance. Reads the
+            # event topics of the rails (channel payment-held-in); KafkaUser aml-service needs Read
+            # on every one of them (kafka-aml-mtls.yaml).
+            - name: AML_PAYMENT_HELD_CONSUMER_ENABLED
+              value: "true"
             # Self-heal onboarding screening: open the missing onboarding AML case for parties that
             # are KYC-approved but were never screened (created before this service screened their
             # type, or whose PARTY_CREATED was never consumed) — they otherwise wait in PENDING_KYC
