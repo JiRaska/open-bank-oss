@@ -229,8 +229,8 @@ tests:
               subject_period: 24h
               summary: "Interest did not take over the rate of a published deposit"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#rejected-catalog-rates"
-              absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
-              description: "interest-service rejected the rate of at least one published deposit revision in the last two days. An earlier rate of the product, if any, stays in force; a product without one earns nothing. The reason is in catalog_interest_event_receipts. Publish a corrected revision; a rejected one is not read again."
+              absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which ServiceScrapeTargetAbsent watches"
+              description: "interest-service rejected the rate of at least one published deposit revision in the last two days. An earlier rate of the product, if any, stays in force; a product without one earns nothing. The reason is in catalog_interest_event_receipts. A rejected revision is not read again; see the runbook before publishing a corrected one."
 
   - interval: 1h
     name: "a flat rejected-rate counter does NOT fire"
@@ -249,5 +249,38 @@ tests:
         values: "0+0x10 1+0x70"
     alert_rule_test:
       - eval_time: 70h
+        alertname: InterestCatalogRateRejected
+        exp_alerts: []
+
+  - interval: 1h
+    name: "a rate rejected before the first scrape of a new process fires"
+    input_series:
+      - series: 'openbank_interest_catalog_rate_rejected_total{pod="a"}'
+        values: "1+0x20"
+      - series: 'process_start_time_seconds{pod="a"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: InterestCatalogRateRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: 24h
+              summary: "Interest did not take over the rate of a published deposit"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#rejected-catalog-rates"
+              absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which ServiceScrapeTargetAbsent watches"
+              description: "interest-service rejected the rate of at least one published deposit revision in the last two days. An earlier rate of the product, if any, stays in force; a product without one earns nothing. The reason is in catalog_interest_event_receipts. A rejected revision is not read again; see the runbook before publishing a corrected one."
+
+  - interval: 1h
+    name: "an old process with an unchanged rejected-rate counter does NOT fire"
+    input_series:
+      - series: 'openbank_interest_catalog_rate_rejected_total{pod="a"}'
+        values: "1+0x80"
+      - series: 'process_start_time_seconds{pod="a"}'
+        values: "-2592000+0x80"
+    alert_rule_test:
+      - eval_time: 30h
         alertname: InterestCatalogRateRejected
         exp_alerts: []

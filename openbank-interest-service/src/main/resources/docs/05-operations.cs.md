@@ -73,8 +73,14 @@ Všechna odchozí volání mezi službami (ledger, transaction-service, account-
 `openbank_interest_catalog_rate_rejected_total` počítá publikované revize vkladů, jejichž sazbu
 Interest nepřevzal; jiné produkty se nepočítají. Alert `InterestCatalogRateRejected` svítí dva dny.
 Dřívější sazba produktu, pokud existuje, platí dál a produkt bez ní neúročí nic. Důvod je
-v `catalog_interest_event_receipts.reason` s výsledkem `REJECTED`. Publikujte opravenou revizi;
-odmítnutá se znovu nečte.
+v `catalog_interest_event_receipts.reason` s výsledkem `REJECTED`. Odmítnutá revize se
+znovu nečte. Publikujte opravenou, s těmito výjimkami:
+
+- Důvod uvádí sazbu spravovanou operátorem: nejdřív ji ukončete, jinak se odmítne i oprava.
+- Vklad má pásmovou sazbu: tu Interest nepodporuje a alert žádnou revizí neodstraníte.
+
+Katalog přijme opravu jen s pozdějším začátkem, než měla odmítnutá revize. Pro dny mezi nimi platí
+dřívější sazba, nebo žádná.
 
 ### Odpovědi autentizace při čtení událostí katalogu
 

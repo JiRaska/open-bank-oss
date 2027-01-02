@@ -74,7 +74,13 @@ Outbound service-to-service calls (ledger, transaction-service, account-service,
 Interest did not take over; other products are not counted. The alert `InterestCatalogRateRejected`
 fires for two days. An earlier rate of the product, if any, stays in force, and a product without
 one earns nothing. The reason is in `catalog_interest_event_receipts.reason` with outcome
-`REJECTED`. Publish a corrected revision: a rejected one is not read again.
+`REJECTED`. A rejected revision is not read again. Publish a corrected one, with these exceptions:
+
+- The reason names an operator-managed rate: end that rate first, or the correction is rejected too.
+- The deposit has a tiered rate: Interest does not support it, and no revision clears the alert.
+
+The catalog accepts a correction only with a later start than the rejected revision. The days in
+between keep the earlier rate, or no rate.
 
 ### Catalog cursor authentication responses
 

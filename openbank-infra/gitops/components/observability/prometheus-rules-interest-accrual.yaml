@@ -104,9 +104,18 @@ spec:
               means the read itself failed. Repair the missing row through the supported
               initialize path, restore the read, then re-run the business date.
         # #21211: a rejected revision is a durable outcome, so the run succeeds and its liveness stays green.
+        # The second arm sees a rejection before the first scrape of a new process, as above.
         - alert: InterestCatalogRateRejected
           expr: |
-            sum(increase(openbank_interest_catalog_rate_rejected_total[2d])) > 0
+            sum(
+              (increase(openbank_interest_catalog_rate_rejected_total[2d]) > 0)
+              or
+              (
+                (last_over_time(openbank_interest_catalog_rate_rejected_total[2d]) > 0)
+                  and on (namespace, pod)
+                  (time() - last_over_time(process_start_time_seconds[2d]) < 172800)
+              )
+            ) > 0
           for: 5m
           labels:
             severity: warning
@@ -115,9 +124,9 @@ spec:
             subject_period: 24h
             summary: "Interest did not take over the rate of a published deposit"
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#rejected-catalog-rates
-            absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
+            absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which ServiceScrapeTargetAbsent watches"
             description: >-
               interest-service rejected the rate of at least one published deposit revision in the
               last two days. An earlier rate of the product, if any, stays in force; a product without
-              one earns nothing. The reason is in catalog_interest_event_receipts. Publish a corrected
-              revision; a rejected one is not read again.
+              one earns nothing. The reason is in catalog_interest_event_receipts. A rejected revision
+              is not read again; see the runbook before publishing a corrected one.
