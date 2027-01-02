@@ -3,6 +3,7 @@ package com.openbank.factoring.application
 
 import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
+import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.domain.model.ReceivableStatus
@@ -29,6 +30,7 @@ class FactoringAccountingSafetyTest {
         receivable = UUID.randomUUID(),
         feeIncome = UUID.randomUUID(),
         depositControl = UUID.randomUUID(),
+        reservePayable = UUID.randomUUID(),
         sellerAccount = UUID.randomUUID(),
         debtorAccount = UUID.randomUUID(),
         systemActor = UUID.randomUUID(),
@@ -243,6 +245,32 @@ class FactoringAccountingSafetyTest {
     }
 
     @Test
+    fun `a reserve funded before the reserve payable is never debited from it`() {
+        val invoice = fundedBeforeTheReservePayable()
+
+        assertThrows<FactoringConflictException> { service.creditNote(invoice.id, Money.czk("1"), "carol", "c") }
+        assertThrows<FactoringConflictException> { service.recourse(invoice.id, "carol", "rec") }
+
+        assertTrue(store.pendingAccounting().isEmpty())
+        assertEquals(ReceivableStatus.FUNDED, service.receivable(invoice.id).status)
+    }
+
+    @Test
+    fun `a journal id stored by the previous version does not mark the reserve as payable`() {
+        val invoice = submit()
+        service.verify(invoice.id, "alice", "v")
+        service.approve(invoice.id, "bob", "a")
+        service.fund(invoice.id, "carol", "fund")
+        val funding = requireNotNull(service.accounting(invoice.id))
+        val oldJournal = UUID.randomUUID().toString()
+        store.saveAccounting(funding.copy(status = AccountingStatus.POSTED, journalId = oldJournal))
+
+        service.journalPosted(funding.id, oldJournal, funding.transactionId)
+
+        assertFalse(service.receivable(invoice.id).reserveOnPayable)
+    }
+
+    @Test
     fun `one invoice has one key however it is written`() {
         listOf("inv 1", "INV/1", " Inv-1 ", "INV1").forEach { assertEquals(invoiceKey("INV-1"), invoiceKey(it)) }
         assertNotEquals(invoiceKey("1/23"), invoiceKey("12/3"))
@@ -287,6 +315,13 @@ class FactoringAccountingSafetyTest {
         return service.receivable(invoice.id)
     }
 
+    private fun fundedBeforeTheReservePayable(): Receivable {
+        val invoice = funded()
+        assertTrue(invoice.reserveOnPayable)
+        store.saveReceivable(invoice.copy(reserveOnPayable = false))
+        return service.receivable(invoice.id)
+    }
+
     private fun collect(invoice: Receivable, amount: String) {
         val receipt = service.receiveCash("pay-$amount", Money.czk(amount), "carol", "r-$amount")
         service.allocateReceipt(receipt.id, invoice.id, "carol", "a-$amount")
@@ -300,6 +335,7 @@ class FactoringAccountingSafetyTest {
         val facility = requireNotNull(store.facility(receivable.facilityId))
         val journal = FactoringJournalFactory.journal(operation, receivable, facility, config)
         journal.lines.forEach { line ->
+            assertEquals(line.glAccountId == config.depositControl, line.subAccountId != null)
             val signed = if (line.side == "CREDIT") line.amount else line.amount.negate()
             balances.merge(accountName(line), signed, BigDecimal::add)
         }
@@ -311,7 +347,8 @@ class FactoringAccountingSafetyTest {
         line.glAccountId == config.feeIncome -> "fee"
         line.subAccountId == config.sellerAccount -> "seller"
         line.subAccountId == config.debtorAccount -> "debtor"
-        else -> "reserve"
+        line.glAccountId == config.reservePayable -> "reserve"
+        else -> error("Unclassified journal leg")
     }
 
     private fun assertLedger(seller: String, debtor: String, fee: String) {

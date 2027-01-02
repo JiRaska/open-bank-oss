@@ -25,13 +25,16 @@ class MonitoringScreening(private val screening: SanctionsService, private val c
     /**
      * The matches a fresh CUSTOMER screen of [cmd] would report that no clearance covers:
      * jurisdiction and PEP matches always, name matches unless a clearance covers them all.
+     * [Uncovered.candidatesCut] says the list is incomplete, so the subject is not covered.
      */
-    suspend fun uncoveredMatches(cmd: ScreenEntityCommand): List<SanctionsMatch> {
+    suspend fun uncoveredMatches(cmd: ScreenEntityCommand): Uncovered {
         val evaluation = screening.evaluate(cmd)
         val pep = evaluation.outcome.matches.filter { it.matchKind == MatchKind.PEP }
         val names = if (evaluation.nameClearance == null) evaluation.clearable else emptyList()
-        return evaluation.jurisdiction + names + pep
+        return Uncovered(evaluation.jurisdiction + names + pep, evaluation.candidatesCut)
     }
+
+    class Uncovered(val matches: List<SanctionsMatch>, val candidatesCut: Boolean)
 
     /** One list entry as the CUSTOMER profile would report it for a subject scoring [score]. */
     fun customerMatch(

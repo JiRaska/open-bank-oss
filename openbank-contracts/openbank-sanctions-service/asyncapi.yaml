@@ -7,7 +7,8 @@ info:
   title: OpenBank Sanctions Service — events
   # 1.0.0 -> 1.1.0 (#15723): additive optional screening-profile fields; CZ_TERRORISTS, which
   # /api/v3 screens already emit, added to the match list enum.
-  version: 1.2.0
+  # 1.2.0 -> 1.3.0: additive `truncated` on sanctions check events.
+  version: 1.3.0
   description: |
     Screening, review and list-change events on openbank.sanctions.screening.event, plus minimal,
     non-PII oversight wake-ups for high-risk screening (ADR-0031 D9). All use the durable outbox.
@@ -277,6 +278,11 @@ components:
         bankIdentifier:
           type: string
           description: Present only when the screen request carried a bank identifier (BIC).
+        truncated:
+          type: [boolean, 'null']
+          description: >-
+            True when the candidate search or the reported match list was bounded, so the matches
+            are not the whole answer. Null on a check that does not record it.
         pepStatus:
           type: string
           enum: [CLEAR, HIT, POTENTIAL_HIT]
