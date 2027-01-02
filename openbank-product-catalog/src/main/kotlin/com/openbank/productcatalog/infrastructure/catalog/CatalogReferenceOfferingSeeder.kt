@@ -23,6 +23,7 @@ import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMappi
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.io.InputStream
@@ -61,6 +62,9 @@ class CatalogReferenceOfferingSeeder(
     @ConfigProperty(name = "openbank.catalog.packs", defaultValue = "banking,insurance,retirement")
     private val enabledPacks: java.util.Optional<String>,
 ) {
+    @Inject
+    internal lateinit var loans: DeclarativeLoanDefinitions
+
     private val log = Logger.getLogger(CatalogReferenceOfferingSeeder::class.java)
     private val liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     private val complete = AtomicBoolean(false)
@@ -142,6 +146,7 @@ class CatalogReferenceOfferingSeeder(
                     )
                 },
             )
+            addAll(loans.definitions.map(::loanPlan))
         }
         if ("retirement" in packs) addAll(pensionPlans())
     }
@@ -181,6 +186,21 @@ class CatalogReferenceOfferingSeeder(
             ),
         )
     }
+
+    /** Lending finds a loan product by its offering id, so the specification needs no declared identity. */
+    private fun loanPlan(definition: DeclarativeLoanDefinitions.Definition) = SpecificationPlan(
+        code = definition.code,
+        schema = DeclarativeLoanDefinitions.LOAN_SCHEMA,
+        offerings = listOf(
+            OfferingPlan(
+                code = definition.code,
+                name = definition.name,
+                attributes = definition.attributes,
+                effectiveFrom = definition.effectiveFrom,
+                behaviour = definition.behaviour,
+            ),
+        ),
+    )
 
     private fun pensionPlans(): List<SpecificationPlan> {
         val fixture = requireNotNull(javaClass.getResourceAsStream(PENSION_RESOURCE)) {

@@ -43,6 +43,7 @@ class CatalogReferenceOfferingSeederIT {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "quarkus.scheduler.enabled" to "true",
             "openbank.catalog.deposit-definitions" to "/catalog-seeds/banking/deposits-test.json",
+            "openbank.catalog.loan-definitions" to "/catalog-seeds/banking/loans-test.json",
             "openbank.catalog.reference-offering-seed-interval" to "1s",
             "openbank.catalog.reference-offering-seed-initial-delay" to "0s",
         )
@@ -156,6 +157,43 @@ class CatalogReferenceOfferingSeederIT {
         given().get("/api/v2/legacy-products/$productId/published-revision").then().statusCode(200)
             .body("id", equalTo(revisionId))
             .body("content.behaviour.productCode", equalTo("DECLARATIVE_IR_SAVINGS_TEST"))
+            .body("irSignature.revisionHash", notNullValue())
+    }
+
+    @Test
+    @TestSecurity(user = "test-loan-checker", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "u-loan-checker"),
+            Claim(key = "preferred_username", value = "test-loan-checker"),
+        ],
+    )
+    fun `file seeded loan passes the publish gate and carries what lending pins`() {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        var draft = depositDraft("DECLARATIVE_IR_LOAN_TEST")
+        while (draft == null && System.nanoTime() < deadline) {
+            Thread.sleep(POLL_MILLIS)
+            draft = depositDraft("DECLARATIVE_IR_LOAN_TEST")
+        }
+        val (offeringId, revisionId) = requireNotNull(draft)
+
+        given().get("/api/v2/products/$offeringId").then().statusCode(404)
+        given().contentType("application/json").header("If-Match", "\"0\"")
+            .body("""{"reason":"approved synthetic loan behaviour"}""")
+            .post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")
+            .then().log().ifValidationFails().statusCode(200).body("state", equalTo("PUBLISHED"))
+
+        // The read lending makes when an application names the offering.
+        given().get("/api/v2/products/$offeringId").then().statusCode(200)
+            .body("id", equalTo(revisionId))
+            .body("schemaRef.id", equalTo("org.openbank.banking.loan"))
+            .body("contentHash", notNullValue())
+            .body("marketCountries", equalTo(listOf("CZ")))
+            .body("content.attributes.nominalAnnualRate", equalTo("0.06"))
+            .body("content.attributes.tenorMonths", equalTo(12))
+            .body("content.behaviour.productCode", equalTo("DECLARATIVE_IR_LOAN_TEST"))
+            .body("content.behaviour.irVersion", equalTo(2))
             .body("irSignature.revisionHash", notNullValue())
     }
 
