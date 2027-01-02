@@ -105,6 +105,9 @@ class GateAgainstGitTest(unittest.TestCase):
         _git_at(cls._seed_repo, "config", "user.email", "test@example.com")
         _git_at(cls._seed_repo, "config", "user.name", "test")
         _git_at(cls._seed_repo, "config", "commit.gpgsign", "false")
+        # A detached maintenance run can remove objects/maintenance.lock during copytree.
+        _git_at(cls._seed_repo, "config", "maintenance.auto", "false")
+        _git_at(cls._seed_repo, "config", "gc.auto", "0")
         (cls._seed_repo / "README.md").write_text("base\n")
         _git_at(cls._seed_repo, "add", "-A")
         _git_at(cls._seed_repo, "commit", "-q", "-m", "base")
@@ -328,6 +331,8 @@ class GateAgainstGitTest(unittest.TestCase):
             return {str(path.relative_to(root)): (path.stat().st_mode, path.read_bytes())
                     for path in root.rglob("*") if path.is_file()}
 
+        self.assertEqual(self._git("config", "--local", "maintenance.auto").strip(), "false")
+        self.assertEqual(self._git("config", "--local", "gc.auto").strip(), "0")
         before_seed, before_peer = snapshot(seed), snapshot(peer)
         outer_index = Path(self.tmp.name) / "outer-index"
         outer_index.write_bytes(b"outer index sentinel")
