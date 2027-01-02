@@ -67,7 +67,7 @@ internal object ApprovalRequestBindings {
         resourceId: String?,
         maxSummaryLength: Int = MAX_SUMMARY_LENGTH,
     ): ApprovalRequestBinding {
-        val request = canonical(ctx, action, arguments(ctx, action))
+        val request = canonical(ctx, action)
         return request.bind(action, request.summary(action, resourceId), maxSummaryLength)
     }
 
@@ -98,16 +98,22 @@ internal object ApprovalRequestBindings {
         return request.bind(action, rendered ?: request.summary(action, resourceId), maxSummaryLength)
     }
 
-    private class CanonicalRequest(val target: String, val arguments: String) {
+    internal class CanonicalRequest(val target: String, val arguments: String) {
+        fun fingerprint() = RequestFingerprint.of("INVOKE", target, arguments)
+
         fun bind(action: String, summary: String, maxSummaryLength: Int) = ApprovalRequestBinding(
-            fingerprint = RequestFingerprint.of("INVOKE", target, arguments),
+            fingerprint = fingerprint(),
             summary = complete(action, summary, maxSummaryLength),
         )
 
         fun summary(action: String, resourceId: String?): String = summary(action, target, resourceId, arguments)
     }
 
-    private fun canonical(ctx: InvocationContext, action: String, arguments: Map<String, Any?>): CanonicalRequest {
+    internal fun canonical(
+        ctx: InvocationContext,
+        action: String,
+        arguments: Map<String, Any?> = arguments(ctx, action),
+    ): CanonicalRequest {
         val method = ctx.method
         val canonical = try {
             RequestFingerprints.canonical(mapper, arguments)

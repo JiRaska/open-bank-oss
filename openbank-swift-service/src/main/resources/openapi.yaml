@@ -24,7 +24,7 @@ info:
   # 1.11 -> 1.12 (#15724): additive — POST documents the optional X-Customer-Party-Id header.
   # 1.12 -> 1.13 (#15724): additive, the three dispatch-resolutions operations. They record what the scheme
   # answered about an MT103 that may have been sent; a second person decides.
-  version: "1.13.0"
+  version: "1.14.0"
   description: |
     SWIFT MT/MX message dispatch, acknowledgement, and status tracking.
     Supports MT103 (customer credit transfer), MT202 (bank transfer), MT900/910/940/950 (confirmations/statements).
@@ -43,6 +43,7 @@ tags:
 paths:
   /api/v1/swift:
     post:
+      x-four-eyes-action: "swift.send"
       tags: [swift]
       operationId: sendSwiftMessage
       summary: Send a SWIFT message
@@ -50,6 +51,14 @@ paths:
         Submits a new SWIFT message for dispatch. Idempotent — repeated calls with the same
         `idempotencyKey` return the existing message without re-sending.
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - name: X-Customer-Party-Id
           in: header
           required: false
@@ -86,6 +95,19 @@ paths:
                   chargeCode: "SHA"
                   priority: "NORMAL"
       responses:
+        "202":
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         "201":
           description: Message accepted and queued for dispatch
           content:
@@ -467,6 +489,67 @@ paths:
             RedisApprovalStore.decide, not per-service.
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/swift/approvals/{id}/review:
+    get:
+      tags: [swift]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to swift.send.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [swift]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [swift.send] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   schemas:
