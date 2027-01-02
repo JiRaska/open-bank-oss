@@ -17,7 +17,7 @@ info:
   # 1.7 -> 1.8 (#11588): additive verified makerActorKind on approval responses.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.9.0
+  version: 1.10.0
   description: Payment clearing and settlement — batch submission, cycle triggering, position management.
   license:
     name: Apache-2.0
@@ -101,12 +101,34 @@ paths:
 
   /api/v1/clearing/batches/{id}/settle:
     post:
+      x-four-eyes-action: "clearingBatch.settle"
       tags: [Clearing]
       summary: Settle a clearing batch
       operationId: settleBatch
       parameters:
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: >-
+            Omit on first submission. After an independent checker approves, the original
+            maker retries the identical command with this approvalId and the original
+            idempotency key where applicable. Normal authorization still applies.
+          schema: {type: string}
         - $ref: '#/components/parameters/batchId'
       responses:
+        '202':
+          description: >-
+            Pending independent approval. No business change has executed.
+            A separate checker reviews the evidence and votes in this service.
+            Only the original maker may retry with X-Approval-Id after approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, approvalId]
+                properties:
+                  status: {type: string, enum: [PENDING_APPROVAL]}
+                  approvalId: {type: string}
         '200':
           description: Settlement initiated
         '403':
@@ -269,6 +291,67 @@ paths:
                 $ref: '#/components/schemas/ApprovalResponse'
         '404':
           description: No pending approval with that id
+  /api/v1/clearing/approvals/{id}/review:
+    get:
+      tags: [Clearing]
+      operationId: inspectReviewedApproval
+      summary: Inspect the complete pending command as an independent staff checker
+      description: Requires an interactive stepped-up person and the native checker authority. Restricted to clearingBatch.settle.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: A single immutable request for separate human disposition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approval, requestFingerprint, dispositionOnly]
+                properties:
+                  approval: { $ref: '#/components/schemas/ApprovalResponse' }
+                  requestFingerprint: { type: string, minLength: 1 }
+                  dispositionOnly: { type: boolean, enum: [true] }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
+    patch:
+      tags: [Clearing]
+      operationId: decideReviewedApproval
+      summary: Record an independent decision against the exact inspected command
+      description: The original maker retains execution responsibility and all transaction-specific checks.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve, requestFingerprint, action, createdAt]
+              properties:
+                approve: { type: boolean }
+                requestFingerprint: { type: string, minLength: 1 }
+                action: { type: string, enum: [clearingBatch.settle] }
+                createdAt: { type: string, description: Exact service creation timestamp from inspection }
+      responses:
+        '200':
+          description: The decision receipt. Execution is separate.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalResponse' }
+        '400': { description: Incomplete disposition }
+        '401': { description: Staff authentication required }
+        '403': { description: 'Unauthorized checker, missing person, weak authentication or self-review' }
+        '404': { description: Request unavailable or expired }
+        '409': { description: 'Unsupported, changed, decided or incomplete request' }
 
 components:
   securitySchemes:

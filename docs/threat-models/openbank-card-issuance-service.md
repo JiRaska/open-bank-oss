@@ -63,7 +63,7 @@ regenerates the policy bundle; no stored data changes.
 | Threat | Vector | Mitigation |
 |---|---|---|
 | **S**poofing | Caller impersonates operator to issue or block a card | OIDC bearer + mTLS; no anonymous mutation; `ROLE_COMPLIANCE` scoped to block only |
-| **T**ampering | Forced lifecycle skip (e.g. PENDING→BLOCKED direct), limit mutation | Domain state-machine guards (`Card.activate/block/suspend/resume`) enforce legal transitions; DB constraints; `version` for optimistic locking (if added — see §5) |
+| **T**ampering | Forced lifecycle skip (e.g. PENDING→BLOCKED direct), limit mutation | Domain state-machine guards (`Card.activate/block/suspend/resume`) enforce legal transitions; DB constraints; `lifecycle_version` for optimistic locking (V14, §5) |
 | **R**epudiation | Operator denies issuing or changing card status | `card.issued.v1` + `card.status_changed.v1` emitted for every mutation through transactional outbox (ADR-0050); `changedBy` field on status-change event carries operator identity |
 | **I**nfo disclosure | Cardholder name / maskedPan / limits leaked via list endpoint | `ROLE_VIEWER` read access; OPA `card.read/list` policy gates on operator; no PII in event subjects; sandbox: maskedPan is synthetic — not a mask of a real PAN |
 | **I**nfo disclosure | Card enumeration via `GET /party/{partyId}` returns another party's cards | OPA `card.list` resource policy scoped to `#partyId` — operators see all; customer-facing access requires a customer-edge ownership check (see §5) |
@@ -169,9 +169,9 @@ retiring the corresponding KEK version in Transit, not after.
 
 ## 5. Residual risks / assumptions
 
-- **No optimistic locking today.** `Card` lacks a `version` column; two concurrent lifecycle
-  mutations could overwrite each other at the DB layer. Acceptable in sandbox (single-operator
-  workflow); add `@Version` / optimistic lock before production deployment.
+- **Concurrent lifecycle changes.** V14 and Hibernate optimistic locking reject conflicting
+  status changes. Older binaries can still write without a revision predicate while rolling out.
+  Keep operator review disabled until every writer uses the revision guard.
 - **Customer-edge ownership gap.** `GET /party/{partyId}` returns all cards for that party to
   any role. A customer-facing edge would need to validate that the requesting customer IS that
   party before proxying — this service does not enforce customer-identity binding.
@@ -343,3 +343,29 @@ X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**
 authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
 by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
 restart the OpenBao pod.
+
+## Independent staff review for card transitions (#20857)
+
+The operator form sends a staff access token to the fixed `/api/v1/cards/{id}/lifecycle-proposals`
+routes for block or cancel. The assistant can draft the typed fields. It receives no bearer token
+or approval-store key. The server requires the native staff role and authorization for the selected
+transition on each vote. Both participants need an interactive login, a signed person identifier,
+strong authentication and a passkey step-up at most five minutes old.
+
+| Threat | Control |
+|---|---|
+| Spoofing or elevated privileges | The service reads both identities from the verified staff principal. A different username for the same person cannot sign off. A maker POST can only create a pending request. |
+| Tampering and replay | The service compares the stored action, resource, source state, target, revision, reason, nonce, maker and fingerprint. The checker supplies a vote and the reviewed fingerprint. The operator branch refuses generic dispositions and consumes a successful vote once. |
+| Repudiation | The proposal ID links the maker, checker and decision. The service uses the checker subject for the native command. Keep only a short case reference in the reason. |
+| Disclosure | The native review returns the reason and maker reference to an eligible reviewer. Queue entries identify targets. Treat both as staff data and exclude them from model prompts and application logs. |
+| Availability | Pending proposals expire after fifteen minutes. Redis failure blocks disposition. A crash between execution reservation and aggregate commit requires human reconciliation before any new proposal. |
+
+A card can return to ACTIVE between review and dispatch. Flyway V14 adds an optimistic revision
+and advances it on every update, including an older writer during a rolling upgrade. A stale write
+must abort the transaction containing the status event. Deploy V14 before deploying version-aware
+writers. Removing the application feature can leave the additive column and trigger in place.
+A full schema rollback requires all version-aware writers stopped and outstanding proposals expired.
+The inbox exposes proposal IDs, resource IDs and action names. It omits audit reasons and card details.
+The existing staff and service flows keep their native controls.
+
+Evidence: `CardLifecycleProposalContractTest`, `CardServiceTest` and `CardOutboxAtomicityIT`.

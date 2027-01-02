@@ -122,6 +122,30 @@ class CardOutboxAtomicityIT {
         assertThat(outboxXmin(UUID.randomUUID(), CardService.EVENT_CARD_ISSUED)).isEmpty()
     }
 
+    @Test
+    fun `a legacy status round trip invalidates the reviewed revision and the next managed update advances once`() {
+        val id = issue()
+        val before = onVertxContext { requireNotNull(cards.getCard(id)) }
+        jdbc { connection ->
+            // These writes model a pre-V14 writer, which omits lifecycle_version from SQL.
+            connection.prepareStatement("UPDATE cards SET status = ? WHERE id = ?").use { statement ->
+                statement.setObject(2, id)
+                for (status in listOf("SUSPENDED", before.status.name)) {
+                    statement.setString(1, status)
+                    assertThat(statement.executeUpdate()).isEqualTo(1)
+                }
+            }
+        }
+        val returned = onVertxContext { requireNotNull(cards.getCard(id)) }
+        assertThat(returned.status).isEqualTo(before.status)
+        assertThat(returned.lifecycleVersion).isEqualTo(before.lifecycleVersion + 2L)
+        val command = CardStatusCommand(id, "case", "checker", returned.lifecycleVersion)
+        val saved = onVertxContext { cards.blockCard(command) }
+        val current = onVertxContext { requireNotNull(cards.getCard(id)) }
+        assertThat(saved.lifecycleVersion).isEqualTo(returned.lifecycleVersion + 1L)
+        assertThat(current.lifecycleVersion).isEqualTo(saved.lifecycleVersion)
+    }
+
     private fun issue(): UUID = onVertxContext {
         cards.issueCard(
             IssueCardCommand(

@@ -104,6 +104,8 @@ data class Card(
      * load-bearing link rather than a decorative back-reference.
      */
     val delegationGrantId: UUID? = null,
+    /** Optimistic write fence, retained across every copy without exposing it in CardResponse. */
+    val lifecycleVersion: Long = 0L,
 ) {
     /** True when this card's PAN only ever existed digitally — see [CardType]. */
     val isVirtualForm: Boolean get() = cardType in VIRTUAL_FORM_TYPES

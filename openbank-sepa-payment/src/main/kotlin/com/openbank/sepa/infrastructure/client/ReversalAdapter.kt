@@ -6,6 +6,7 @@ package com.openbank.sepa.infrastructure.client
 
 import com.openbank.clients.transaction.TransactionCallOutcome
 import com.openbank.clients.transaction.TransactionClient
+import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.model.ReverseTransactionRequest
 import com.openbank.sepa.application.port.out.ReversalOutcome
 import com.openbank.sepa.application.port.out.ReversalPort
@@ -13,6 +14,7 @@ import com.openbank.sepa.application.port.out.ReversalUnavailableException
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -73,7 +75,12 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
         reason: String,
     ): ReversalOutcome {
         val request = ReverseTransactionRequest(idempotencyKey = idempotencyKey, reason = reason)
-        val outcome = transactions.reverse(transactionId, request).awaitSuspending()
+        val outcome = try {
+            transactions.reverse(transactionId, request).awaitSuspending()
+        } catch (ex: TransactionCompletionUncertainException) {
+            if (ex.status != Response.Status.ACCEPTED.statusCode) throw ex
+            throw pendingApproval(ex)
+        }
         val reversed = when (outcome) {
             is TransactionCallOutcome.HttpSuccess -> outcome
             TransactionCallOutcome.Conflict -> throw ReversalUnavailableException(
@@ -83,6 +90,11 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
             is TransactionCallOutcome.Rejected -> throw ReversalUnavailableException(
                 "transaction-service refused reversal of transaction $transactionId with HTTP ${outcome.status}",
             )
+        }
+        // The facade can decode a COMPLETED body on 202. Only the HTTP status tells us
+        // this is a proposal. Abort inside the retry boundary to avoid creating a second vote.
+        if (reversed.status == Response.Status.ACCEPTED.statusCode) {
+            throw pendingApproval(TransactionCompletionUncertainException(reversed.status))
         }
         if (reversed.status !in ACCEPTED_STATUSES) {
             throw ReversalUnavailableException(
@@ -97,6 +109,9 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
         log.infof("Reversal booked for transaction %s → reversal transaction %s", transactionId, reversalId)
         return ReversalOutcome(reversed = true, reversalTransactionId = reversalId)
     }
+
+    private fun pendingApproval(cause: TransactionCompletionUncertainException) =
+        ReversalUnavailableException("Unexpected HTTP 202 for reversal: independent approval pending", cause)
 
     private companion object {
         /** 201 for a new reversal, 200 for the provider's idempotent replay of the same key. */

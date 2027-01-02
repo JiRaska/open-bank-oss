@@ -212,6 +212,30 @@ class SepaTransactionClientWorkerThreadIT {
     }
 
     @Test
+    fun `a real 202 parks a reversal once even with a contradictory body`() {
+        Stub.status = 202
+        val proposal = """{"status":"PENDING_APPROVAL","approvalId":"${UUID.randomUUID()}"}"""
+        val inconsistent = completedBody(UUID.randomUUID(), type = "REVERSAL")
+        for (body in listOf(proposal, inconsistent)) {
+            Stub.authorizations.clear()
+            Stub.body = body
+            assertThat(failureOf { reversal.reverseTransaction(UUID.randomUUID(), "sepa-reversal-parked", "AC04") })
+                .isInstanceOf(ReversalUnavailableException::class.java).hasMessageContaining("202")
+            assertThat(Stub.authorizations).containsExactly("Bearer ${Stub.M2M_TOKEN}")
+        }
+    }
+
+    @Test
+    fun `a pending 201 reversal remains retryable with the original key`() {
+        Stub.status = 201
+        Stub.body = completedBody(UUID.randomUUID(), status = "PENDING", type = "REVERSAL")
+        assertThat(failureOf { reversal.reverseTransaction(UUID.randomUUID(), "sepa-reversal-retry", "AC04") })
+            .isInstanceOf(ReversalUnavailableException::class.java)
+            .hasCauseInstanceOf(TransactionCompletionUncertainException::class.java)
+        assertThat(Stub.authorizations).hasSize(3)
+    }
+
+    @Test
     fun `a real 202 with a COMPLETED body is not settled`() {
         Stub.status = 202
         Stub.body = completedBody(UUID.randomUUID())
