@@ -350,8 +350,9 @@ account-service's account list for the payee. That list is a paged object (`data
 envelope upstream cannot silently turn every lookup into "no payee for that number".
 
 When party-service refuses or fails the phone lookup, this route answers 502
-`phone directory unavailable`. 404 means only that there is no payee for that number.
-`POST /customer/v1/directory/lookup` also answers 502 when party-service refuses the edge.
+`phone directory unavailable`. 404 means that no payment can be
+addressed to that number: nobody discoverable holds it, or no account of theirs can be resolved for
+the credit. `POST /customer/v1/directory/lookup` answers the same 502 for any failed lookup.
 
 ### Statutory delegation collection
 

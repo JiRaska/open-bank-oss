@@ -2433,10 +2433,10 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             out.toString(),
         )
-        // 401/403 here is about this service's own credential, not about the customer's session.
-        val refused = lookup.status == Response.Status.UNAUTHORIZED.statusCode ||
-            lookup.status == Response.Status.FORBIDDEN.statusCode
-        return if (refused) directoryUnavailable() else lookup
+        // party-service answers 200 also when nothing matches. Any other status is a fault between the
+        // two services (a 401/403 is about the edge's own credential), so the customer gets neither it
+        // nor its body.
+        return if (lookup.status == Response.Status.OK.statusCode) lookup else directoryUnavailable()
     }
 
     /**
@@ -2507,11 +2507,12 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             """{"phoneHashes":["$phoneHash"]}""",
         )
-        // An unknown number is a 200 without a match, so any other status says nothing about the number.
-        if (lookup.status != 200) return directoryUnavailable()
-        val match = runCatching { objectMapper.readTree(lookup.entity?.toString() ?: "") }.getOrNull()
-            ?.path("matches")?.takeIf { it.isArray && it.size() > 0 }?.get(0)
-            ?: return notFoundPayee()
+        // An unknown number is a 200 with an empty list, so any other answer says nothing about the number.
+        val matches = lookup.takeIf { it.status == Response.Status.OK.statusCode }
+            ?.let { runCatching { objectMapper.readTree(it.entity?.toString() ?: "") }.getOrNull() }
+            ?.path("matches")?.takeIf { it.isArray }
+            ?: return directoryUnavailable()
+        val match = matches.firstOrNull() ?: return notFoundPayee()
         val payeePartyId = match.path("partyId").asText(null) ?: return notFoundPayee()
         val payeeName = match.path("legalName").asText(null) ?: return notFoundPayee()
 

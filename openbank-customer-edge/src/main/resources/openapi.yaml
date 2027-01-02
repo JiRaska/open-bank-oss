@@ -2148,7 +2148,7 @@ paths:
         '400':
           description: phoneHashes missing or not an array
         '502':
-          description: The phone directory refused the lookup or is unreachable
+          description: The phone directory refused or failed the lookup
 
   /directory/discoverable:
     put:

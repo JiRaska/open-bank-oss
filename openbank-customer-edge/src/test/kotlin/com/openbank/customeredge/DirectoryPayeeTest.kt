@@ -238,7 +238,7 @@ class DirectoryPayeeTest {
 
     @Test
     fun `a lookup party-service refuses or cannot answer is an error, never an unknown number`() {
-        listOf(401, 403, 500, 503).forEach { status ->
+        listOf(400, 401, 403, 404, 429, 500, 502, 503).forEach { status ->
             val upstream = mockk<UpstreamClient>()
             every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns
                 Response.status(status).entity("""{"detail":"internal"}""").build()
@@ -252,8 +252,8 @@ class DirectoryPayeeTest {
     }
 
     @Test
-    fun `the contact lookup reports a refusal by party-service as an error of the bank, not of the customer`() {
-        listOf(401, 403).forEach { status ->
+    fun `the contact lookup reports any failure of party-service as an error without its body`() {
+        listOf(400, 401, 403, 404, 422, 429, 500, 502, 503).forEach { status ->
             val upstream = mockk<UpstreamClient>()
             every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns
                 Response.status(status).entity("""{"detail":"internal"}""").build()
@@ -263,6 +263,19 @@ class DirectoryPayeeTest {
 
             assertThat(resp.status).describedAs("party-service answered %s", status).isEqualTo(502)
             assertThat(resp.entity.toString()).isEqualTo("""{"error":"phone directory unavailable"}""")
+        }
+    }
+
+    @Test
+    fun `an answer without a list of matches is an error, never an unknown number`() {
+        listOf("", "not json", "{}", """{"matches":null}""").forEach { answer ->
+            val upstream = mockk<UpstreamClient>()
+            every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns
+                Response.ok(answer).build()
+
+            val resp = resourceFor(upstream, UUID.randomUUID()).directoryPayee(body())
+
+            assertThat(resp.status).describedAs("party-service answered '%s'", answer).isEqualTo(502)
         }
     }
 

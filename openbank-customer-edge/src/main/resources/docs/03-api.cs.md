@@ -312,8 +312,9 @@ příjemce v account-service. Seznam je stránkovaný objekt (`data` a `paginati
 v odpověď „žádný příjemce pro toto číslo“.
 
 Když party-service vyhledání telefonu odmítne nebo selže, vrací tato cesta 502
-`phone directory unavailable`. 404 znamená jen to, že pro dané číslo není žádný příjemce.
-`POST /customer/v1/directory/lookup` vrací 502 také tehdy, když party-service odmítne samotnou edge.
+`phone directory unavailable`. 404 znamená, že na dané číslo nelze platbu adresovat:
+nikdo dohledatelný ho nemá, nebo se k němu nepodařilo určit účet pro připsání.
+`POST /customer/v1/directory/lookup` vrací stejnou 502 při každém neúspěšném vyhledání.
 
 ### Firemní platba příjemci poblízku nebo kontaktu
 
