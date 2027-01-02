@@ -1,0 +1,52 @@
+[
+  {
+    "code": "MISSING_TENOR",
+    "name": "Loan without a tenor",
+    "effectiveDate": "2026-12-19",
+    "attributes": {
+      "productType": "INSTALLMENT_LOAN",
+      "currency": "CZK",
+      "amortizationMethod": "ANNUITY",
+      "nominalAnnualRate": "0.06",
+      "accrualBasis": "ACT_365",
+      "allocationOrder": [
+        "FEES",
+        "PENALTY",
+        "INTEREST",
+        "PRINCIPAL"
+      ],
+      "minPrincipalAmount": "1000",
+      "maxPrincipalAmount": "10000",
+      "accountingClass": "LOAN_RETAIL_INSTALLMENT",
+      "regulatoryClass": {
+        "finrepInstrument": "LOANS_AND_ADVANCES",
+        "counterpartySector": "HOUSEHOLDS",
+        "anacreditInstrumentType": "LOAN"
+      }
+    },
+    "behaviour": {
+      "currency": "CZK",
+      "hooks": {
+        "prePosting": [
+          {
+            "action": {
+              "type": "ALLOCATE_REPAYMENT"
+            },
+            "ruleId": "pre.allocate"
+          }
+        ]
+      },
+      "irVersion": 2,
+      "productCode": "MISSING_TENOR",
+      "repayment": {
+        "allocationOrder": [
+          "FEES",
+          "PENALTY",
+          "INTEREST",
+          "PRINCIPAL"
+        ],
+        "ruleId": "repayment.order"
+      }
+    }
+  }
+]

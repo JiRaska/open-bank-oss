@@ -164,6 +164,9 @@ spec:
             # image without it does not start.
             - name: OPENBANK_CATALOG_DEPOSIT_DEFINITIONS
               value: /catalog-seeds/banking/deposits-sandbox.json
+            # The loan counterpart: one draft for the lending repayment shadow. Same rules as above.
+            - name: OPENBANK_CATALOG_LOAN_DEFINITIONS
+              value: /catalog-seeds/banking/loans-sandbox.json
             # ADR-0352 §4: the publish-path signature over an IR-bearing revision's canonical hash.
             # The OpenBao address is declared here so gen-network-policies.py derives the
             # accounts -> vault:8203 egress. MODE=openbao signs with Transit key `product-ir-publish`

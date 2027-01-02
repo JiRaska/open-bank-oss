@@ -23,14 +23,17 @@ import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMappi
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.io.InputStream
+import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -61,6 +64,9 @@ class CatalogReferenceOfferingSeeder(
     @ConfigProperty(name = "openbank.catalog.packs", defaultValue = "banking,insurance,retirement")
     private val enabledPacks: java.util.Optional<String>,
 ) {
+    @Inject
+    internal lateinit var loans: DeclarativeLoanDefinitions
+
     private val log = Logger.getLogger(CatalogReferenceOfferingSeeder::class.java)
     private val liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     private val complete = AtomicBoolean(false)
@@ -142,6 +148,7 @@ class CatalogReferenceOfferingSeeder(
                     )
                 },
             )
+            addAll(loans.definitions.map(::loanPlan))
         }
         if ("retirement" in packs) addAll(pensionPlans())
     }
@@ -181,6 +188,21 @@ class CatalogReferenceOfferingSeeder(
             ),
         )
     }
+
+    private fun loanPlan(definition: DeclarativeLoanDefinitions.Definition) = SpecificationPlan(
+        code = definition.code,
+        schema = DeclarativeLoanDefinitions.LOAN_SCHEMA,
+        offerings = listOf(
+            OfferingPlan(
+                code = definition.code,
+                name = definition.name,
+                attributes = definition.attributes,
+                effectiveFrom = definition.effectiveFrom,
+                behaviour = definition.behaviour,
+            ),
+        ),
+        id = definition.specificationId,
+    )
 
     private fun pensionPlans(): List<SpecificationPlan> {
         val fixture = requireNotNull(javaClass.getResourceAsStream(PENSION_RESOURCE)) {
@@ -457,6 +479,111 @@ class DeclarativeDepositDefinitions(
             var current = error
             while (current.cause != null && current.cause !== current) current = current.cause!!
             return current.message
+        }
+    }
+}
+
+/**
+ * Loans with a product IR (ADR-0352) that [CatalogReferenceOfferingSeeder] creates as drafts. No file is
+ * loaded unless `openbank.catalog.loan-definitions` names one.
+ *
+ * Validated in the constructor for the same reason as [DeclarativeDepositDefinitions]: the file ships in the
+ * image, so a bad one stops the pod from starting instead of failing on every scheduler tick.
+ */
+@Startup
+@ApplicationScoped
+class DeclarativeLoanDefinitions(
+    mapper: ObjectMapper,
+    catalogJson: CatalogJson,
+    validator: JsonSchemaCatalogValidator,
+    @ConfigProperty(name = "openbank.catalog.loan-definitions")
+    resource: Optional<String>,
+) {
+    val definitions: List<Definition> = resource.map { load(it, mapper, catalogJson, validator) }.orElse(emptyList())
+
+    data class Definition(
+        val code: String,
+        val name: String,
+        val effectiveDate: LocalDate,
+        val attributes: JsonNode,
+        /** Product IR document: the seeded draft can only be published through publish-ir. */
+        val behaviour: JsonNode,
+    ) {
+        val effectiveFrom: Instant
+            get() = effectiveDate.atStartOfDay().toInstant(ZoneOffset.UTC)
+
+        /** Derived from the code, so that an interrupted seed is completed and a foreign specification is refused. */
+        val specificationId: UUID
+            get() = UUID.nameUUIDFromBytes("declarative-loan:$code".toByteArray(StandardCharsets.UTF_8))
+
+        /** The identity and name the seeder will create, checked now instead of on a scheduler tick. */
+        internal fun validateIdentity() {
+            ProductSpecification(
+                id = specificationId,
+                code = code,
+                schemaRef = LOAN_SCHEMA,
+                createdAt = effectiveFrom,
+            )
+            LocalizedText(mapOf("en" to name))
+        }
+
+        /**
+         * Lending takes the terms from the attributes and its shadow comparison takes the order from the IR.
+         * Two sides that differ would only surface later, as divergence on a live loan.
+         */
+        internal fun validateBehaviour() {
+            val ir = ProductIrParser.parse(behaviour.toString())
+            require(ir.productCode == code) { "behaviour productCode '${ir.productCode}' is not the loan's code" }
+            require(ir.currency == attributes.path("currency").asText()) {
+                "behaviour currency ${ir.currency} contradicts the loan's currency"
+            }
+            val declared = attributes.path("allocationOrder").map(JsonNode::asText)
+            val decided = ir.repayment?.allocationOrder?.map { it.name }
+            require(decided == declared) { "behaviour allocation order $decided contradicts allocationOrder $declared" }
+        }
+    }
+
+    companion object {
+        internal val LOAN_SCHEMA = SchemaRef("org.openbank.banking.loan", 3)
+
+        private fun load(
+            resource: String,
+            mapper: ObjectMapper,
+            catalogJson: CatalogJson,
+            validator: JsonSchemaCatalogValidator,
+        ): List<Definition> {
+            val schema = read(mapper, "/catalog-packs/banking/loan-v${LOAN_SCHEMA.version}.schema.json")
+            val document = read(mapper, resource)
+            return parse(mapper, document, resource).onEach { definition ->
+                try {
+                    definition.validateIdentity()
+                    val attributes = catalogJson.toObject(definition.attributes)
+                    val result = validator.validateBundled(LOAN_SCHEMA, schema, attributes)
+                    if (result is SchemaValidationResult.Invalid) {
+                        throw IllegalArgumentException(result.violations.joinToString { it.message })
+                    }
+                    definition.validateBehaviour()
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("loan ${definition.code} in $resource: ${e.message}", e)
+                }
+            }
+        }
+
+        private fun read(mapper: ObjectMapper, resource: String): JsonNode =
+            requireNotNull(DeclarativeLoanDefinitions::class.java.getResourceAsStream(resource)) {
+                "loan definitions resource is missing: $resource"
+            }.use(mapper::readTree)
+
+        internal fun parse(mapper: ObjectMapper, document: JsonNode, source: String): List<Definition> {
+            require(document.isArray) { "loan definitions in $source must be an array" }
+            val rows = document.mapIndexed { index, node ->
+                runCatching { mapper.treeToValue(node, Definition::class.java) }.getOrElse { cause ->
+                    throw IllegalArgumentException("loan definition #$index in $source is invalid", cause)
+                }
+            }
+            val duplicates = rows.groupBy { it.code }.filterValues { it.size > 1 }.keys
+            require(duplicates.isEmpty()) { "duplicate declarative loan code(s) in $source: $duplicates" }
+            return rows
         }
     }
 }

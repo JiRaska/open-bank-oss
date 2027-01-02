@@ -30,6 +30,13 @@ Its fees must equal the entry's `FEE` price components in code, amount and caden
 two synthetic products for a sandbox, one with interest and one with a monthly fee, and is
 not loaded by default.
 
+`openbank.catalog.loan-definitions` names a file with loans that carry a product IR; by default
+there is none. Each entry has a code, a name, an effective date, loan v3 attributes and
+`behaviour`. Its product code, currency and allocation order must match the entry, or the service
+refuses to start. The pack creates a draft, publishable only through `publish-ir`.
+`loans-sandbox.json` holds one synthetic instalment loan for a sandbox. Lending finds a loan by
+its offering ID.
+
 Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
 revision lookup uses that same ID for Billing. Interest resolves the offering's

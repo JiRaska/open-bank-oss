@@ -29,6 +29,13 @@ položkami s rolí `FEE` v kódu, částce i periodě. Soubor vybírá
 produkty pro sandbox, jeden s úrokem a jeden s měsíčním poplatkem, a ve výchozím nastavení
 se nenačítá.
 
+`openbank.catalog.loan-definitions` určuje soubor s úvěry, které nesou produktové IR; ve výchozím
+nastavení žádný není. Položka má kód, název, datum účinnosti, atributy schématu úvěrů v3 a
+`behaviour`. Kód produktu, měna a pořadí úhrady se musí shodovat s položkou, jinak služba
+nenastartuje. Balíček vytvoří koncept, který lze publikovat jen přes `publish-ir`.
+`loans-sandbox.json` obsahuje jeden syntetický splátkový úvěr pro sandbox. Lending hledá úvěr podle
+ID nabídky.
+
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
 revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události
