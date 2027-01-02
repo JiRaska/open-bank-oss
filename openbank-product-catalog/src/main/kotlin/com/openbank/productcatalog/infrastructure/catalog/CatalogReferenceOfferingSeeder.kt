@@ -8,18 +8,17 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.observability.DomainMetrics
-import com.openbank.libs.product.ir.IrDayCount
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.productcatalog.application.GenericCatalogService
 import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.MarketContext
 import com.openbank.productcatalog.domain.catalog.PriceComponent
-import com.openbank.productcatalog.domain.catalog.PriceRole
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
 import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping
+import com.openbank.productcatalog.infrastructure.persistence.DepositBehaviour
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
@@ -396,47 +395,15 @@ class DeclarativeDepositDefinitions(
             if (result is SchemaValidationResult.Invalid) {
                 throw IllegalArgumentException(result.violations.joinToString { it.message })
             }
-            behaviour?.let(::validateBehaviour)
-        }
-
-        private fun validateBehaviour(document: JsonNode) {
-            val ir = ProductIrParser.parse(document.toString())
-            require(ir.productCode == code) { "behaviour productCode '${ir.productCode}' is not the deposit's code" }
-            require(ir.currency == attributes.path("currency").asText()) {
-                "behaviour currency ${ir.currency} contradicts the deposit's currency"
-            }
-            val declaredRate = BankV1CatalogMapping.parseAnnualRate(
-                attributes.path("interest").path("annualRate").asText(),
-            )
-            require(ir.interest?.rate?.compareTo(declaredRate) == 0) {
-                "behaviour interest rate ${ir.interest?.rate} contradicts interest.annualRate $declaredRate"
-            }
-            val declaredDayCount = attributes.path("interest").path("dayCount").asText()
-            require(ir.interest?.dayCount == IR_DAY_COUNTS[declaredDayCount]) {
-                "behaviour day count ${ir.interest?.dayCount} contradicts interest.dayCount $declaredDayCount"
-            }
-            // Billing charges the FEE price components; the IR decides the same fees. A definition whose two
-            // sides differ would only surface later, as shadow divergence on a live account.
-            val declaredFees = prices.filter { it.role == PriceRole.FEE }
-                .map { Triple(it.code, it.value.stripTrailingZeros(), it.cadence.name) }
-            val behaviourFees = ir.fees.map { Triple(it.feeCode, it.amount.stripTrailingZeros(), it.cadence.name) }
-            require(
-                declaredFees.size == behaviourFees.size && declaredFees.toSet() == behaviourFees.toSet(),
-            ) {
-                "behaviour fees $behaviourFees contradict the FEE price components $declaredFees"
+            behaviour?.let { document ->
+                val ir = ProductIrParser.parse(document.toString())
+                val problems = DepositBehaviour.contradictions(code, content, ir)
+                require(problems.isEmpty()) { problems.joinToString { it.message } }
             }
         }
     }
 
     companion object {
-        /** The deposit schema's day-count spelling to the IR's: the conventions interest-service accrues with. */
-        private val IR_DAY_COUNTS = mapOf(
-            "ACT_365" to IrDayCount.ACT_365_FIXED,
-            "ACT_360" to IrDayCount.ACT_360,
-            "ACT_ACT" to IrDayCount.ACT_ACT,
-            "THIRTY_360" to IrDayCount.THIRTY_360_BOND_BASIS,
-        )
-
         internal fun parse(mapper: ObjectMapper, stream: InputStream, source: String): List<Definition> {
             val document = stream.use(mapper::readTree)
             require(document != null && document.isArray) { "deposit definitions in $source must be an array" }

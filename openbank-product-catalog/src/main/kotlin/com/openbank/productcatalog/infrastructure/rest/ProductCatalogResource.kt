@@ -62,9 +62,7 @@ class ProductCatalogResource(
     @Authorize(action = "catalog.read", resource = "#id")
     suspend fun getById(@PathParam("id") id: String): Response {
         requireBankCompatibility()
-        val product = service.findById(id) ?: runCatching { UUID.fromString(id) }.getOrNull()
-            ?.let { catalog.findDeclaredOfferingProduct(it) }
-        return product?.let(::okWithRevision)
+        return findProduct(id)?.let(::okWithRevision)
             ?: Response.status(404).entity(mapOf("error" to "Product $id not found")).build()
     }
 
@@ -134,10 +132,12 @@ class ProductCatalogResource(
     @Authorize(action = "catalog.read", resource = "#id")
     suspend fun getFees(@PathParam("id") id: String): Response {
         requireBankCompatibility()
-        return service.findById(id)
-            ?.let { Response.ok(it.fees).build() }
+        return findProduct(id)?.let { Response.ok(it.fees).build() }
             ?: Response.status(404).entity(mapOf("error" to "Product $id not found")).build()
     }
+
+    private suspend fun findProduct(id: String) = service.findById(id)
+        ?: runCatching { UUID.fromString(id) }.getOrNull()?.let { catalog.findDeclaredOfferingProduct(it) }
 
     private fun okWithRevision(product: com.openbank.productcatalog.domain.Product): Response =
         Response.ok(product).tag(EntityTag(product.revision.toString())).build()

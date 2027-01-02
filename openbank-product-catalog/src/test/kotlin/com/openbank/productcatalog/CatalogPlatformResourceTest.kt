@@ -162,7 +162,7 @@ class CatalogPlatformResourceTest {
         fun published(code: String, schemaVersion: Int = 3, attributes: String): UUID {
             val productId = createDepositSpecification(code, schemaVersion)
             val offeringId = createOffering(productId, code)
-            val revisionId = createDepositRevision(offeringId, schemaVersion, attributes)
+            val revisionId = createDepositRevision(offeringId, schemaVersion, attributes, MIDNIGHT)
             setMaker(revisionId, "independent-deposit-author")
             publish(offeringId, revisionId)
             return productId
@@ -198,6 +198,46 @@ class CatalogPlatformResourceTest {
         refused("STUDIO_AFTERNOON", "2026-01-01T14:07:00Z", null, "effectiveFrom must be set to midnight UTC")
         refused("STUDIO_ODD_END", MIDNIGHT, "2099-01-01T14:07:00Z", "effectiveTo must be midnight UTC")
         refused("STUDIO_TWO_OFFERS", MIDNIGHT, null, "must have the code of its specification", "STUDIO_PROMO")
+    }
+
+    @Test
+    fun theFeesOfADepositAreReadableWhereTheCustomerChannelReadsThem() {
+        fun fee(role: String) = """[{"code":"MAINT_FEE","kind":"AMOUNT","value":"49.00","currency":"CZK",""" +
+            """"unit":"account","cadence":"MONTHLY"$role},{"code":"MIN_BALANCE","kind":"AMOUNT","value":"100.00",""" +
+            """"currency":"CZK","unit":"account","cadence":"ONCE","role":"THRESHOLD"}]"""
+        val attributes = withV3Classes(DEPOSIT_ATTRIBUTES)
+        val refusedOffering = createOffering(createDepositSpecification("STUDIO_NO_ROLE", 3), "STUDIO_NO_ROLE")
+        val unclassified = createDepositRevision(refusedOffering, 3, attributes, MIDNIGHT, prices = fee(""))
+        setMaker(unclassified, "independent-deposit-author")
+        Given {
+            contentType("application/json")
+            body("""{"reason":"approve a deposit"}""")
+            header("If-Match", "\"0\"")
+        } When {
+            post("/api/v2/offerings/$refusedOffering/revisions/$unclassified/publish")
+        } Then {
+            statusCode(422)
+            body("violations[0].instancePath", equalTo("/prices/0/role"))
+        }
+
+        val productId = createDepositSpecification("STUDIO_FEE_E2E", schemaVersion = 3)
+        val offeringId = createOffering(productId, "STUDIO_FEE_E2E")
+        val revisionId = createDepositRevision(offeringId, 3, attributes, MIDNIGHT, prices = fee(""","role":"FEE""""))
+        setMaker(revisionId, "independent-deposit-author")
+        publish(offeringId, revisionId)
+
+        Given { this } When {
+            get("/api/v1/products/$productId/fees")
+        } Then {
+            statusCode(200)
+            body("size()", equalTo(1))
+            body("[0].id", equalTo("MAINT_FEE"))
+            body("[0].name", equalTo("Maint fee"))
+            body("[0].amount", equalTo(49.0f))
+            body("[0].currency", equalTo("CZK"))
+            body("[0].frequency", equalTo("MONTHLY"))
+        }
+        Given { this } When { get("/api/v1/products/${UUID.randomUUID()}/fees") } Then { statusCode(404) }
     }
 
     private fun withV3Classes(attributes: String): String = attributes.dropLast(1) +
@@ -723,6 +763,7 @@ class CatalogPlatformResourceTest {
         attributes: String = DEPOSIT_ATTRIBUTES,
         effectiveFrom: String? = null,
         effectiveTo: String? = null,
+        prices: String = "[]",
     ): UUID = UUID.fromString(
         (
             Given {
@@ -730,6 +771,7 @@ class CatalogPlatformResourceTest {
                 body(
                     """{"schemaRef":{"id":"org.openbank.banking.deposit","version":$schemaVersion},""" +
                         """"name":{"en":"Declarative savings"},"attributes":$attributes,""" +
+                        """"prices":$prices,""" +
                         """"effectiveFrom":${quoted(effectiveFrom)},"effectiveTo":${quoted(effectiveTo)}}""",
                 )
             } When {

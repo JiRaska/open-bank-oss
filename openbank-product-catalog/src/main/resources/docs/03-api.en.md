@@ -36,10 +36,13 @@ product and has a `FIXED` rate. Any other deposit authored there answers 404 on 
 reads, so no account can be opened on it.
 
 Publishing a deposit under a v3 specification is refused with 422 when its offering has
-another code than the specification, or when a fixed-rate revision does not start at
+another code than the specification, or when the revision does not start at
 midnight UTC (`effectiveFrom` must be set) or ends at another time than midnight UTC.
 Interest accrues whole days at one rate per specification and would otherwise accrue
-nothing. The v1 get-by-ID endpoint
+nothing. It is also refused when the annual rate is 100 or more or has more than 18
+decimals, when an `AMOUNT` price has no `role`, when a `FEE` is in another currency than
+the deposit, or when the product IR states another rate, day count or fee than the
+attributes and prices. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
 revision lookup uses that same ID for Billing. Interest resolves the offering's
 specification ID from the published event. These definitions do not use the v1
@@ -73,7 +76,7 @@ a strong numeric `If-Match`: missing is 428 and stale/concurrent is 412.
 | PUT | `/api/v1/products/{id}` | Update a product (`ProductRequest`, optional `If-Match`) | 200 + ETag | 400, 404, 409 stale revision |
 | POST | `/api/v1/products/{id}/activate` | Legal transition to ACTIVE | 200 + ETag | 404, 409, 422 |
 | POST | `/api/v1/products/{id}/deactivate` | Legal transition to INACTIVE | 200 + ETag | 404, 409, 422 |
-| GET | `/api/v1/products/{id}/fees` | Fees attached to one product | 200 array | 404 |
+| GET | `/api/v1/products/{id}/fees` | Fees attached to one product; for a deposit defined only in v2, its `FEE` prices | 200 array | 404 |
 
 ### Fees
 

@@ -6,6 +6,9 @@ package com.openbank.productcatalog.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.product.ir.IrDayCount
+import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.productcatalog.application.CatalogNotFoundException
 import com.openbank.productcatalog.application.CatalogValidationException
 import com.openbank.productcatalog.application.PublicationRule
@@ -19,6 +22,7 @@ import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.PriceCadence
 import com.openbank.productcatalog.domain.catalog.PriceComponent
 import com.openbank.productcatalog.domain.catalog.PriceKind
+import com.openbank.productcatalog.domain.catalog.PriceRole
 import com.openbank.productcatalog.domain.catalog.ProductOffering
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
@@ -27,6 +31,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.TaxTreatment
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
+import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
 import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
@@ -111,6 +116,7 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
                 // The v1 contract field is a double; the value is parsed exactly first so a
                 // malformed or non-finite rate (NaN, Infinity, 1e400) can never reach it.
                 baseRate = rate.toDouble(),
+                fees = revision.content.prices.filter { it.role == PriceRole.FEE }.map { it.toFee() },
                 createdAt = revision.createdAt,
                 updatedAt = revision.updatedAt,
                 revision = revision.number,
@@ -266,10 +272,101 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
     }
 }
 
+/** The v1 view of a fee that billing charges from the price components; the code is its id there too. */
+private fun PriceComponent.toFee() = Fee(
+    id = code,
+    name = code.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase),
+    type = if (cadence == PriceCadence.USAGE) "TRANSACTION" else legacyFrequency(),
+    amount = value.toDouble(),
+    currency = requireNotNull(currency) { "a FEE price component is an AMOUNT and has a currency" },
+    frequency = legacyFrequency(),
+)
+
+private fun PriceComponent.legacyFrequency(): String = when (cadence) {
+    PriceCadence.ONCE -> "ONE_TIME"
+    PriceCadence.ANNUALLY -> "ANNUAL"
+    PriceCadence.USAGE -> "PER_TRANSACTION"
+    PriceCadence.DAILY, PriceCadence.MONTHLY, PriceCadence.QUARTERLY -> cadence.name
+}
+
+/**
+ * A deposit states its rate, day count and fees twice: in the attributes and prices that interest and
+ * billing execute today, and in the product IR that replaces them (ADR-0352). Two different answers
+ * would only surface later, as a divergence on a live account.
+ */
+internal object DepositBehaviour {
+    /** The deposit schema's day-count spelling to the IR's: the conventions interest-service accrues with. */
+    private val IR_DAY_COUNTS = mapOf(
+        "ACT_365" to IrDayCount.ACT_365_FIXED,
+        "ACT_360" to IrDayCount.ACT_360,
+        "ACT_ACT" to IrDayCount.ACT_ACT,
+        "THIRTY_360" to IrDayCount.THIRTY_360_BOND_BASIS,
+    )
+
+    fun contradictions(code: String, content: RevisionContent, ir: ProductRevisionIr): List<SchemaViolation> =
+        buildList {
+            val attributes = content.attributes.values
+            val interest = (attributes["interest"] as? CatalogValue.ObjectValue)?.values.orEmpty()
+            if (ir.productCode != code) {
+                add(
+                    violation(
+                        "/behaviour/productCode",
+                        "behaviour productCode '${ir.productCode}' is not the deposit's code",
+                    ),
+                )
+            }
+            if (ir.currency != attributes["currency"].text()) {
+                add(
+                    violation(
+                        "/behaviour/currency",
+                        "behaviour currency ${ir.currency} contradicts the deposit's currency",
+                    ),
+                )
+            }
+            val declaredRate = interest["annualRate"].text()?.let(BankV1CatalogMapping::parseAnnualRate)
+            if (interest["rateType"].text() == "FIXED" && !ir.interest?.rate.sameAs(declaredRate)) {
+                add(
+                    violation(
+                        "/behaviour/interest/rate",
+                        "behaviour interest rate ${ir.interest?.rate} contradicts interest.annualRate $declaredRate",
+                    ),
+                )
+            }
+            val declaredDayCount = interest["dayCount"].text()
+            if (ir.interest?.dayCount != IR_DAY_COUNTS[declaredDayCount]) {
+                add(
+                    violation(
+                        "/behaviour/interest/dayCount",
+                        "behaviour day count ${ir.interest?.dayCount} contradicts interest.dayCount $declaredDayCount",
+                    ),
+                )
+            }
+            val declaredFees = content.prices.filter { it.role == PriceRole.FEE }
+                .map { Triple(it.code, it.value.stripTrailingZeros(), it.cadence.name) }
+            val behaviourFees = ir.fees.map { Triple(it.feeCode, it.amount.stripTrailingZeros(), it.cadence.name) }
+            if (declaredFees.size != behaviourFees.size || declaredFees.toSet() != behaviourFees.toSet()) {
+                add(
+                    violation(
+                        "/behaviour/fees",
+                        "behaviour fees $behaviourFees contradict the FEE price components $declaredFees",
+                    ),
+                )
+            }
+        }
+
+    private fun BigDecimal?.sameAs(other: BigDecimal?) = this != null && other != null && compareTo(other) == 0
+}
+
+private fun CatalogValue?.text(): String? = (this as? CatalogValue.TextValue)?.value
+
+private fun violation(path: String, message: String) =
+    SchemaViolation(instancePath = path, schemaPath = "#", keyword = "publication", message = message)
+
 /**
  * Accounts can be opened on a published deposit of this schema, and its interest is accrued from the
  * published event. Interest keeps one rate per specification and works in whole UTC days: it rejects a
  * revision that starts or ends within a day, and the account would then earn nothing without an error.
+ * Billing charges only the prices that say they are a fee, in the account's currency.
  */
 @ApplicationScoped
 class DepositPublicationRule : PublicationRule {
@@ -289,31 +386,56 @@ class DepositPublicationRule : PublicationRule {
                     ),
                 )
             }
-            if (hasFixedRate(draft)) {
-                if (draft.effectiveFrom?.isUtcMidnight() != true) {
-                    add(
-                        violation(
-                            "/effectiveFrom",
-                            "effectiveFrom must be set to midnight UTC or it earns nothing",
-                        ),
-                    )
-                }
-                if (draft.effectiveTo?.isUtcMidnight() == false) {
-                    add(violation("/effectiveTo", "effectiveTo must be midnight UTC or it earns nothing"))
-                }
+            // For every rate type: a start within the day also ends the earlier revision within that day.
+            if (draft.effectiveFrom?.isUtcMidnight() != true) {
+                add(violation("/effectiveFrom", "effectiveFrom must be set to midnight UTC or it earns nothing"))
+            }
+            if (draft.effectiveTo?.isUtcMidnight() == false) {
+                add(violation("/effectiveTo", "effectiveTo must be midnight UTC or it earns nothing"))
+            }
+            if (!fitsInterestRate(draft)) {
+                add(
+                    violation(
+                        "/interest/annualRate",
+                        "annualRate must be a fraction below $RATE_LIMIT with up to $MAX_RATE_SCALE decimals",
+                    ),
+                )
+            }
+            addAll(priceViolations(draft.content))
+            draft.content.behaviour?.let { behaviour ->
+                val ir = ProductIrParser.fromTree(behaviour.toPlainTree())
+                addAll(DepositBehaviour.contradictions(specification.code, draft.content, ir))
             }
         }
     }
 
-    private fun hasFixedRate(draft: ProductRevision): Boolean {
-        val interest = draft.content.attributes.values["interest"] as? CatalogValue.ObjectValue
-        return interest?.values?.get("rateType") == CatalogValue.TextValue("FIXED")
+    private fun priceViolations(content: RevisionContent): List<SchemaViolation> {
+        val currency = content.attributes.values["currency"].text()
+        return content.prices.mapIndexedNotNull { index, price ->
+            when {
+                price.role == null && price.kind == PriceKind.AMOUNT ->
+                    violation("/prices/$index/role", "price ${price.code} must have a role or it is never charged")
+                price.role == PriceRole.FEE && price.currency != currency ->
+                    violation("/prices/$index/currency", "fee ${price.code} must be in the currency $currency")
+                else -> null
+            }
+        }
+    }
+
+    private fun fitsInterestRate(draft: ProductRevision): Boolean {
+        val interest = (draft.content.attributes.values["interest"] as? CatalogValue.ObjectValue)?.values.orEmpty()
+        return interest["annualRate"].text()?.let(BankV1CatalogMapping::parseAnnualRate).let {
+            it == null || (it < RATE_LIMIT && it.stripTrailingZeros().scale() <= MAX_RATE_SCALE)
+        }
     }
 
     private fun Instant.isUtcMidnight(): Boolean = this == truncatedTo(ChronoUnit.DAYS)
 
-    private fun violation(path: String, message: String) =
-        SchemaViolation(instancePath = path, schemaPath = "#", keyword = "publication", message = message)
+    private companion object {
+        /** interest-service stores a rate as NUMERIC(20,18) and rejects any other. */
+        const val MAX_RATE_SCALE = 18
+        val RATE_LIMIT = BigDecimal("100")
+    }
 }
 
 /** Resolves published products at the legacy banking API boundary. */

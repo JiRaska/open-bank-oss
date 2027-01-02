@@ -39,7 +39,7 @@ info:
   # offering whose published revision declares a capability in a market; the caller decides.
   # 2.28.0 -> 2.29.0: additive canonical country-pack manifest propose, review and get APIs;
   # country-pack proposals require a detached verified Ed25519 artifact signature.
-  version: 2.29.1
+  version: 2.29.2
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -336,7 +336,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         '200':
-          description: Fees attached to the product
+          description: Fees attached to the product. For a deposit defined only in the v2 catalog, its FEE prices.
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Fee' } }

@@ -34,9 +34,12 @@ Studiu, pokud používá schéma vkladu v3 a je typu `SAVINGS` s pevnou sazbou (
 vklad založený ve Studiu na obou čteních vrátí 404, takže na něj nelze otevřít účet.
 
 Publikace vkladu pod specifikací v3 skončí odpovědí 422, pokud má nabídka jiný kód než
-specifikace, nebo pokud revize s pevnou sazbou nezačíná o půlnoci UTC (`effectiveFrom` musí
+specifikace, nebo pokud revize nezačíná o půlnoci UTC (`effectiveFrom` musí
 být vyplněno) či končí v jiný čas než o půlnoci UTC. Úrok se počítá za celé dny jednou
-sazbou na specifikaci a jinak by se nepočítal vůbec. Čtení produktu podle ID ve v1
+sazbou na specifikaci a jinak by se nepočítal vůbec. Odmítne se také roční sazba 100
+a vyšší nebo s více než 18 desetinnými místy, cena typu `AMOUNT` bez `role`, poplatek
+(`FEE`) v jiné měně než vklad a produktové IR, které uvádí jinou sazbu, konvenci počítání
+dnů nebo poplatek než atributy a ceny. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
 revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události
 o publikaci.
@@ -67,7 +70,7 @@ Mechanismus `Idempotency-Key` není implementován. Create chrání unikátní `
 | PUT | `/api/v1/products/{id}` | Úprava produktu (`ProductRequest`, volitelné `If-Match`) | 200 + ETag | 400, 404, 409 stará revize |
 | POST | `/api/v1/products/{id}/activate` | Legální přechod do ACTIVE | 200 + ETag | 404, 409, 422 |
 | POST | `/api/v1/products/{id}/deactivate` | Legální přechod do INACTIVE | 200 + ETag | 404, 409, 422 |
-| GET | `/api/v1/products/{id}/fees` | Poplatky jednoho produktu | 200 pole | 404 |
+| GET | `/api/v1/products/{id}/fees` | Poplatky jednoho produktu; u vkladu založeného jen ve v2 jeho ceny s rolí `FEE` | 200 pole | 404 |
 
 ### Poplatky
 
