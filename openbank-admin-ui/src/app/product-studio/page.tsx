@@ -291,14 +291,15 @@ export default function ProductStudioPage() {
     const loaded = draftServerRef.current
     if (loaded.revisionId === selectedRevision?.id && loaded.text === nextDraft) return
     const task = window.setTimeout(() => {
-      const dirty = loaded.revisionId === selectedRevision?.id && draftText !== loaded.text
+      // Right after the author's own save the editor already holds the new server document.
+      const dirty = loaded.revisionId === selectedRevision?.id && draftText !== loaded.text && !savedDraftMatchesEditor
       draftServerRef.current = { revisionId: selectedRevision?.id, text: nextDraft }
       if (dirty) { setDraftStale(true); return }
       setDraftText(nextDraft)
       setDraftStale(false)
     }, 0)
     return () => window.clearTimeout(task)
-  }, [selectedRevision, draftText])
+  }, [selectedRevision, draftText, savedDraftMatchesEditor])
   const reloadDraftFromServer = () => { setDraftText(draftServerRef.current.text); setDraftStale(false) }
   useEffect(() => {
     if (!selectedRevision || !approvalPolicy) return

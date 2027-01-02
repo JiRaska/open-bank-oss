@@ -30,7 +30,11 @@ export class CatalogV2Error extends Error {
 export function catalogErrorMessage(body: unknown, response: Response): string {
   const { message, error, violations } = (body ?? {}) as { message?: unknown; error?: unknown; violations?: unknown }
   const reasons = Array.isArray(violations)
-    ? violations.map(item => (item as { message?: unknown } | null)?.message).filter(item => typeof item === 'string')
+    ? violations.flatMap(item => {
+      const violation = (item ?? {}) as { instancePath?: unknown; message?: unknown }
+      if (typeof violation.message !== 'string') return []
+      return [violation.instancePath ? `${String(violation.instancePath)}: ${violation.message}` : violation.message]
+    })
     : []
   const texts = [message, error, reasons.join('\n'), response.statusText]
   return texts.find((text): text is string => typeof text === 'string' && text !== '') ?? String(response.status)

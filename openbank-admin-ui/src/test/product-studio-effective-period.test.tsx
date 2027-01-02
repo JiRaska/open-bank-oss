@@ -30,7 +30,7 @@ describe('effective period of a Product Studio draft', () => {
 
   it('shows a saved time within a day instead of hiding it behind the date', () => {
     show({ effectiveFrom: '2027-02-01T14:07:00Z' })
-    expect(screen.getByText(/Saved time: 2027-02-01T14:07:00Z/)).toBeInTheDocument()
+    expect(screen.getByText(/The document says: 2027-02-01T14:07:00Z/)).toBeInTheDocument()
   })
 
   it('reads an offset as its UTC day and survives an unreadable value', () => {
@@ -38,7 +38,8 @@ describe('effective period of a Product Studio draft', () => {
     expect(from()).toHaveValue('2027-02-01')
     expect(from()).toBeDisabled()
     expect(to()).toHaveValue('')
-    expect(screen.queryByText(/Saved time/)).toBeNull()
+    expect(screen.getAllByText(/The document says/)).toHaveLength(1)
+    expect(screen.getByText(/The document says: soon/)).toBeInTheDocument()
   })
 })
 
@@ -46,8 +47,8 @@ describe('the reason a catalog request was refused', () => {
   const refused = new Response(null, { status: 422, statusText: 'Unprocessable Entity' })
 
   it('names every violation', () => {
-    const violations = [{ message: 'effectiveFrom must be set' }, { message: 'wrong code' }, null, {}]
-    expect(catalogErrorMessage({ title: 'Invalid', violations }, refused)).toBe('effectiveFrom must be set\nwrong code')
+    const violations = [{ instancePath: '/interest', message: 'is required' }, { instancePath: '', message: 'wrong code' }, null, {}]
+    expect(catalogErrorMessage({ title: 'Invalid', violations }, refused)).toBe('/interest: is required\nwrong code')
   })
 
   it('prefers a message and falls back to the status', () => {

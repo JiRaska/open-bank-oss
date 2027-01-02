@@ -108,7 +108,7 @@ export function SignedPublishPanel({
 
   return <>
     <StepUpPrompt state={stepUp.state} onConfirm={() => void stepUp.confirm()} onCancel={stepUp.cancel} />
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert" style={{ whiteSpace: 'pre-wrap' }}>{error}</p>}
     {stepUp.state.kind === 'failed' && <p role="alert">{t('Výsledek publikace se nepodařilo ověřit. Obnovte seznam revizí.', 'Publication could not be verified. Reload the revision list.')}</p>}
     {stepUp.state.kind === 'done' && stepUp.state.response.ok && (
       <p role="status">{t('Podepsaná revize byla publikována.', 'The signed revision was published.')}</p>
