@@ -23,7 +23,7 @@ This documentation is published directly by the service at the management endpoi
 - **Outbox:** `payment_event_outbox` → Kafka topic `openbank.psd2.payment.events` (dispatcher polls every 5 s).
 - **Idempotency:** `Idempotency-Key` header on PIS (payments), `X-Request-ID` on consent creation → Redis (Valkey), 24 h TTL.
 - **Auth:** TPP authentication via eIDAS QWAC (client certificate verified by the TLS listener), validated against `tpp-registry-service` for the `AISP` / `PISP` role. Per-resource access is enforced by `consent-service`. (Keycloak OIDC is wired but does not gate the Open Banking paths.)
-- **Mode:** account information (AIS), consents and payment initiation use the real services. A payment is sent to `domestic-payment`, `sepa-payment` or `sepa-instant` only after the PSU approves it in the bank's app. SIPO has no payment rail and is refused. Funds confirmation is not built yet (#15016).
+- **Mode:** account information (AIS), consents and payment initiation use the real services. A payment is sent to `domestic-payment`, `sepa-payment` or `sepa-instant` only after the PSU approves it in the bank's app. SIPO has no payment rail and is refused. A card issuer (PIISP) can ask whether an account covers an amount.
 
 ## Mutation-test scope
 

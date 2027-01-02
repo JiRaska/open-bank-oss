@@ -199,6 +199,14 @@ class DomesticPaymentEntity : PanacheEntity() {
     @Column(name = "run_checked_at")
     var runCheckedAt: Instant? = null
 
+    /** ADR-0374: only the admission chain admits the payment. Null, like false: it does not go through the chain. */
+    @Column(name = "admission_required")
+    var admissionRequired: Boolean? = null
+
+    /** ADR-0374: when the chain admitted the payment. */
+    @Column(name = "admitted_at")
+    var admittedAt: Instant? = null
+
     @Column(name = "admission_fraud_verdict")
     var admissionFraudVerdict: String? = null
 

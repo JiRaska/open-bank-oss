@@ -9,7 +9,7 @@
 | **PSD2** (Směr. (EU) 2015/2366) + RTS pro SCA/CSC | Toto **je** PSD2 povrch — AIS, PIS, životní cyklus souhlasů pro TPP | `/open-banking/v2` AIS/PIS/souhlasy; eIDAS QWAC autentizace TPP; kontrola role AISP/PISP přes tpp-registry; čtení/iniciace podmíněné souhlasem |
 | **ČOBS** (Czech Open Banking Standard) | Lokální verze Open Bankingu | produkty `DOMESTIC_CZ` + `SIPO`; variabilní/specifický/konstantní symbol; rozšíření souhlasu standing-orders / direct-debits; TPP webhook události |
 | **eIDAS** (Nař. (EU) 910/2014) | Identifikace TPP přes QWAC certifikáty | `EidasMtlsFilter` bere identitu z klientského certifikátu, který ověřil TLS listener |
-| **GDPR** | IBANy a data PSU procházejí kanálem | PII maskováno v logu (`****<last4>` pro IBANy); žádné PII v klidu; práva obsluhují vlastnící služby |
+| **GDPR** | IBANy a data PSU procházejí kanálem; příkazy k platbám třetích stran se ukládají | PII maskováno v logu (`****<last4>` pro IBANy); jména a IBANy v klidu jen v `payment_initiation`, uchovávají se 5 let, viz [Mapování GDPR](#mapování-gdpr); práva k údajům o účtech a souhlasech obsluhují vlastnící služby |
 | **AMLD** | Iniciace plateb krmí AML/sankční screening downstream | screening běží v exekutor/clearing cestě, ne zde; události emitovány pro audit |
 | **DORA** (Nař. (EU) 2022/2554) | Provozní odolnost kritického přístupového kanálu | circuit breakery / retry / fallbacky, health probes, metriky, audit události, SLO, runbooky |
 | **NIS2** | Síťová a informační bezpečnost | mTLS v clusteru, striktní bezpečnostní response hlavičky, omezený CORS, audit log |
@@ -51,7 +51,13 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 | Oprava (čl. 16) | vlastnící služby |
 | Výmaz (čl. 17) | vlastnící služby; AMLD má kde aplikovatelné přednost |
 | Omezení (čl. 18) | zrušení souhlasu (`DELETE /open-banking/v2/consents/{id}`) zastaví přístup TPP |
-| Přenositelnost (čl. 20) | N/A zde (žádná uložená data) |
+| Přenositelnost (čl. 20) | vlastnící služby; platební příkazy: viz níže |
+
+### Uložené platební příkazy
+
+`payment_initiation` uchovává 5 let jméno, identifikátor klienta a účet plátce, jméno a IBAN příjemce, částku a zprávu každé platby třetí strany jako doklad o tom, co klient schválil. Dvě věci chybějí: příkazy se po této době automaticky nemažou a služba nemá rozhraní pro žádosti subjektů údajů, které se jich týkají.
+
+**Obojí je podmínkou zapnutí iniciace plateb: automatické mazání po uplynutí doby uchování i způsob, jak vyřídit žádosti o přístup a výmaz týkající se uložených příkazů** (`OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, výchozí stav vypnuto). Dokud je přepínač vypnutý, žádný nový příkaz se neukládá.
 
 ### Datové toky
 

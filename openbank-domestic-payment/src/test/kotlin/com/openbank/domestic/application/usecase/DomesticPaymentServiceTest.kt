@@ -320,6 +320,20 @@ class DomesticPaymentServiceTest {
         coVerify(exactly = 1) { paymentRepository.update(any(), any()) }
     }
 
+    @Test
+    fun `a payment created for admission stays the chain's on a pod that reads the switch as off`() {
+        val received = payment(status = DomesticPaymentStatus.RECEIVED).copy(admissionRequired = true)
+        coEvery { paymentRepository.findById(received.id) } returns received
+        coEvery { paymentRepository.redriveAttempts(received.id) } returns 0
+
+        for (switch in listOf(true, false)) {
+            service.admission = PaymentAdmissionConfig(enabled = switch)
+            assertThatThrownBy { move(received, DomesticPaymentStatus.VALIDATED) }.describedAs("switch $switch")
+                .isInstanceOf(InvalidDomesticPaymentStateTransitionException::class.java)
+        }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
     private fun exhaustedReceived(openRun: Boolean? = false): DomesticPayment {
         val received = payment(status = DomesticPaymentStatus.RECEIVED)
         coEvery { paymentRepository.findById(received.id) } returns received

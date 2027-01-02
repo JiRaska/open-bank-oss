@@ -81,7 +81,8 @@ internal object PaymentInstructions {
 
     private fun currency(amount: ObAmount) = amount.currency.trim().uppercase()
 
-    private fun amount(amount: ObAmount): BigDecimal {
+    /** The amount of a payment or of a question about funds, or a refusal. */
+    fun amount(amount: ObAmount): BigDecimal {
         val value = amount.amount
         // Before any arithmetic: a short exponent can name a number of any length.
         if (value.precision().toLong() - value.scale() > MAX_INTEGER_DIGITS) refuse("The amount is too large")
