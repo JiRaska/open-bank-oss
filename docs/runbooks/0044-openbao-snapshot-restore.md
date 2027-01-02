@@ -24,17 +24,21 @@ administrator with the bypass permission can still correct a mistake.
 1. Apply the bucket and its role from `sandbox-platform`. Check that the plan holds only the objects of
    `openbao-snapshots.tf`.
 2. Apply the login from `sandbox-openbao` with the privileged identity (runbook 0027, *Bootstrap*).
-3. Remove `suspend: true` from the job in a reviewed change and sync it.
-4. Start one run and look at the stored object, not only at the job:
+3. With the job still suspended, start one trial run and look at the stored object, not only at the job:
 
    ```sh
-   kubectl -n vault create job --from=cronjob/openbao-snapshot openbao-snapshot-first
+   kubectl -n vault create job --from=cronjob/openbao-snapshot openbao-snapshot-first   # works while it is suspended
    kubectl -n vault logs job/openbao-snapshot-first -c store     # "stored raft/... (N bytes)"
    aws s3api head-object --bucket <bucket> --key <key> \
      --query '[ContentLength,ObjectLockMode,ObjectLockRetainUntilDate]'
    ```
 
    This first run also proves that the upload image has every tool the script uses. The size is the one in the log, the mode is `GOVERNANCE`, the date is 35 days ahead.
+   If the run fails, read its logs and fix the cause before another run: a stored object stays locked for 35 days.
+4. Only after a good trial run, remove `suspend: true` in a reviewed change. Argo CD applies it after the merge.
+   A sync between 01:40 and 02:40 UTC starts that day's run at once. The alert fires when the last success turns
+   26 hours old, so sync before the first 01:40 UTC after the trial run; otherwise it fires until the next run succeeds.
+5. After the first scheduled run, check its object in the same way.
 
 While the job is suspended the alert is silent on purpose: nothing is protected yet.
 
