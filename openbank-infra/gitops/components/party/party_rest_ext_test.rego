@@ -276,3 +276,26 @@ test_payer_name_is_for_psd2_only if {
 		not allow.allow with input as {"principal": principal, "action": "party.payer-name.disclose"}
 	}
 }
+
+# --- customer-edge: the phone directory lookup, closed to staff and to every other machine ---
+
+directory_edge := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR"]}
+
+test_edge_looks_up_the_phone_directory if {
+	allow.allow with input as {"principal": directory_edge, "action": "party.directory.lookup"}
+}
+
+test_phone_directory_is_for_the_edge_only if {
+	operator := object.union(viewer, {"roles": ["ROLE_OPERATOR"]})
+	admin := object.union(viewer, {"roles": ["ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_KYC", "ROLE_COMPLIANCE"]})
+	operator_machine := object.union(shared_api_only, {"roles": ["ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN"]})
+	named_like_edge := object.union(viewer, {"id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR"]})
+	every principal in [viewer, kyc_analyst, operator, admin, operator_machine, other_api_sa, shared_api_only, kyb, named_like_edge, object.union(directory_edge, {"client_id": "another-client"})] {
+		not allow.allow with input as {"principal": principal, "action": "party.directory.lookup"}
+	}
+}
+
+# Known-positive for the operator above: the exclusion is this one action, not the operator rule.
+test_operator_keeps_the_other_party_writes if {
+	allow.allow with input as {"principal": object.union(viewer, {"roles": ["ROLE_OPERATOR"]}), "action": "party.update"}
+}

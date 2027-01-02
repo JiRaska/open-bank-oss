@@ -20,6 +20,7 @@ In production, `/api/*` selects the bearer authentication mechanism on both the 
 | `GET /parties/search` | Verified service account, or `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_KYC` |
 | `GET /parties/{id}` | Same roles as list, plus `ROLE_RISK` (obligor name) and `ROLE_COMPLIANCE` (AML case subject name) |
 | `POST /parties/{id}/pii-reveal` | Interactive `ROLE_ADMIN` or `ROLE_KYC`, with `party.pii.reveal` authorization |
+| `POST /parties/directory/lookup` | Only customer-edge (`ROLE_OPERATOR` or `ROLE_API` on its own verified service account), with `party.directory.lookup` authorization. Staff are refused. |
 | `POST /parties`, `POST /parties/{id}/documents` | `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_KYC` |
 | `PATCH /parties/{id}` | `ROLE_OPERATOR`, `ROLE_ADMIN` (+ `@Authorize(action="party.update")` via OPA, advisory) |
 | `PUT /parties/{id}/kyc-status` | `ROLE_ADMIN`, `ROLE_KYC` |

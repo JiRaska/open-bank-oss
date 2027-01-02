@@ -638,12 +638,12 @@ class PartyApiIT {
      */
     @Test
     @Order(24)
-    @TestSecurity(user = "directory-lookup-it", roles = ["ROLE_API"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
         claims = [
-            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "azp", value = "openbank-edge"),
             Claim(key = "sub", value = "directory-lookup-it"),
-            Claim(key = "preferred_username", value = "directory-lookup-it"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
         ],
     )
     fun `POST directory lookup answers 400 for an absent body and for a null hash`() {

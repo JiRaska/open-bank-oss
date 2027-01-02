@@ -34,7 +34,9 @@ info:
   # 1.38.0 -> 1.39.0: POST /parties/{id}/gdpr-export/full for staff; the subject exports list their
   # sections and keys.
   # 1.39.0 -> 1.40.0 (#15016): additive, GET /api/v1/parties/{id}/payer-name for psd2-service.
-  version: 1.41.0
+  # 1.41.0 -> 1.42.0: additive — POST /parties/directory/lookup documents 403; it is for
+  # customer-edge only.
+  version: 1.42.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -971,6 +973,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DirectoryLookupResponse'
+        '403':
+          description: The caller is not customer-edge
 
   /api/v1/parties/{id}/discoverable:
     put:
