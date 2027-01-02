@@ -726,8 +726,10 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
 - **Tampering.** transaction-service keeps one idempotency-key namespace for all its clients.
   `/transfers` and the pocket convert and exchange routes do not forward a caller's key as free text:
   `CallerIdempotencyKey` replaces it with a digest bound to the authenticated party, under its own
-  prefix. A UUID and the app's day-scoped autopilot key are forwarded unchanged, so that a retry sent
-  across a rollout still replays; no service builds a key of either shape. The autopilot shape is not
-  bound to the party, so for it transaction-service's request matching is the control.
+  prefix. A UUID is forwarded unchanged. The app's day-scoped autopilot key is forwarded unchanged only
+  while the date inside it is before `openbank.edge.autopilot-key-party-scope-from`, so that a retry
+  sent across a rollout still replays; from that date on it is bound to the party like any other key.
+  No service builds a key of either shape. For the unbound forms, transaction-service's request
+  matching is the control.
 - **Repudiation.** Pocket convert and exchange answer and audit from the transaction returned, not
   from the price quoted for the request. A success that does not state both booked legs answers 502.

@@ -1178,7 +1178,8 @@ class CustomerEdgeResourceTest {
         assertThat(node.get("targetAccountId").asText()).isEqualTo(dst.toString())
         assertThat(node.get("amount").decimalValue()).isEqualByComparingTo(java.math.BigDecimal("1500.50"))
         assertThat(node.get("currencyCode").asText()).isEqualTo("CZK")
-        assertThat(node.get("idempotencyKey").asText()).isEqualTo(CallerIdempotencyKey.scoped(caller, "app-key-1"))
+        val expected = CallerIdempotencyKey.scoped(caller, "app-key-1", java.time.LocalDate.EPOCH)
+        assertThat(node.get("idempotencyKey").asText()).isEqualTo(expected)
         assertThat(node.get("valueDate").asText()).isNotBlank()
     }
 

@@ -263,6 +263,17 @@ class CustomerEdgeResource(
     @field:ConfigProperty(name = "openbank.edge.delegated-payment-bound-create.enabled", defaultValue = "false")
     var delegatedPaymentBoundCreateEnabled: Boolean = false
 
+    /** Autopilot keys dated from this day on are bound to the party; see [CallerIdempotencyKey]. */
+    @field:ConfigProperty(
+        name = "openbank.edge.autopilot-key-party-scope-from",
+        defaultValue = CallerIdempotencyKey.DEFAULT_AUTOPILOT_SCOPE_FROM,
+    )
+    internal var autopilotKeyScopeFrom: LocalDate =
+        LocalDate.parse(CallerIdempotencyKey.DEFAULT_AUTOPILOT_SCOPE_FROM)
+
+    private fun callerKeyFor(partyId: UUID, callerKey: String?): String? =
+        CallerIdempotencyKey.scoped(partyId, callerKey, autopilotKeyScopeFrom)
+
     /** Back-off between bound-create retries; a seam so tests do not sleep. */
     internal var boundCreateSleeper: (Long) -> Unit = { Thread.sleep(it) }
 
@@ -1923,7 +1934,7 @@ class CustomerEdgeResource(
         val out = objectMapper.createObjectNode()
         out.put(
             "idempotencyKey",
-            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-convert-${Ids.randomId()}",
+            callerKeyFor(customer.partyId, idempotencyKey) ?: "pocket-convert-${Ids.randomId()}",
         )
         out.put("type", "TRANSFER")
         // Single IBAN: a pocket-to-pocket move is source == target (ADR-0024/0107).
@@ -1996,7 +2007,7 @@ class CustomerEdgeResource(
         val out = objectMapper.createObjectNode()
         out.put(
             "idempotencyKey",
-            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-exchange-${Ids.randomId()}",
+            callerKeyFor(customer.partyId, idempotencyKey) ?: "pocket-exchange-${Ids.randomId()}",
         )
         out.put("type", "TRANSFER")
         out.put("sourceAccountId", accountId.toString())
@@ -4429,7 +4440,7 @@ class CustomerEdgeResource(
         val customer = customer()
         val transfer = parseTransferRequest(objectMapper, body)
             ?: return badRequest("Need sourceAccountId, targetAccountId and a positive amount")
-        return initiateOwnTransfer(transfer, customer, CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey))
+        return initiateOwnTransfer(transfer, customer, callerKeyFor(customer.partyId, idempotencyKey))
     }
 
     private fun initiateOwnTransfer(
