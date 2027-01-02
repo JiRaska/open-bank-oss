@@ -200,6 +200,10 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
             ).range(0, limit - 1).list()
         }.awaitSuspending().map { it.paymentId }
 
+    override suspend fun requiresAdmission(paymentId: UUID): Boolean = Panache.withSession {
+        count("paymentId = ?1 and admissionRequired = true", paymentId)
+    }.awaitSuspending() > 0
+
     override suspend fun recordRedriveAttempt(paymentId: UUID) {
         Panache.withTransaction {
             update("redriveAttempts = redriveAttempts + 1 where paymentId = ?1", paymentId)
@@ -412,13 +416,15 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
                     check(!onlyUndispatched || entity.schemeDispatchedAt == null) {
                         "Scheme dispatch of domestic payment ${payment.id} was claimed since it was evaluated"
                     }
-                    // A hold's review and decision are written without a revision bump (by the decision
-                    // consumer and by a request for the next review), so a write that ends a hold also
-                    // proves, under this lock, that the hold is still the one it evaluated. Otherwise a
-                    // release computed on review N could land after review N+1 was requested.
+                    // A hold's case request, review and decision are written without a revision bump (by
+                    // another evaluation, a request for the next review and the decision consumer), so a
+                    // write that ends a hold also proves, under this lock, that the hold is still the one it
+                    // evaluated. Otherwise a release computed on review N could land after review N+1 was
+                    // requested.
                     if (entity.status == DomesticPaymentStatus.HELD.name) {
                         check(
-                            (entity.holdReview ?: 1) == payment.holdReview &&
+                            entity.holdCaseRequestedAt == payment.holdCaseRequestedAt &&
+                                (entity.holdReview ?: 1) == payment.holdReview &&
                                 entity.holdDecision == payment.holdDecision?.name,
                         ) {
                             "Hold of domestic payment ${payment.id} changed since it was evaluated " +
@@ -433,6 +439,8 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
                     entity.settledAt = payment.settledAt
                     entity.updatedAt = payment.updatedAt
                     entity.aggregateRevision = payment.aggregateRevision
+                    if (payment.admissionRequired) entity.admissionRequired = true
+                    entity.admittedAt = entity.admittedAt ?: payment.admittedAt
                     // Hold facts only ever go from unset to set; a writer holding an older read of
                     // the payment must not clear what another transaction recorded meanwhile.
                     entity.heldAt = entity.heldAt ?: payment.heldAt
