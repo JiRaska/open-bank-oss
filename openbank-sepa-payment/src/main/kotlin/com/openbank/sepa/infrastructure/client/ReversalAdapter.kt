@@ -79,8 +79,7 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
             transactions.reverse(transactionId, request).awaitSuspending()
         } catch (ex: TransactionCompletionUncertainException) {
             if (ex.status != Response.Status.ACCEPTED.statusCode) throw ex
-            // Translate inside the retry boundary. Another POST would create another vote.
-            throw ReversalUnavailableException("Unexpected HTTP 202 for reversal: independent approval pending", ex)
+            throw pendingApproval(ex)
         }
         val reversed = when (outcome) {
             is TransactionCallOutcome.HttpSuccess -> outcome
@@ -91,6 +90,11 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
             is TransactionCallOutcome.Rejected -> throw ReversalUnavailableException(
                 "transaction-service refused reversal of transaction $transactionId with HTTP ${outcome.status}",
             )
+        }
+        // The facade can decode a COMPLETED body on 202. Only the HTTP status tells us
+        // this is a proposal. Abort inside the retry boundary to avoid creating a second vote.
+        if (reversed.status == Response.Status.ACCEPTED.statusCode) {
+            throw pendingApproval(TransactionCompletionUncertainException(reversed.status))
         }
         if (reversed.status !in ACCEPTED_STATUSES) {
             throw ReversalUnavailableException(
@@ -105,6 +109,9 @@ class ReversalAdapter(@RestClient private val client: TransactionServiceClient) 
         log.infof("Reversal booked for transaction %s → reversal transaction %s", transactionId, reversalId)
         return ReversalOutcome(reversed = true, reversalTransactionId = reversalId)
     }
+
+    private fun pendingApproval(cause: TransactionCompletionUncertainException) =
+        ReversalUnavailableException("Unexpected HTTP 202 for reversal: independent approval pending", cause)
 
     private companion object {
         /** 201 for a new reversal, 200 for the provider's idempotent replay of the same key. */
