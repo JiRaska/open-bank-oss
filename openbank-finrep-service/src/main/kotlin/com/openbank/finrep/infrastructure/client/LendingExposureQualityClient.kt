@@ -8,6 +8,7 @@ import com.openbank.finrep.application.port.out.ExposureQuality
 import com.openbank.finrep.application.port.out.ExposureQualityLine
 import com.openbank.finrep.application.port.out.ExposureQualityLookup
 import com.openbank.finrep.application.port.out.ExposureQualityPort
+import com.openbank.finrep.application.port.out.LoanStage
 import com.openbank.finrep.infrastructure.client.UpstreamSource.LENDING
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -97,7 +98,7 @@ class LendingExposureQualityAdapter(
     }
 
     private fun toLine(line: ExposureQualityLineResponse): ExposureQualityLine {
-        if (line.stage !in KNOWN_STAGES) throw LENDING.unusable("unknown IFRS 9 stage ${line.stage}")
+        if (line.stage !in LoanStage.KNOWN) throw LENDING.unusable("unknown IFRS 9 stage ${line.stage}")
         return ExposureQualityLine(
             currency = line.currency,
             stage = line.stage,
@@ -115,7 +116,6 @@ class LendingExposureQualityAdapter(
     }
 
     private companion object {
-        val KNOWN_STAGES = setOf("STAGE_1", "STAGE_2", ExposureQualityLine.NON_PERFORMING_STAGE)
         const val DISABLED_REASON =
             "The lending read is not enabled for finrep (openbank.finrep.lending.enabled), so no recorded " +
                 "credit quality is available."

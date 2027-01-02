@@ -164,6 +164,17 @@ Série (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `openbank_product_shadow_completed_total{outcome}` počítá každý dokončený řádek fronty jednou (vstupy se
   s ním sesouhlasí); `openbank_product_shadow_persist_failed_total` počítá řádky, které nešlo zapsat (lease je
   vrátí s dalším pokusem). Dokončené řádky se mažou po `retention-days` (90).
+- Alert `ProductShadowEvidenceLost`: řádek po 12 pokusech skončil s příponou `_EXHAUSTED`, takže o tomto otevření
+  není žádný verdikt. Alert `ProductShadowOutcomeNotWritten`: řádek nešlo zapsat nebo se ztratil nárok na něj a
+  proces po 15 minutách stále běží. `ProductShadowStalled` může znamenat i to, že každý pokus končí jako
+  `TRANSIENT_FAILURE`, nejen že scheduler neběží.
+- Znovuotevření: řádek s výsledkem končícím na `_EXHAUSTED` lze znovu porovnat, dokud řádek existuje
+  (`retention-days` od dokončení, výchozí 90). Vlastní údaje nenese; comparator znovu přečte účet a jeho pin
+  a účet, který už neexistuje, skončí jako `SOURCE_MISSING`. Dokud řádek existuje, intake otevření znovu
+  nezařadí. Endpoint pro to není. Jde o zkontrolovanou změnu v databázi, provedenou po odstranění příčiny
+  a v době, kdy frontu žádný worker nezpracovává: v `account_product_shadow_input` nastavte
+  `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` a vymažte `claimed_at`, `claim_token`,
+  `completed_at` a `outcome`, jen u řádků, jejichž výsledek končí na `_EXHAUSTED`.
 - `openbank_product_shadow_verifier_config_failed_total` nad nulou: ověření je špatně nastavené (neznámý režim,
   `hmac` v produkci, chybějící secret, nečitelný CA soubor). Služba přesto startuje a otevírání účtů to
   neovlivní, shadow ale nic neporovnává, dokud se konfigurace neopraví.
@@ -255,7 +266,8 @@ Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
 
 ## Halda testovací JVM
 
-Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM. Úloha vybírá každou anotovanou třídu, včetně profilové třídy deklarované v jiném testovacím souboru. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).
+Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM a dvě JVM současně. Úloha vybírá každou anotovanou třídu, včetně profilové třídy deklarované v jiném testovacím souboru. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).
+
 
 ## Nezávislá kontrola čekající žádosti
 
