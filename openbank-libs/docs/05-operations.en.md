@@ -84,3 +84,9 @@ execution as its cause, and these measurements do not certify workload capacity.
   value makes it unparseable, so the fee is not waived.
 - Partition maintenance does not treat a failed default-partition row count as
   zero rows: the pass fails, the caller logs it and records no success.
+
+## Scheduled execution records
+
+After services are updated, SchedulerJournal records Quarkus starts, successes, failures and skips. VisibilityJournal reads Temporal executions for the configured queue, including parent run references. Its initial read covers the last 24 hours and running workflows. Subsequent reads use a one-minute delay and a two-minute overlap.
+
+After rollout, compare a known run in Admin UI with its scheduler timestamp and status. If it is missing, verify the service version, Temporal Visibility availability and OBRUN1 ingestion in Loki. A gap alone does not justify replaying a job.

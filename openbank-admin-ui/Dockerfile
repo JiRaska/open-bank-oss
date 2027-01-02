@@ -210,6 +210,11 @@ RUN set -e; \
     cp /repo/openbank-infra/aws/finops/eks-version-lifecycle.json /pv-src/openbank-infra/aws/finops/; \
     cd /repo && find openbank-infra/aws -name '*.tf' -not -path '*/.terraform/*' | while read -r f; do mkdir -p "/pv-src/$(dirname "$f")"; cp "$f" "/pv-src/$f"; done; \
     find openbank-infra/gitops -name '*.yaml' | while read -r f; do mkdir -p "/pv-src/$(dirname "$f")"; cp "$f" "/pv-src/$f"; done; \
+    for dir in openbank-*/src/main; do \
+      mkdir -p "/pv-src/$dir"; \
+      if [ -d "$dir/kotlin" ]; then cp -R "$dir/kotlin" "/pv-src/$dir/"; fi; \
+      if [ -f "$dir/resources/application.yaml" ]; then mkdir -p "/pv-src/$dir/resources"; cp "$dir/resources/application.yaml" "/pv-src/$dir/resources/"; fi; \
+    done; \
     test -s /pv-src/openbank-infra/gitops/components/kafka/kafka.yaml
 
 # ──────────────────────────────────────────────────────────────────────
@@ -368,6 +373,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/gate-catalog.json ./gate-catalog.json
+COPY --from=build /app/bank-schedule.json ./bank-schedule.json
 # Baked by prebuild:image from openbank-libs/governance/*.yaml; read at runtime from cwd (/app)
 # by src/lib/cards/capabilities.ts and src/lib/regulatory/obligations.ts. Without these the
 # /cards and /regulatory pages render an empty register in the image only.

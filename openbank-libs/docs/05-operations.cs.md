@@ -58,3 +58,9 @@ Původní pětiparametrový konstruktor a `copy`, včetně Kotlin default bridge
 Zahřátí typů endpointů rozbalí každý typ na vnořené typy (obsah kontejnerů, klíče map a generické vazby, rekurzivně), než sestaví serializéry. DTO dosažitelné jen přes typovou proměnnou, např. `Page<List<Dto>>`, je tak zahřáté před připraveností, ne až při prvním požadavku (#12042). Neprůhledné listy jako `String` a primitivní typy se přeskakují.
 
 Raw-socket transport `SafeHttpClient` uplatňuje limit celého volání také při odesílání těla požadavku. Jeden sdílený daemon uzavírá expirované sockety; dokončená i chybová volání své čekající úlohy ihned odstraňují. Při vynuceném ukončení je vypnuto čekání `SO_LINGER`, aby neblokovalo časové limity ostatních volání. Běžné dokončení nastavení socketu nemění.
+
+## Záznamy běhů plánovaných úloh
+
+Po aktualizaci služeb zaznamenává SchedulerJournal starty, úspěchy, chyby a přeskočení úloh Quarkusu. VisibilityJournal načítá z Temporalu běhy pro nakonfigurovanou frontu včetně vazby na rodičovský běh. Při prvním čtení zahrne posledních 24 hodin a běžící workflow. Další čtení má minutovou prodlevu a dvouminutový překryv.
+
+Po nasazení ověřte v Admin UI čas a stav známého běhu proti plánovači. Pokud záznam chybí, prověřte verzi služby, dostupnost Temporal Visibility a příjem záznamů OBRUN1 v Loki. Samotná mezera v datech není důvodem k opakování úlohy.
