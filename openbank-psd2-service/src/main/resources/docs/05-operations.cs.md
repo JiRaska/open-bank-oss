@@ -41,8 +41,11 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | dovolí start s CA syntetických TPP v úložišti důvěry; **pouze sandbox** |
-| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínka zapnutí: na tyto platby se vztahují zákaznické platební limity |
+| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínky zapnutí: na tyto platby se vztahují zákaznické platební limity, uložené platební příkazy se po uplynutí doby uchování automaticky mažou a žádosti o přístup a výmaz, které se jich týkají, lze vyřídit |
 | `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | vedle přepínače výše je nutný pro `sepa-credit-transfers` a `instant-sepa-credit-transfers`; zapne ho jen hodnota `true`. Podmínky zapnutí: platební služby SEPA umějí směrovat platbu bez BIC banky příjemce, nebo ho psd2 dodá; obě služby mají TLS listener a nasazení na něj nastaví `SEPA_PAYMENT_SERVICE_URL` a `SEPA_INSTANT_SERVICE_URL` |
+| `OPENBANK_PSD2_FUNDS_CONFIRMATION_ENABLED` | `false` | potvrzení dostupnosti prostředků pro vydavatele karet; zapne ho jen hodnota `true`. Ve vypnutém stavu dotaz i nový souhlas vrací `503`. Podmínka zapnutí: aplikace klientovi tento druh souhlasu vysvětlí |
+| `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` | `30` | na souhlas za 24 hodin: dotazy na prostředky (1 až 100); jiná hodnota zastaví start |
+| `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` | `3` | na souhlas za 24 hodin: odpovědi „ne“ na nižší částku než dřív (1 až 10); jiná hodnota zastaví start |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |
@@ -103,6 +106,19 @@ Její výsledek není známý. Služba ji každých 30 s dohledává v platební
 1. Pokud se nevyřeší, najděte platbu v platební službě podle klíče `psd2-payment:<id>` dřív, než cokoli uděláte ručně. Nikdy nezakládejte druhou.
 2. Schválení platí jednu hodinu, i přes půlnoc. Potom se platba jen dohledává. Pokud ji platební služba má, vrací se její skutečný stav. Pokud ji nemá a poslední pokus je starší než deset minut, platba skončí jako `RJCT`. Když dohledání selže, výsledek zůstává neznámý, dokud dohledání zase nefunguje.
 3. Opakovaný záznam `Payment service answered 401/403/409` (ERROR) u jedné platby další volání nevyřeší. `401`/`403`: zkontrolujte klienta `openbank-psd2` a politiku platební služby. `409`: porovnejte příkaz v platební službě s příkazem v `payment_initiation`.
+
+### Psd2FundsConfirmationLimitReached
+
+Některý souhlas za poslední hodinu vyčerpal jeden ze svých limitů. Může jít o klienta, kterému byla karta třikrát odmítnuta pro stále menší částky, nebo o vydavatele, který se ptá, aby zjistil zůstatek.
+
+Na jeden souhlas služba za 24 hodin odpoví nejvýš na `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` (30) dotazů a nejvýš `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` (3) odpověďmi „ne“ na menší částku než dřív. Potom každý dotaz dostane `429`, dokud neuplyne 24 hodin od prvního.
+
+1. Souhlas je uvedený v logu na řádku `Funds confirmation: the limit of ... is reached`.
+2. Časy dotazů za poslední dny přečtěte z `ais_access` (resource `funds`), počty za aktuálních 24 hodin z `funds_check_window`. Částky a odpovědi se záměrně neukládají. Jeden den na limitu je běžný. Limit ve více dnech nebo u více souhlasů jednoho TPP ani mnoho dotazů během sekund běžné nejsou.
+3. U takového vzorce kontaktujte TPP přes compliance; souhlas klienta lze mezitím odvolat.
+4. Pokud na limit opakovaně naráží běžný provoz, navrhněte nové hodnoty podle naměřených čísel.
+
+**Obě výchozí hodnoty jsou odhady.** Ověřte je na skutečném karetním provozu: před zapnutím potvrzení prostředků i po něm porovnejte s limity počet řádků na souhlas a den v `ais_access` (resource `funds`) a počty v `funds_check_window`.
 
 ### Roste zpoždění outboxu
 

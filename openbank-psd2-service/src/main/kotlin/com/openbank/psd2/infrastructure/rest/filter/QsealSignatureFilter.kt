@@ -61,7 +61,7 @@ class QsealSignatureFilter(
         // prefix checks below match either form (#10997 — without this the gate never ran).
         val path = ctx.uriInfo.path.removePrefix("/")
         // Only the Berlin write surface carries a body to sign; reads rely on QWAC transport auth.
-        val signed = ctx.method == "POST" && (path.startsWith("v1/payments") || path.startsWith("v1/consents"))
+        val signed = ctx.method == "POST" && SIGNED.any(path::startsWith)
         if (!signed) return Uni.createFrom().nullItem()
 
         // entityStream.readBytes() is a genuinely blocking call — must not run on the IO thread.
@@ -83,6 +83,10 @@ class QsealSignatureFilter(
                 null
             }
         }.runSubscriptionOn(Infrastructure.getDefaultWorkerPool())
+    }
+
+    private companion object {
+        val SIGNED = listOf("v1/payments", "v1/consents", "v1/funds-confirmations", "v2/consents")
     }
 
     private enum class Outcome { VALID, MISSING, BAD_DIGEST, BAD_SIGNATURE }

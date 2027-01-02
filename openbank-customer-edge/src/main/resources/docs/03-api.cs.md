@@ -33,6 +33,7 @@ Edge idempotenční klíče **neukládá**. U cest, jejichž upstream klíč vy�
 - **`POST /domestic-payments`, `POST /sepa-payments`** — `Idempotency-Key` je kontraktem **vyžadován** a přeposílá se, aby retry aplikace přehrál a neduplikoval.
 - **`POST /sca/challenges`** — `Idempotency-Key` je volitelný a přeposílá se, je-li přítomen.
 - **`POST /onboarding/start`** — edge generuje čerstvý klíč na každé volání (každý pokus o onboarding je odlišná party); stabilní klíč od klienta je budoucí vylepšení.
+- **`POST /transfers`, `POST /accounts/{accountId}/pockets/{currency}/convert` a `.../exchange`** — klíč volajícího se do transaction-service posílá svázaný s ověřenou party. UUID a denní autopilot klíč aplikace se přeposílají beze změny; jiná hodnota se nahradí otiskem, takže stejná party a klíč se stále přehrají.
 - Prázdný/chybějící klíč na přeposílaném POSTu spadne na edge-generované UUID, aby byl upstream kontrakt vždy splněn.
 
 ## Přehled endpointů

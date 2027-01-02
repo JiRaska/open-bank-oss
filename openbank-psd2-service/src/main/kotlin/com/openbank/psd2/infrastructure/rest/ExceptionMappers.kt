@@ -12,6 +12,7 @@ import com.openbank.psd2.application.usecase.ConsentExpiredException
 import com.openbank.psd2.application.usecase.ConsentNotFoundException
 import com.openbank.psd2.application.usecase.ConsentNotPendingException
 import com.openbank.psd2.application.usecase.ConsentUnauthorizedException
+import com.openbank.psd2.application.usecase.FundsConfirmationUnavailableException
 import com.openbank.psd2.application.usecase.InvalidPaymentProductException
 import com.openbank.psd2.application.usecase.PaymentInitiationUnavailableException
 import com.openbank.psd2.application.usecase.PaymentNotFoundException
@@ -41,6 +42,13 @@ class PaymentNotFoundMapper : ExceptionMapper<PaymentNotFoundException> {
 @Provider
 class PaymentInitiationUnavailableMapper : ExceptionMapper<PaymentInitiationUnavailableException> {
     override fun toResponse(e: PaymentInitiationUnavailableException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(tppMsg("ERROR", "SERVICE_UNAVAILABLE", e.message ?: "Unavailable")).build()
+}
+
+@Provider
+class FundsConfirmationUnavailableMapper : ExceptionMapper<FundsConfirmationUnavailableException> {
+    override fun toResponse(e: FundsConfirmationUnavailableException): Response =
         Response.status(Response.Status.SERVICE_UNAVAILABLE)
             .entity(tppMsg("ERROR", "SERVICE_UNAVAILABLE", e.message ?: "Unavailable")).build()
 }
