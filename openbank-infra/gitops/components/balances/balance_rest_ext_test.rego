@@ -536,3 +536,16 @@ test_read_elevation_keeps_ordinary_reads_and_denies_writes if {
 			with data.rules as elev_rules_mock
 	}
 }
+
+# The queue contains the maker's instruction. A machine can carry a staff role,
+# but only a human checker may inspect or decide a parked request.
+test_approval_queue_is_for_staff if {
+	every action in {"balance.approval.read", "balance.approval.decide"} {
+		decision := rest.allow with input as {"principal": operator, "action": action} with data.rules as rules_mock
+		decision.allow == true
+		every caller in {services_m2m, edge} {
+			rest.allow == false with input as {"principal": caller, "action": action} with data.rules as rules_mock
+			rest.prohibited with input as {"principal": caller, "action": action} with data.rules as rules_mock
+		}
+	}
+}

@@ -46,16 +46,15 @@ import rego.v1
 # already warns against ("ROLE_OPERATOR is shared with real human staff, so a role-only check
 # over-grants"). This rule's header comment and the "service-consent-m2m" rule below both claimed
 # consent.grant/consent.revoke were M2M-unreachable — false the whole time this exclusion was
-# missing. M2M access to consent.grant/consent.revoke is scoped exclusively through
-# "service-consent-m2m-marketing" below now.
+# missing. Dedicated PSD2 and edge clients have their own rules. Shared-client grants
+# and revocations are confined to service-consent-m2m-marketing below.
 #
 # 2026-08-05 (#3734): the exclusion widened from the shared client to the `service-account-`
 # prefix — ADR-0206 D5 closed the backend M2M identity but left `service-account-openbank-edge`
 # (customer-facing, HUMAN-classified, ROLE_OPERATOR) admitted to EVERY consent.* write via this
 # rule. The edge's legitimate consent access is exactly {consent.list, consent.revoke} via base
 # rest.rego's edge-service-consent (the customer's PSD2 consent screen) — deliberate, scoped,
-# and pinned by consent_rest_ext_test.rego. No prohibition clause: rules.yaml's matrix grants no
-# consent.* write to ROLE_OPERATOR, so matrix-allows admits nothing this exclusion doesn't close.
+# and pinned by consent_rest_ext_test.rego. The separate approval queue veto also covers reads.
 allowed_reasons contains "operator-consent-write" if {
 	input.principal.type == "HUMAN"
 	not principal_is_machine
@@ -121,11 +120,9 @@ allowed_reasons contains "service-consent-psd2" if {
 # equals the one fixed grantee party-service's forwarder uses. Any other `openbank-services`
 # caller — or party-service itself, for any OTHER granteeId — still falls through to deny,
 # same as before this rule existed. ConsentService.revokeConsent additionally cross-checks the
-# passed granteeId against the loaded consent's actual granteeId before revoking (defense in
-# depth: the OPA decision alone can't see the DB row on this action, and — see rules.yaml's
-# openbank-consent-service guardrail note — AUTHZ_FOUR_EYES_ENFORCE is false for this service
-# today, so this M2M path isn't paused pending a second human approver; revisit before ever
-# flipping that flag here).
+# passed granteeId against the loaded consent's actual granteeId. The exemption in
+# four_eyes.exemptions skips operator approval for this machine identity, so the resource
+# check here and the service-side grantee check both matter.
 allowed_reasons contains "service-consent-m2m-marketing" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-services")
@@ -181,4 +178,11 @@ allowed_reasons contains "service-suppression-m2m-read" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-services")
 	input.action == "suppression.read"
+}
+
+# Operator read access also matches machines carrying a staff role. Keep the
+# pending instructions and checker decisions off that path (ADR-0155).
+prohibited if {
+	machine_grant_ok
+	input.action in {"consent.approval.read", "consent.approval.decide"}
 }

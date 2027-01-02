@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "a7ae6941ede2946b"
+    openbank.tech/policy-checksum: "78d243bef4047f8f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1194,16 +1194,15 @@ data:
     # already warns against ("ROLE_OPERATOR is shared with real human staff, so a role-only check
     # over-grants"). This rule's header comment and the "service-consent-m2m" rule below both claimed
     # consent.grant/consent.revoke were M2M-unreachable — false the whole time this exclusion was
-    # missing. M2M access to consent.grant/consent.revoke is scoped exclusively through
-    # "service-consent-m2m-marketing" below now.
+    # missing. Dedicated PSD2 and edge clients have their own rules. Shared-client grants
+    # and revocations are confined to service-consent-m2m-marketing below.
     #
     # 2026-08-05 (#3734): the exclusion widened from the shared client to the `service-account-`
     # prefix — ADR-0206 D5 closed the backend M2M identity but left `service-account-openbank-edge`
     # (customer-facing, HUMAN-classified, ROLE_OPERATOR) admitted to EVERY consent.* write via this
     # rule. The edge's legitimate consent access is exactly {consent.list, consent.revoke} via base
     # rest.rego's edge-service-consent (the customer's PSD2 consent screen) — deliberate, scoped,
-    # and pinned by consent_rest_ext_test.rego. No prohibition clause: rules.yaml's matrix grants no
-    # consent.* write to ROLE_OPERATOR, so matrix-allows admits nothing this exclusion doesn't close.
+    # and pinned by consent_rest_ext_test.rego. The separate approval queue veto also covers reads.
     allowed_reasons contains "operator-consent-write" if {
     	input.principal.type == "HUMAN"
     	not principal_is_machine
@@ -1269,11 +1268,9 @@ data:
     # equals the one fixed grantee party-service's forwarder uses. Any other `openbank-services`
     # caller — or party-service itself, for any OTHER granteeId — still falls through to deny,
     # same as before this rule existed. ConsentService.revokeConsent additionally cross-checks the
-    # passed granteeId against the loaded consent's actual granteeId before revoking (defense in
-    # depth: the OPA decision alone can't see the DB row on this action, and — see rules.yaml's
-    # openbank-consent-service guardrail note — AUTHZ_FOUR_EYES_ENFORCE is false for this service
-    # today, so this M2M path isn't paused pending a second human approver; revisit before ever
-    # flipping that flag here).
+    # passed granteeId against the loaded consent's actual granteeId. The exemption in
+    # four_eyes.exemptions skips operator approval for this machine identity, so the resource
+    # check here and the service-side grantee check both matter.
     allowed_reasons contains "service-consent-m2m-marketing" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-services")
@@ -1329,6 +1326,13 @@ data:
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-services")
     	input.action == "suppression.read"
+    }
+
+    # Operator read access also matches machines carrying a staff role. Keep the
+    # pending instructions and checker decisions off that path (ADR-0155).
+    prohibited if {
+    	machine_grant_ok
+    	input.action in {"consent.approval.read", "consent.approval.decide"}
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2633,6 +2637,45 @@ data:
         # approves), so the four eyes already happened upstream; a second human gate here would park
         # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
         ledger.restriction.revoke: [service-account-openbank-balance]
+        # #15748 PR-1: the balance/consent/transaction enforcement rollout. Admission bar applied
+        # per entry (see the bar note above): every id below is a `service-account-*` identity whose
+        # ONLY door to the exact action is an in-repo identity-scoped allow rule —
+        #   balance.credit/debit:  service-settlement-balance-move (settlement), service-balance-m2m
+        #                          (services); the edge identity is PROHIBITED from both actions.
+        #   consent.grant/revoke:  service-consent-m2m-credit (edge, resource-scoped to the bank's
+        #                          own grantee `openbank`), base edge-service-consent (edge, the
+        #                          app's consent screen; revoke/list only), service-consent-m2m-
+        #                          marketing (services, resource-scoped to the fixed grantee
+        #                          `party-service:marketing-comms`), service-consent-psd2 (dedicated
+        #                          PSD2 ceremony client, confined by ThirdPartyConsentScope).
+        #   transaction.reverse:   service-sepa-payment-transaction-write (sepa-payment's
+        #                          R-transaction return path — the only machine door; the other
+        #                          per-service callers of transaction-service never reverse).
+        # The shared-client entries (balance.credit/debit, consent.grant/revoke for
+        # service-account-openbank-services) ride the scaChallenge.consume precedent: the
+        # identity-scoped rules are the ONLY shared-client doors to these actions, every user of
+        # that identity is automated (no human rides a service-account-* id), and humans stay
+        # flagged (eval-verified). Residual blast radius, stated for the money-path approvals: any
+        # holder of an openbank-services token moves balances / grants-revokes marketing-comms
+        # consents WITHOUT four-eyes, bounded by the identity-scoped allow rules' action and
+        # resource sets, and shrinking as #10486 migrates callers to per-service clients. The
+        # exemption carries NO resource dimension, so where the allow rule is resource-scoped
+        # (consent marketing/credit) the allow rule remains the binding scope.
+        balance.credit:
+          - service-account-openbank-settlement   # settlement workflow's balance legs (dedicated client — clean bar case)
+          - service-account-openbank-services     # shared backend client via service-balance-m2m (bar note above)
+        balance.debit:
+          - service-account-openbank-settlement
+          - service-account-openbank-services
+        consent.grant:
+          - service-account-openbank-psd2         # third-party consent ceremony (#15016)
+          - service-account-openbank-edge         # customer credit-consent switches (service-consent-m2m-credit, grantee `openbank`)
+          - service-account-openbank-services     # party-service marketing-toggle forwarder (service-consent-m2m-marketing)
+        consent.revoke:
+          - service-account-openbank-psd2         # third-party consent ceremony (#15016)
+          - service-account-openbank-edge         # the app's own consent screen (base edge-service-consent)
+          - service-account-openbank-services     # marketing-comms revocation (resource-scoped door)
+        transaction.reverse: [service-account-openbank-sepa-payment]   # R-transaction return; shared client stays FLAGGED (no verified automation)
 
     admin_elevation:
       gate: admin-elevation-prod-disabled
