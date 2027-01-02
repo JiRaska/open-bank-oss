@@ -6,6 +6,7 @@ package com.openbank.domestic.infrastructure.client
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.domestic.application.port.out.ListMatch
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningRole
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Instant
 
 class SanctionsScreeningAdapterTest {
 
@@ -47,6 +49,19 @@ class SanctionsScreeningAdapterTest {
     }
 
     @Test
+    fun `every list entry of the answer is passed on`(): Unit = runBlocking {
+        stub(
+            ScreenResponse(
+                status = "POTENTIAL_HIT",
+                matches = listOf(ScreenMatch("Entry A", 0.8, "UN", "UN-1"), ScreenMatch("Entry B", 0.7, "EU", null)),
+            ),
+        )
+
+        assertThat(adapter().screen("Name", ScreeningRole.DEBTOR, "idem-m").matches)
+            .containsExactly(ListMatch("UN", "UN-1", "Entry A", 0.8), ListMatch("EU", null, "Entry B", 0.7))
+    }
+
+    @Test
     fun `each known remote status maps to its local match status`(): Unit = runBlocking {
         val cases = mapOf(
             "CLEAR" to ScreeningMatchStatus.CLEAR,
@@ -75,6 +90,13 @@ class SanctionsScreeningAdapterTest {
         val mapper = jacksonObjectMapper()
         assertThat(mapper.readValue<ScreenResponse>("""{"status":"CLEAR","truncated":true}""").truncated).isTrue()
         assertThat(mapper.readValue<ScreenResponse>("""{"status":"CLEAR"}""").truncated).isNull()
+    }
+
+    @Test
+    fun `the time of the screening is passed on`(): Unit = runBlocking {
+        val at = Instant.parse("2026-12-31T10:00:00Z")
+        stub(ScreenResponse(status = "CLEAR", checkedAt = at))
+        assertThat(adapter().screen("Name", ScreeningRole.DEBTOR, "idem-t").checkedAt).isEqualTo(at)
     }
 
     @Test

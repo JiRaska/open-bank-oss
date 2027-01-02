@@ -17,7 +17,7 @@ PSD2 endpointy **nejsou** hlídány Keycloakem. Identitu a roli TPP vynucuje `Ei
 | Krok | Mechanismus |
 |---|---|
 | Identita TPP | PSD2 `organizationIdentifier` (OID 2.5.4.97, `PSDCZ-CNB-…`) z klientského certifikátu eIDAS QWAC ověřeného při TLS handshaku; žádná hlavička se nečte |
-| Kontrola role | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` pro `/payments`, jinak `AISP` |
+| Kontrola role | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` pro `/payments`, `PIISP` pro potvrzení prostředků, jinak `AISP` |
 | Přístup ke zdroji | `consent-service` `validateConsent(consentId, tppId, scope, iban)` u každého AIS čtení a PIS iniciace |
 
 Výsledky z filtru:
@@ -136,6 +136,10 @@ GET /open-banking/v2/payments/{product}/{paymentId}/status
 Neznámá hodnota `product` ⇒ `404`.
 
 Hodnoty `transactionStatus` (ISO 20022): `RCVD` (přijato), `PDNG` (čeká), `ACTC` (přijata technická validace), `ACSC` (přijato, zúčtování dokončeno), `RJCT` (zamítnuto), `CANC` (zrušeno).
+
+## Potvrzení dostupnosti prostředků
+
+`POST /v1/funds-confirmations` s `Consent-ID` odpoví `{ "fundsAvailable": true|false }` pro jeden účet a částku. Vyžaduje roli `PIISP` a vlastní souhlas, který vznikne přes `POST /v2/consents/confirmation-of-funds` a klient ho schválí v aplikaci banky. Tento souhlas neotevírá informace o účtu. Nic se nerezervuje. Dotazy jednoho souhlasu jsou za 24 hodin omezené: ve výchozím nastavení 30 a třikrát „ne“ na nižší částku než dřív. Potom je odpověď `429` pro každou částku. Odpověď vychází z disponibilního zůstatku a nepočítá sjednané přečerpání.
 
 ## Sandbox
 

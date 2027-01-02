@@ -41,6 +41,7 @@ class UpstreamFailureStatusTest {
     fun `every service answers completely`() {
         answers(LEDGER, TRIAL_BALANCE)
         answers(LENDING, EXPOSURES)
+        answers(MOVEMENTS, ALLOWANCE)
         answers(RUNS, RUN_LIST)
         answers(CAPITAL, CAPITAL_RESULT)
         answers(LIQUIDITY, LIQUIDITY_RESULT)
@@ -75,6 +76,50 @@ class UpstreamFailureStatusTest {
             answers(LENDING, body)
             assertFailure("lending: $case", F18, BAD_GATEWAY, "LENDING_ANSWER_UNUSABLE")
         }
+    }
+
+    @Test
+    fun `allowance movements are served and compared with the ledger`() {
+        answers(LEDGER, YEAR_TO_DATE)
+        val tied = given().get(F1201)
+        assertThat(tied.statusCode).isEqualTo(OK)
+        assertThat(tied.path<List<Any>>("cells")).hasSize(21)
+        assertThat(tied.path<Any>("cells.find { it.rowRef == 'r0250' && it.colRef == 'c0100' }.value").toString())
+            .startsWith("-10")
+        assertThat(tied.path<List<String>>("dataGaps.code")).noneMatch { it.endsWith("NOT_TIED_TO_LEDGER") }
+        assertThat(given().get(F1202).path<List<Any>>("cells")).hasSize(6)
+
+        answers(LEDGER, YEAR_TO_DATE.replace("\"net\":-10", "\"net\":-12").replace("\"net\":10", "\"net\":12"))
+        val untied = given().get(F1201)
+        assertThat(untied.statusCode).isEqualTo(OK)
+        assertThat(untied.path<List<String>>("dataGaps.code"))
+            .contains("ALLOWANCE_CLOSING_NOT_TIED_TO_LEDGER", "ALLOWANCE_MOVEMENT_NOT_TIED_TO_LEDGER")
+    }
+
+    @Test
+    fun `allowance movements that cannot be used are a bad gateway and never a zero`() = softly {
+        answers(LEDGER, YEAR_TO_DATE)
+        val unusable = mapOf(
+            "missing count" to ALLOWANCE.replace("\"unassessedLoans\":0,", ""),
+            "missing amount" to ALLOWANCE.replace("\"writeOff\":0,", ""),
+            "unknown stage" to ALLOWANCE.replace("\"stage\":\"STAGE_2\"", "\"stage\":\"STAGE_4\""),
+            "does not add up" to ALLOWANCE.replace("\"closing\":10", "\"closing\":11"),
+            "another period" to ALLOWANCE.replace("2026-01-01", "2026-02-01"),
+            "no transfers" to ALLOWANCE.replace("\"transfers\"", "\"others\""),
+            "empty" to "",
+        )
+        for ((case, body) in unusable) {
+            assertThat(body).describedAs(case).isNotEqualTo(ALLOWANCE)
+            answers(MOVEMENTS, body)
+            for (path in listOf(F1201, F1202)) {
+                assertFailure("movements: $case, $path", path, BAD_GATEWAY, "LENDING_ANSWER_UNUSABLE")
+            }
+        }
+        answers(MOVEMENTS, ALLOWANCE)
+        answers(LEDGER, TRIAL_BALANCE)
+        assertFailure("no year-to-date window", F1201, BAD_GATEWAY, "LEDGER_ANSWER_UNUSABLE")
+        answers(LEDGER, DETAIL, CONFLICT)
+        assertFailure("month not attested", F1201, CONFLICT, "LEDGER_PERIOD_NOT_ATTESTED")
     }
 
     @Test
@@ -198,6 +243,7 @@ class UpstreamFailureStatusTest {
             }
             server.createContext("/api/v1/ledger/periods") { it.respondAs(LEDGER) }
             server.createContext("/api/v1/lending/reporting/exposure-quality") { it.respondAs(LENDING) }
+            server.createContext("/api/v1/lending/reporting/allowance-movements") { it.respondAs(MOVEMENTS) }
             server.createContext("/api/v1/risk/snapshots") { it.respondAs(RUNS) }
             server.createContext("/api/v1/risk/snapshots/run-1/capital") { it.respondAs(CAPITAL) }
             server.createContext("/api/v1/risk/snapshots/run-1/liquidity") { it.respondAs(LIQUIDITY) }
@@ -249,6 +295,7 @@ class UpstreamFailureStatusTest {
 
         const val LEDGER = "ledger"
         const val LENDING = "lending"
+        const val MOVEMENTS = "lending-movements"
         const val RUNS = "risk-runs"
         const val CAPITAL = "risk-capital"
         const val LIQUIDITY = "risk-liquidity"
@@ -257,6 +304,8 @@ class UpstreamFailureStatusTest {
         const val PREFLIGHT = "/api/v1/finrep/templates/F01.01/xbrl-csv/preflight?asOf=2026-06-30"
         const val F02 = "/api/v1/finrep/templates/F02.00?asOf=2026-06-30"
         const val F18 = "/api/v1/finrep/templates/F18.00?asOf=2026-06-30"
+        const val F1201 = "/api/v1/finrep/templates/F12.01?asOf=2026-06-30"
+        const val F1202 = "/api/v1/finrep/templates/F12.02?asOf=2026-06-30"
         const val C02 = "/api/v1/corep/templates/C_02.00?asOf=2026-06-30"
         const val C72 = "/api/v1/corep/templates/C_72.00?asOf=2026-06-30"
 
@@ -264,6 +313,7 @@ class UpstreamFailureStatusTest {
             Triple(LEDGER, F01, "LEDGER"),
             Triple(LEDGER, "/api/v1/finrep/periods", "LEDGER"),
             Triple(LENDING, F18, "LENDING"),
+            Triple(MOVEMENTS, F1202, "LENDING"),
             Triple(RUNS, C02, "RISK_ENGINE"),
             Triple(CAPITAL, C02, "RISK_ENGINE"),
             Triple(LIQUIDITY, C72, "RISK_ENGINE"),
@@ -276,6 +326,18 @@ class UpstreamFailureStatusTest {
             "stage":"STAGE_2","daysPastDue":40,"forborne":false,"nonPerformingBeforeForbearance":null,
             "nonPerformingSinceForbearance":false,"demonstrationModel":false,"outstandingPrincipal":10.5,
             "expectedCreditLoss":1,"collateralReceived":0,"guaranteesReceived":0}]}"""
+        const val ALLOWANCE = """{"from":"2026-01-01","to":"2026-06-30","cycleStatus":"COMPLETE",
+            "unassessedLoans":0,"endedLoansWithoutRelease":0,"loansWithModelChange":0,"loansModified":0,
+            "loansOnDemonstrationModel":0,"lines":[{"currency":"CZK","stage":"STAGE_2","opening":0,"origination":7,
+            "firstAssessment":0,"creditRiskChange":3,"derecognition":0,"writeOff":0,"closing":10}],"transfers":[
+            {"currency":"CZK","fromStage":"STAGE_1","toStage":"STAGE_2","loans":1,"outstandingPrincipal":50}]}"""
+
+        /** One answer for both ledger reads of F 12.01: nothing before January, so balance and movement agree. */
+        val YEAR_TO_DATE = """{"period":"MONTH:2026-06","balanced":true,"from":"2026-01-01","to":"2026-06-30",
+            "sourcePeriods":[${(1..6).joinToString { "\"MONTH:2026-0$it\"" }}],
+            "sourceContentHashes":[${(1..6).joinToString { "\"${"a".repeat(64)}\"" }}],"lines":[
+            {"code":"1400","type":"ASSET","net":-10,"currency":"CZK"},
+            {"code":"5000","type":"EXPENSE","net":10,"currency":"CZK"}]}"""
         const val RUN_LIST = """{"runs":[{"id":"run-1","asOf":"2026-06-30",
             "recordedAt":"2026-07-01T00:00:00Z","status":"TIED_OUT"}]}"""
         private const val RESULT = """"runId":"run-1","asOf":"2026-06-30","parameterSetId":"eu-crr3-sa",

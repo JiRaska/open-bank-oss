@@ -24,7 +24,7 @@ fun SanctionsCheckEntity.toDomain() = SanctionsCheck(
     overallScore,
     mapper.readValue<List<SanctionsListType>>(checkedListsJson),
     reviewedBy, reviewNote, checkedAt, reviewedAt, subjectId, clearanceExpiresAt,
-    profile, country, bankIdentifier, pepStatus,
+    profile, country, bankIdentifier, pepStatus, truncated,
 )
 
 fun SanctionsCheck.toEntity() = SanctionsCheckEntity().also {
@@ -50,4 +50,5 @@ fun SanctionsCheck.toEntity() = SanctionsCheckEntity().also {
     it.country = country
     it.bankIdentifier = bankIdentifier
     it.pepStatus = pepStatus
+    it.truncated = truncated
 }

@@ -36,7 +36,7 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
     private val log = Logger.getLogger(AccountDirectoryAdapter::class.java)
 
     override fun listActiveAccounts(cursor: String?, limit: Int): Uni<AccountPage> =
-        accounts.listActiveAccounts(limit, cursor).map { page ->
+        accounts.listActiveAccounts(limit, cursor).resumeOnCallerContext().map { page ->
             AccountPage(
                 // `data` absent entirely binds as no rows, exactly like the hand-written DTO's
                 // empty-list default did; a row that IS present but misses a field the accrual
@@ -62,6 +62,7 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
             }
 
     override fun bookedBalance(accountId: UUID): Uni<BalanceSnapshot?> = accounts.getAccountBalance(accountId)
+        .resumeOnCallerContext()
         .map { balance ->
             val booked = balance.currentBalance
             if (booked == null) null else BalanceSnapshot(booked, balance.currencyCode ?: "CZK")

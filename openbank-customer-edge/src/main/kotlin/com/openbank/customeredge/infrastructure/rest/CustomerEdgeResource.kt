@@ -1921,7 +1921,10 @@ class CustomerEdgeResource(
             is SweepPlan.Ready -> p
         }
         val out = objectMapper.createObjectNode()
-        out.put("idempotencyKey", idempotencyKey?.takeIf { it.isNotBlank() } ?: "pocket-convert-${UUID.randomUUID()}")
+        out.put(
+            "idempotencyKey",
+            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-convert-${Ids.randomId()}",
+        )
         out.put("type", "TRANSFER")
         // Single IBAN: a pocket-to-pocket move is source == target (ADR-0024/0107).
         out.put("sourceAccountId", accountId.toString())
@@ -1941,25 +1944,14 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
-        val ok = resp.statusInfo.family == Response.Status.Family.SUCCESSFUL
-        audit.emit(
+        return bookedExchangeReply(
+            resp,
+            plan,
+            customer,
+            accountId,
             eventType = "CUSTOMER_POCKET_CONVERTED",
-            partyId = customer.partyId.toString(),
             operation = "pockets.convert",
-            result = if (ok) "SUCCESS" else "FAILURE",
-            resourceId = accountId.toString(),
-            details = mapOf(
-                "sellCurrency" to plan.sellCurrency,
-                "sellAmount" to plan.sellAmount.toPlainString(),
-                "buyCurrency" to plan.primaryCurrency,
-                "buyAmount" to plan.buyAmount.toPlainString(),
-            ),
         )
-        return if (ok) {
-            Response.ok(plan.toJson()).type(MediaType.APPLICATION_JSON).build()
-        } else {
-            resp
-        }
     }
 
     /**
@@ -2002,7 +1994,10 @@ class CustomerEdgeResource(
         ensurePocketOpen(accountId, customer.partyId, plan.primaryCurrency)
 
         val out = objectMapper.createObjectNode()
-        out.put("idempotencyKey", idempotencyKey?.takeIf { it.isNotBlank() } ?: "pocket-exchange-${UUID.randomUUID()}")
+        out.put(
+            "idempotencyKey",
+            CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey) ?: "pocket-exchange-${Ids.randomId()}",
+        )
         out.put("type", "TRANSFER")
         out.put("sourceAccountId", accountId.toString())
         out.put("targetAccountId", accountId.toString())
@@ -2019,22 +2014,73 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
-        val ok = resp.statusInfo.family == Response.Status.Family.SUCCESSFUL
-        audit.emit(
+        return bookedExchangeReply(
+            resp,
+            plan,
+            customer,
+            accountId,
             eventType = "CUSTOMER_POCKET_EXCHANGED",
-            partyId = customer.partyId.toString(),
             operation = "pockets.exchange",
+        )
+    }
+
+    /**
+     * Audit and answer a same-account exchange from the transaction transaction-service returned,
+     * never from [plan]: a replayed key returns the first booking, priced at its own time. A refusal
+     * is audited with the requested figures. A success that does not state the booked legs answers
+     * 502, so no unbooked figure is reported.
+     */
+    @Suppress("LongParameterList")
+    private fun bookedExchangeReply(
+        resp: Response,
+        plan: SweepPlan.Ready,
+        customer: CustomerIdentity,
+        accountId: UUID,
+        eventType: String,
+        operation: String,
+    ): Response {
+        val ok = resp.statusInfo.family == Response.Status.Family.SUCCESSFUL
+        val booked = if (ok) BookedExchange.parse(objectMapper, (resp.entity as? String).orEmpty()) else null
+        val reported = booked?.let { bookedPlan(it, plan) }
+        val figures = reported ?: plan.takeUnless { ok }
+        audit.emit(
+            eventType = eventType,
+            partyId = customer.partyId.toString(),
+            operation = operation,
             result = if (ok) "SUCCESS" else "FAILURE",
             resourceId = accountId.toString(),
             details = mapOf(
-                "sellCurrency" to plan.sellCurrency,
-                "sellAmount" to plan.sellAmount.toPlainString(),
-                "buyCurrency" to plan.primaryCurrency,
-                "buyAmount" to plan.buyAmount.toPlainString(),
+                "sellCurrency" to figures?.sellCurrency,
+                "sellAmount" to figures?.sellAmount?.toPlainString(),
+                "buyCurrency" to figures?.primaryCurrency,
+                "buyAmount" to figures?.buyAmount?.toPlainString(),
+                "transactionId" to booked?.transactionId,
             ),
         )
-        return if (ok) Response.ok(plan.toJson()).type(MediaType.APPLICATION_JSON).build() else resp
+        if (!ok) return resp
+        return reported?.let { Response.ok(it.toJson()).type(MediaType.APPLICATION_JSON).build() }
+            ?: sweepError(
+                SweepPlan.Rejected(
+                    Response.Status.BAD_GATEWAY,
+                    "booked_amounts_unavailable",
+                    "The exchange was accepted but its booked amounts could not be read",
+                ),
+            )
     }
+
+    private fun bookedPlan(booked: BookedExchange, quoted: SweepPlan.Ready) = SweepPlan.Ready(
+        booked.sellCurrency,
+        inCurrencyScale(booked.sellAmount, booked.sellCurrency),
+        booked.buyCurrency,
+        inCurrencyScale(booked.buyAmount, booked.buyCurrency),
+        booked.rate(quoted.buyAmount, quoted.rate),
+    )
+
+    // Drops storage padding (50.000000 CZK is 50.00); an amount finer than the currency is kept as is.
+    private fun inCurrencyScale(amount: java.math.BigDecimal, currency: String): java.math.BigDecimal =
+        fractionDigitsOf(currency)
+            ?.let { digits -> runCatching { amount.setScale(digits) }.getOrNull() }
+            ?: amount
 
     // Validate + price a same-account currency exchange of [sellAmount] of [sellCcy] into [toCcy]
     // (ADR-0110). Reuses SweepPlan: Ready.primaryCurrency carries the BUY currency. Fail-closed.
@@ -4368,8 +4414,9 @@ class CustomerEdgeResource(
      * app's drag-and-drop). Both legs are ownership-checked against the JWT party — this route can
      * never reach a third party's account, which is what lets it run as a plain transaction-service
      * TRANSFER (full money path: hold → ledger journal → debit source → credit target) without the
-     * payment-rail screening that an external payment goes through. The caller's Idempotency-Key
-     * becomes the saga's idempotency key so an app retry replays rather than duplicates.
+     * payment-rail screening that an external payment goes through. The saga's idempotency key comes
+     * from the caller's Idempotency-Key through [CallerIdempotencyKey], so an app retry replays
+     * rather than duplicates.
      *
      * Body: {"sourceAccountId":"...","targetAccountId":"...","amount":"250.00","currency":"CZK",
      *        "description":"..."} (currency defaults to CZK, description optional).
@@ -4382,7 +4429,7 @@ class CustomerEdgeResource(
         val customer = customer()
         val transfer = parseTransferRequest(objectMapper, body)
             ?: return badRequest("Need sourceAccountId, targetAccountId and a positive amount")
-        return initiateOwnTransfer(transfer, customer, idempotencyKey)
+        return initiateOwnTransfer(transfer, customer, CallerIdempotencyKey.scoped(customer.partyId, idempotencyKey))
     }
 
     private fun initiateOwnTransfer(
