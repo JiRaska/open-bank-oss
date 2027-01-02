@@ -14,6 +14,8 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -32,7 +34,15 @@ import javax.sql.DataSource
 /** Real HTTP, PostgreSQL and Kafka: a threshold crossing commits one durable inbox intent. */
 @QuarkusTest
 @TestProfile(LowBalanceAlertIT.EnabledProfile::class)
-@TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API"])
+// The role the edge's service account really holds in realm-template.json: ROLE_OPERATOR, no ROLE_API.
+@TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "sub", value = "edge-subject"),
+        Claim(key = "azp", value = "openbank-edge"),
+        Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+    ],
+)
 class LowBalanceAlertIT {
     class EnabledProfile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
@@ -129,6 +139,14 @@ class LowBalanceAlertIT {
         }
 
         Given {
+            header("X-Customer-Party-Id", ownerParty.toString())
+        } When {
+            get("/api/v1/balances/$accountId/CZK/low-balance-alert")
+        } Then {
+            statusCode(200)
+        }
+
+        Given {
             header("X-Customer-Party-Id", otherParty.toString())
         } When {
             get("/api/v1/balances/$accountId/CZK/low-balance-alert")
@@ -159,6 +177,82 @@ class LowBalanceAlertIT {
         assertThat(rows.single().first).isEqualTo(ownerParty)
         assertThat(rows.single().second).isTrue()
         assertThat(rows.single().third).isEqualByComparingTo("100")
+    }
+
+    @Test
+    @TestSecurity(user = "staff-operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "other-subject"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "staff-operator"),
+        ],
+    )
+    fun `an operator signed in to the console can neither read nor change the setting`() {
+        assertAlertSettingRefused()
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-services", roles = ["ROLE_OPERATOR", "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "other-subject"),
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+        ],
+    )
+    fun `another service account can neither read nor change the setting`() {
+        assertAlertSettingRefused()
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR", "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "other-subject"),
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `the name of the edge on a token of another client is not enough`() {
+        assertAlertSettingRefused()
+    }
+
+    /** The party header names the real owner, so only the caller's identity can be the reason for the refusal. */
+    private fun assertAlertSettingRefused() {
+        val accountId = UUID.randomUUID()
+        val ownerParty = UUID.randomUUID()
+        val accounts = mockk<AccountServiceClient>()
+        coEvery { accounts.getPartyId(accountId) } returns ownerParty
+        QuarkusMock.installMockForType(accounts, AccountServiceClient::class.java)
+
+        Given {
+            header("X-Customer-Party-Id", ownerParty.toString())
+        } When {
+            get("/api/v1/balances/$accountId/CZK/low-balance-alert")
+        } Then {
+            statusCode(403)
+        }
+        Given {
+            contentType("application/json")
+            header("X-Customer-Party-Id", ownerParty.toString())
+            body("""{"enabled":true,"threshold":100,"rearmMargin":20}""")
+        } When {
+            put("/api/v1/balances/$accountId/CZK/low-balance-alert")
+        } Then {
+            statusCode(403)
+        }
+
+        val stored = dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT count(*) FROM balance_low_alert_preferences WHERE account_id = ?").use {
+                it.setObject(1, accountId)
+                it.executeQuery().use { rows ->
+                    rows.next()
+                    rows.getInt(1)
+                }
+            }
+        }
+        assertThat(stored).isZero()
     }
 
     private fun wakeAlertConsumer(accountId: UUID) {

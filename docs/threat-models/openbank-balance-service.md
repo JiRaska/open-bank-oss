@@ -778,3 +778,15 @@ Evidence: `LegalFundsIT`.
 state is always zero; booked funds change only through movements and the arranged overdraft limit
 only through its supervisory operation. account-service, the in-repo HTTP caller, already sends
 zero for both. Covered over HTTP by `BalanceInitializeFundingIT`.
+
+## 2027-01-02: the low-balance alert endpoint checks the calling client
+
+`GET` and `PUT /api/v1/balances/{accountId}/{currency}/low-balance-alert` admit ROLE_OPERATOR next to
+ROLE_API, because that is the role customer-edge holds. **Risk class:** elevation of privilege. Staff
+hold the same role, so the role does not decide: the resource requires the verified client binding of
+`service-account-openbank-edge`, and the policy grants and vetoes `balance.alert.read` and
+`balance.alert.update` on the same binding instead of on the principal name. Operators, other service
+accounts and a token of another client that carries the name of the edge answer 403. The ownership check
+against account-service is unchanged. **Residual risk:** whoever holds the credential of customer-edge
+can change the alert setting of an account whose owner they know; the setting moves no money. Covered
+over HTTP by `LowBalanceAlertIT` and by the rego tests.

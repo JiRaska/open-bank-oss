@@ -208,3 +208,15 @@ ověřeného servisního účtu customer-edge, který čte jen za zákazníka: b
 třech čteních zůstatku 404 (#17816).
 Bez identity se vrací 401, s nesouvisející rolí 403. Důvod a reference rezervace jsou citlivá finanční
 metadata; nástroj asistenta `get_balance_holds` předává tuto odpověď beze změny.
+
+## Nastavení upozornění na nízký zůstatek
+
+`GET` a `PUT /api/v1/balances/{accountId}/{currency}/low-balance-alert` čtou a nastavují zákazníkův
+limit pro upozornění u jedné kapsy. Jsou jen pro customer-edge: jeho servisní účet má roli
+`ROLE_OPERATOR`, kterou mají i zaměstnanci, proto služba kontroluje ověřeného klienta z tokenu a
+pravidlo `edge-owned-balance-alert` připouští stejný účet. Každý jiný volající dostane 403.
+
+customer-edge předává zákazníka v hlavičce `X-Customer-Party-Id`. Účet, který tato osoba nevlastní,
+vrací 404, stejně jako `GET` bez uloženého nastavení. Uložení nastavení nepřesouvá ani nerezervuje
+peníze. Upozornění se posílají jen při zapnutém `openbank.balance.low-alerts-enabled`; výchozí stav je
+vypnuto.

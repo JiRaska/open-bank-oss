@@ -159,6 +159,18 @@ test_other_service_may_not_change_balance_alert if {
 		with data.rules as rules_mock
 }
 
+# Staff hold the same ROLE_OPERATOR as the edge, and a name alone does not make a caller the edge.
+test_balance_alert_is_for_the_edge_only if {
+	named_like_edge := object.union(operator, {"id": "service-account-openbank-edge"})
+	other_client := object.union(edge, {"client_id": "openbank-services"})
+	every principal in [operator, supervisor, services_m2m, named_like_edge, other_client] {
+		every action in {"balance.alert.read", "balance.alert.update"} {
+			rest.allow == false with input as {"principal": principal, "action": action}
+				with data.rules as rules_mock
+		}
+	}
+}
+
 # Known-positive that the base policy and the extension are both loaded: a negative suite would
 # pass vacuously without them. operator-balance-write is the EXTENSION's reason, so its presence
 # proves the ext; matrix-allows proving the base+data wiring comes from test_edge_may_read above
