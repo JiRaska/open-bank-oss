@@ -118,17 +118,21 @@ test('Studio sets whole UTC days and shows why a publication was refused', async
   await page.locator('#studio-offering').selectOption(OFFERING.id)
 
   await page.getByLabel(/^(Účinnost od|Effective from)/).fill('2027-02-01')
-  await page.getByRole('button', { name: /^(Uložit draft|Save draft)$/ }).click()
+  const save = page.getByRole('button', { name: /^(Uložit draft|Save draft)$/ })
+  await save.click()
   await expect.poll(() => writes.find(w => w.method === 'PUT')?.raw).toContain(EXACT_AMOUNT)
   expect(writes.find(w => w.method === 'PUT')?.body).toMatchObject({ effectiveFrom: '2027-02-01T00:00:00Z' })
 
   // A saved draft stays editable: its own save is not a change made by somebody else.
+  // Wait for the reload after it, or the next edit would be one made while saving.
+  await expect(save).toHaveAttribute('aria-busy', 'false')
   const from = page.getByLabel(/^(Účinnost od|Effective from)/)
   await from.fill('2027-03-01')
-  await page.getByRole('button', { name: /^(Uložit draft|Save draft)$/ }).click()
+  await save.click()
   await expect.poll(() => writes.filter(w => w.method === 'PUT').length).toBe(2)
   expect(writes.filter(w => w.method === 'PUT')[1]?.body).toMatchObject({ effectiveFrom: '2027-03-01T00:00:00Z' })
 
+  await expect(save).toHaveAttribute('aria-busy', 'false')
   await page.getByRole('button', { name: /Simulovat uloženou revizi|Simulate saved revision/ }).click()
   await page.getByLabel(/^(Důvod publikace|Publication reason)$/).fill('Checker approval')
   await page.getByRole('button', { name: /^(Podepsat a publikovat|Sign and publish)$/ }).click()
