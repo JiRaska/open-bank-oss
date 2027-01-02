@@ -2428,11 +2428,15 @@ class CustomerEdgeResource(
             "phoneHashes",
             objectMapper.valueToTree(hashes.take(MAX_DIRECTORY_HASHES)),
         )
-        return upstream.post(
+        val lookup = upstream.post(
             "$partyServiceUrl/api/v1/parties/directory/lookup",
             customer.partyId.toString(),
             out.toString(),
         )
+        // 401/403 here is about this service's own credential, not about the customer's session.
+        val refused = lookup.status == Response.Status.UNAUTHORIZED.statusCode ||
+            lookup.status == Response.Status.FORBIDDEN.statusCode
+        return if (refused) directoryUnavailable() else lookup
     }
 
     /**
@@ -2503,7 +2507,8 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             """{"phoneHashes":["$phoneHash"]}""",
         )
-        if (lookup.status != 200) return notFoundPayee()
+        // An unknown number is a 200 without a match, so any other status says nothing about the number.
+        if (lookup.status != 200) return directoryUnavailable()
         val match = runCatching { objectMapper.readTree(lookup.entity?.toString() ?: "") }.getOrNull()
             ?.path("matches")?.takeIf { it.isArray && it.size() > 0 }?.get(0)
             ?: return notFoundPayee()
@@ -2529,6 +2534,11 @@ class CustomerEdgeResource(
         out.put("expiresInSeconds", PaymentSessionStore.TTL_MS / MILLIS_PER_SECOND)
         return Response.ok(objectMapper.writeValueAsString(out)).type(MediaType.APPLICATION_JSON).build()
     }
+
+    /** party-service refused or failed the lookup. The answer does not depend on the number asked about. */
+    private fun directoryUnavailable(): Response = Response.status(Response.Status.BAD_GATEWAY)
+        .entity("""{"error":"phone directory unavailable"}""")
+        .type(MediaType.APPLICATION_JSON).build()
 
     /** Same answer for "no such number", "not discoverable" and "nothing payable" — see [directoryPayee]. */
     private fun notFoundPayee(): Response = Response.status(Response.Status.NOT_FOUND)

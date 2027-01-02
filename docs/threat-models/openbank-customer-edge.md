@@ -731,3 +731,13 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
   bound to the party, so for it transaction-service's request matching is the control.
 - **Repudiation.** Pocket convert and exchange answer and audit from the transaction returned, not
   from the price quoted for the request. A success that does not state both booked legs answers 502.
+
+## Phone directory answers
+
+- **Repudiation.** `/directory/payee` and `/directory/lookup` answer 502 when party-service refuses the
+  edge, and `/directory/payee` also when the lookup fails in any other way. A failure is therefore not
+  shown to the customer as an unknown number, and a refusal of the edge's own credential is not shown
+  as a refusal of the customer's session.
+- **Information disclosure.** The 502 body is fixed and carries nothing from party-service. It does not
+  depend on the number, so it does not reveal whether anyone holds it. "No such number", "not
+  discoverable" and "nothing creditable" still share one 404.

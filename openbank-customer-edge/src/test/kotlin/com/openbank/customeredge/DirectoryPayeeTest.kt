@@ -235,4 +235,47 @@ class DirectoryPayeeTest {
 
         assertThat(resourceFor(upstream, caller).directoryPayee(body()).status).isEqualTo(404)
     }
+
+    @Test
+    fun `a lookup party-service refuses or cannot answer is an error, never an unknown number`() {
+        listOf(401, 403, 500, 503).forEach { status ->
+            val upstream = mockk<UpstreamClient>()
+            every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns
+                Response.status(status).entity("""{"detail":"internal"}""").build()
+
+            val resp = resourceFor(upstream, UUID.randomUUID()).directoryPayee(body())
+
+            assertThat(resp.status).describedAs("party-service answered %s", status).isEqualTo(502)
+            assertThat(resp.entity.toString()).isEqualTo("""{"error":"phone directory unavailable"}""")
+            verify(exactly = 0) { upstream.get(any(), any()) }
+        }
+    }
+
+    @Test
+    fun `the contact lookup reports a refusal by party-service as an error of the bank, not of the customer`() {
+        listOf(401, 403).forEach { status ->
+            val upstream = mockk<UpstreamClient>()
+            every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns
+                Response.status(status).entity("""{"detail":"internal"}""").build()
+
+            val resp = resourceFor(upstream, UUID.randomUUID())
+                .directoryLookup("""{"phoneHashes":["${"a".repeat(64)}"]}""")
+
+            assertThat(resp.status).describedAs("party-service answered %s", status).isEqualTo(502)
+            assertThat(resp.entity.toString()).isEqualTo("""{"error":"phone directory unavailable"}""")
+        }
+    }
+
+    @Test
+    fun `the contact lookup passes the answer of party-service through`() {
+        val payee = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns matchJson(payee)
+
+        val resp = resourceFor(upstream, UUID.randomUUID())
+            .directoryLookup("""{"phoneHashes":["${"a".repeat(64)}"]}""")
+
+        assertThat(resp.status).isEqualTo(200)
+        assertThat(resp.entity.toString()).contains(payee.toString())
+    }
 }

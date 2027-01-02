@@ -349,6 +349,10 @@ account-service's account list for the payee. That list is a paged object (`data
 `pagination`); a bare array and an `items` envelope are read the same way, so a change of
 envelope upstream cannot silently turn every lookup into "no payee for that number".
 
+When party-service refuses or fails the phone lookup, this route answers 502
+`phone directory unavailable`. 404 means only that there is no payee for that number.
+`POST /customer/v1/directory/lookup` also answers 502 when party-service refuses the edge.
+
 ### Statutory delegation collection
 
 A customer uses the verified company profile for
