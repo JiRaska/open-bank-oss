@@ -103,3 +103,21 @@ spec:
               holds the accounting day. A 404 means the balance row is absent; a 403 or timeout
               means the read itself failed. Repair the missing row through the supported
               initialize path, restore the read, then re-run the business date.
+        # #21211: a rejected revision is a durable outcome, so the run succeeds and its liveness stays green.
+        - alert: InterestCatalogRateRejected
+          expr: |
+            sum(increase(openbank_interest_catalog_rate_rejected_total[2d])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: 24h
+            summary: "Interest did not take over the rate of a published deposit"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#rejected-catalog-rates
+            absence: "not-applicable:the counter is registered at zero at boot, so it is absent only when interest-service is not scraped, which MoneyPathServiceDown watches"
+            description: >-
+              interest-service rejected the rate of at least one published deposit revision in the
+              last two days. An earlier rate of the product, if any, stays in force; a product without
+              one earns nothing. The reason is in catalog_interest_event_receipts. Publish a corrected
+              revision; a rejected one is not read again.

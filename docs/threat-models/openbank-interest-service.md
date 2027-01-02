@@ -93,9 +93,9 @@ feature setting.
   places, is now rejected with a durable receipt. Before, the first failed the write and held the
   cursor, and with it every later catalog rate; the second would have been rounded silently.
   **Residual:** a successor that starts within a day also ends its predecessor within a day, and
-  interest-service rejects both; the catalog has to refuse such a start. A rejected rate is visible
-  only in its receipt and a log line, because the run itself succeeds: the earlier rate, if any,
-  stays in force, and an alert is still to be added.
+  interest-service rejects both; the catalog has to refuse such a start. The run that rejects a rate
+  succeeds and the earlier rate, if any, stays in force, so the rejection is counted and raises
+  `InterestCatalogRateRejected`.
   **Tampering / denial of service:** narrower. No new caller, endpoint, privilege or stored data.
   Rollback: revert; receipts and rates already written stay valid.
 

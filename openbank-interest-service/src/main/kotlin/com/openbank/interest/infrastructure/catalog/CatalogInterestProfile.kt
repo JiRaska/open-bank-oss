@@ -36,7 +36,7 @@ internal class CatalogInterestProfileRejected(message: String) : IllegalArgument
  * marginal or whole-balance, so treating a tier as one fixed rate would produce incorrect money.
  */
 internal object CatalogInterestProfileParser {
-    private const val DEPOSIT_SCHEMA = "org.openbank.banking.deposit"
+    const val DEPOSIT_SCHEMA = "org.openbank.banking.deposit"
     private const val FIXED = "FIXED"
 
     // A successor supersedes its predecessor the moment it is published, even when it starts later.

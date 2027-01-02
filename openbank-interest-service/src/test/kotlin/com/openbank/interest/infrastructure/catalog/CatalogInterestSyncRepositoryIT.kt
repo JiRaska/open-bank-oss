@@ -45,6 +45,9 @@ internal class CatalogInterestSyncRepositoryIT {
     @Inject
     lateinit var sessions: Mutiny.SessionFactory
 
+    @Inject
+    lateinit var metrics: CatalogRateRejectionMetrics
+
     @Test
     fun `published fixed rate is exact, durable and idempotent`() {
         val eventId = UUID.randomUUID()
@@ -129,11 +132,31 @@ internal class CatalogInterestSyncRepositoryIT {
         assertThat(rates(catalog.specificationId)).containsExactly("0.04 from 2027-03-01 to null")
     }
 
+    @Test
+    fun `only a rejected deposit is counted for the alert`() {
+        fun countedFor(vararg revisions: Published): Pair<List<CatalogInterestSyncOutcome>, Double> {
+            val before = metrics.rejected.count()
+            return FakeCatalog(*revisions).readAll() to metrics.rejected.count() - before
+        }
+        val applied = Published("0.03", "2027-01-01", null)
+
+        assertThat(countedFor(applied)).isEqualTo(listOf(CatalogInterestSyncOutcome.APPLIED) to 0.0)
+        assertThat(countedFor(applied.copy(rate = "100"))).isEqualTo(listOf(CatalogInterestSyncOutcome.REJECTED) to 1.0)
+        assertThat(countedFor(applied.copy(schema = "org.openbank.banking.loan")))
+            .isEqualTo(listOf(CatalogInterestSyncOutcome.REJECTED) to 0.0)
+        // Rejected only when it meets the rate already stored, not by the parser.
+        val stored = applied.copy(id = UUID.randomUUID())
+        val sameStart = applied.copy(rate = "0.04", id = UUID.randomUUID())
+        assertThat(countedFor(stored, sameStart))
+            .isEqualTo(listOf(CatalogInterestSyncOutcome.APPLIED, CatalogInterestSyncOutcome.REJECTED) to 1.0)
+    }
+
     private data class Published(
         val rate: String,
         val from: String,
         val to: String?,
         val state: String = "PUBLISHED",
+        val schema: String = "org.openbank.banking.deposit",
         val id: UUID = UUID.randomUUID(),
     )
 
@@ -142,7 +165,7 @@ internal class CatalogInterestSyncRepositoryIT {
         val specificationId: UUID = UUID.randomUUID()
         private val offeringId = UUID.randomUUID()
         private var next = 0
-        private val synchronizer = CatalogInterestProfileSynchronizer(this, repository)
+        private val synchronizer = CatalogInterestProfileSynchronizer(this, repository, metrics)
 
         fun readAll(): List<CatalogInterestSyncOutcome> = revisions.indices.map {
             next = it
@@ -161,7 +184,7 @@ internal class CatalogInterestSyncRepositoryIT {
                 CatalogRevisionClientResponse(
                     id = id,
                     offeringId = offeringId,
-                    schemaRef = CatalogSchemaRefClientResponse("org.openbank.banking.deposit", 3),
+                    schemaRef = CatalogSchemaRefClientResponse(revision.schema, 3),
                     state = revision.state,
                     content = CatalogRevisionContentClientResponse(jacksonObjectMapper().readTree(attributes)),
                     effectiveFrom = midnight(revision.from),

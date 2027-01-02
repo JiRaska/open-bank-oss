@@ -68,6 +68,14 @@ The placeholder secrets are dev-only; production must inject real values via Vau
 
 Outbound service-to-service calls (ledger, transaction-service, account-service, party-service and, since #8481, the product-catalog read) authenticate through the named `ledger` oidc-client: Keycloak client `openbank-interest` with its own secret `OIDC_LEDGER_CLIENT_SECRET`, never the shared `openbank-services` principal. The product-catalog read is granted `catalog.read` (published read only) for `service-account-openbank-interest` by `account_rest_ext.rego`; the shared `OIDC_CLIENT_SECRET` client stays configured as the default but no rest-client selects it.
 
+### Rejected catalog rates
+
+`openbank_interest_catalog_rate_rejected_total` counts published deposit revisions whose rate
+Interest did not take over; other products are not counted. The alert `InterestCatalogRateRejected`
+fires for two days. An earlier rate of the product, if any, stays in force, and a product without
+one earns nothing. The reason is in `catalog_interest_event_receipts.reason` with outcome
+`REJECTED`. Publish a corrected revision: a rejected one is not read again.
+
 ### Catalog cursor authentication responses
 
 Interest exposes `openbank_interest_catalog_cursor_auth_responses_total` on its management

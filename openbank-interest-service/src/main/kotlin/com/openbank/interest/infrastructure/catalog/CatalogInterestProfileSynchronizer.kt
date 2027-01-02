@@ -40,6 +40,7 @@ internal enum class CatalogInterestSyncOutcome { IDLE, APPLIED, SKIPPED, REJECTE
 internal class CatalogInterestProfileSynchronizer @Inject constructor(
     @RestClient private val catalog: ProductCatalogClient,
     private val repository: CatalogInterestSyncRepository,
+    private val metrics: CatalogRateRejectionMetrics,
 ) {
     private val log = Logger.getLogger(CatalogInterestProfileSynchronizer::class.java)
 
@@ -51,7 +52,13 @@ internal class CatalogInterestProfileSynchronizer @Inject constructor(
         } else {
             require(page.items.size == 1) { "catalog event page must contain one item" }
             val nextCursor = requireNotNull(page.nextCursor) { "catalog event page has item without nextCursor" }
-            resolve(page.items.single()).flatMap { resolution -> repository.record(resolution, nextCursor) }
+            resolve(page.items.single()).flatMap { resolution ->
+                repository.record(resolution, nextCursor).invoke { outcome ->
+                    if (outcome == CatalogInterestSyncOutcome.REJECTED && resolution.deposit) {
+                        metrics.rejected.increment()
+                    }
+                }
+            }
         }
     }
 
@@ -69,7 +76,11 @@ internal class CatalogInterestProfileSynchronizer @Inject constructor(
                         CatalogInterestProfileParser.parse(revision, offering),
                     )
                 } catch (e: IllegalArgumentException) {
-                    CatalogInterestEventResolution.rejected(event, e.message ?: "catalog profile is not executable")
+                    CatalogInterestEventResolution.rejected(
+                        event,
+                        e.message ?: "catalog profile is not executable",
+                        deposit = revision.schemaRef.id == CatalogInterestProfileParser.DEPOSIT_SCHEMA,
+                    )
                 }
             }
         }.onFailure(CatalogInterestProfileRejected::class.java).recoverWithItem { e ->
@@ -90,14 +101,16 @@ internal data class CatalogInterestEventResolution(
     val profile: CatalogInterestProfile?,
     val outcome: CatalogInterestSyncOutcome,
     val reason: String?,
+    /** Whether the revision is a deposit. Interest also reads, and rejects, every other product. */
+    val deposit: Boolean = profile != null,
 ) {
     companion object {
         fun applied(event: CatalogEventClientResponse, profile: CatalogInterestProfile) =
             CatalogInterestEventResolution(event, profile, CatalogInterestSyncOutcome.APPLIED, null)
         fun skipped(event: CatalogEventClientResponse, reason: String) =
             CatalogInterestEventResolution(event, null, CatalogInterestSyncOutcome.SKIPPED, reason)
-        fun rejected(event: CatalogEventClientResponse, reason: String) =
-            CatalogInterestEventResolution(event, null, CatalogInterestSyncOutcome.REJECTED, reason)
+        fun rejected(event: CatalogEventClientResponse, reason: String, deposit: Boolean = false) =
+            CatalogInterestEventResolution(event, null, CatalogInterestSyncOutcome.REJECTED, reason, deposit)
     }
 }
 
