@@ -7,6 +7,7 @@ package com.openbank.psd2.application.port.`in`
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.ObAccount
+import com.openbank.psd2.domain.model.ObAmount
 import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObConsentRequest
 import com.openbank.psd2.domain.model.ObConsentResponse
@@ -49,9 +50,41 @@ data class CreateConsentCommand(
     val requestId: String,
 )
 
-data class GetConsentQuery(val consentId: String, val tppId: String)
-data class DeleteConsentCommand(val consentId: String, val tppId: String)
-data class AuthorisationQuery(val consentId: String, val authorisationId: String, val tppId: String)
+/** A card issuer asks for a consent to confirm funds on one account (PSD2 Art. 65). */
+data class CreateFundsConsentCommand(
+    val tppId: String,
+    val tppName: String,
+    val iban: String,
+    val redirectUri: String?,
+    val requestId: String,
+)
+
+data class ConfirmFundsQuery(val consentId: String, val tppId: String, val iban: String, val amount: ObAmount)
+
+/** Which endpoints manage a consent. Each kind is unknown at the endpoints of the other. */
+enum class ConsentKind(val scopes: Set<String>) {
+    ACCOUNT_INFORMATION(
+        setOf("ACCOUNTS_READ", "BALANCES_READ", "TRANSACTIONS_READ", "STANDING_ORDERS_READ", "DIRECT_DEBITS_READ"),
+    ),
+    FUNDS_CONFIRMATION(setOf("FUNDS_CONFIRMATION")),
+}
+
+data class GetConsentQuery(
+    val consentId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
+data class DeleteConsentCommand(
+    val consentId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
+data class AuthorisationQuery(
+    val consentId: String,
+    val authorisationId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
 
 /** Berlin Group `scaStatus`, reduced to what a decoupled approval can report. */
 enum class ScaStatusOb(val wire: String) { STARTED("started"), FINALISED("finalised"), FAILED("failed") }
@@ -92,6 +125,7 @@ data class TransactionPage(
 
 interface ConsentManagementUseCase {
     suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse
+    suspend fun createFundsConsent(command: CreateFundsConsentCommand): ObConsentResponse
     suspend fun getConsent(query: GetConsentQuery): ObConsentResponse
     suspend fun deleteConsent(command: DeleteConsentCommand)
     suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb
@@ -108,4 +142,9 @@ interface PaymentInitiationUseCase {
 
     /** Moves an unfinished payment on, without anyone asking for its status. */
     suspend fun advance(paymentId: UUID)
+}
+
+interface FundsConfirmationUseCase {
+    /** Yes or no, and nothing else about the balance. */
+    suspend fun fundsAvailable(query: ConfirmFundsQuery): Boolean
 }
