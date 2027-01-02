@@ -6,6 +6,7 @@ package com.openbank.anacredit.application
 import com.openbank.anacredit.Fixtures
 import com.openbank.anacredit.application.port.`in`.RegisterExposureCommand
 import com.openbank.anacredit.application.port.out.CreditExposureRepository
+import com.openbank.anacredit.application.port.out.LoanExposureCaptureRepository
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.CreditExposure
 import com.openbank.anacredit.domain.model.InstrumentType
@@ -27,8 +28,10 @@ import java.time.LocalDate
 class AnaCreditServiceMetricsTest {
 
     private val exposures = mockk<CreditExposureRepository>()
+    private val noLoanCapture = mockk<LoanExposureCaptureRepository> { coEvery { findLatest(any()) } returns null }
     private val registry = SimpleMeterRegistry()
-    private val service = AnaCreditService(exposures, AnaCreditMetricsAdapter(registry))
+    private val service =
+        AnaCreditService(exposures, noLoanCapture, mockk<LoanCaptureRecheck>(), AnaCreditMetricsAdapter(registry))
 
     @Test
     fun `registering an exposure increments the intake counter with the stored instrument's tags`(): Unit =

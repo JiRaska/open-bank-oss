@@ -13,10 +13,10 @@
 ## What the service **does NOT** do
 
 - ❌ Does not move money, post to a ledger, or change any balance — it only reads exposures it was given.
-- ❌ Does not emit or consume domain events — there is no outbox and no Kafka binding in v1.
+- ❌ Does not emit domain events. It consumes lending's `loan.stage_changed` and `loan.exposure_fact`.
 - ❌ Does not submit anything to the ČNB / ECB statistical-reporting channel — **no SDMX transport** in v1; it renders only.
 - ❌ Does not own the counterparty reference dataset, nor produce the quarterly accounting dataset (v1 non-goals, ADR-0037).
-- ❌ Does not do FX conversion — the caller supplies `committedAmountEur` (sourced from `openbank-fx-service`); native amounts are what the dataset reports.
+- ❌ Does not convert a registered exposure — the caller supplies `committedAmountEur`. Captured loans are converted at the CNB fixing (#9890). The dataset reports native amounts.
 - ❌ Is not the source of truth for instruments — exposures are fed in via REST (v1); event ingestion from `balance.overdraft.*` is a documented follow-up.
 
 ## Position in the domain
@@ -53,12 +53,12 @@
 
 - **Keycloak** — OIDC authentication / role enforcement.
 - **openbank-libs** — `ServiceInfoResource` (`/api/v1/info`), `DocsResource` (this documentation), `BuildInfo`.
-- **PostgreSQL** (`openbank_anacredit`) at runtime for the `credit_exposures` store (ADR-0037 v2). **No** Kafka, **no** Redis.
-- `openbank-fx-service` — *logical* dependency only: the caller uses it to obtain `committedAmountEur` before registering an exposure; anacredit-service does not call it.
+- **PostgreSQL** (`openbank_anacredit`) at runtime for the `credit_exposures` store (ADR-0037 v2). Kafka for lending's events. **No** Redis.
+- `openbank-lending-service`, `openbank-party-service`, `openbank-fx-service` — read once a month for the loan-book capture (#9890); party also by the return, for a loan that a late fact revealed.
 
 ## Business value
 
 - **Regulatory coverage** — produces the granular AnaCredit credit dataset OpenBank is obliged to report (Reg. (EU) 2016/867), starting with overdraft exposures.
 - **Pure, auditable rules** — scope + materiality are a single pure-domain policy with stable, audit-facing exclusion reason codes; every dropped instrument is explained.
-- **Cheap to run** — no resident database, no event listeners; the service idles at near-zero cost (FinOps tier T1, see [05 — Operations](./05-operations.md)).
+- **Cheap to run** — a small database and one event consumer; the service idles at near-zero cost (FinOps tier T1, see [05 — Operations](./05-operations.md)).
 - **Extensible** — loans and credit-card credit (ADR-0028) plug additional instrument types into the same builder without touching the domain rules.

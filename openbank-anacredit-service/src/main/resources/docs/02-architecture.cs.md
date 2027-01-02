@@ -21,7 +21,7 @@ graph LR
   classDef svc fill:#dbeafe,stroke:#2563eb
 ```
 
-Neexistuje **žádná** odchozí integrace: anacredit-service nepublikuje žádné události a nevolá žádnou jinou službu OpenBank. Submisní kanál ČNB je ve v1 mimo rozsah.
+anacredit-service nepublikuje žádné události. Jednou měsíčně čte pro snímek knihy úvěrů (#9890) Lending (kniha úvěrů), party (typ dlužníka) a fx (kurz ČNB); sestavení výkazu čte jen party, a to typ dlužníka u úvěru, který odhalil až opožděný údaj. Submisní kanál ČNB je ve v1 mimo rozsah.
 
 ## C4 — Kontejner (vnitřní struktura)
 
@@ -81,7 +81,7 @@ vrstva se nezměnily.
 
 ## Render pipeline (žádný outbox — derive-only)
 
-Na rozdíl od money-path služeb anacredit-service nemá **žádný transakční outbox** a **žádný tok událostí**. Výkaz se počítá synchronně, na vyžádání, ze stávající množiny expozic:
+Na rozdíl od money-path služeb anacredit-service nemá **žádný transakční outbox**. Výkaz se počítá synchronně, na vyžádání, z registrovaných expozic a nejnovějšího snímku knihy úvěrů k danému dni:
 
 ```mermaid
 sequenceDiagram

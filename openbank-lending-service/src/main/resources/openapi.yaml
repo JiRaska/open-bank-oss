@@ -65,7 +65,7 @@ info:
   #        the customer still owes. Null when lending cannot state it; never zero in its place.
   # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
   #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
-  version: 1.55.0
+  version: 1.56.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -3146,6 +3146,17 @@ components:
           description: >-
             Human contract number (#11107), e.g. UV-2026-000123 — a display reference, assigned at
             creation and never changed. loanId stays the identity.
+        assessmentAtAsOf:
+          type: object
+          nullable: true
+          required: [stage, daysPastDue]
+          description: >-
+            The IFRS 9 stage and days past due recorded by the provisioning cycle of the asOf date
+            itself. Null when that day's cycle did not cover the loan. ifrs9Stage is the latest
+            recorded stage, whatever its date.
+          properties:
+            stage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+            daysPastDue: { type: integer, minimum: 0 }
     Loan:
       type: object
       description: >-

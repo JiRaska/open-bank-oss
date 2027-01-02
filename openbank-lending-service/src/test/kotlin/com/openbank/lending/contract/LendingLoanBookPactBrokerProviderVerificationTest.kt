@@ -88,6 +88,9 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
 
+    @State(LoanBookPactState.ASSESSED)
+    fun assessedLoan() = LoanBookPactState.seed(assessed = true)
+
     @State(LoanBookPactState.BORROWER)
     fun borrowerOwesPartOfTheLoan() = LoanBookPactState.seed()
 

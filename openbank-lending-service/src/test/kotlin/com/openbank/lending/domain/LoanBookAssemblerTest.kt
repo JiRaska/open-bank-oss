@@ -7,6 +7,7 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanBookAssembler
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.RecordedAssessment
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
@@ -93,6 +94,25 @@ class LoanBookAssemblerTest {
         assertThat(c.contractNumber).isEqualTo("UV-2026-000042") // #11107: carried to the risk engine
         assertThat(c.maturityDate).isEqualTo(LocalDate.parse("2027-01-15"))
         assertThat(book.loans.single { it.loanId == eur.id.value }.glAccountCode).isEqualTo("1201")
+    }
+
+    @Test
+    fun `the assessment of the as-of day is kept apart from the latest stage`() {
+        val assessed = loan()
+        val notCovered = loan()
+        val book = LoanBookAssembler.assemble(
+            asOf,
+            listOf(assessed, notCovered),
+            schedule(assessed, paid = 7) + schedule(notCovered, paid = 7),
+            latestStage = mapOf(assessed.id to "STAGE_1", notCovered.id to "STAGE_1"),
+            glCode = LendingGlChart::loansReceivableCode,
+            assessedAtAsOf = mapOf(assessed.id to RecordedAssessment("STAGE_3", 95)),
+        )
+
+        val entry = book.loans.single { it.loanId == assessed.id.value }
+        assertThat(entry.ifrs9Stage).isEqualTo("STAGE_1")
+        assertThat(entry.assessmentAtAsOf).isEqualTo(RecordedAssessment("STAGE_3", 95))
+        assertThat(book.loans.single { it.loanId == notCovered.id.value }.assessmentAtAsOf).isNull()
     }
 
     @Test

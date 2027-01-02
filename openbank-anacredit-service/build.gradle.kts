@@ -6,6 +6,11 @@ plugins {
     id("openbank.quarkus-service")
 }
 
+// Consumer contracts share this test helper without compiling the full test suite.
+kotlin.sourceSets.named("consumerPactTest") {
+    kotlin.include("com/openbank/anacredit/contract/SourcePactSupport.kt")
+}
+
 // ADR-0388: the trace-contract IT boots a second Quarkus app in the test fork; on the Gradle
 // default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
 tasks.test {
@@ -16,6 +21,12 @@ dependencies {
     implementation(libs.quarkus.opentelemetry)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
+
+    // Reads of lending's loan book, the debtor's type and the CNB fixing (#9890).
+    implementation(libs.quarkus.rest.client.reactive)
+    implementation(libs.quarkus.rest.client.reactive.jackson)
+    implementation(libs.quarkus.oidc.client.reactive.filter)
+    implementation(libs.quarkus.scheduler)
 
     // Loan stage-changed event ingestion (ADR-0037 follow-up, issue #638): the projection is
     // anacredit-service's first persisted state, scoped narrowly to `loan_stage_projection` — the
@@ -48,7 +59,7 @@ dependencies {
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)
     // Consumer contract for the loan.stage_changed message from openbank-lending-service
-    // (LoanStageEventMessagePactConsumerTest, ADR-0063 git-pact).
+    // (LendingPactConsumerTest, ADR-0063 git-pact).
     testImplementation(libs.pact.consumer)
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.testcontainers)

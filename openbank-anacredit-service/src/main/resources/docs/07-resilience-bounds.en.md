@@ -12,7 +12,16 @@ An unbounded wait on an upstream call is a defect in itself: one slow upstream
 holds caller threads until the pool exhausts and the failure surfaces several
 services away from its cause.
 
-This service declares no url-carrying REST clients.
+| Client | Connect | Read | Why |
+|---|---|---|---|
+| `lending-service` | 2 s | 30 s | the whole loan book in one answer |
+| `party-service` | 2 s | 5 s | one party |
+| `fx-service` | 2 s | 5 s | one fixing |
+
+All three serve the monthly loan-book capture. A failed read stores nothing; the next day repeats it.
+
+The return calls party too, for the debtor type of a loan that only a late lifecycle fact revealed. When party
+fails then, the return answers 502 or 503; repeat it once party is back.
 
 ## Reactive datasource pool self-heal
 

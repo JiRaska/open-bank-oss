@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# AnaCredit's monthly loan-book capture (#9890). It runs on the first ten days of a month only, so the fleet's
+# WorkflowLivenessStale would report a failing capture after that window has closed. The counter registers on
+# its first failure, so it is born with 1 and `increase` alone would miss it: the `unless ... offset` branch
+# catches that sample, also when a deploy has replaced the pod since. A complete capture since then, within less than a day, clears the alert.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-anacredit-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.anacredit
+      interval: 1m
+      rules:
+        - alert: AnaCreditLoanBookNotCaptured
+          expr: |
+            sum by (namespace) (
+              (increase(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"}[37h]) > 0)
+              or
+              (last_over_time(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"}[37h]) > 0 unless last_over_time(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome=~"failed|degraded"}[1h] offset 37h))
+            )
+            unless
+            sum by (namespace) (
+              (increase(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"}[23h]) > 0)
+              or
+              (last_over_time(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"}[23h]) > 0 unless last_over_time(openbank_workflow_outcome_total{workflow="anacredit-loan-book-capture",outcome="succeeded"}[1h] offset 23h))
+            )
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "not-applicable: the counter registers on the first failure, so no series is the healthy state"
+            subject_period: 24h
+            summary: "The AnaCredit return of last month misses loans"
+            description: >-
+              The last daily capture of the loan book failed or left loans unresolved. Read loanCoverage of the
+              return: unresolved[].missing names what to correct. After the tenth of the month nothing repeats
+              the capture, so correct it and capture the month as an operator.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-anacredit-service/src/main/resources/docs/05-operations.en.md"

@@ -36,6 +36,9 @@ interface AnaCreditMetricsPort {
 
     /** Record the outcome of one consumed `loan.stage_changed` event. */
     fun loanStageEvent(outcome: LoanStageEventOutcome)
+
+    /** Record one capture of a month's loan book and whether it covered every loan. */
+    fun loanBookCaptured(complete: Boolean)
 }
 
 /**

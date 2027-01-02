@@ -24,6 +24,29 @@ quarkus:
     credentials:
       secret: ${QUARKUS_OIDC_CREDENTIALS_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
 
+  # Outbound token for the reads below. Not the block above: that one validates incoming tokens.
+  oidc-client:
+    auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+    client-id: openbank-services
+    credentials:
+      secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+
+  # Sources of the loan exposures (#9890). Local defaults only; the deployed https URLs are in gitops.
+  rest-client:
+    lending-service:
+      url: ${LENDING_SERVICE_URL:http://localhost:8126}
+      connect-timeout: 2000
+      # The whole book in one answer.
+      read-timeout: 30000
+    party-service:
+      url: ${PARTY_SERVICE_URL:http://localhost:8111}
+      connect-timeout: 2000
+      read-timeout: 5000
+    fx-service:
+      url: ${FX_SERVICE_URL:http://localhost:8119}
+      connect-timeout: 2000
+      read-timeout: 5000
+
   # Single datasource backing both the CreditExposure store (ADR-0037 v2) and the
   # loan_stage_projection read-model (ADR-0037 follow-up, issue #638) — same physical DB
   # (anacredit-db.yaml), same `openbank` owner, two independent Flyway-migrated tables.
@@ -113,8 +136,36 @@ opa:
 authz:
   enforce: "${AUTHZ_ENFORCE:false}"
 
+"%prod":
+  quarkus:
+    # The client certificate exists only in the cluster, and every source's 8443 listener requires one.
+    tls:
+      internal-sources:
+        # Re-read the client pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/internal-tls/tls.crt
+              key: /mnt/internal-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      lending-service:
+        tls-configuration-name: internal-sources
+      party-service:
+        tls-configuration-name: internal-sources
+      fx-service:
+        tls-configuration-name: internal-sources
+
 "%test":
   quarkus:
+    oidc-client:
+      client-enabled: false
+    scheduler:
+      enabled: false
     # No OIDC discovery at boot in tests — @TestSecurity covers auth scenarios.
     oidc:
       enabled: false
@@ -135,3 +186,10 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
+  # The monthly capture of lending's loan book (#9890). Off by default: the return then says NOT_CAPTURED.
+  # `cron` defaults to "0 30 9 1-10 * ?" (Europe/Prague) in the @Scheduled annotation.
+  anacredit:
+    loan-book:
+      enabled: false
+      # No default for `facts-since` (ISO date): from that day every loan that ended or was rescheduled has a
+      # lifecycle fact here. Without it, and for an earlier month, nothing is captured.

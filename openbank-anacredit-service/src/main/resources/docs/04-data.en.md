@@ -60,6 +60,7 @@ erDiagram
 | Script | Status |
 |---|---|
 | `V2__create_credit_exposures.sql` | Applied — creates `credit_exposures` + `idx_credit_exposures_debtor_id`. Rollback: `DROP TABLE credit_exposures;` |
+| `V4__create_loan_exposure_capture.sql` | Creates `loan_exposure_capture` and `loan_exposure` (#9890), insert-only. Rollback: drop both, after exporting captures a filed return was built from. |
 
 ## Eligibility rules (the derivation that produces the data)
 
@@ -77,6 +78,7 @@ The €25 000 threshold (`AnaCreditEligibilityPolicy.REPORTING_THRESHOLD_EUR`) i
 | Data | Storage |
 |---|---|
 | credit exposures | durable — `credit_exposures` table, 10 years (`governance.yaml: retentionPolicy`), AML / regulatory record |
+| loan-book captures | durable — `loan_exposure_capture`, `loan_exposure`, 10 years; identifiers only for household loans |
 | rendered returns | not persisted (recomputed on each request, derived) |
 
 ## PII / data classification

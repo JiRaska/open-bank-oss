@@ -13,10 +13,10 @@
 ## Co služba **NEDĚLÁ**
 
 - ❌ Nehýbe penězi, neúčtuje do ledgeru, nemění žádný zůstatek — pouze čte expozice, které dostala.
-- ❌ Neemituje ani nekonzumuje doménové události — ve v1 není žádný outbox ani Kafka binding.
+- ❌ Neemituje doménové události. Z Lending přijímá `loan.stage_changed` a `loan.exposure_fact`.
 - ❌ Neodesílá nic do statistického kanálu ČNB / ECB — **žádný SDMX transport** ve v1; pouze vykresluje.
 - ❌ Nevlastní referenční datový soubor protistran ani neprodukuje čtvrtletní účetní datový soubor (non-goaly v1, ADR-0037).
-- ❌ Nedělá FX konverzi — `committedAmountEur` dodává volající (zdroj `openbank-fx-service`); datový soubor reportuje nativní částky.
+- ❌ Nepřepočítává registrovanou expozici — `committedAmountEur` dodává volající. Úvěry ze snímku přepočítá kurzem ČNB (#9890). Datový soubor uvádí částky v původní měně.
 - ❌ Není zdrojem pravdy o nástrojích — expozice se ve v1 vkládají přes REST; ingest z `balance.overdraft.*` událostí je zdokumentovaný follow-up.
 
 ## Pozice v doméně
@@ -53,12 +53,12 @@
 
 - **Keycloak** — OIDC autentizace / vynucení rolí.
 - **openbank-libs** — `ServiceInfoResource` (`/api/v1/info`), `DocsResource` (tato dokumentace), `BuildInfo`.
-- **PostgreSQL** (`openbank_anacredit`) za běhu pro store `credit_exposures` (ADR-0037 v2). **Žádná** Kafka, **žádný** Redis.
-- `openbank-fx-service` — pouze *logická* závislost: volající ji použije k získání `committedAmountEur` před registrací expozice; anacredit-service ji nevolá.
+- **PostgreSQL** (`openbank_anacredit`) za běhu pro store `credit_exposures` (ADR-0037 v2). Kafka pro události z Lending. **Žádný** Redis.
+- `openbank-lending-service`, `openbank-party-service`, `openbank-fx-service` — čtou se jednou měsíčně pro snímek knihy úvěrů (#9890); party i při sestavení výkazu u úvěru, který odhalil až opožděný údaj.
 
 ## Obchodní hodnota
 
 - **Regulatorní pokrytí** — produkuje granulární úvěrový datový soubor AnaCredit, který je OpenBank povinen vykazovat (Reg. (EU) 2016/867), počínaje kontokorentními expozicemi.
 - **Čistá, auditovatelná pravidla** — rozsah + materialita jsou jediná čistě doménová politika se stabilními, auditně orientovanými důvodovými kódy vyloučení; každý vyřazený nástroj je vysvětlen.
-- **Levný provoz** — žádná rezidentní databáze, žádné posluchače událostí; služba je v klidu téměř bez nákladů (FinOps tier T1, viz [05 — Provoz](./05-operations.md)).
+- **Levný provoz** — malá databáze a jeden konzument událostí; služba je v klidu téměř bez nákladů (FinOps tier T1, viz [05 — Provoz](./05-operations.md)).
 - **Rozšiřitelnost** — úvěry a kreditní karty (ADR-0028) zapojí další typy nástrojů do téhož builderu bez zásahu do doménových pravidel.

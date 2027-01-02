@@ -113,6 +113,9 @@ class LendingLoanBookPactProviderVerificationTest {
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
 
+    @State(LoanBookPactState.ASSESSED)
+    fun assessedLoan() = LoanBookPactState.seed(assessed = true)
+
     @State(LoanBookPactState.BORROWER)
     fun borrowerOwesPartOfTheLoan() = LoanBookPactState.seed()
 
@@ -161,6 +164,9 @@ object LoanBookPactState {
     /** The same loan, read by the customer edge for its owner; replayed as the edge's service account. */
     const val BORROWER = "the pact borrower still owes 2009.95 CZK of a 3000.00 CZK loan"
 
+    /** The same loan with a stage recorded for the as-of day itself. */
+    const val ASSESSED = "the loan book holds one active CZK loan assessed in stage 3 on 2020-06-30"
+
     /** The negative-auth state: the request carries no identity and must be refused 401. */
     const val NO_IDENTITY = "no valid identity is presented"
 
@@ -168,7 +174,8 @@ object LoanBookPactState {
     private const val LOAN = "0190a4c0-0000-7000-8000-0000000b0001"
     private const val PARTY = "0190a4c0-0000-7000-8000-0000000c0001"
 
-    fun seed() {
+    /** [assessed] false removes the assessment, so the states do not depend on the order they run in. */
+    fun seed(assessed: Boolean = false) {
         val config = ConfigProvider.getConfig()
         DriverManager.getConnection(
             config.getValue("quarkus.datasource.jdbc.url", String::class.java),
@@ -177,10 +184,16 @@ object LoanBookPactState {
         ).use { c ->
             c.createStatement().use { s ->
                 statements().forEach(s::addBatch)
+                s.addBatch("DELETE FROM loan_provisioning WHERE loan_id = '$LOAN'")
+                if (assessed) s.addBatch(ASSESSMENT)
                 s.executeBatch()
             }
         }
     }
+
+    private const val ASSESSMENT = "INSERT INTO loan_provisioning (loan_id, period, as_of, outstanding_balance, " +
+        "currency, days_past_due, bucket, stage, expected_credit_loss, model_version) VALUES ('$LOAN', " +
+        "'2020-06-30', '2020-06-30', 2009.95, 'CZK', 120, 'CURRENT', 'STAGE_3', 900.00, 'pact-v1')"
 
     private fun statements() = listOf(
         "INSERT INTO loan_application (id, party_id, requested_amount, currency, nominal_annual_rate, " +

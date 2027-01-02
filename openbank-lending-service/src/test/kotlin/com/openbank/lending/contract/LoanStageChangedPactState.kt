@@ -23,7 +23,7 @@ package com.openbank.lending.contract
 object LoanStageChangedPactState {
     const val NAME = "a loan has transitioned to a new IFRS 9 stage"
 
-    /** Matches LoanStageEventMessagePactConsumerTest's expectsToReceive description. */
+    /** Matches LendingPactConsumerTest's expectsToReceive description. */
     const val DESCRIPTION = "a loan.stage_changed event"
 
     private const val LOAN_ID = "5d5f2a10-3b6c-4c7d-8e9f-0a1b2c3d4e5f"

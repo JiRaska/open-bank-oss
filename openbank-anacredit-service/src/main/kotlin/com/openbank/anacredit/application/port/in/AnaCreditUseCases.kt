@@ -6,6 +6,7 @@ package com.openbank.anacredit.application.port.`in`
 import com.openbank.anacredit.domain.model.CounterpartyType
 import com.openbank.anacredit.domain.model.CreditExposure
 import com.openbank.anacredit.domain.model.InstrumentType
+import com.openbank.anacredit.domain.model.LoanExposureCapture
 import com.openbank.anacredit.domain.report.AnaCreditReturn
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -36,4 +37,12 @@ interface ListExposuresUseCase {
 /** Renders the AnaCredit credit-dataset return for a monthly reference date. */
 interface BuildAnaCreditReturnUseCase {
     suspend fun build(referenceDate: LocalDate): AnaCreditReturn
+}
+
+/** [created] is false when the month was already complete and nothing was captured again. */
+data class LoanCaptureResult(val capture: LoanExposureCapture, val created: Boolean)
+
+/** Captures lending's loan book of a closed month for the return of that month. */
+interface CaptureLoanExposuresUseCase {
+    suspend fun capture(referenceDate: LocalDate): LoanCaptureResult
 }

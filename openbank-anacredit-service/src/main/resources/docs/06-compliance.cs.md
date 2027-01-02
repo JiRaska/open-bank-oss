@@ -38,6 +38,7 @@ Reportovatelný datový soubor AnaCredit pokrývá **pouze právnické osoby**. 
 ### Dovnitř
 
 - ← **operátor / upstream feed** (REST `POST /exposures`): atributy úvěrového nástroje vč. `debtorId`, nativní a EUR částky. `committedAmountEur` dodává volající (zdroj `openbank-fx-service`).
+- ← **Lending, party, fx** (měsíční čtení, #9890): kniha úvěrů, typ dlužníka, kurz ČNB. Z osoby se čte jen její typ. Úvěr fyzické osoby se ukládá pouze s identifikátory, aby seděl počet proti knize.
 
 ### Interně
 

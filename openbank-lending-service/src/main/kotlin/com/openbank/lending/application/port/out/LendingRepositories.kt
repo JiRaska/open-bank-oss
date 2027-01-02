@@ -206,6 +206,9 @@ interface ProvisioningRepository {
 
     /** The latest persisted record per loan — one row per loan that has ever been assessed. */
     fun findLatestPerLoan(): Uni<List<LoanProvisioningRecord>>
+
+    /** What was recorded for the reporting day [asOf], oldest first; a loan can have more than one row. */
+    fun findByAsOf(asOf: LocalDate): Uni<List<LoanProvisioningRecord>>
 }
 
 /** Read-only coverage diagnostics; the population matches the provisioning scan. */

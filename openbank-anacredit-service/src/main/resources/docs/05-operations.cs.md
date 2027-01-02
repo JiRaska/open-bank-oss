@@ -131,6 +131,50 @@ Starší verze potvrzuje příjem neznámých typů a posouvá offset. Při náv
 ponechte tabulku přidanou migrací V3. Před použitím údajů ve výkazu ověřte dobu výpadku či provozu
 starší verze proti uchovaným událostem Lending.
 
-Výkaz nadále vychází ze stávající evidence expozic. #9890 sleduje historické pokrytí a kontrolu
-počtů k referenčnímu dni, klasifikaci dlužníka, přepočet kurzem k referenčnímu dni a regulatorní
-údaje o prodlení a selhání, které jsou potřeba pro sestavení řádků výkazu.
+Události slouží jako kontrola měsíčního snímku popsaného níže. Jeho zdrojem nejsou, protože úvěr
+vyplacený před jejich zavedením žádnou událost nemá.
+
+## Měsíční snímek knihy úvěrů (#9890)
+
+Každý z prvních deseti dnů v měsíci v 9:30 pražského času služba uloží knihu úvěrů z Lending
+k poslednímu dni předchozího měsíce. Totéž na vyžádání udělá
+`POST /api/v1/anacredit/loan-captures/{referenceDate}`, pouze pro operátory.
+
+| Údaj | Zdroj |
+|---|---|
+| jistina, částka po splatnosti, datum vyplacení | kniha úvěrů Lending k danému dni |
+| selhání dlužníka | stupeň IFRS 9, který Lending zaznamenal přímo pro tento den (stupeň 3 znamená selhání); úvěr vyplacený až v tento den v selhání není |
+| typ dlužníka | registr osob; firmy a svěřenské fondy jsou právnické osoby, OSVČ nikoli |
+| závazek v EUR | kurz ČNB posledního českého pracovního dne k danému dni |
+| úvěry, které mezitím z knihy zmizely nebo dostaly nový splátkový kalendář | `loan_exposure_facts` |
+
+Úplný snímek je konečný, i když běží dva najednou. Neúplný zůstane uložený a vytvoří se nová verze.
+Události se znovu ověřují při každém sestavení výkazu, takže se projeví i opožděná. Chybějící hodnota se nikdy
+nedoplňuje: úvěr je uveden v `loanCoverage.unresolved` i s tím, co chybí. U úvěru domácnosti se ukládají
+jen identifikátory.
+
+| `missing` | Co udělat |
+|---|---|
+| `DEBTOR_TYPE` | opravit osobu v party-service |
+| `COMMITMENT_EUR` | načíst ve fx-service kurz ČNB pro daný den |
+| `DEFAULT_STATUS` | výpočet opravných položek v Lending daný den úvěr nezahrnul a zpětně se nepočítá; vykázat podle podkladů Lending |
+| `LOAN_BOOK_POSITION` | úvěr k danému dni běžel, ale mezitím skončil, nebo nemá splátkový kalendář, takže Lending jeho stav neuvede; vykázat podle podkladů Lending |
+| `RESCHEDULED` | úvěr mezi daným dnem a pořízením snímku dostal nový splátkový kalendář a kniha ukazuje už ten; vykázat podle podkladů Lending |
+| `DEBTOR_COMMITMENT` | jiný úvěr téhož dlužníka je nevyřešený, takže nelze ověřit hranici 25 000 EUR; vyřešit ten úvěr |
+| `LIFECYCLE_CONFLICT` | podle událostí úvěr skončil dříve, kniha ho ale stále vede; porovnat obojí v Lending |
+
+Po opravě snímek zopakujte. Upozornění `AnaCreditLoanBookNotCaptured` svítí po denním běhu, který
+selhal nebo nechal nevyřešené úvěry, a to do dalšího úplného běhu, nejvýš však 37 hodin. Ruční snímek ho
+nezhasne a po desátém dni v měsíci skončí, i když měsíc může být dál neúplný. Neúplné snímky počítá
+`openbank_anacredit_loan_book_captures_total{outcome="incomplete"}`. Běh úlohy hlídá
+`anacredit-loan-book-capture`.
+
+Omezení: podle výkladu ECB se přepočítává referenčním kurzem ECB, platforma ale stahuje jen kurz ČNB, takže
+dlužník těsně u hranice může vyjít na opačné straně. Naběhlý úrok ani úrok po splatnosti není součástí dlužné částky, úvěr odepsaný před pořízením
+snímku zůstane nevyřešený a do ČNB se nic neodesílá.
+
+`OPENBANK_ANACREDIT_LOAN_BOOK_FACTS_SINCE` je den, od kterého jsou události prokazatelně úplné. Dřívější
+měsíc služba odmítne, protože po dříve ukončeném úvěru nezbyla stopa. Výchozí hodnota není.
+
+Přepínač: `OPENBANK_ANACREDIT_LOAN_BOOK_ENABLED` (výchozí stav vypnuto). Ve vypnutém stavu má měsíc bez
+snímku `loanCoverage.status` rovno `NOT_CAPTURED`.

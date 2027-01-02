@@ -4,10 +4,13 @@
 package com.openbank.anacredit.infrastructure.rest
 
 import com.openbank.anacredit.application.port.`in`.BuildAnaCreditReturnUseCase
+import com.openbank.anacredit.application.port.`in`.CaptureLoanExposuresUseCase
 import com.openbank.anacredit.application.port.`in`.ListExposuresUseCase
 import com.openbank.anacredit.application.port.`in`.RegisterExposureUseCase
+import com.openbank.anacredit.domain.report.LoanCoverage
 import com.openbank.anacredit.infrastructure.rest.dto.AnaCreditReturnResponse
 import com.openbank.anacredit.infrastructure.rest.dto.ExposureResponse
+import com.openbank.anacredit.infrastructure.rest.dto.LoanCoverageDto
 import com.openbank.anacredit.infrastructure.rest.dto.RegisterExposureRequest
 import com.openbank.libs.authz.Authorize
 import jakarta.annotation.security.RolesAllowed
@@ -34,6 +37,7 @@ class AnaCreditResource(
     private val register: RegisterExposureUseCase,
     private val listExposures: ListExposuresUseCase,
     private val buildReturn: BuildAnaCreditReturnUseCase,
+    private val captureLoans: CaptureLoanExposuresUseCase,
 ) {
 
     @POST
@@ -57,5 +61,19 @@ class AnaCreditResource(
     suspend fun renderReturn(@PathParam("referenceDate") referenceDate: String): Response {
         val date = LocalDate.parse(referenceDate)
         return Response.ok(AnaCreditReturnResponse.of(buildReturn.build(date))).build()
+    }
+
+    /**
+     * Capture lending's loan book of a closed month. Repeating the call is safe (ADR-0299): a complete month
+     * is returned as it is with 200, and an incomplete one is captured again as a new version with 201.
+     */
+    @POST
+    @Path("/loan-captures/{referenceDate}")
+    @Authorize(action = "anacredit.create", resource = "")
+    suspend fun captureLoanBook(@PathParam("referenceDate") referenceDate: String): Response {
+        val result = captureLoans.capture(LocalDate.parse(referenceDate))
+        return Response.status(if (result.created) Response.Status.CREATED else Response.Status.OK)
+            .entity(LoanCoverageDto.of(LoanCoverage.of(result.capture)))
+            .build()
     }
 }
