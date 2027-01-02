@@ -11,8 +11,6 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import jakarta.ws.rs.Path
 import kotlin.reflect.KClass
 
-internal const val ANACREDIT = "openbank-anacredit-service"
-
 /** Parses like the service's REST clients: exact decimals, and fields nobody declared are ignored. */
 internal val sourceMapper: ObjectMapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
     .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)

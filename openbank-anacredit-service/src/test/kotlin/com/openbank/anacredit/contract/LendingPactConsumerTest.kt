@@ -56,7 +56,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-lending-service", pactVersion = PactSpecVersion.V4)
 class LendingPactConsumerTest {
 
-    @Pact(consumer = ANACREDIT, provider = LENDING)
+    @Pact(consumer = "openbank-anacredit-service", provider = LENDING)
     fun assessedLoan(builder: PactBuilder): V4Pact = builder
         .given("the loan book holds one active CZK loan assessed in stage 3 on 2020-06-30")
         .expectsToReceiveHttpInteraction("GET the loan book of a month end with that day's assessment") { i ->
@@ -87,7 +87,7 @@ class LendingPactConsumerTest {
         }
         .toPact()
 
-    @Pact(consumer = ANACREDIT, provider = LENDING)
+    @Pact(consumer = "openbank-anacredit-service", provider = LENDING)
     fun noIdentity(builder: PactBuilder): V4Pact = builder
         .given("no valid identity is presented")
         .expectsToReceiveHttpInteraction("GET the loan book without a token") { i ->
@@ -96,7 +96,7 @@ class LendingPactConsumerTest {
         }
         .toPact()
 
-    @Pact(consumer = ANACREDIT, provider = LENDING)
+    @Pact(consumer = "openbank-anacredit-service", provider = LENDING)
     fun stageChanged(builder: PactBuilder): V4Pact = builder
         .given("a loan has transitioned to a new IFRS 9 stage")
         .expectsToReceiveMessageInteraction("a loan.stage_changed event") { i ->

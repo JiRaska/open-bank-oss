@@ -24,7 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-fx-service", pactVersion = PactSpecVersion.V3)
 class CnbFixingPactConsumerTest {
 
-    @Pact(consumer = ANACREDIT, provider = "openbank-fx-service")
+    @Pact(consumer = "openbank-anacredit-service", provider = "openbank-fx-service")
     fun fixing(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("an EUR/CZK CNB fixing is in effect on 2026-05-27")
         .uponReceiving("GET the EUR/CZK CNB fixing of a reference date")
@@ -49,7 +49,7 @@ class CnbFixingPactConsumerTest {
         .toPact()
 
     /** No provider state: fx has no fixing from before the euro existed. */
-    @Pact(consumer = ANACREDIT, provider = "openbank-fx-service")
+    @Pact(consumer = "openbank-anacredit-service", provider = "openbank-fx-service")
     fun noFixing(builder: PactDslWithProvider): RequestResponsePact = builder
         .uponReceiving("GET the EUR/CZK CNB fixing of a day that has none")
         .path(PATH)

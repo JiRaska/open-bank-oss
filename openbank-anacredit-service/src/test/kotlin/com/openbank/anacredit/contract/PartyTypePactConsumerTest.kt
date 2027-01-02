@@ -26,7 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-party-service", pactVersion = PactSpecVersion.V3)
 class PartyTypePactConsumerTest {
 
-    @Pact(consumer = ANACREDIT, provider = "openbank-party-service")
+    @Pact(consumer = "openbank-anacredit-service", provider = "openbank-party-service")
     fun company(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("a party exists with both a legal name and a trading name")
         .uponReceiving("GET the party whose type puts a loan in AnaCredit's scope")
@@ -38,7 +38,7 @@ class PartyTypePactConsumerTest {
         .body(newJsonBody { o -> o.stringValue("partyType", "COMPANY") }.build())
         .toPact()
 
-    @Pact(consumer = ANACREDIT, provider = "openbank-party-service")
+    @Pact(consumer = "openbank-anacredit-service", provider = "openbank-party-service")
     fun unknown(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("no party exists for the id")
         .uponReceiving("GET a debtor the party register does not hold")
