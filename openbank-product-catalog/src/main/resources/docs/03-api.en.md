@@ -32,8 +32,14 @@ not loaded by default.
 
 Use the specification UUID as the account product ID. This also holds for a deposit
 authored in Product Studio, provided that it uses the deposit v3 schema, is a `SAVINGS`
-product with a `FIXED` rate, and has an offering with the same code as its specification.
-Any other deposit answers 404 on these two reads, so no account can be opened on it. The v1 get-by-ID endpoint
+product and has a `FIXED` rate. Any other deposit authored there answers 404 on these two
+reads, so no account can be opened on it.
+
+Publishing a deposit under a v3 specification is refused with 422 when its offering has
+another code than the specification, or when a fixed-rate revision does not start at
+midnight UTC (`effectiveFrom` must be set) or ends at another time than midnight UTC.
+Interest accrues whole days at one rate per specification and would otherwise accrue
+nothing. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
 revision lookup uses that same ID for Billing. Interest resolves the offering's
 specification ID from the published event. These definitions do not use the v1

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.application.CatalogNotFoundException
 import com.openbank.productcatalog.application.CatalogValidationException
+import com.openbank.productcatalog.application.PublicationRule
 import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.Product
@@ -18,6 +19,7 @@ import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.PriceCadence
 import com.openbank.productcatalog.domain.catalog.PriceComponent
 import com.openbank.productcatalog.domain.catalog.PriceKind
+import com.openbank.productcatalog.domain.catalog.ProductOffering
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
@@ -32,6 +34,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.HexFormat
 import java.util.UUID
 
@@ -41,7 +44,7 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
     internal object DeclaredOffering {
         /**
          * The specification id is the account product id however the deposit was authored, from a
-         * definitions file or in Product Studio. What makes it sellable is its published revision.
+         * definitions file or in Product Studio. [DepositPublicationRule] holds both to the same terms.
          */
         fun matchesDeclaredSpecification(spec: ProductSpecification): Boolean = spec.schemaRef == DECLARED_SCHEMA
 
@@ -263,6 +266,56 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
     }
 }
 
+/**
+ * Accounts can be opened on a published deposit of this schema, and its interest is accrued from the
+ * published event. Interest keeps one rate per specification and works in whole UTC days: it rejects a
+ * revision that starts or ends within a day, and the account would then earn nothing without an error.
+ */
+@ApplicationScoped
+class DepositPublicationRule : PublicationRule {
+    override fun violations(
+        specification: ProductSpecification,
+        offering: ProductOffering,
+        draft: ProductRevision,
+    ): List<SchemaViolation> {
+        if (specification.schemaRef != BankV1CatalogMapping.DECLARED_SCHEMA) return emptyList()
+        return buildList {
+            if (offering.code != specification.code) {
+                add(
+                    violation(
+                        "",
+                        "offering ${offering.code} must have the code of its specification, ${specification.code}: " +
+                            "a deposit has one rate per specification",
+                    ),
+                )
+            }
+            if (hasFixedRate(draft)) {
+                if (draft.effectiveFrom?.isUtcMidnight() != true) {
+                    add(
+                        violation(
+                            "/effectiveFrom",
+                            "effectiveFrom must be set to midnight UTC or it earns nothing",
+                        ),
+                    )
+                }
+                if (draft.effectiveTo?.isUtcMidnight() == false) {
+                    add(violation("/effectiveTo", "effectiveTo must be midnight UTC or it earns nothing"))
+                }
+            }
+        }
+    }
+
+    private fun hasFixedRate(draft: ProductRevision): Boolean {
+        val interest = draft.content.attributes.values["interest"] as? CatalogValue.ObjectValue
+        return interest?.values?.get("rateType") == CatalogValue.TextValue("FIXED")
+    }
+
+    private fun Instant.isUtcMidnight(): Boolean = this == truncatedTo(ChronoUnit.DAYS)
+
+    private fun violation(path: String, message: String) =
+        SchemaViolation(instancePath = path, schemaPath = "#", keyword = "publication", message = message)
+}
+
 /** Resolves published products at the legacy banking API boundary. */
 @ApplicationScoped
 class BankV1PublishedLookup(private val repository: GenericCatalogRepository, private val clock: Clock) {
@@ -273,7 +326,7 @@ class BankV1PublishedLookup(private val repository: GenericCatalogRepository, pr
                 "no published revision of legacy product $productId is effective at $effectiveAt",
             )
 
-    /** A declared deposit owns its identity in v2; it is never mirrored into an editable v1 row. */
+    /** Such a deposit owns its identity in v2; it is never mirrored into an editable v1 row. */
     suspend fun findDeclaredOfferingProduct(productId: UUID): Product? {
         val revision = findPublishedDeclaredOffering(productId, clock.instant()) ?: return null
         val offering = repository.findOffering(revision.offeringId)

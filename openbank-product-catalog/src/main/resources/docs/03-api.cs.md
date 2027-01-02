@@ -30,9 +30,13 @@ produkty pro sandbox, jeden s úrokem a jeden s měsíčním poplatkem, a ve vý
 se nenačítá.
 
 Jako ID produktu účtu použijte UUID specifikace. Platí to i pro vklad založený v Product
-Studiu, pokud používá schéma vkladu v3, je typu `SAVINGS` s pevnou sazbou (`FIXED`) a má
-nabídku se stejným kódem jako specifikace. Jiný vklad na obou čteních vrátí 404, takže na
-něj nelze otevřít účet. Čtení produktu podle ID ve v1
+Studiu, pokud používá schéma vkladu v3 a je typu `SAVINGS` s pevnou sazbou (`FIXED`). Jiný
+vklad založený ve Studiu na obou čteních vrátí 404, takže na něj nelze otevřít účet.
+
+Publikace vkladu pod specifikací v3 skončí odpovědí 422, pokud má nabídka jiný kód než
+specifikace, nebo pokud revize s pevnou sazbou nezačíná o půlnoci UTC (`effectiveFrom` musí
+být vyplněno) či končí v jiný čas než o půlnoci UTC. Úrok se počítá za celé dny jednou
+sazbou na specifikaci a jinak by se nepočítal vůbec. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
 revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události
 o publikaci.
