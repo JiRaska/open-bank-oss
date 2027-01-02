@@ -32,7 +32,7 @@ data class PaymentReturn(
  *
  * ADR-0104: the return/recall leg — a rail or the scheme simulator returns funds for a previously
  * settled `pacs.008` (`pacs.004` mirrors the `pacs.002` reject path but moves money back). The
- * produced XML is validated against the vendored XSD ([SCHEMA_RESOURCE]). JDK DOM only.
+ * produced XML is validated against the vendored XSD ([SCHEMA_RESOURCE]). JDK StAX only.
  */
 class Pacs004Builder {
     fun build(returnTx: PaymentReturn): String {
@@ -50,8 +50,7 @@ class Pacs004Builder {
         returnTx.returnId?.let { doc.text(txInf, "RtrId", it) }
         returnTx.originalEndToEndId?.let { doc.text(txInf, "OrgnlEndToEndId", it) }
         returnTx.originalTransactionId?.let { doc.text(txInf, "OrgnlTxId", it) }
-        doc.text(txInf, "RtrdIntrBkSttlmAmt", returnTx.returnedAmount.toPlainString())
-            .setAttribute("Ccy", returnTx.currency)
+        doc.text(txInf, "RtrdIntrBkSttlmAmt", returnTx.returnedAmount.toPlainString(), returnTx.currency)
         returnTx.returnReasonCode?.let { code ->
             val rtrRsnInf = doc.child(txInf, "RtrRsnInf")
             doc.child(rtrRsnInf, "Rsn").also { doc.text(it, "Cd", code) }

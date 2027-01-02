@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.054.001.08">
+    <BkToCstmrDbtCdtNtfctn>
+        <GrpHdr>
+            <MsgId>OB-NTF-0001</MsgId>
+            <CreDtTm>2026-06-22T10:17:00Z</CreDtTm>
+        </GrpHdr>
+        <Ntfctn>
+            <Id>NTF-0001</Id>
+            <Acct>
+                <Id>
+                    <IBAN>FR1420041010050500013M02606</IBAN>
+                </Id>
+            </Acct>
+            <Ntry>
+                <NtryRef>ENTRY-0001</NtryRef>
+                <Amt Ccy="EUR">12.34</Amt>
+                <CdtDbtInd>CRDT</CdtDbtInd>
+                <Sts>
+                    <Cd>BOOK</Cd>
+                </Sts>
+                <BookgDt>
+                    <Dt>2026-06-22</Dt>
+                </BookgDt>
+                <NtryDtls>
+                    <TxDtls>
+                        <Refs>
+                            <EndToEndId>E2E-0001</EndToEndId>
+                        </Refs>
+                    </TxDtls>
+                </NtryDtls>
+            </Ntry>
+        </Ntfctn>
+    </BkToCstmrDbtCdtNtfctn>
+</Document>

@@ -50,6 +50,13 @@ class Pacs009BuilderTest {
     )
 
     @Test
+    fun `preserves the original DOM wire bytes`() {
+        val expected = requireNotNull(javaClass.getResource("/iso20022/golden/pacs009.xml")).readBytes()
+        val actual = builder.build(instruction())
+        assertThat(actual.toByteArray(Charsets.UTF_8)).isEqualTo(expected)
+    }
+
+    @Test
     fun `an RTGS pacs_009 with a clearing-system code validates and carries the agents`() {
         val xml = builder.build(instruction())
         assertThat(validator.validate(xml)).isEqualTo(Iso20022ValidationResult.Valid)

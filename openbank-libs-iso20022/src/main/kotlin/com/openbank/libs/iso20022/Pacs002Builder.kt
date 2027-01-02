@@ -42,7 +42,7 @@ data class PaymentStatusReport(
  *
  * ADR-0104 D2: this is the scheme simulator's response to an inbound `pacs.008` — a realistic
  * `ACSC` settlement ack or an `RJCT` reject carrying a reason code. The produced XML is validated
- * against the vendored XSD ([SCHEMA_RESOURCE]) before it leaves the simulator. JDK DOM only.
+ * against the vendored XSD ([SCHEMA_RESOURCE]) before it leaves the simulator. JDK StAX only.
  */
 class Pacs002Builder {
     fun build(report: PaymentStatusReport): String {

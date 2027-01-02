@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10">
+    <FIToFIPmtStsRpt>
+        <GrpHdr>
+            <MsgId>OB-STS-0001</MsgId>
+            <CreDtTm>2026-06-22T10:16:00Z</CreDtTm>
+        </GrpHdr>
+        <TxInfAndSts>
+            <OrgnlEndToEndId>E2E-0001</OrgnlEndToEndId>
+            <OrgnlTxId>TX-0001</OrgnlTxId>
+            <TxSts>RJCT</TxSts>
+            <StsRsnInf>
+                <Rsn>
+                    <Cd>AC04</Cd>
+                </Rsn>
+                <AddtlInf>closed account</AddtlInf>
+            </StsRsnInf>
+        </TxInfAndSts>
+    </FIToFIPmtStsRpt>
+</Document>

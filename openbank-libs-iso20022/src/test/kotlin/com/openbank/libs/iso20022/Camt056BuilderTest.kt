@@ -24,6 +24,13 @@ class Camt056BuilderTest {
     )
 
     @Test
+    fun `preserves the original DOM wire bytes`() {
+        val expected = requireNotNull(javaClass.getResource("/iso20022/golden/camt056.xml")).readBytes()
+        val actual = builder.build(recall())
+        assertThat(actual.toByteArray(Charsets.UTF_8)).isEqualTo(expected)
+    }
+
+    @Test
     fun `a cancellation request validates against the vendored XSD`() {
         val xml = builder.build(recall())
         assertThat(xml).contains("urn:iso:std:iso:20022:tech:xsd:camt.056.001.08")
