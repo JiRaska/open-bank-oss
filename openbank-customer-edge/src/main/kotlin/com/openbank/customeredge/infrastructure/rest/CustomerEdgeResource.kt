@@ -18,6 +18,7 @@ import com.openbank.customeredge.infrastructure.webauthn.nativeMcpAppOwner
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.account.CzechDomesticIban
+import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.account.CzechPaymentSymbol
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
@@ -213,6 +214,9 @@ class CustomerEdgeResource(
 
     @Inject
     lateinit var payeeVerification: PayeeVerification
+
+    @Inject
+    lateinit var recurringPaymentSca: RecurringPaymentSca
 
     /** Feature flags this build publishes (#10281); a resource built by hand in a test has none. */
     @Inject
@@ -1279,27 +1283,93 @@ class CustomerEdgeResource(
         // Business multi-signature (#10281): authorising a direct debit on an entity's account is a
         // recurring outflow. sdd-service stores no maximum amount, so the mandate is evaluated
         // against the strictest rule — a client-stated maximum nothing enforces would be a bypass.
-        if (customer.actingFor != null) {
-            val umr = req.path("umr").asText()
-            val held = HeldPayment(
-                rail = PaymentRail.SDD_MANDATE,
-                amount = null,
-                currency = null,
-                creditor = creditorId,
-                creditorName = creditorName,
-                reference = umr,
-                debtorAccountId = accountId.toString(),
-                railRequest = req.toString(),
-                extras = mapOf(
-                    "creditorIdentifier" to creditorId,
-                    "mandateReference" to umr,
-                    "scheme" to req.path("scheme").asText(),
-                    "sequenceType" to req.path("sequenceType").asText(),
-                ),
-            )
-            holdForApproval(customer, held, scaChallengeId, "sdd.mandates.create")?.let { return it }
-        }
+        // A mandate lets a creditor collect, so it never moves money between own accounts: no exemption.
+        val sca = recurringSca(customer, heldMandate(req), scaChallengeId, "sdd.mandates.create") { false }
+        if (sca is RecurringScaDecision.Refused) return sca.response
         return upstream.post("$sddServiceUrl/api/v1/sdd/mandates", customer.partyId.toString(), req.toString())
+    }
+
+    /** The hold view of an SDD mandate: no amount and no currency, the creditor is its identifier. */
+    private fun heldMandate(req: ObjectNode): HeldPayment {
+        val umr = req.path("umr").asText()
+        val creditorId = req.path("creditorIdentifier").asText()
+        return HeldPayment(
+            rail = PaymentRail.SDD_MANDATE,
+            amount = null,
+            currency = null,
+            creditor = creditorId,
+            creditorName = req.path("creditorName").asText(),
+            reference = umr,
+            debtorAccountId = req.path("accountId").asText(),
+            railRequest = req.toString(),
+            extras = mapOf(
+                "creditorIdentifier" to creditorId,
+                "mandateReference" to umr,
+                "scheme" to req.path("scheme").asText(),
+                "sequenceType" to req.path("sequenceType").asText(),
+            ),
+        )
+    }
+
+    /**
+     * Who must sign a recurring instruction before it is created. A company's signing policy goes
+     * first (#10281): an instruction it holds spends the initiator's challenge there and returns.
+     * Everything else is created directly and passes the payment routes' SCA gate (#15759), over the
+     * same linking the app signs for a held one, unless [ownAccount] exempts it.
+     */
+    private fun recurringSca(
+        customer: CustomerIdentity,
+        payment: HeldPayment,
+        scaChallengeId: String?,
+        operation: String,
+        ownAccount: () -> Boolean,
+    ): RecurringScaDecision {
+        holdForApproval(customer, payment, scaChallengeId, operation)
+            ?.let { return RecurringScaDecision.Refused(it) }
+        // `isInitialized`: hand-built test resources only; CDI always injects it.
+        if (!this::recurringPaymentSca.isInitialized) return RecurringScaDecision.Create()
+        return recurringPaymentSca.decide(operation, scaChallengeId, ownAccount) {
+            scaGate(scaChallengeId, customer, payment.amount, payment.currency, payment.creditor, operation)
+        }
+    }
+
+    /**
+     * [recurringSca] for a standing order. A body without a usable amount, currency or creditor
+     * cannot be signed, so it is refused wherever a signature may be needed; otherwise it goes on to
+     * standing-order-service, which validates it.
+     */
+    private fun standingOrderSca(
+        customer: CustomerIdentity,
+        enriched: String,
+        debit: UUID,
+        scaChallengeId: String?,
+    ): RecurringScaDecision {
+        val held = heldStandingOrder(enriched, debit)
+        if (held != null) {
+            return recurringSca(customer, held, scaChallengeId, "standingOrders.create") {
+                ownsIban(held.creditor, customer.partyId)
+            }
+        }
+        val signatureNeeded = customer.actingFor != null ||
+            (this::recurringPaymentSca.isInitialized && recurringPaymentSca.enforced())
+        return if (signatureNeeded) {
+            RecurringScaDecision.Refused(badRequest("Missing or malformed amountMinorUnits/currency/creditorIban"))
+        } else {
+            RecurringScaDecision.Create()
+        }
+    }
+
+    /**
+     * Did account-service confirm that [iban] is an account of [partyId]? Asked by IBAN and compared
+     * here, never taken from the request; anything but a clear yes is a no.
+     */
+    private fun ownsIban(iban: String?, partyId: UUID): Boolean {
+        val account = iban?.takeIf(Iban::isValid)?.let { Iban.of(it).value } ?: return false
+        val reply = upstream.get("$accountServiceUrl/api/v1/accounts/iban/$account", partyId.toString())
+        if (reply.status != Response.Status.OK.statusCode) return false
+        val json = (reply.entity as? String).orEmpty()
+        return extractTextField(objectMapper, json, "partyId") == partyId.toString() &&
+            extractTextField(objectMapper, json, "accountNumber")?.replace(" ", "")?.uppercase() == account
     }
 
     /**
@@ -4563,9 +4633,8 @@ class CustomerEdgeResource(
      * Create a standing order from one of the caller's OWN accounts. The debit account is
      * ownership-checked against the JWT party (IDOR guard, same as payments) and the partyId
      * is injected from the token — the client cannot set up a recurring debit from an account
-     * it does not own. A standing order is a future-dated mandate, not an immediate money
-     * movement, so it is not itself SCA-gated here (each execution settles server-side); the
-     * mandate creation is audited.
+     * it does not own. The customer is not present when an execution settles, so their SCA belongs
+     * here, at creation ([RecurringPaymentSca]); the creation is audited.
      */
     @POST
     @Path("/standing-orders")
@@ -4603,10 +4672,10 @@ class CustomerEdgeResource(
         }
         // Business multi-signature (#10281): a standing order for an entity is a recurring outflow
         // and follows the entity's signing policy, banded by its per-execution amount.
-        if (customer.actingFor != null) {
-            val held = heldStandingOrder(enriched, debit)
-                ?: return badRequest("Missing or malformed amountMinorUnits/currency/creditorIban")
-            holdForApproval(customer, held, scaChallengeId, "standingOrders.create")?.let { return it }
+        // Created directly, it needs the customer's SCA like a payment (#15759); an edit is a create.
+        val evidence = when (val sca = standingOrderSca(customer, enriched, debit, scaChallengeId)) {
+            is RecurringScaDecision.Refused -> return sca.response
+            is RecurringScaDecision.Create -> sca.evidence
         }
         val resp = upstream.post(
             "$standingOrderServiceUrl/api/v1/standing-orders",
@@ -4622,7 +4691,7 @@ class CustomerEdgeResource(
             details = mapOf(
                 "creditorIban" to extractTextField(objectMapper, body, "creditorIban"),
                 "frequency" to extractTextField(objectMapper, body, "frequency"),
-            ),
+            ) + evidence,
         )
         return resp
     }

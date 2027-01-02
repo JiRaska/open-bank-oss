@@ -245,6 +245,23 @@ after the customer app sends `payeeConfirmation` and signs the returned `scaLink
 payment while it is on. vop-service must count its limit per customer first. Watch the share of
 `outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.
 
+## Signature on recurring instructions (#15759)
+
+`RECURRING_SCA_ENFORCE` (default `false`) makes directly created standing orders and direct-debit mandates require the
+customer's signature. The customer app supports it from v0.40.0; an older app shows a failed creation. Before turning
+it on, read `openbank_edge_recurring_sca_total` by `operation` and `outcome`:
+
+| Outcome | Meaning |
+|---|---|
+| `would_refuse` | switch off, no challenge was sent |
+| `challenge_not_checked` | switch off, a challenge was sent and left unspent |
+| `exempt` | payee is the customer's own account; no signature needed, in both positions |
+| `authorised`, `refused` | switch on |
+
+A current app sends its first request without a challenge, so `would_refuse` counts it too; it is the volume, not
+the number of old apps. With the switch on, a current app adds one `refused` and one `authorised` per instruction, and
+`refused` well above `authorised` means customers who cannot finish. Turning the switch off restores the old flow.
+
 ## Raising the minimum app version
 
 The values behind `GET /customer/v1/app/version-policy` are environment variables of the `customer-edge` container in `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. All are optional. `ANDROID` takes the place of `IOS` for the other platform.

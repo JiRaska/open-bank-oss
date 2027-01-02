@@ -676,6 +676,27 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
 - **Residual.** Domestic CZK, SWIFT and standing orders are not covered.
   Tests: `PayeeVerificationIT`, `PayeeVerificationTest`.
 
+## Customer signature on recurring instructions (#15759)
+
+Behind `openbank.edge.recurring-sca.enforce`, off by default. It covers standing orders and direct-debit mandates that
+are created directly; one held for co-signatures already spends the initiator's challenge in its hold.
+
+- **Elevation of privilege.** A session alone cannot create a recurring debit: the edge spends the customer's challenge
+  in the same gate as a payment. The challenge belongs to the signed-in person, also under `X-Acting-For`.
+- **Tampering.** Amount, currency and creditor come from the exact body sent on, and sca-service compares them with what
+  the device signed. An order the edge cannot read is refused with 400 before anything is spent. An edit that replaces
+  an order is a creation and needs its own signature. A mandate has no amount; its creditor identifier is signed.
+- **Exemption.** An order to the same customer's own account needs no signature (RTS 2018/389 Art. 15), as transfers
+  between own accounts do not. The edge looks the payee's IBAN up in account-service and compares the owner with the
+  party it acts for. The request cannot claim the exemption; an error, no account or another owner means that the
+  signature is needed. The audit event of the order keeps the exemption or the spent challenge. Mandates have none.
+- **Replay.** sca-service spends a challenge once. A repeated request with a spent challenge creates nothing.
+- **Denial of service.** sca-service being unavailable refuses creation, as it does for payments. If the creating service
+  fails after the challenge was spent, the customer signs again.
+- **Repudiation.** Each refusal emits `CUSTOMER_PAYMENT_REFUSED` with the operation. `openbank_edge_recurring_sca_total`
+  counts outcomes without customer data, also while the switch is off.
+  Tests: `RecurringPaymentScaIT`, `RecurringPaymentScaSwitchedOffIT`.
+
 ## Public app version policy
 
 - **Exposure.** `GET /customer/v1/app/version-policy` needs no token. It answers the same configured
