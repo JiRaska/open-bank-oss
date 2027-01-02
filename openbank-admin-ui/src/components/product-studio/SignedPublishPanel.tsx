@@ -10,7 +10,7 @@ import { useStepUpAction } from '@/lib/auth/useStepUpAction'
 import type { PublishSimulationVerdict } from '@/lib/generated/product-catalog-v2'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useSingleFlight } from '@/lib/mutations/singleFlight'
-import { catalogPaths, catalogV2Operation, type ProductRevision, type PublishRequest } from '@/lib/product-catalog-v2'
+import { catalogErrorMessage, catalogPaths, catalogV2Operation, type ProductRevision, type PublishRequest } from '@/lib/product-catalog-v2'
 import { svcUrl } from '@/lib/services/bff'
 
 interface ReviewedSimulation {
@@ -53,9 +53,9 @@ export function SignedPublishPanel({
     if (response.ok) {
       void onPublished()
     } else {
-      void response.json().catch(() => null).then((body: { message?: string; error?: string; code?: string } | null) => {
+      void response.json().catch(() => null).then((body: { code?: string } | null) => {
         if (body?.code === 'PRODUCT_SIMULATION_STALE') setSimulation(null)
-        setError(body?.message ?? body?.error ?? (response.statusText || String(response.status)))
+        setError(catalogErrorMessage(body, response))
       })
     }
   }, [stepUp.state, onPublished])
@@ -108,7 +108,7 @@ export function SignedPublishPanel({
 
   return <>
     <StepUpPrompt state={stepUp.state} onConfirm={() => void stepUp.confirm()} onCancel={stepUp.cancel} />
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert" style={{ whiteSpace: 'pre-wrap' }}>{error}</p>}
     {stepUp.state.kind === 'failed' && <p role="alert">{t('Výsledek publikace se nepodařilo ověřit. Obnovte seznam revizí.', 'Publication could not be verified. Reload the revision list.')}</p>}
     {stepUp.state.kind === 'done' && stepUp.state.response.ok && (
       <p role="status">{t('Podepsaná revize byla publikována.', 'The signed revision was published.')}</p>

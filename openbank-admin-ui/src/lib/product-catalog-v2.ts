@@ -26,6 +26,20 @@ export class CatalogV2Error extends Error {
   }
 }
 
+/** A refused document (422) lists its reasons only in `violations`; the other errors carry a message. */
+export function catalogErrorMessage(body: unknown, response: Response): string {
+  const { message, error, violations } = (body ?? {}) as { message?: unknown; error?: unknown; violations?: unknown }
+  const reasons = Array.isArray(violations)
+    ? violations.flatMap(item => {
+      const violation = (item ?? {}) as { instancePath?: unknown; message?: unknown }
+      if (typeof violation.message !== 'string') return []
+      return [violation.instancePath ? `${String(violation.instancePath)}: ${violation.message}` : violation.message]
+    })
+    : []
+  const texts = [message, error, reasons.join('\n'), response.statusText]
+  return texts.find((text): text is string => typeof text === 'string' && text !== '') ?? String(response.status)
+}
+
 export interface CatalogV2Transport {
   baseUrl?: string
   fetcher?: typeof fetch
@@ -66,8 +80,8 @@ async function catalogV2Fetch(
   })
   if (!response.ok) {
     const kind = await classifyBffFailure(response.clone())
-    const body = await response.json().catch(() => ({})) as { message?: string; error?: string }
-    throw new CatalogV2Error(kind, body.message ?? body.error ?? response.statusText, response.status)
+    const body: unknown = await response.json().catch(() => null)
+    throw new CatalogV2Error(kind, catalogErrorMessage(body, response), response.status)
   }
   return parseResponse ? parseResponse(await response.text()) : response.json() as Promise<unknown>
 }

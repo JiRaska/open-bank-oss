@@ -31,6 +31,7 @@ import {
 } from '@/lib/product-catalog-v2'
 import { ProductIrEditor } from '@/components/product-studio/ProductIrEditor'
 import { BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
+import { EffectivePeriodFields } from '@/components/product-studio/EffectivePeriodFields'
 import { SignedPublishPanel } from '@/components/product-studio/SignedPublishPanel'
 import { LegalTermsPanel } from '@/components/product-studio/LegalTermsPanel'
 import styles from './page.module.css'
@@ -290,14 +291,15 @@ export default function ProductStudioPage() {
     const loaded = draftServerRef.current
     if (loaded.revisionId === selectedRevision?.id && loaded.text === nextDraft) return
     const task = window.setTimeout(() => {
-      const dirty = loaded.revisionId === selectedRevision?.id && draftText !== loaded.text
+      // Right after the author's own save the editor already holds the new server document.
+      const dirty = loaded.revisionId === selectedRevision?.id && draftText !== loaded.text && !savedDraftMatchesEditor
       draftServerRef.current = { revisionId: selectedRevision?.id, text: nextDraft }
       if (dirty) { setDraftStale(true); return }
       setDraftText(nextDraft)
       setDraftStale(false)
     }, 0)
     return () => window.clearTimeout(task)
-  }, [selectedRevision, draftText])
+  }, [selectedRevision, draftText, savedDraftMatchesEditor])
   const reloadDraftFromServer = () => { setDraftText(draftServerRef.current.text); setDraftStale(false) }
   useEffect(() => {
     if (!selectedRevision || !approvalPolicy) return
@@ -318,6 +320,13 @@ export default function ProductStudioPage() {
     const value = field.type === 'enum-array' ? raw : field.type === 'boolean' ? raw === true : field.type === 'integer' || field.type === 'number'
       ? (raw === '' ? '' : Number(raw)) : raw
     setDraftText(serializeStudioJson(withCatalogFieldValue(parsedDraft, field.path, value), 2))
+    setValidationState('idle')
+    setReview(null)
+  }
+
+  const updateEffectivePeriod = (name: 'effectiveFrom' | 'effectiveTo', value: string | null) => {
+    if (!parsedDraft) return
+    setDraftText(serializeStudioJson({ ...parsedDraft, [name]: value }, 2))
     setValidationState('idle')
     setReview(null)
   }
@@ -618,6 +627,9 @@ export default function ProductStudioPage() {
                 return <div className={styles.relationship} key={`${relationship.kind}:${relationship.targetOfferingId}`}><span className="badge badge-info">{relationship.kind}</span><span>{target?.code ?? relationship.targetOfferingId}</span>{selectedRevision?.state === 'DRAFT' && <button aria-label={t('Odebrat vazbu', 'Remove relationship')} className={styles.removeRelationship} onClick={() => removeRelationship(relationship)}><X size={13} aria-hidden="true" /></button>}</div>
               })}</div>}
             </div>}
+            {parsedDraft && <div className={styles.guidedForm}><div className={styles.fieldGrid}>
+              <EffectivePeriodFields draft={parsedDraft} disabled={selectedRevision?.state !== 'DRAFT'} className={styles.field} onChange={updateEffectivePeriod} t={t} />
+            </div></div>}
             {guidedFields.length > 0 && parsedDraft && <div className={styles.guidedForm}>
               <div className={styles.guidedHead}><span><Sparkles size={13} aria-hidden="true" />{t('Průvodce povinnými údaji', 'Guided essentials')}</span><small>{t('Skalární pole a výběr tříd; složité struktury zůstávají níže v expertním dokumentu.', 'Scalar fields and class selections; complex structures remain in the expert document below.')}</small></div>
               <div className={styles.fieldGrid}>{guidedFields.map(field => {
