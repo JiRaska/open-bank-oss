@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.46.0...delegation-service-v0.46.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **delegation:** compare the initiator's signature with the held payment ([#20887](https://github.com/JiRaska/open-bank-oss/issues/20887)) ([787fd55](https://github.com/JiRaska/open-bank-oss/commit/787fd55c4530c0105586bce3fb2744603e149669))
+
 ## [0.46.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.45.1...delegation-service-v0.46.0) (2026-12-30)
 
 

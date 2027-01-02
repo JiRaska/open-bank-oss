@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/sanctions-service-v0.21.4...sanctions-service-v0.22.0) (2027-01-02)
+
+
+### Features
+
+* **sanctions:** report whether a screening result is complete ([#20898](https://github.com/JiRaska/open-bank-oss/issues/20898)) ([5bcc512](https://github.com/JiRaska/open-bank-oss/commit/5bcc512c0c50447885e2410e4edf81f4fca41f64))
+
 ## [0.21.4](https://github.com/JiRaska/open-bank-oss/compare/sanctions-service-v0.21.3...sanctions-service-v0.21.4) (2026-11-18)
 
 

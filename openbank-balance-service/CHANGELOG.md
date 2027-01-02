@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.7](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.6...balance-service-v1.27.7) (2027-01-02)
+
+
+### Bug Fixes
+
+* **balance:** open new pockets empty on initialize ([#21083](https://github.com/JiRaska/open-bank-oss/issues/21083)) ([bf6a3d5](https://github.com/JiRaska/open-bank-oss/commit/bf6a3d58fa0fdc094c76e5338caf26440964e750))
+
 ## [1.27.6](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.5...balance-service-v1.27.6) (2027-01-01)
 
 

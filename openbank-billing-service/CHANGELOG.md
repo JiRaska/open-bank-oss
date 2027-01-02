@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.3](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.22.2...billing-service-v0.22.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **observability:** alert when product shadow evidence is lost ([#20927](https://github.com/JiRaska/open-bank-oss/issues/20927)) ([58fba4d](https://github.com/JiRaska/open-bank-oss/commit/58fba4da4d3ea8244db0eadb6a6893641fb47fcd))
+
 ## [0.22.2](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.22.1...billing-service-v0.22.2) (2026-12-26)
 
 

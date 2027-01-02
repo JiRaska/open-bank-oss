@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.39.1...audit-service-v0.40.0) (2027-01-02)
+
+
+### Features
+
+* **psd2:** initiate payments through the real payment services ([#21033](https://github.com/JiRaska/open-bank-oss/issues/21033)) ([9d18c4c](https://github.com/JiRaska/open-bank-oss/commit/9d18c4c5efc7a15bb6dd08174a13ef847d6055e3))
+
 ## [0.39.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.39.0...audit-service-v0.39.1) (2026-12-30)
 
 

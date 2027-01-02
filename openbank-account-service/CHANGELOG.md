@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.53.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.52.1...account-service-v0.53.0) (2027-01-02)
+
+
+### Features
+
+* **account:** report who filed a protected-account request in its detail ([#21042](https://github.com/JiRaska/open-bank-oss/issues/21042)) ([2d72f2d](https://github.com/JiRaska/open-bank-oss/commit/2d72f2d8703b8675c0c70d67b768c26d402eefd7))
+
+
+### Bug Fixes
+
+* **observability:** report lost product shadow evidence from account and lending ([#21145](https://github.com/JiRaska/open-bank-oss/issues/21145)) ([bb157b9](https://github.com/JiRaska/open-bank-oss/commit/bb157b98fa09b7a6fad31bb647c638c438098b8b))
+
 ## [0.52.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.52.0...account-service-v0.52.1) (2027-01-01)
 
 

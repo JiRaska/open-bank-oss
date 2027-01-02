@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.15.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.14.1...domestic-payment-v1.15.0) (2027-01-02)
+
+
+### Features
+
+* **domestic-payment:** reserve account limits before scheme submission ([#20699](https://github.com/JiRaska/open-bank-oss/issues/20699)) ([6b0cb57](https://github.com/JiRaska/open-bank-oss/commit/6b0cb57864a6ae62fd214be4f3bc9901e271432e))
+
+
+### Bug Fixes
+
+* **domestic-payment:** screen each admission evaluation and show every list match ([#21076](https://github.com/JiRaska/open-bank-oss/issues/21076)) ([e4b20a1](https://github.com/JiRaska/open-bank-oss/commit/e4b20a19a6ff0b7f0adfb7fc3b546b3117bb24a2))
+
 ## [1.14.1](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.14.0...domestic-payment-v1.14.1) (2027-01-01)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.24.0...aml-service-v0.25.0) (2027-01-02)
+
+
+### Features
+
+* **aml:** open cases for held SEPA payments ([#20895](https://github.com/JiRaska/open-bank-oss/issues/20895)) ([afe35db](https://github.com/JiRaska/open-bank-oss/commit/afe35dbf6e6e6a2ef48b37d825b7dd5ec15b4997))
+
 ## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.23.0...aml-service-v0.24.0) (2026-12-28)
 
 
