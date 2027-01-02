@@ -14,6 +14,7 @@ import com.openbank.ledger.application.port.`in`.JournalLineRequest
 import com.openbank.ledger.application.port.`in`.ListJournalsQuery
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
 import com.openbank.ledger.application.port.out.GlAccountRepository
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.application.port.out.YearCloseRepository
@@ -29,6 +30,7 @@ import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.LedgerConflictException
 import com.openbank.ledger.domain.model.LedgerValidationException
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -49,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -375,6 +378,70 @@ class LedgerServiceTest {
 
             assertThatThrownBy { runBlocking { service.postJournal(postCommand("1000.00", "EUR")) } }
                 .isInstanceOf(GlAccountValidationException::class.java)
+        }
+
+        @Test
+        fun `factoring cannot park reserve on a dimensionless deposit leg before intent reservation`() {
+            mockGlAccounts()
+            coEvery { glAccountRepository.findById(debitAccountId) } returns
+                glAccount(debitAccountId, "1200", GlAccountType.ASSET, "CZK")
+            val key = "factoring:funding:${UUID.randomUUID()}"
+            val base = postCommand().copy(
+                idempotencyKey = key,
+                transactionId = UUID.nameUUIDFromBytes(key.toByteArray()),
+                synthetic = true,
+                factoringPosting = true,
+            )
+            val command = base.copy(origin = FactoringPostingIntent.origin(base.transactionId))
+            val credit = command.lines.last()
+            val split = command.copy(
+                lines = listOf(
+                    command.lines.first(),
+                    credit.copy(
+                        amount = BigDecimal("800.00"),
+                        baseAmount = BigDecimal("800.00"),
+                        subAccountId = UUID.randomUUID(),
+                    ),
+                    credit.copy(amount = BigDecimal("200.00"), baseAmount = BigDecimal("200.00")),
+                ),
+            )
+
+            listOf(split, split.copy(factoringPosting = false), split.copy(factoringPosting = false, origin = null))
+                .forEach { invalid ->
+                    assertThatThrownBy {
+                        runBlocking { service.postJournal(invalid) }
+                    }.isInstanceOfSatisfying(Unavailable::class.java) {
+                        assertThat(it.clientMessage).contains("customer sub-account")
+                        assertThat(it.retryAfter).isEqualTo(Duration.ofSeconds(30))
+                    }
+                }
+            coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
+            coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }
+        }
+
+        @Test
+        fun `factoring rejects a misclassified or substituted reserve before writing`() {
+            mockGlAccounts()
+            coEvery { glAccountRepository.findById(debitAccountId) } returns
+                glAccount(debitAccountId, "1200", GlAccountType.ASSET, "CZK")
+            val key = "factoring:funding:${UUID.randomUUID()}"
+            val base = postCommand()
+            val reserveId = UUID.randomUUID()
+            val command = base.copy(
+                idempotencyKey = key,
+                lines = listOf(base.lines.first(), base.lines.last().copy(glAccountId = reserveId)),
+            )
+            listOf(
+                glAccount(reserveId, "2210", GlAccountType.ASSET, "CZK"),
+                glAccount(reserveId, "2200", GlAccountType.LIABILITY, "CZK"),
+            ).forEach { invalid ->
+                coEvery { glAccountRepository.findById(reserveId) } returns invalid
+                assertThatThrownBy {
+                    runBlocking { service.postJournal(command) }
+                }.isInstanceOf(GlAccountValidationException::class.java).hasMessageContaining("factoring chart")
+            }
+            coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
+            coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }
         }
 
         @Test

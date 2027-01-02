@@ -90,10 +90,22 @@ data class FactoringLedgerConfig(
     val receivable: UUID,
     val feeIncome: UUID,
     val depositControl: UUID,
+    val reservePayable: UUID,
     val sellerAccount: UUID,
     val debtorAccount: UUID,
     val systemActor: UUID,
-)
+) {
+    init {
+        val accounts = setOf(receivable, feeIncome, depositControl, reservePayable)
+        require(accounts.size == REQUIRED_GL_ACCOUNT_COUNT && UUID(0, 0) !in accounts) {
+            "Factoring requires separate receivable, fee, deposit-control and reserve-payable GL accounts"
+        }
+    }
+
+    private companion object {
+        const val REQUIRED_GL_ACCOUNT_COUNT = 4
+    }
+}
 
 object FactoringJournalFactory {
     fun journal(
@@ -125,7 +137,7 @@ object FactoringJournalFactory {
                 line(config.receivable, "DEBIT", receivable.originalValue.amount),
                 line(config.depositControl, "CREDIT", quote.advance.amount, config.sellerAccount),
                 line(config.feeIncome, "CREDIT", quote.fee.amount),
-                line(config.depositControl, "CREDIT", quote.reserveRelease.amount),
+                line(config.reservePayable, "CREDIT", quote.reserveRelease.amount),
             ),
         )
     }
@@ -151,7 +163,7 @@ object FactoringJournalFactory {
             "Factoring credit note ${receivable.invoiceNumber}",
             config,
             listOfNotNull(
-                line(config.depositControl, "DEBIT", operation.amount.amount),
+                line(config.reservePayable, "DEBIT", operation.amount.amount),
                 line(config.receivable, "CREDIT", operation.amount.amount),
             ),
         )
@@ -162,7 +174,7 @@ object FactoringJournalFactory {
             "Factoring reserve release ${receivable.invoiceNumber}",
             config,
             listOfNotNull(
-                line(config.depositControl, "DEBIT", operation.amount.amount),
+                line(config.reservePayable, "DEBIT", operation.amount.amount),
                 line(config.depositControl, "CREDIT", operation.amount.amount, config.sellerAccount),
             ),
         )
@@ -184,7 +196,7 @@ object FactoringJournalFactory {
             "Factoring recourse ${receivable.invoiceNumber}",
             config,
             listOfNotNull(
-                line(config.depositControl, "DEBIT", reserve),
+                line(config.reservePayable, "DEBIT", reserve),
                 line(config.depositControl, "DEBIT", sellerOwes, config.sellerAccount),
                 line(config.depositControl, "CREDIT", sellerOwes.negate(), config.sellerAccount),
                 line(config.receivable, "CREDIT", operation.amount.amount),

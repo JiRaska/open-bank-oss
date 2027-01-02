@@ -21,6 +21,13 @@ erDiagram
         timestamptz not_after
         timestamptz expires_at
     }
+    FUNDS_CHECK_WINDOW {
+        uuid consent_id PK
+        timestamptz window_start
+        integer questions
+        integer narrowing_refusals
+        numeric lowest_refused
+    }
     CONSENT_AUTHORISATION {
         uuid id PK
         varchar tpp_id

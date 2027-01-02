@@ -154,11 +154,11 @@ def aws(*args: str) -> dict:
     return json.loads(sh("aws", "ecr", *args, "--output", "json") or "{}")
 
 
-def refs_in_window() -> set[tuple[str, str | None, str | None]]:
+def refs_in_window(days: int = WINDOW_DAYS) -> set[tuple[str, str | None, str | None]]:
     refs = set()
     for path in SCAN_PATHS:
         refs |= parse_refs(sh("git", "grep", "-h", "-E", "/openbank-", "HEAD", "--", path))
-    log = sh("git", "log", f"--since={WINDOW_DAYS}.days", "--first-parent", "-p", "--format=", "HEAD", "--", *SCAN_PATHS)
+    log = sh("git", "log", f"--since={days}.days", "--first-parent", "-p", "--format=", "HEAD", "--", *SCAN_PATHS)
     refs |= parse_refs("\n".join(l for l in log.splitlines() if l[:1] in "+-"))
     return refs
 

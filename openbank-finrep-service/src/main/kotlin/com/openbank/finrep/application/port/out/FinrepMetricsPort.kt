@@ -80,6 +80,6 @@ enum class TemplateFailureReason {
     /** The risk-engine hop failed or its figures do not tie (ADR-0313 D6), so that report cannot be produced. */
     RISK_ENGINE_UNAVAILABLE,
 
-    /** The lending hop failed (F 18.00 / F 19.00, #9888), so that report cannot be produced. */
+    /** The lending hop failed (F 12, F 18.00, F 19.00), so that report cannot be produced. */
     LENDING_UNAVAILABLE,
 }

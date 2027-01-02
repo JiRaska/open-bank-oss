@@ -2,7 +2,7 @@
 
 ## Scope
 
-FINREP preview and return assembly (F01.01, F01.02, F01.03, F02.00, F18.00, F19.00 and others) from the ledger trial balance and, for F18.00 and F19.00, from the loan book's recorded credit quality. It posts nothing; the asset is the correctness of a regulatory figure.
+FINREP preview and return assembly (F01.01, F01.02, F01.03, F02.00, F12.01, F12.02, F18.00, F19.00 and others) from the ledger trial balance and, for F12, F18.00 and F19.00, from the loan book's recorded credit quality and allowance movements. It posts nothing; the asset is the correctness of a regulatory figure.
 
 ## Accepted limitations (#13189)
 
@@ -14,9 +14,17 @@ FINREP preview and return assembly (F01.01, F01.02, F01.03, F02.00, F18.00, F19.
 
 F18.00 and F19.00 read aggregated credit quality from lending-service over mTLS, as finrep's own identity. The read is off by default and switched on in the sandbox manifest.
 
-- **A wrong or partial source read as a full return.** Finrep classifies nothing itself. An unknown stage, a missing classification field or an answer for another date fails the render. An incomplete provisioning cycle, loans without an assessment, demonstration risk parameters, foreign-currency loans and any difference from the ledger's loan and allowance accounts are data gaps, and a data gap blocks packaging.
+- **A wrong or partial source read as a full return.** Finrep classifies nothing itself. An unknown stage, a missing classification field or an answer for another date fails the render. An incomplete provisioning cycle, loans without an assessment, demonstration risk parameters, foreign-currency loans and any month-end difference from the ledger's loan and allowance accounts are data gaps, and a data gap blocks packaging. The ledger states balances at month end only, so on another date a gap says they were not compared.
 - **An unavailable source read as a zero.** With the read off the templates carry no cells and one gap that says so. A failed call fails the render and is counted as `LENDING_UNAVAILABLE`.
 - **Accepted limitation.** Counterparty sectors, refinancing, the forbearance cure and probation periods and accrued interest per loan are not recorded in lending, so both templates always carry data gaps and cannot be packaged yet.
+
+## Allowance movements read from lending (#9889)
+
+F12.01 and F12.02 read aggregated allowance movements over the same client identity, switch and lending action as the credit quality read. No new network edge or grant is needed.
+
+- **A wrong or partial source read as a full return.** An answer for another period, an unknown stage, a missing count or amount, and movements that do not sum to the closing balance fail the render. No cell is filled from such an answer.
+- **A difference from the books hidden in a net figure.** Net movement and, at month end, closing balance are compared with GL 1400 to 1403 per currency. The ledger keeps no stage, so errors that offset each other between stages are declared as not visible. Each difference is a data gap with both amounts, and a data gap blocks packaging. The cells keep what lending recorded.
+- **Accepted limitation.** Modification and method effects, recoveries, direct write-offs, sectors and the assessment method are not recorded in lending, so both templates always carry data gaps and cannot be packaged yet.
 
 ## Submission lifecycle
 

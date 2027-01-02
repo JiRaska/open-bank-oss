@@ -189,6 +189,7 @@ open class DomesticPaymentActivitiesImpl(
         // idempotent (payment-scoped key; a replay returns the existing transaction). submitScheme
         // and settlePayment below both carry the same guard; validate was the one that did not (#4182).
         if (payment.status != DomesticPaymentStatus.RECEIVED) return@vtx Unit
+        refuseAwaitingAdmission(payment)
         val updated = payment.transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
         paymentRepository.update(
             payment = updated,
@@ -204,6 +205,7 @@ open class DomesticPaymentActivitiesImpl(
     override fun rejectPayment(paymentId: UUID): Unit = vtx {
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during reject activity")
+        refuseAwaitingAdmission(payment)
         val updated = payment.transitionTo(
             targetStatus = DomesticPaymentStatus.REJECTED,
             reason = DomesticRejectReason.SANCTIONS_HIT,
@@ -351,6 +353,7 @@ open class DomesticPaymentActivitiesImpl(
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during fraud reject activity")
         if (payment.status == DomesticPaymentStatus.REJECTED) return@vtx
+        refuseAwaitingAdmission(payment)
         val updated = payment.transitionTo(
             targetStatus = DomesticPaymentStatus.REJECTED,
             reason = DomesticRejectReason.FRAUD_SUSPECTED,
@@ -384,6 +387,7 @@ open class DomesticPaymentActivitiesImpl(
             paymentLimits.reconcile(payment)
             return payment.status
         }
+        refuseAwaitingAdmission(payment)
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
         if (payment.schemeDispatchedAt == null) {
@@ -785,3 +789,14 @@ private fun Logger.ambiguousDispatch(paymentId: UUID, ex: Throwable) = errorf(
         "against the scheme before releasing this payment.",
     paymentId,
 )
+
+internal const val AWAITS_ADMISSION_FAILURE = "PaymentAwaitsAdmission"
+
+/** ADR-0374: a step outside the chain neither admits nor rejects such a payment. Repeating cannot change that. */
+private fun refuseAwaitingAdmission(payment: DomesticPayment) {
+    if (!payment.awaitsAdmission) return
+    throw ApplicationFailure.newNonRetryableFailure(
+        "Payment ${payment.id} (${payment.status}) is decided only by the admission chain",
+        AWAITS_ADMISSION_FAILURE,
+    )
+}

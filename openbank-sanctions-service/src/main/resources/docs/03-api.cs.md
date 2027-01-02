@@ -86,6 +86,11 @@ Authorization: Bearer <token>
 - Clearance pokrývá jen posouzené identity zásahů: `(listType, matchedId)`, případně
   `(listType, matchedName)`, pokud záznam nemá externí ID. Nový nepokrytý zásah, změněný subjekt
   nebo expirované clearance ponechají čerstvý blokující výsledek.
+- Každý nový výsledek obsahuje `truncated` (`null` u záznamu, který ho neeviduje).
+- Výsledek s `truncated: true` neobsahuje úplný seznam shod. Pokud bylo omezené hledání kandidátů,
+  nikdy není `CLEAR`, žádné dřívější clearance se na něj nevztahuje a nelze ho přezkoumat na
+  `WHITELISTED` ani `CLEAR`. Jméno delší než 500 znaků nebo více než 50 aliasů se odmítne (400).
+  Jméno o více než 64 částech se nefiltruje podle struktury jména a výsledek je `truncated`.
 - Staré záznamy bez `subjectId` nelze nově označit `WHITELISTED`. Subjekt znovu prověř s explicitním
   ID a přezkum proveď nad tímto novým záznamem.
 

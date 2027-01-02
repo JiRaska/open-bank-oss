@@ -103,6 +103,12 @@ data class Receivable(
     val fundingJournalId: String? = null,
     val fundingRecordOnlyId: String? = null,
     val version: Long = 0,
+    /**
+     * True once this service posted the funding with the retained reserve on the reserve payable.
+     * Receivables funded before that keep their reserve on deposit control, so nothing may debit
+     * the payable for them.
+     */
+    val reserveOnPayable: Boolean = false,
 ) {
     init {
         require(id.isNotBlank() && facilityId.isNotBlank() && sellerId.isNotBlank()) { "Identifiers are required" }

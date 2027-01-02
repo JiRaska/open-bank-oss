@@ -90,7 +90,8 @@ class ProductCatalogHostHeaderIT {
             authorizations.clear()
             tokenClients.clear()
             revisionAuthorizations.clear()
-            http = HttpServer.create(InetSocketAddress("127.0.0.1", STUB_PORT), 0)
+            // Port 0: this resource is global, so profile boots running in parallel forks each start one.
+            http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
             http.createContext("/token") { ex ->
                 val form = ex.requestBody.bufferedReader().use { it.readText() }
                 val basic = ex.requestHeaders.getFirst("Authorization")?.removePrefix("Basic ")
@@ -134,16 +135,17 @@ class ProductCatalogHostHeaderIT {
             }
             http.executor = Executors.newSingleThreadExecutor()
             http.start()
+            val stubUrl = "http://127.0.0.1:${http.address.port}"
             return mapOf(
-                "quarkus.rest-client.product-catalog-api.url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.rest-client.product-catalog-api.url" to stubUrl,
                 "product-catalog-api.host-override" to EXPECTED_HOST,
-                "quarkus.oidc-client.m2m.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc-client.m2m.auth-server-url" to stubUrl,
                 "quarkus.oidc-client.m2m.discovery-enabled" to "false",
                 "quarkus.oidc-client.m2m.token-path" to "/token",
-                "quarkus.oidc-client.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc-client.auth-server-url" to stubUrl,
                 "quarkus.oidc-client.discovery-enabled" to "false",
                 "quarkus.oidc-client.token-path" to "/token",
-                "quarkus.oidc.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc.auth-server-url" to stubUrl,
             )
         }
 
@@ -154,7 +156,6 @@ class ProductCatalogHostHeaderIT {
 
     companion object {
         private const val EXPECTED_HOST = "product-catalog.accounts.svc"
-        private const val STUB_PORT = 18106
         private const val PRODUCT_ID = "11111111-1111-1111-1111-111111111111"
         private const val EUR_PRODUCT_ID = "00000000-2222-0000-0000-000000000002"
     }

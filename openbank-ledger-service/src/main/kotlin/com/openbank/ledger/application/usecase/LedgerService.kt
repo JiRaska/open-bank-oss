@@ -28,9 +28,11 @@ import com.openbank.ledger.domain.event.JournalReversedEvent
 import com.openbank.ledger.domain.model.AccountCurrencyBalance
 import com.openbank.ledger.domain.model.ControlAccountTieOut
 import com.openbank.ledger.domain.model.GlAccount
+import com.openbank.ledger.domain.model.GlAccountType
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
 import com.openbank.ledger.domain.model.JournalOriginKind
+import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.JournalStatus
 import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
@@ -38,6 +40,7 @@ import com.openbank.ledger.domain.model.checkConflict
 import com.openbank.libs.api.pagination.CursorEncoder
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -50,6 +53,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.PersistenceException
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 
 @ApplicationScoped
@@ -173,8 +177,60 @@ class LedgerService(
         return PostJournalOutcome(saved, replayed = false)
     }
 
+    // Bind each leg to the bank chart independently of the posting client's UUID configuration.
+    private fun validateFactoringLeg(operation: String, account: GlAccount, side: JournalSide) {
+        val valid = when (account.code) {
+            "2100" -> account.type == GlAccountType.LIABILITY && depositSideAllowed(operation, side)
+            "1200" -> account.type == GlAccountType.ASSET && receivableSideAllowed(operation, side)
+            "4003" -> account.type == GlAccountType.INCOME && operation == "funding" && side == JournalSide.CREDIT
+            "2210" -> account.type == GlAccountType.LIABILITY && payableSideAllowed(operation, side)
+            else -> false
+        }
+        if (!valid || account.currency.code != "CZK") {
+            throw GlAccountValidationException("Invalid factoring chart mapping for GL account ${account.code}")
+        }
+    }
+
+    // Recourse can debit the shortfall or credit unused retention, depending on collections.
+    private fun depositSideAllowed(operation: String, side: JournalSide) = when (side) {
+        JournalSide.CREDIT -> operation in setOf("funding", "recourse", "reserve_release")
+        JournalSide.DEBIT -> operation in setOf("collection", "recourse")
+    }
+
+    private fun receivableSideAllowed(operation: String, side: JournalSide) = when (side) {
+        JournalSide.DEBIT -> operation == "funding"
+        JournalSide.CREDIT -> operation in setOf("collection", "credit_note", "recourse")
+    }
+
+    private fun payableSideAllowed(operation: String, side: JournalSide) = when (side) {
+        JournalSide.CREDIT -> operation == "funding"
+        JournalSide.DEBIT -> operation in setOf("credit_note", "recourse", "reserve_release")
+    }
+
     private suspend fun prepareJournal(command: PostJournalCommand, allocateNumber: Boolean): JournalEntry {
         val glAccounts = loadAndValidateGlAccounts(command.lines)
+        // The old generic client also submits reserved keys. Check both paths before allocating
+        // a number or reserving a new intent. Exact replays already returned the stored journal.
+        if (
+            command.factoringPosting ||
+            FactoringPostingIntent.isReserved(command.idempotencyKey) ||
+            command.origin?.authenticatedSubmitter == FactoringPostingIntent.PRINCIPAL
+        ) {
+            val operation = FACTORING_KEY.matchEntire(command.idempotencyKey)?.groupValues?.get(1)
+                ?: throw GlAccountValidationException("Invalid factoring operation or source identifier")
+            command.lines.forEach { line ->
+                val account = glAccounts.getValue(line.glAccountId)
+                if (account.isDepositControl && line.subAccountId == null) {
+                    // Retryable on purpose: an older factoring worker sends the reserve like this
+                    // and treats any other 4xx as final. Nothing is reserved or posted yet.
+                    throw Unavailable(
+                        clientMessage = "A factoring deposit-control leg requires a customer sub-account",
+                        retryAfter = OUTDATED_WRITER_RETRY_AFTER,
+                    )
+                }
+                validateFactoringLeg(operation, account, line.side)
+            }
+        }
 
         val entryNumber = if (allocateNumber) journalRepository.nextEntryNumber() else null
         val journalId = UUID.randomUUID()
@@ -479,6 +535,11 @@ class LedgerService(
         }
 
     companion object {
+        // The API keeps an opaque source reference. Only new writes interpret its operation.
+        private val OUTDATED_WRITER_RETRY_AFTER: Duration = Duration.ofSeconds(30)
+        private val FACTORING_KEY =
+            Regex("""factoring:(funding|collection|credit_note|recourse|reserve_release):[^:\s]+""")
+
         // The bank time zone constant that used to live here is gone: the accounting date is no
         // longer derived from a wall clock in this class. It is owned by
         // com.openbank.libs.domain.calendar.AccountingClock (ADR-0207 D1), whose BANK_ZONE is the

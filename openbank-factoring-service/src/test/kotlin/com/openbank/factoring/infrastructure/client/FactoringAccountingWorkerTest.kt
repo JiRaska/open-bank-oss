@@ -3,6 +3,7 @@ package com.openbank.factoring.infrastructure.client
 
 import com.openbank.factoring.application.FactoringService
 import com.openbank.factoring.application.InMemoryFactoringStore
+import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Money
@@ -32,6 +33,7 @@ class FactoringAccountingWorkerTest {
     private val recordCalls = AtomicInteger()
     private val config = FactoringAccountingConfiguration(
         true,
+        UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
@@ -293,6 +295,39 @@ class FactoringAccountingWorkerTest {
         store.saveReceivable(service.receivable(operation.receivableId).copy(status = ReceivableStatus.SETTLED))
         assertThrows(ApplicationFailure::class.java) { activities().recordJournal(operation.id, journal) }
         assertEquals(AccountingStatus.FAILED, store.accounting(operation.id)?.status)
+    }
+
+    @Test
+    fun `queued reserve release of a receivable funded on deposit control stops without a ledger call`() {
+        val funding = approvedFunding()
+        activities().run { recordJournal(funding.id, postJournal(funding.id)) }
+        store.saveReceivable(service.receivable(funding.receivableId).copy(reserveOnPayable = false))
+        val receipt = service.receiveCash("pay", Money.czk("100000"), "carol", "r")
+        val collection = service.allocateReceipt(receipt.id, funding.receivableId, "carol", "allocate")
+        // Collection does not touch the reserve, so it still completes and queues the release.
+        activities().run { recordJournal(collection.id, postJournal(collection.id)) }
+        val release = store.pendingAccounting().single()
+        assertEquals(AccountingKind.RESERVE_RELEASE, release.kind)
+        val callsBefore = ledgerCalls.get()
+
+        val error = assertThrows(ApplicationFailure::class.java) { activities().postJournal(release.id) }
+
+        assertTrue(error.isNonRetryable)
+        assertEquals(callsBefore, ledgerCalls.get())
+        assertEquals(AccountingStatus.FAILED, store.accounting(release.id)?.status)
+        assertTrue(requireNotNull(store.accounting(release.id)?.failure).contains("reclassification"))
+    }
+
+    @Test
+    fun `a journal the previous version posted still gets its customer record`() {
+        val funding = approvedFunding()
+        store.saveAccounting(funding.copy(status = AccountingStatus.POSTED, journalId = journalId.toString()))
+
+        activities().run { recordJournal(funding.id, postJournal(funding.id)) }
+
+        assertEquals(0, ledgerCalls.get())
+        assertEquals(AccountingStatus.RECORDED, store.accounting(funding.id)?.status)
+        assertEquals(false, service.receivable(funding.receivableId).reserveOnPayable)
     }
 
     private fun approvedFunding(): AccountingOperation {
