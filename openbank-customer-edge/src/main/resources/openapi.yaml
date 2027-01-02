@@ -85,7 +85,8 @@ info:
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
   # 1.116.0 -> 1.117.0: additive — the access log lists neutral categories; the Art. 15 export
   # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
-  version: 1.117.0
+  # 1.118.0 -> 1.119.0 (#15724): additive, GET /swift/{paymentId} (status of the caller's own SWIFT payment).
+  version: 1.119.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -5072,6 +5073,38 @@ paths:
           description: >-
             Under X-Acting-For only: the company's signing policy could not be evaluated, so the
             payment is refused rather than sent with a single signature.
+
+  /swift/{paymentId}:
+    get:
+      tags: [SWIFT]
+      summary: Status of one of the caller's own SWIFT payments
+      description: >-
+        The client polls this after a create returns merely accepted. A malformed id, an upstream miss
+        and a payment owned by another party all answer the same 404 (no existence oracle).
+      operationId: getSwiftPaymentStatus
+      security:
+        - customerOidc: [payments:read]
+      parameters:
+        - {name: paymentId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Current payment status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, currency, createdAt]
+                properties:
+                  id: {type: string, format: uuid}
+                  status: {type: string, enum: [PENDING, VALIDATED, SENT, ACKNOWLEDGED, REJECTED, FAILED, COMPLETED]}
+                  amount: {type: string, description: Major units with the decimals of the currency}
+                  currency: {type: string}
+                  createdAt: {type: string, format: date-time}
+                  rejectReason: {type: string, enum: [DECLINED], description: Only on REJECTED}
+        '404':
+          description: Payment not found, or not owned by the caller (no existence oracle)
+        '503':
+          description: The payment status service is temporarily unavailable
 
   /vop/verify:
     post:

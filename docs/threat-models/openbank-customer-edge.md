@@ -644,8 +644,11 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   reject reason is shown only when it is listed as one the customer can act on; every other value, including
   one a rail adds later, reads `DECLINED`. Details and processing fields, among them the submission and update
   times and the revision, are left out, and a body that is not a JSON object or array is not forwarded.
-- **Refused requests.** A 4xx keeps its field-level validation details. An error text that names an unlisted
-  reason or a control is replaced as a whole.
+- **Refused requests.** The error is built from listed fields; an unlisted code reads `DECLINED`. A rail's
+  sentence is shown only on a 400, and field errors on any refusal, when they do not touch on a control. That
+  last test is a word list and is the residual risk: the rails must keep such words out of a 400.
+- **SWIFT status read.** `GET /swift/{paymentId}` answers only for an MT103 whose ordering account belongs to
+  the caller; every other case is the same 404. The answer has named fields only.
 - **Company approvals.** A signer sees that a payment was not carried out, not the rail's error text: in the
   approval list, its detail, the answer to the last signature, and the notification, which names no reason.
 - **Staff and audit.** They read the rail and the approval record, which keep the original values.
