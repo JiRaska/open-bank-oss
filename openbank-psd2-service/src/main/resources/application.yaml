@@ -224,7 +224,7 @@ quarkus:
         purge-every: "off"
     retention:
       psd2:
-        cron: "off"
+        cron: "0 0 5 31 2 ?" # 31 February: never
     outbox:
       dispatch-enabled: false
   mp:
