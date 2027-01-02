@@ -15,6 +15,7 @@ public final class com/openbank/libs/temporal/OpenTelemetryContextPropagator$Com
 
 public final class com/openbank/libs/temporal/TemporalClientProducer {
 	public fun <init> (Lcom/openbank/libs/temporal/TemporalConfig;Lio/micrometer/core/instrument/MeterRegistry;)V
+	public final fun stopJournal ()V
 	public final fun workflowClient ()Lio/temporal/client/WorkflowClient;
 	public final fun workflowClientOptions ()Lio/temporal/client/WorkflowClientOptions;
 }

@@ -15,6 +15,8 @@ import type { JobOutcome, ScheduledJobsSnapshot } from '@/lib/observability/sche
 import { classifyBffFailure } from '@/lib/services/bff'
 
 import { attention, category, durationMs, jobFlags, retainSnapshots } from '@/lib/observability/jobTimeline'
+import { Comparison } from './JobInspector'
+import { BankCalendar } from './BankCalendar'
 import { duration, JobTimeline } from './JobTimeline'
 
 export default function ScheduledJobsPage() {
@@ -46,7 +48,7 @@ function JobsView() {
     async function load() {
       try {
         const response = await fetch('/api/observability/scheduled-jobs' + (evidence ? '?evidence=analytics' : ''), {
-          cache: 'no-store', signal: controller.signal,
+          cache: 'no-store', signal: controller.signal, headers: { 'X-Job-Calendar': 'include' },
         })
         if (!response.ok) {
           const kind = await classifyBffFailure(response)
@@ -130,7 +132,7 @@ function JobsView() {
   return (
     <>
       <PageHeader title={title} icon={<Clock size={20} aria-hidden="true" />}
-        subtitle={t('Pilot · Časy běhů v UTC', 'Pilot · Run times in UTC')}
+        subtitle={t('Časy běhů v UTC', 'Run times in UTC')}
         actions={<button type="button" className="btn btn-secondary btn-sm" disabled={loading}
           aria-busy={loading} onClick={() => { setEvidence(false); setLoading(true) }}>
           <RefreshCw size={14} aria-hidden="true" /> {loading ? t('Načítám…', 'Loading…') : t('Obnovit', 'Refresh')}
@@ -138,9 +140,16 @@ function JobsView() {
       {error ? <DataUnavailable kind={error} feature={title} lang={language} /> : snapshot && (
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }} aria-live="polite">
           <small>{t('Aktualizováno', 'Updated')} {time(snapshot.observedAt)}</small>
+          {snapshot.calendar && <BankCalendar entries={snapshot.calendar} now={now} editable={snapshot.canReconcile === true} />}
+          {snapshot.view === 'platform' && snapshot.canReconcile && <section className="card" style={{ padding: 20 }}>
+            <h2>{t('Porovnání analytických dat', 'Analytics reconciliation')}</h2>
+            <Comparison />
+          </section>}
           {snapshot.summaries ? (
             <section className="card" style={{ padding: 20 }}>
               <h2>{t('Stav podle domény', 'Status by domain')}</h2>
+              {!snapshot.calendar && <p>{t('Vaše role má přístup k souhrnu. Časovou osu běhů mají k dispozici operátoři a administrátoři.',
+                'Your role has summary access. Run timelines are available to operators and administrators.')}</p>}
               {snapshot.summaries.map(item => (
                 <p key={item.domain}><strong>{domains[item.domain]}</strong> · {item.state === 'review'
                   ? t('Vyžaduje kontrolu', 'Needs review')
@@ -161,6 +170,7 @@ function JobsView() {
               </p>}
             </section>
           ) : <>
+          <h2>{t('Detailní monitoring vybraných úloh', 'Detailed monitoring for selected jobs')}</h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <label>{t('Doména', 'Domain')}{' '}
               <select value={domain} onChange={event => setDomain(event.target.value)} className="form-select">
@@ -184,7 +194,9 @@ function JobsView() {
               {lastObservedAt && <span> · {t('Poslední data', 'Last data')} {time(lastObservedAt)}</span>}
             </div>
           ))}
-          {current.length > 0 && <JobTimeline jobs={current} now={now} />}
+          {current.length > 0 && <JobTimeline jobs={current} now={now} canReconcile={snapshot.canReconcile} />}
+          {current.length === 0 && visible.length > 0 && <p>{t('Časová osa čeká na aktuální data. Níže jsou poslední známé údaje.',
+            'The timeline needs current data. Last known values appear below.')}</p>}
           {visible.length === 0 && <p>{t('Výběru neodpovídá žádná úloha.', 'No matching jobs.')}</p>}
           {visible.map(({ row, stale }) => (
             <article key={JSON.stringify(row.key)} className="card" style={{ padding: 20, minWidth: 0 }}

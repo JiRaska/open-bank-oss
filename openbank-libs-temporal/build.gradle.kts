@@ -77,6 +77,7 @@ dependencies {
     testImplementation("io.temporal:temporal-sdk:1.25.1") { exclude(group = "io.grpc") }
     // protobuf reached the test classpath via grpc; excluding grpc means naming it directly.
     // Version matches the fleet pin in openbank.dependency-vulnerability-pins.
+    compileOnly("com.google.protobuf:protobuf-java:4.35.0")
     testImplementation("com.google.protobuf:protobuf-java:4.35.0")
     constraints {
         // temporal-serviceclient -> protobuf-java-util requests Guava 31.1 on the compile

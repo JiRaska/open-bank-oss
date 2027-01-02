@@ -5,6 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { calendarSlots } from '@/lib/observability/bankCalendar'
 import { JobTimeline } from '@/app/observability/scheduled-jobs/JobTimeline'
 import type { ScheduledJob } from '@/lib/observability/scheduledJobs'
 import ScheduledJobsPage from '@/app/observability/scheduled-jobs/page'
@@ -152,4 +153,121 @@ it('drops audit evidence when the subject or roles change in a visible tab', asy
   } finally {
     session.user = previous
   }
+})
+
+it('steps through actual boundaries and resets the cursor on zoom', () => {
+  render(<JobTimeline now={observedAt} jobs={[timelineJob('sample', observedAt - 3000, observedAt - 1000)]} />)
+  const slider = screen.getByRole('slider')
+  fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+  expect(slider).toHaveValue(String(observedAt - 1000))
+  fireEvent.click(screen.getByRole('button', { name: 'Předchozí událost' }))
+  expect(slider).toHaveValue(String(observedAt - 3000))
+  expect(screen.getByRole('button', { name: /^probe ↗/ })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '1 h' }))
+  expect(slider).toHaveValue(String(observedAt))
+  expect(slider).toHaveAttribute('min', String(observedAt - 3600000))
+})
+
+it('distinguishes a paused plan and an unsupported rule from observed execution', () => {
+  const plan = { name: 'sample', owner: 'demo', kind: 'CronJob' as const, file: 'sample.yaml',
+    schedule: '5,20,35,50 * * * *', zone: 'UTC', paused: false }
+  expect(calendarSlots(plan, observedAt)).toHaveLength(96)
+  expect(calendarSlots({ ...plan, paused: true }, observedAt)).toEqual([])
+  expect(calendarSlots({ ...plan, schedule: '0 0 1 * *' }, observedAt)).toBeNull()
+  expect(calendarSlots({ ...plan, kind: 'ScheduledBackup', schedule: '0 0 5 * * *' }, observedAt))
+    .toEqual([observedAt + 3600000])
+})
+
+it('opens a specific attempt with keyboard focus and no manual action for a passive job', () => {
+  const job = timelineJob('history', observedAt - 3000, observedAt - 1000)
+  const { container } = render(<JobTimeline jobs={[job]} now={observedAt} />)
+  const dialog = container.querySelector('dialog')!
+  dialog.showModal = () => dialog.setAttribute('open', '')
+  fireEvent.click(screen.getByTitle(/^history ·/))
+  expect(dialog).toHaveAttribute('open')
+  expect(dialog).toHaveTextContent('history')
+  expect(dialog).toHaveTextContent('UTC')
+  expect(screen.queryByText(/Spustit kontrolu znovu/)).toBeNull()
+})
+
+it('projects Quartz defaults, named weekdays, monthly and instance-relative schedules', () => {
+  const task = { name: 'task', file: 'scheduler', owner: 'demo', kind: 'Quarkus' as const,
+    schedule: '30 0 6 ? * SUN', paused: false, zone: 'Europe/Prague' }
+  expect(calendarSlots(task, observedAt)).toEqual([observedAt + 3630000])
+  expect(calendarSlots({ ...task, schedule: '0 0 6 1 * ?' }, observedAt)).toEqual([observedAt + 3600000])
+  expect(calendarSlots({ ...task, interval: true, schedule: '30s' }, observedAt)).toBeNull()
+  expect(calendarSlots({ ...task, nextWindow: observedAt + 2000 }, observedAt)).toEqual([observedAt + 2000])
+})
+
+it('isolates history by namespace and service and discards ambiguous metrics', async () => {
+  const { projectHistory } = await import('@/lib/observability/bankHistory')
+  const base = { owner: 'demo', name: 'nightly', file: 'demo', schedule: '', paused: false, zone: null }
+  const rows = projectHistory([
+    { ...base, kind: 'CronJob', namespace: 'bank' },
+    { ...base, kind: 'Temporal' },
+    { ...base, kind: 'Quarkus', metric: 'calc' },
+    { ...base, kind: 'Quarkus', metric: 'calc', name: 'other' },
+  ], {
+    start: [
+      { metric: { namespace: 'other', owner_name: 'nightly' }, values: [[110000, '109999']] },
+      { metric: { namespace: 'bank', owner_name: 'nightly' }, values: [[109000, '108000'], [110000, '108000']] },
+    ],
+    failure: [
+      { metric: { workflow_type: 'nightly' }, values: [[109000, '0'], [110000, '1']] },
+      { metric: { workflow: 'calc', service: 'demo' }, values: [[110000, '1']] },
+    ],
+  }, 110000)
+  expect(rows.map(row => row.history)).toEqual([[{ signal: 'start', at: 108000000 }],
+    [{ signal: 'failure', at: 110000000 }], undefined, undefined])
+  expect(rows[0].missingHistory).toBe(true)
+})
+
+it('follows a workflow trigger across lanes and loads authorized campaign windows', async () => {
+  const { BankCalendar } = await import('@/app/observability/scheduled-jobs/BankCalendar')
+  const base = { owner: 'demo', file: 'test', schedule: '', paused: false, zone: null }
+  render(<BankCalendar entries={[
+    { ...base, kind: 'Quarkus', name: 'Sweep', target: 'Worker', schedule: '0 0 5 * * ?' },
+    { ...base, kind: 'Temporal', name: 'Worker' },
+    { ...base, kind: 'Temporal', name: 'Unrelated' },
+  ]} now={observedAt} editable={false} />)
+  fireEvent.click(screen.getAllByText('Sweep → Worker')[0])
+  expect(screen.queryByText('Unrelated')).toBeNull()
+  fireEvent.click(screen.getByText('demo/Worker ×'))
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ state: 'ok', items: [
+    { state: 'ACTIVE', entry: 'SCHEDULED', name: 'Launch', nextScheduledWindowAt: new Date(observedAt + 60000).toISOString() },
+  ] })))
+  fireEvent.click(screen.getByText('Načíst okna kampaní'))
+  expect(await screen.findByText('Launch')).toBeTruthy()
+})
+
+it('opens observed Temporal runs and follows the parent without resubmitting the workflow', async () => {
+  const { RunJournal } = await import('@/app/observability/scheduled-jobs/RunJournal')
+  const parent = '11111111-2222-4333-8444-555555555555'
+  const run = { name: 'Child', id: '22222222-2222-4333-8444-555555555555', status: 'COMPLETED', parent,
+    start: observedAt, scheduled: 0, end: observedAt + 5000, next: 0 }
+  const lookup = vi.fn().mockResolvedValueOnce(Response.json({ items: [run] }))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...run, name: 'Parent', id: parent, parent: undefined }] }))
+  vi.stubGlobal('fetch', lookup)
+  const onRecords = vi.fn()
+  render(<RunJournal entry={{ kind: 'Temporal', name: 'Child', owner: 'demo', file: 'demo', schedule: '', paused: false, zone: null }}
+    onRecords={onRecords} />)
+  fireEvent.click(screen.getByText('Načíst běhy z provozních záznamů'))
+  fireEvent.click(await screen.findByText(/Child · COMPLETED/))
+  fireEvent.click(screen.getByText(/Rodič ·/))
+  expect(await screen.findByText(/Parent · COMPLETED/)).toBeTruthy()
+  expect(lookup.mock.calls[1][0]).toContain('related=' + parent)
+  expect(onRecords).toHaveBeenCalledTimes(1)
+})
+
+it('renders the platform calendar and requires confirmation for an administrator comparison', async () => {
+  const fetcher = vi.fn(async () => Response.json({
+    view: 'platform', sources: [], summaries: [], calendar: [], canReconcile: true,
+    observedAt: new Date(observedAt).toISOString(),
+  }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<ScheduledJobsPage />)
+  fireEvent.click(await screen.findByText('Spustit kontrolu znovu'))
+  expect(screen.getByText('Potvrdit spuštění')).toBeTruthy()
+  expect(screen.getByText(/Celá banka/)).toBeTruthy()
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })
