@@ -21,6 +21,13 @@ erDiagram
         timestamptz not_after
         timestamptz expires_at
     }
+    FUNDS_CHECK_WINDOW {
+        uuid consent_id PK
+        timestamptz window_start
+        integer questions
+        integer narrowing_refusals
+        numeric lowest_refused
+    }
     CONSENT_AUTHORISATION {
         uuid id PK
         varchar tpp_id
@@ -29,3 +36,52 @@ erDiagram
         uuid challenge_id
         timestamptz created_at
     }
+    PAYMENT_INITIATION {
+        uuid id PK
+        varchar tpp_id
+        varchar product
+        varchar request_id
+        text instruction
+        char instruction_sha256
+        uuid payer_account_id
+        varchar payer_party_id
+        varchar payer_name
+        varchar state
+        varchar consent_id
+        uuid challenge_id
+        uuid rail_payment_id
+        uuid claim_token
+        timestamptz claimed_until
+        timestamptz approved_at
+        timestamptz sent_at
+        timestamptz touched_at
+        timestamptz created_at
+    }
+    PAYMENT_INITIATION_AUDIT {
+        bigint id PK
+        uuid initiation_id
+        varchar tpp_id
+        varchar consent_id
+        uuid challenge_id
+        varchar state
+        uuid rail_payment_id
+        timestamptz recorded_at
+    }
+    PAYMENT_EVENT_OUTBOX {
+        bigint id PK
+        uuid event_id
+        uuid aggregate_id
+        varchar event_type
+        text payload
+        varchar status
+        integer attempt_count
+        timestamptz sent_at
+        text last_error
+        boolean synthetic
+        timestamptz claimed_at
+        timestamptz next_attempt_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    PAYMENT_INITIATION ||--o{ PAYMENT_INITIATION_AUDIT : "every step"
+    PAYMENT_INITIATION ||--o{ PAYMENT_EVENT_OUTBOX : "every step, until sent"

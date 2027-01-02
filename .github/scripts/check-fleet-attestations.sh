@@ -203,6 +203,18 @@ case "$img" in
   *fixture-gone*)   echo "Error: MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1 ;;
   *fixture-bare*)   echo "Error: no matching attestations:" >&2; exit 1 ;;
   *fixture-reset*) echo "Error: no matching attestations: read tcp: read: connection reset by peer" >&2; exit 1 ;;
+  # cosign dropping an envelope it could not fetch: only the other predicate type is reported.
+  *fixture-partial-once*)
+    if [ "$1" = verify-attestation ] && [ ! -e "$0.partial-seen" ]; then
+      : > "$0.partial-seen"
+      echo "Error: none of the attestations matched the predicate type: https://cyclonedx.org/bom, found: https://slsa.dev/provenance/v0.2" >&2
+      exit 1
+    fi
+    echo "Verification for $img -- The signatures were verified"; exit 0 ;;
+  *fixture-partial-always*)
+    [ "$1" = verify ] && exit 0
+    echo "Error: none of the attestations matched the predicate type: https://cyclonedx.org/bom, found: https://slsa.dev/provenance/v0.2" >&2
+    exit 1 ;;
   *fixture-flaky*)  echo "Error: TOOMANYREQUESTS: Rate exceeded" >&2; exit 1 ;;
   # The ARC runner repository, keyed by digest: one attested, one carrying a predicate the
   # policies require and it does not — the September shape.
@@ -413,6 +425,13 @@ STUB
     printf '  FAIL: wrapped connection reset did not receive bounded retry\n'
     failures=$((failures + 1))
   fi
+
+  run_fixture "a predicate dropped once by cosign is retried -> exit 0" 0 \
+    "2 attested / 0 unattested / 0 absent / 0 allowlisted placeholder / 0 unknown" \
+    "openbank-fixture-partial-once:t"
+  run_fixture "a predicate missing on every attempt stays UNATTESTED -> exit 1" 1 \
+    "1 attested / 1 unattested / 0 absent / 0 allowlisted placeholder / 0 unknown" \
+    "openbank-fixture-partial-always:t"
 
   # A REAL gap alongside a probe failure must still be 1 — "could not run" never masks a
   # verdict that was reached, or an unlucky throttle would downgrade a live outage.
@@ -956,7 +975,7 @@ trap cleanup_pool EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 probe_one_image() {
-  local image="$1" result="$2" ref mode short verdict err missing_type attempt _e _pt
+  local image="$1" result="$2" ref mode short verdict err missing_type attempt retry_reason _e _pt
   local COSIGN_TUF_ROOT="$COSIGN_TUF_ROOT"
   if [ -n "$tuf_cache_dir" ]; then
     COSIGN_TUF_ROOT="$tuf_cache_dir/${result##*/}"
@@ -969,10 +988,12 @@ probe_one_image() {
   ref="$(probe_ref "$image")"
   mode="$(probe_mode "$image")"
   short="${ref#"${ECR_REGISTRY}"/} [${mode}]"
-  # Bounded retry, then classify. A verdict (OK / ABSENT / UNATTESTED) is final on the first
-  # attempt that produces one; only an UNKNOWN — which is precisely the transient class — is
-  # retried, so a genuinely unattested image still fails fast and no result is retried into
-  # existence. Attempts are logged so a flaky registry is visible rather than smoothed over.
+  # Bounded retry, then classify. OK, ABSENT and UNATTESTED are final on the first attempt,
+  # UNKNOWN is retried, and so is one UNATTESTED shape: "none of the attestations matched
+  # ..., found: <other type>". cosign v2 drops an envelope whose fetch or verification failed
+  # without saying so when another one verifies, so a transient failure on the large SBOM
+  # blob reads exactly like a missing SBOM. A real gap gets the same answer on every attempt
+  # and stays UNATTESTED. Attempts are logged so a flaky registry is visible.
   verdict=""
   attempt=1
   while :; do
@@ -1002,11 +1023,15 @@ probe_one_image() {
       break
     done
     [ "$verdict" = OK ] && break
-    [ "$verdict" != "UNKNOWN" ] && break
+    retry_reason="probe failed, not a verdict"
+    if [ "$verdict" != "UNKNOWN" ]; then
+      grep -q 'none of the attestations matched' <<< "$err" || break
+      retry_reason="only other predicate types verified; confirming"
+    fi
     [ -f "$pool_dir/retries-disabled" ] && break
     [ "$attempt" -ge "$VERIFY_ATTEMPTS" ] && break
-    printf '  retry %s/%s  %s  (probe failed, not a verdict)\n' \
-      "$attempt" "$VERIFY_ATTEMPTS" "$short"
+    printf '  retry %s/%s  %s  (%s)\n' \
+      "$attempt" "$VERIFY_ATTEMPTS" "$short" "$retry_reason"
     sleep "$VERIFY_RETRY_SLEEP"
     attempt=$((attempt + 1))
   done

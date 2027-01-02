@@ -17,7 +17,7 @@ PSD2 endpoints are **not** Keycloak-gated. TPP identity and role are enforced by
 | Step | Mechanism |
 |---|---|
 | TPP identity | PSD2 `organizationIdentifier` (OID 2.5.4.97, `PSDCZ-CNB-…`) of the eIDAS QWAC client certificate verified in the TLS handshake; no header is read |
-| Role check | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` for `/payments`, otherwise `AISP` |
+| Role check | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` for `/payments`, `PIISP` for confirmation of funds, otherwise `AISP` |
 | Per-resource access | `consent-service` `validateConsent(consentId, tppId, scope, iban)` on every AIS read and PIS initiation |
 
 Outcomes from the filter:
@@ -109,7 +109,7 @@ Request body varies by product:
 |---|---|---|
 | SEPA / instant SEPA | `PaymentInitiation` | `debtorAccount.iban`, `creditorAccount.iban`, `creditorName`, `instructedAmount {currency, amount}`, `endToEndIdentification`, `remittanceInformationUnstructured` |
 | Domestic CZ | `DomesticCzPayment` | adds `variableSymbol` / `specificSymbol` / `constantSymbol` (joined as remittance) |
-| SIPO | `SipoPayment` | `sipoNumber`, `variableSymbol`; creditor fixed to the SIPO collection account, amount resolved downstream |
+| SIPO | `SipoPayment` | refused: no payment rail |
 
 ```http
 201 Created
@@ -117,7 +117,13 @@ Request body varies by product:
   "links": { "self": "...", "status": ".../status" } }
 ```
 
-Each initiation validates consent (scope `PAYMENTS_INITIATE`, or `DOMESTIC_PAYMENT_INITIATE` / `SIPO_PAYMENT_INITIATE`) then forwards to `transaction-service`. A missing debtor/creditor IBAN ⇒ `InvalidPaymentProductException` → `400 PRODUCT_INVALID`.
+1. psd2 checks the request, the debtor account and the payer, freezes the payment in `payment_initiation`, asks the PSU through `sca-service` and answers `RCVD`. `Consent-ID` is optional; a consent that is named must allow the payment. One request id is one payment, also after the cache is lost.
+2. The PSU approves the exact amount and payee in the bank's app. The approval is spent once.
+3. A status read, or the sweep every 30 seconds, sends the approved payment to its payment service under one idempotency key. `transactionStatus` then comes from that service. While the result is not known the answer is `503`, never `ACSC`.
+
+An approved payment is sent for one hour after the approval. Later it is only looked up: one the payment service holds reports its real status, one it does not hold ends as `RJCT`. `creditorAgent` is refused with `400 FORMAT_ERROR`. The SEPA products have their own switch and answer `503` while it is off.
+
+A refused or expired approval ends as `RJCT`. SIPO has no payment rail and answers `400 PRODUCT_INVALID`.
 
 For `domestic-cz`, both the bespoke and Berlin PIS endpoints accept CZK only. A different currency returns `400 FORMAT_ERROR` before reserving `Idempotency-Key` / `X-Request-ID` or checking consent, so a corrected request can reuse the key. Missing TPP credentials return `401` before payment initiation.
 
@@ -130,6 +136,10 @@ GET /open-banking/v2/payments/{product}/{paymentId}/status
 An unknown `product` value ⇒ `404`.
 
 `transactionStatus` (ISO 20022) values: `RCVD` (received), `PDNG` (pending), `ACTC` (accepted technical validation), `ACSC` (accepted settlement completed), `RJCT` (rejected), `CANC` (cancelled).
+
+## Confirmation of funds
+
+`POST /v1/funds-confirmations` with a `Consent-ID` answers `{ "fundsAvailable": true|false }` for one account and amount. It needs the role `PIISP` and its own consent, created at `POST /v2/consents/confirmation-of-funds` and approved by the PSU in the bank's app. That consent opens no account information. Nothing is reserved. The questions of one consent are limited in 24 hours: by default 30, and three times "no" to a smaller amount than before. After that the answer is `429` for any amount. The answer uses the available balance and does not count an arranged overdraft.
 
 ## Sandbox
 
@@ -159,7 +169,7 @@ Errors use the Open Banking / Berlin-Group `tppMessages` envelope (not the gener
 ## Versioning
 
 - **API version in the path** — `/open-banking/v2/...`. The OpenAPI `info.version` is `2.0.0`.
-- **Event version in the topic** — `openbank.psd2.events` (additive evolution; breaking change ⇒ new topic).
+- **Event version in the topic** — `openbank.psd2.payment.events` (additive evolution; breaking change ⇒ new topic).
 - The two version axes (release `version.txt` vs API `openapi.yaml:info.version`) are independent (ADR-0048).
 
 ## Payment symbols (#16748)

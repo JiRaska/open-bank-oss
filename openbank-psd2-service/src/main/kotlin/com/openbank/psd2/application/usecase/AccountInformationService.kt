@@ -149,7 +149,7 @@ class AccountInformationService(
     ): T {
         val access = AisAccess(UUID.fromString(consent.consentId), consent.granteeId, resource, psuPresent)
         val limit = if (psuPresent) ATTENDED_ACCESSES_PER_DAY else UNATTENDED_ACCESSES_PER_DAY
-        val accessId = accesses.tryRecord(access, limit) ?: throw AccessExceededException(limit)
+        val accessId = accesses.tryRecord(access, limit) ?: throw AccessExceededException()
         return undoUnlessDelivered({ accesses.release(accessId) }, read)
     }
 

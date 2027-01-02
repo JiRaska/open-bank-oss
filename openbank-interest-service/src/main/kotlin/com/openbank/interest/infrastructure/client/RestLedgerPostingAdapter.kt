@@ -40,7 +40,7 @@ class RestLedgerPostingAdapter(private val guard: LedgerCallGuard, private val c
     override fun postWithReceipt(posting: CapitalizationPosting): Uni<CapitalizationReceipt?> {
         val bookingDate = LocalDate.now(clock.withZone(CapitalizationJournalFactory.LEDGER_ZONE))
         val request = CapitalizationJournalFactory.buildRequest(posting, config, bookingDate)
-        return guard.postJournal(request, posting.synthetic).map { receipt ->
+        return guard.postJournal(request, posting.synthetic).resumeOnCallerContext().map { receipt ->
             check(receipt.transactionId == request.transactionId) { "ledger capitalization receipt identity mismatch" }
             check(receipt.status == "POSTED") { "ledger did not confirm a posted capitalization" }
             val synthetic = checkNotNull(receipt.synthetic) { "ledger receipt lacks synthetic classification" }

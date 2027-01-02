@@ -13,8 +13,8 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 The PSD2/XS2A facade exposed to **external Third Party Providers** (TPPs): AIS (account information,
 P1) and PIS (payment initiation, P2). It is the bank's *only* internet-facing API for third parties,
 so it is the primary external attack surface. It does **not** hold the ledger or move money itself —
-PIS is not connected to a payment rail yet and refuses with `503` (#15016); consent checks go to
-`consent-service`. This service is therefore *money-path-adjacent*: it authorises and shapes
+a payment the PSU approved is sent to `domestic-payment`, `sepa-payment` or `sepa-instant` (#15016); consent
+checks go to `consent-service`. This service is therefore *money-path-adjacent*: it authorises and shapes
 requests, but the irreversible action lives downstream.
 
 ## 2. Data flow (DFD)
@@ -38,10 +38,10 @@ requests, but the irreversible action lives downstream.
 - **TPP authentication:** eIDAS **QWAC** (mTLS) terminated by this service's own listener, which
   verifies the certificate against its trust store. `EidasMtlsFilter` takes the PSD2
   `organizationIdentifier` from that certificate, reads no identity header, and calls `tpp-registry` to confirm the TPP is authorised for the role.
-- **Role gate:** path `/payments` ⇒ **PISP**, everything else ⇒ **AISP** (deny-by-default; registry
+- **Role gate:** path `/payments` ⇒ **PISP**, confirmation of funds and its consent ⇒ **PIISP**, everything else ⇒ **AISP** (deny-by-default; registry
   circuit-open ⇒ 503, never fail-open).
-- **Consent gate:** AIS data calls require a valid `Consent-ID`; PIS requires a consent that authorises
-  payment initiation (`consent-service.validateConsent`, fail-closed) before any downstream call.
+- **Consent gate:** AIS data calls require a valid `Consent-ID`; a payment needs the PSU's own
+  approval of its exact amount and payee, and a `Consent-ID` that is sent along must allow it (fail-closed).
 - The sandbox (`/open-banking/sandbox/`) is intentionally open for conformance testing; it never
   reaches real money or customer data.
 
@@ -59,14 +59,10 @@ requests, but the irreversible action lives downstream.
 
 ## 5. Residual risks / assumptions
 
-- **`X-Request-ID` idempotency required** — replays must not double-initiate; enforced via
-  `IdempotencyStore.reserve` (atomic, fingerprint-bound) in `Psd2Idempotency`. The only dedupe layer
-  in this service is Redis: psd2 persists no initiation, so a key evicted from Redis (TTL
-  `idempotency-ttl-seconds`, 24 h, or data loss) is forwarded again and dedupe falls to
-  transaction-service, which receives the TPP's raw identifier (not namespaced by TPP) and whose own
-  fingerprinting is outside this model. Records written before #10916 carry no fingerprint and replay
-  by key alone until they expire (≤ 24 h after deploy).
-- **SCA** (sca-service, ADR-0021) must gate customer authorisation of the payment (redirect/decoupled).
+- **`X-Request-ID` idempotency required** — a replay must not pay twice. `payment_initiation` is unique per
+  TPP, product and request id and holds the hash of the frozen payment; Redis only replays the response.
+  Losing Redis loses no protection. The payment service gets `psd2-payment:<payment id>` as its own key.
+- **SCA** (sca-service, ADR-0021) gates every payment: decoupled, dynamically linked, spent once.
 - **QSEAL is advisory by default** (`openbank.psd2.qseal.enforce=false`): sandboxes have no real
   QSEAL chain, so a missing/invalid signature is logged but allowed. Production flips `enforce=true`
   to reject unsigned/forged writes. The verifier is real JCA (digest + RSA/EC signature over the
@@ -80,6 +76,25 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
+- **2026-12-24** — **Confirmation of funds for card issuers (PSD2 Art. 65, #15016).** New surface `/v1/funds-confirmations` and `/v2/consents/confirmation-of-funds`, behind the same certificate check with the role PIISP.
+  - **I**nfo disclosure: the answer is yes or no. Repeated questions with different amounts narrow a balance down, so one consent gets at most 30 questions in 24 hours and at most three times "no" to a smaller amount than before (both configurable). After that no amount is answered, neither with yes nor with no, and the `429` does not say which limit applied. This slows a search down and does not end it: a balance that stays the same can be narrowed further the next day. The alert `Psd2FundsConfirmationLimitReached` reports a consent that uses up a limit. A slower search that stays below both limits every day does not raise it. The 24 hours start with the first question, so questions around the end of one window can use the limits of two. Each question is counted before the balance is read and not given back when the read fails. Amounts are not kept as a history, because with the answers they would describe the balance over time: `funds_check_window` holds the counts and the smallest refused amount of the current window, and a job deletes them after it. `ais_access` records who asked and when. The balance itself is neither returned nor logged.
+  - **E**oP: the consent has its own scope, `FUNDS_CONFIRMATION`. It opens no account information, and an account information consent does not open this. The PSU approves it like any other consent.
+  - Fail closed: no available balance from account-service is `503`, never "no".
+  - It has its own switch, `openbank.psd2.funds-confirmation.enabled`, off unless the value is exactly `true`. It stays off until the app explains this kind of consent on the approval screen.
+  - An account that cannot be debited answers `false`, without a reason.
+  - Residual: nothing is reserved, so the answer can be out of date when the card payment arrives; Art. 65(4) forbids blocking the funds. The limits count per consent, so a consent that the PSU approves anew starts a new count. The answer uses the available balance, which leaves out reserved money and credits not yet effective, and does not count an arranged overdraft.
+- **2026-12-24** — **Payment initiation reaches the real payment services (#15016).** psd2 calls them, party-service and sca-service as `service-account-openbank-psd2`; it holds no staff role.
+  - **S**poofing: the payer is the owner of the debtor account in account-service and their name comes from party-service. The TPP states neither.
+  - **E**oP: only an account that account-service says may be debited, of an active individual, pays, checked before the PSU is asked, again before the approval is spent, and before any retry. When account-service cannot establish that, the answer is `503` and nothing is sent. A retry first asks the payment service whether the earlier attempt created the payment; if it did, that payment is reported whatever became of the account. The owner approves, never a delegate; a business, which may need several signatures, is refused. psd2 reads a payment's status only for the TPP that initiated it, and passes on nothing but the status.
+  - **T**ampering: the payment is frozen before the PSU is asked. The challenge carries its amount, payee and SHA-256, and the same frozen row is what the payment service receives.
+  - **R**epudiation: `payment_initiation` keeps the TPP, its request id, the order and the challenge the PSU answered. `payment_initiation_audit` records TPP, consent, challenge and result of every step in the same transaction and is append-only. The same steps go to audit-service over `openbank.psd2.payment.events`, written in the same statement as the change. They carry the hash of the order, never payer, payee or amount.
+  - After an attempt with an unknown result a payment is refused only when the payment service holds none for it and the attempt is older than ten minutes, longer than any request or idempotency reservation lives. Until then it reads `PDNG`. An order is sent for at most one hour after the approval was recorded, whatever delayed it; later it is only looked up.
+  - **I**nfo disclosure: another TPP's payment, another product's and an unknown one are the same `404`. A debtor account that is unknown, closed or has no active owner gives one `400`. As with a consent, a `201` tells an authorised TPP that the account exists, and the PSU is asked.
+  - **E**oP: a TPP can make the bank ask a PSU, not pay. No order leaves before the approval is spent, and an approval is spent once. A TPP that asked one payer for ten payments they did not approve within 24 hours cannot ask again (`429`); the count is taken in PostgreSQL before the payer is asked. The approval names amount and payee, not yet the TPP.
+  - Double payment: one worker at a time holds a payment (a claim that lapses), and every attempt uses one idempotency key. A refusal that follows an unknown attempt is not trusted, because the first attempt may have paid.
+  - Payment initiation has its own switch, `openbank.psd2.payment-initiation.enabled`, off unless the value is exactly `true`. While off, a new payment is `503`, no payer is asked and no approval is spent, and nothing is sent, including retries; the result of an earlier attempt is still read. Customer payment limits have to apply to these payments before it is switched on. The SEPA products need `openbank.psd2.payment-initiation.sepa-enabled` as well. A `creditorAgent` is refused, not ignored.
+  - Fail closed: `ACSC` is reported only when the payment service says the payment settled. An unknown result or an unknown status is `503`.
+  - Residual: while the payment service cannot say whether it holds an approved payment, its result stays unknown; it needs an operator. A crash after the approval is spent but before that is stored ends as `RJCT` without paying, and the TPP has to ask again. The payment services apply no customer payment limit to these payments and there is none here: the amount is bounded by the balance and by the payer approving that very amount.
 - **2026-12-24** — **The consent lifecycle is connected: consent-service stores it, the PSU approves it in sca-service (#15016).** All calls run as `service-account-openbank-psd2`.
   - **S**poofing: the account owner is looked up in account-service from the IBANs, never taken from the TPP. The name shown to the PSU is the organisation (`O`) of the verified certificate; the `TPP-Name` header is not read, and a name with control or invisible formatting characters is not used.
   - **E**oP: the PSU approves on their own device (decoupled) a challenge bound to `psd2-consent:<consent id>`. psd2 spends it, and consent-service activates the consent only against a spent challenge signed for that same consent and party. psd2 cannot approve by itself: a compromised pod can ask a PSU, not answer for them. These endpoints manage account-information consents only; a consent for anything else is unknown to them.

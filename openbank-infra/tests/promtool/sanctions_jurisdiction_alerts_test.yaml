@@ -112,3 +112,31 @@ tests:
                 log says "Jurisdiction reference data could not be read"). Until this clears,
                 JurisdictionReferenceDataNotReverified and JurisdictionReferenceDataNotLoaded cannot
                 fire, so their silence means nothing.
+
+  # Incomplete monitoring sweeps: one subject fires, none does not.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_sanctions_monitoring_sweep_incomplete{pod="a"}'
+        values: '1+0x24'
+      - series: 'openbank_sanctions_monitoring_sweep_incomplete{pod="b"}'
+        values: '0+0x24'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SanctionsMonitoringSubjectIncomplete
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: SanctionsMonitoringSubjectIncomplete
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              pod: a
+            exp_annotations:
+              summary: "1 monitored subjects could not be fully screened"
+              absence: "not-applicable:the gauge is registered at startup and reads NaN until a run observed the registry; a lost target is ServiceScrapeTargetAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-sanctions-service/src/main/resources/docs/05-operations.en.md#monitored-subjects-not-fully-screened"
+              description: >-
+                The candidate search for these registrations reached its bound, so they are not
+                covered by ongoing monitoring. The sanctions-service log names the registry rows
+                ("sweep incomplete"). Check what the owning service registered and correct it; a
+                changed registration is swept again at once.

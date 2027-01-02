@@ -27,6 +27,10 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
+    openbank-factoring-service:
+      issue: "#20341"
+      reason: "Images with the retained reserve payable refuse to start without an approved reserve-payable GL binding, and cannot act on reserves funded before it"
+      release_condition: "Accounting approves the reserve-payable GL, it is provisioned and enabled in the ledger, the reviewed change adds OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE, pending operations are reconciled and the treatment of already-funded reserves is recorded on #20341 (docs/runbooks/factoring-reserve-payable.md). Remove this entry in its own reviewed change"
     openbank-sanctions-service:
       issue: "#15724"
       reason: "The next image is rolled out in a planned order with the services that call it, and is measured during its canary"
@@ -5628,6 +5632,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/**/*Payment*.kt"
       - "src/main/kotlin/**/*Pis*.kt"
       - "src/main/kotlin/**/*Consent*.kt"
     pii:

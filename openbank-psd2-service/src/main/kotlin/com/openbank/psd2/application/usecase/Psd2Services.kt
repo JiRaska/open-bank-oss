@@ -5,24 +5,17 @@
 package com.openbank.psd2.application.usecase
 
 import com.openbank.libs.domain.account.CzechPaymentSymbol
-import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
-import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
-import com.openbank.psd2.application.port.`in`.PaymentInitiationUseCase
-import com.openbank.psd2.application.port.out.ConsentServiceClient
-import com.openbank.psd2.application.port.out.TransactionServiceClient
 import com.openbank.psd2.domain.model.DomesticCzPayment
-import com.openbank.psd2.domain.model.ObLinks
-import com.openbank.psd2.domain.model.PaymentInitiation
-import com.openbank.psd2.domain.model.PaymentInitiationResponse
-import com.openbank.psd2.domain.model.PaymentProduct
-import com.openbank.psd2.domain.model.PaymentStatus
 import com.openbank.psd2.domain.model.SipoPayment
-import jakarta.enterprise.context.ApplicationScoped
 
 class ConsentNotFoundException(id: String) : RuntimeException("Consent not found: $id")
 class ConsentUnauthorizedException(msg: String) : RuntimeException(msg)
 class ConsentExpiredException : RuntimeException("The consent has expired")
-class AccessExceededException(limit: Int) : RuntimeException("More than $limit accesses of this kind in 24 hours")
+class AccessExceededException : RuntimeException("The limit of accesses in 24 hours is reached")
+
+/** The TPP reused its request id for a different payment. */
+class PaymentRequestReusedException :
+    RuntimeException("The request identifier was already used for a different payment")
 class PaymentNotFoundException(id: String) : RuntimeException("Payment not found: $id")
 class TppNotAuthorizedException(tppId: String) : RuntimeException("TPP not authorized: $tppId")
 class InvalidPaymentProductException(msg: String) : RuntimeException(msg)
@@ -34,107 +27,6 @@ class InvalidPaymentProductException(msg: String) : RuntimeException(msg)
 // array vs libs' generic ApiError envelope), so a TPP client could non-deterministically get
 // either shape depending on which provider JAX-RS happened to pick.
 class Psd2RequestFormatException(msg: String, cause: Throwable? = null) : RuntimeException(msg, cause)
-
-@ApplicationScoped
-class PaymentInitiationService(
-    private val transactionClient: TransactionServiceClient,
-    private val consentClient: ConsentServiceClient,
-) : PaymentInitiationUseCase {
-
-    override suspend fun initiatePayment(command: InitiatePaymentCommand): PaymentInitiationResponse {
-        // Non-HTTP callers must meet the same scheme rule before consent-dependent work.
-        val schemeChecked: Any = if (command.product == PaymentProduct.DOMESTIC_CZ) {
-            DomesticCzCurrency.normalize(command.payment as DomesticCzPayment)
-        } else {
-            command.payment
-        }
-        // The normalised copy is what consent and the transaction call see (validate once, use that).
-        val payment = withNormalisedPaymentSymbols(schemeChecked)
-        val valid = consentClient.validateConsent(
-            command.consentId,
-            command.tppId,
-            if (command.product == PaymentProduct.DOMESTIC_CZ) {
-                "DOMESTIC_PAYMENT_INITIATE"
-            } else if (command.product == PaymentProduct.SIPO) {
-                "SIPO_PAYMENT_INITIATE"
-            } else {
-                "PAYMENTS_INITIATE"
-            },
-            debtorIban(payment),
-        )
-        if (!valid) throw ConsentUnauthorizedException("Consent does not allow payment initiation")
-
-        val paymentId = when (command.product) {
-            PaymentProduct.SEPA_CREDIT_TRANSFERS,
-            PaymentProduct.INSTANT_SEPA_CREDIT_TRANSFERS,
-            -> {
-                val p = payment as PaymentInitiation
-                transactionClient.initiatePayment(
-                    debtorIban = p.debtorAccount.iban ?: throw InvalidPaymentProductException("Debtor IBAN required"),
-                    creditorIban = p.creditorAccount.iban
-                        ?: throw InvalidPaymentProductException("Creditor IBAN required"),
-                    creditorName = p.creditorName,
-                    amount = p.instructedAmount.amount,
-                    currency = p.instructedAmount.currency,
-                    endToEndId = p.endToEndIdentification,
-                    remittanceInfo = p.remittanceInformationUnstructured,
-                    idempotencyKey = command.idempotencyKey,
-                )
-            }
-            PaymentProduct.DOMESTIC_CZ -> {
-                val p = payment as DomesticCzPayment
-                transactionClient.initiatePayment(
-                    debtorIban = p.debtorAccount.iban ?: throw InvalidPaymentProductException("Debtor IBAN required"),
-                    creditorIban = p.creditorAccount.iban
-                        ?: throw InvalidPaymentProductException("Creditor IBAN required"),
-                    creditorName = p.creditorName,
-                    amount = p.instructedAmount.amount,
-                    currency = p.instructedAmount.currency,
-                    endToEndId = p.endToEndIdentification,
-                    remittanceInfo = listOfNotNull(
-                        p.variableSymbol,
-                        p.specificSymbol,
-                        p.constantSymbol,
-                    ).joinToString("/"),
-                    idempotencyKey = command.idempotencyKey,
-                )
-            }
-            PaymentProduct.SIPO -> {
-                val p = payment as SipoPayment
-                transactionClient.initiatePayment(
-                    debtorIban = p.debtorAccount.iban ?: throw InvalidPaymentProductException("Debtor IBAN required"),
-                    creditorIban = "CZ0000000000000000000000",
-                    creditorName = "SIPO",
-                    amount = java.math.BigDecimal.ZERO,
-                    currency = "CZK",
-                    endToEndId = p.sipoNumber,
-                    remittanceInfo = p.variableSymbol,
-                    idempotencyKey = command.idempotencyKey,
-                )
-            }
-        }
-
-        return PaymentInitiationResponse(
-            paymentId = paymentId,
-            transactionStatus = PaymentStatus.RCVD,
-            scaStatus = "received",
-            links = ObLinks(
-                self = "/open-banking/v2/payments/${command.product.name.lowercase()}/$paymentId",
-                status = "/open-banking/v2/payments/${command.product.name.lowercase()}/$paymentId/status",
-            ),
-        )
-    }
-
-    override suspend fun getPaymentStatus(query: GetPaymentStatusQuery): PaymentStatus =
-        transactionClient.getPaymentStatus(query.paymentId)
-
-    private fun debtorIban(payment: Any): String? = when (payment) {
-        is PaymentInitiation -> payment.debtorAccount.iban
-        is DomesticCzPayment -> payment.debtorAccount.iban
-        is SipoPayment -> payment.debtorAccount.iban
-        else -> null
-    }
-}
 
 /**
  * VS/SS are 1-10 ASCII digits and KS 1-4 (libs-domain [CzechPaymentSymbol]; KS matches the

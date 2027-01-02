@@ -6,6 +6,7 @@ package com.openbank.lending.infrastructure.shadow
 
 import com.openbank.lending.application.port.out.RepaymentShadowQueuePort
 import com.openbank.lending.shadow.InMemoryShadowQueue
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -25,7 +26,7 @@ class ProductShadowSchedulerTest {
     }
 
     private fun scheduler(evidenceRetention: Duration) = ProductShadowScheduler(
-        service = mockk(),
+        service = mockk { coEvery { eraseExpiredFacts(any(), any()) } returns 0 },
         queue = queue,
         domainMetrics = mockk(),
         enabled = false,

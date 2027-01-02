@@ -7,7 +7,6 @@ package com.openbank.psd2.application.port.out
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObTransaction
-import com.openbank.psd2.domain.model.PaymentStatus
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +30,11 @@ data class LinkedAccount(
     val accountType: String?,
     val nickname: String?,
     val open: Boolean,
+    /**
+     * Whether money may leave it now. Stricter than [open]: a frozen account is visible but does not pay.
+     * `null` when account-service could not establish it, which stops a payment but not a read.
+     */
+    val debitable: Boolean? = null,
 )
 
 /** Outbound port to account-service. `null` means account-service answered that there is no such account. */
@@ -106,6 +110,25 @@ interface ConsentServiceClient {
 /** One AIS access a TPP makes to one resource of one consent. */
 data class AisAccess(val consentId: UUID, val tppId: String, val resource: String, val psuPresent: Boolean)
 
+/** One question about funds: does the account of this consent cover [amount]? */
+data class FundsCheck(val consentId: UUID, val tppId: String, val amount: BigDecimal)
+
+/**
+ * The limits on questions about funds, per consent in 24 hours from its first question: a number of questions,
+ * and a number of times "no" is said to a smaller amount than before. Each check and its count are one atomic
+ * step. The amounts and answers are not kept; who asked and when is recorded like any other access.
+ */
+interface FundsCheckLedger {
+    /** Counts the question before the balance is read. `false`: a limit is reached, do not read it. */
+    suspend fun ask(check: FundsCheck): Boolean
+
+    /**
+     * Counts the answer before it is given. `false`: a limit was reached meanwhile, so give neither
+     * "yes" nor "no".
+     */
+    suspend fun answer(check: FundsCheck, covered: Boolean): Boolean
+}
+
 /** What a transaction-list cursor is bound to: it opens for exactly this consent, TPP and account. */
 data class AisPageOwner(val consentId: UUID, val tppId: String, val accountId: UUID)
 
@@ -143,20 +166,4 @@ interface AisAccessLedger {
 
     /** Puts a claimed page back, with its original expiry, after the read failed and nothing was disclosed. */
     suspend fun restorePage(cursor: UUID, page: AisPage)
-}
-
-/** Outbound port backing the PSD2 payment-initiation (PIS) flow: submit a payment and read its status. */
-interface TransactionServiceClient {
-    suspend fun initiatePayment(
-        debtorIban: String,
-        creditorIban: String,
-        creditorName: String,
-        amount: BigDecimal,
-        currency: String,
-        endToEndId: String?,
-        remittanceInfo: String?,
-        idempotencyKey: String,
-    ): String
-
-    suspend fun getPaymentStatus(paymentId: String): PaymentStatus
 }

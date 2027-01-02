@@ -37,6 +37,7 @@ The edge does **not** store idempotency keys. For routes whose upstream requires
 - **`POST /domestic-payments`, `POST /sepa-payments`** — `Idempotency-Key` is **required** by the contract and forwarded so an app retry replays rather than duplicates.
 - **`POST /sca/challenges`** — `Idempotency-Key` is optional and forwarded when present.
 - **`POST /onboarding/start`** — the edge generates a fresh key per call (each onboarding attempt is a distinct party); a stable client-supplied key is a future enhancement.
+- **`POST /transfers`, `POST /accounts/{accountId}/pockets/{currency}/convert` and `.../exchange`** — the caller's key is sent to transaction-service bound to the authenticated party. A UUID and the app's day-scoped autopilot key are forwarded unchanged; any other value is replaced by a digest, so the same party and key still replay.
 - A blank/absent key on a forwarded POST falls back to an edge-generated UUID so the upstream contract is always satisfied.
 
 ## Endpoint summary

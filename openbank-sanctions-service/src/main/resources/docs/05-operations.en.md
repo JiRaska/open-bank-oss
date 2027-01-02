@@ -245,6 +245,7 @@ Metrics (Prometheus names):
 |---|---|
 | `openbank_sanctions_monitoring_enabled` | 1 or 0: the flag |
 | `openbank_sanctions_monitoring_subjects` | Subjects registered. NaN until a run has observed the registry, so NaN while disabled |
+| `openbank_sanctions_monitoring_sweep_incomplete` | Subjects whose last sweep could not read every candidate; not counted as swept, retried after the sweep interval or on a changed registration |
 | `openbank_sanctions_monitoring_delta_pending` | Changed entries waiting to be matched |
 | `openbank_sanctions_monitoring_sweep_lag_seconds` | How long the least recently swept subject is overdue; 0 while the sweep keeps up |
 | `openbank_sanctions_monitoring_findings_total{match_kind,detection}` | Findings written. A match already found, or covered by a clearance, is not counted |
@@ -259,6 +260,18 @@ Sizing: the sweep covers `batch-size` subjects per minute, so a full cycle over 
 ### Delta backlog growing
 
 `delta_pending` rising means list changes arrive faster than they are matched. Above `delta.max-pending` the service drops the queue and re-sweeps everyone (`outcome="resweep_requested"`), which is correct and slower. Raising `delta.max-entries-per-run` spends more database time per tick.
+
+### Monitored subjects not fully screened
+
+Alert `SanctionsMonitoringSubjectIncomplete`. The last sweep of these subjects reached the bound of
+the candidate search, so ongoing monitoring does not cover them.
+
+1. Find the registry rows in the service log: `sweep incomplete for registry row <id>`.
+2. Check the registration with the service that owns the subject: the name as in the
+   identity document, no duplicate or placeholder aliases.
+3. A changed registration is swept again at once; otherwise the next attempt follows the sweep
+   interval. The gauge returns to 0 when every subject was swept in full.
+4. If the registration is right and the sweep stays incomplete, hand the subject to compliance.
 
 ## Schema management
 

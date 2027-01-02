@@ -12,7 +12,11 @@ import com.openbank.psd2.application.usecase.ConsentExpiredException
 import com.openbank.psd2.application.usecase.ConsentNotFoundException
 import com.openbank.psd2.application.usecase.ConsentNotPendingException
 import com.openbank.psd2.application.usecase.ConsentUnauthorizedException
+import com.openbank.psd2.application.usecase.FundsConfirmationUnavailableException
 import com.openbank.psd2.application.usecase.InvalidPaymentProductException
+import com.openbank.psd2.application.usecase.PaymentInitiationUnavailableException
+import com.openbank.psd2.application.usecase.PaymentNotFoundException
+import com.openbank.psd2.application.usecase.PaymentRequestReusedException
 import com.openbank.psd2.application.usecase.Psd2RequestFormatException
 import com.openbank.psd2.application.usecase.TppNotAuthorizedException
 import jakarta.ws.rs.core.Response
@@ -27,6 +31,32 @@ private fun tppMsg(category: String, code: String, text: String) =
 class ConsentNotFoundMapper : ExceptionMapper<ConsentNotFoundException> {
     override fun toResponse(e: ConsentNotFoundException): Response =
         Response.status(404).entity(tppMsg("ERROR", "CONSENT_UNKNOWN", e.message ?: "Consent not found")).build()
+}
+
+@Provider
+class PaymentNotFoundMapper : ExceptionMapper<PaymentNotFoundException> {
+    override fun toResponse(e: PaymentNotFoundException): Response = Response.status(Response.Status.NOT_FOUND)
+        .entity(tppMsg("ERROR", "RESOURCE_UNKNOWN", e.message ?: "Unknown")).build()
+}
+
+@Provider
+class PaymentInitiationUnavailableMapper : ExceptionMapper<PaymentInitiationUnavailableException> {
+    override fun toResponse(e: PaymentInitiationUnavailableException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(tppMsg("ERROR", "SERVICE_UNAVAILABLE", e.message ?: "Unavailable")).build()
+}
+
+@Provider
+class FundsConfirmationUnavailableMapper : ExceptionMapper<FundsConfirmationUnavailableException> {
+    override fun toResponse(e: FundsConfirmationUnavailableException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(tppMsg("ERROR", "SERVICE_UNAVAILABLE", e.message ?: "Unavailable")).build()
+}
+
+@Provider
+class PaymentRequestReusedMapper : ExceptionMapper<PaymentRequestReusedException> {
+    override fun toResponse(e: PaymentRequestReusedException): Response =
+        Psd2Idempotency.conflictResponse(Psd2Idempotency.KEY_REUSED, e.message ?: "Conflict").build()
 }
 
 @Provider

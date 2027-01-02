@@ -11,14 +11,14 @@ import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
 import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
+import com.openbank.psd2.application.port.out.FundsCheck
+import com.openbank.psd2.application.port.out.FundsCheckLedger
 import com.openbank.psd2.application.port.out.TransactionHistoryClient
-import com.openbank.psd2.application.port.out.TransactionServiceClient
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.infrastructure.client.RestAccountServiceClient
 import com.openbank.psd2.infrastructure.client.RestConsentServiceClient
 import com.openbank.psd2.infrastructure.client.RestTransactionHistoryClient
-import com.openbank.psd2.infrastructure.client.UnconnectedPaymentRail
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.arc.ClientProxy
@@ -40,6 +40,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.time.Instant
 import java.time.LocalDate
@@ -70,10 +71,10 @@ class AisRealUpstreamIT {
     lateinit var consents: ConsentServiceClient
 
     @Inject
-    lateinit var payments: TransactionServiceClient
+    lateinit var ledger: AisAccessLedger
 
     @Inject
-    lateinit var ledger: AisAccessLedger
+    lateinit var checks: FundsCheckLedger
 
     @Inject
     lateinit var dataSource: DataSource
@@ -94,7 +95,6 @@ class AisRealUpstreamIT {
         assertThat(ClientProxy.unwrap(accounts)).isInstanceOf(RestAccountServiceClient::class.java)
         assertThat(ClientProxy.unwrap(history)).isInstanceOf(RestTransactionHistoryClient::class.java)
         assertThat(ClientProxy.unwrap(consents)).isInstanceOf(RestConsentServiceClient::class.java)
-        assertThat(ClientProxy.unwrap(payments)).isInstanceOf(UnconnectedPaymentRail::class.java)
         listOf("StubAccountServiceClient", "StubConsentServiceClient", "StubTransactionServiceClient").forEach {
             assertThat(runCatching { Class.forName("com.openbank.psd2.infrastructure.client.$it") }.isFailure)
                 .describedAs(it).isTrue()
@@ -111,6 +111,29 @@ class AisRealUpstreamIT {
         read("/v1/accounts/$ACCOUNT/transactions?bookingStatus=both", OWN).statusCode(200)
             .body("account.iban", equalTo(IBAN))
             .body("transactions.booked", hasSize<Any>(1))
+    }
+
+    @Test
+    fun `account information works while payment initiation is off`() {
+        // This class runs with the service's own default, which is off.
+        given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}")
+            .contentType("application/json").body(PaymentUpstreams.order()).post("/v1/payments/domestic-cz")
+            .then().statusCode(503).body("tppMessages[0].text", equalTo("Payment initiation is not available"))
+
+        read("/v1/accounts", OWN).statusCode(200).body("accounts[0].iban", equalTo(IBAN))
+    }
+
+    @Test
+    fun `confirmation of funds is off by default`() {
+        mapOf(
+            "/v1/funds-confirmations" to
+                """{"account":{"iban":"$IBAN"},"instructedAmount":{"currency":"CZK","amount":1.00}}""",
+            "/v2/consents/confirmation-of-funds" to """{"account":{"iban":"$IBAN"}}""",
+        ).forEach { (path, body) ->
+            given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}").header("Consent-ID", OWN)
+                .contentType("application/json").body(body).post(path)
+                .then().statusCode(503).body("tppMessages[0].text", equalTo("Confirmation of funds is not available"))
+        }
     }
 
     @Test
@@ -188,19 +211,6 @@ class AisRealUpstreamIT {
         // The upstream was healthy all along: only the breaker stood in the way.
         breakers.resetAll()
         read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(200)
-    }
-
-    @Test
-    fun `a payment is refused while no payment rail is connected`() {
-        given().contentType("application/json").header("X-TPP-ID", TPP).header("Consent-ID", OWN)
-            .header("X-Request-ID", "${UUID.randomUUID()}").header("Idempotency-Key", "${UUID.randomUUID()}")
-            .body(
-                """{"endToEndIdentification":"e2e","debtorAccount":{"iban":"$IBAN"},
-                    "instructedAmount":{"currency":"CZK","amount":10.00},
-                    "creditorAccount":{"iban":"CZ1234567890123456789012"},"creditorName":"Acme"}""",
-            )
-            .post("/v1/payments/domestic-cz").then().statusCode(503)
-        read("/v1/payments/domestic-cz/${UUID.randomUUID()}/status", OWN).statusCode(503)
     }
 
     @Test
@@ -286,6 +296,22 @@ class AisRealUpstreamIT {
         read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(200)
         read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(400)
             .body("tppMessages[0].code", equalTo("FORMAT_ERROR"))
+    }
+
+    /** The deletion job is off here, so only the next question can start the window again. */
+    @Test
+    fun `a question after 24 hours starts a new window of funds questions`(): Unit = runBlocking {
+        val check = FundsCheck(UUID.randomUUID(), TPP, BigDecimal.TEN)
+        repeat(2) { assertThat(checks.ask(check)).isTrue() }
+        assertThat(checks.answer(check, covered = false)).isTrue()
+        sql("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
+
+        assertThat(checks.ask(check)).isTrue()
+
+        val restarted = "SELECT count(*) FROM funds_check_window WHERE consent_id = '${check.consentId}' " +
+            "AND window_start > now() - INTERVAL '1 minute' AND questions = 1 " +
+            "AND narrowing_refusals = 0 AND lowest_refused IS NULL"
+        assertThat(count(restarted)).isEqualTo(1)
     }
 
     private fun read(path: String, consent: String, psuIp: String? = null): ValidatableResponse = given()
