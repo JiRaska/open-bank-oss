@@ -254,9 +254,20 @@ data class DomesticPayment(
      * for the same payment would add to what it holds against the account.
      */
     val admissionFraudScore: RecordedFraudScore? = null,
+    /**
+     * Only the admission chain admits this payment, whatever the switch says later. Set when the payment is
+     * created while the chain is on, or when the chain first decides about it.
+     */
+    val admissionRequired: Boolean = false,
+    /** When the chain admitted the payment. Only the chain sets it. */
+    val admittedAt: Instant? = null,
     /** Original business submission digest supplied only when the Edge releases a mode-bound approval. */
     val originalSubmissionKeyDigest: String? = null,
 ) {
+    /** True while only the chain may decide: a hold, or a payment for admission that it has not admitted. */
+    val awaitsAdmission: Boolean
+        get() = status == DomesticPaymentStatus.HELD || (admissionRequired && admittedAt == null)
+
     /** ISO 4217 code of [amount], the spelling every outbound contract and the column carry. */
     val currency: String get() = amount.currency.code
 
@@ -307,6 +318,10 @@ data class DomesticPayment(
             heldAt = if (targetStatus == DomesticPaymentStatus.HELD) now else heldAt,
         )
     }
+
+    /** The chain's answer that the payment may be sent. */
+    fun admitted(clock: Clock): DomesticPayment = transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
+        .let { it.copy(admissionRequired = true, admittedAt = it.updatedAt) }
 
     /**
      * When this hold ends in rejection if nobody releases it, [term] after it began. Null for a

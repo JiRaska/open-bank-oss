@@ -93,4 +93,7 @@ class SanctionsCheckEntity {
     @field:Column(name = "pep_status")
     @field:Enumerated(EnumType.STRING)
     var pepStatus: SanctionsCheckStatus? = null
+
+    @field:Column(name = "truncated")
+    var truncated: Boolean? = null
 }

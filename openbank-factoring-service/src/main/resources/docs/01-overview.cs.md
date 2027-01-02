@@ -77,6 +77,18 @@ je dostupný pro podané, ověřené nebo schválené faktury, které čekají n
 Výpočet nečerpá společný limit odběratele. Dodavatel dostane rezervu až po úplném
 zaplacení faktury odběratelem.
 
+## Podmínky účtování rezervy
+
+Zadržená část kupní ceny je závazkem vůči dodavateli. Před zapnutím účtování ověřte, že má
+samostatný schválený závazkový účet v CZK. Při sestavení zápisu služba kontroluje čtyři
+různé nenulové identifikátory účtů hlavní knihy. Účetní klasifikaci tato kontrola nedokládá.
+Při chybě už může být operace ve frontě. Zastavte odesílání a před opakováním s původními
+klíči prověřte čekající i neúspěšné operace.
+
+Faktury profinancované dříve, než měla rezerva vlastní účet, ji mají na kontrolním účtu vkladů.
+Dobropis a regres se u nich odmítnou a automatické uvolnění rezervy se zastaví pro operátora,
+dokud účetní neschválí přeúčtování. Inkasa pokračují.
+
 ## Co chybí
 
 Platby, bankovní výpisy, vlastní kontrola sankcí a firem v rejstříku a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.

@@ -65,6 +65,8 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.delegationId = delegationId
     it.reservationId = reservationId
     it.aggregateRevision = aggregateRevision
+    it.admissionRequired = admissionRequired
+    it.admittedAt = admittedAt
     it.heldAt = heldAt
     it.holdCaseRequestedAt = holdCaseRequestedAt
     it.holdDecision = holdDecision?.name
@@ -145,6 +147,8 @@ private fun DomesticPaymentEntity.readDomain() = DomesticPayment(
     delegationId = delegationId,
     reservationId = reservationId,
     aggregateRevision = aggregateRevision,
+    admissionRequired = admissionRequired == true,
+    admittedAt = admittedAt,
     heldAt = heldAt,
     holdCaseRequestedAt = holdCaseRequestedAt,
     holdDecision = holdDecision?.let(HoldDecision::valueOf),
