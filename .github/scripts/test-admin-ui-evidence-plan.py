@@ -136,6 +136,23 @@ def ui_source(events):
 
 
 class EvidencePlanUIStreamTest(unittest.TestCase):
+    def test_mobsf_requires_exactly_both_creates(self):
+        repo = ui_change('aws_ecr_repository.service["openbank-mobsf"]', "create")
+        policy = ui_change('aws_ecr_lifecycle_policy.service["openbank-mobsf"]', "create")
+        summary = {"operation": "plan", "add": 2, "change": 0, "remove": 0}
+        stream = ui_source(ui_events([repo, policy], summary))
+        self.assertEqual(len(GUARD.validate_ui_stream(stream, "mobsf-ecr-create")), 2)
+        for changes, adds, updates in [
+            ([], 0, 0), ([repo], 1, 0), ([policy], 1, 0),
+            ([repo, policy, ui_change()], 2, 1),
+            ([repo, ui_change('aws_ecr_lifecycle_policy.service["other"]', "create")], 2, 0),
+            ([repo, ui_change(policy["change"]["resource"]["addr"], "update")], 1, 1),
+            ([repo, ui_change(policy["change"]["resource"]["addr"], "replace")], 1, 1),
+        ]:
+            events = ui_events(changes, dict(summary, add=adds, change=updates))
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                GUARD.validate_ui_stream(ui_source(events), "mobsf-ecr-create")
+
     def test_accepts_same_resource_boundary_with_complete_accounting(self):
         events = ui_events([ui_change(), ui_change("aws_s3_bucket_policy.test_evidence")],
                            {"operation": "plan", "add": 0, "change": 2, "remove": 0, "import": 0})

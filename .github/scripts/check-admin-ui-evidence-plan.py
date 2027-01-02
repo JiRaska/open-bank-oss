@@ -27,7 +27,15 @@ RUNTIME_FINDINGS = {
     "aws_iam_role.vuln_findings_rescan",
     "aws_iam_role_policy.vuln_findings_rescan",
 }
-ALLOWED_BY_SCOPE = {"admin-ui-evidence": ALLOWED, "runtime-findings": RUNTIME_FINDINGS}
+MOBSF_ECR = {
+    'aws_ecr_repository.service["openbank-mobsf"]',
+    'aws_ecr_lifecycle_policy.service["openbank-mobsf"]',
+}
+ALLOWED_BY_SCOPE = {
+    "admin-ui-evidence": ALLOWED,
+    "runtime-findings": RUNTIME_FINDINGS,
+    "mobsf-ecr-create": MOBSF_ECR,
+}
 NON_MUTATING = {"no-op", "read"}
 MUTATING_ALLOWED = {"create", "update"}
 
@@ -72,6 +80,12 @@ def validate_plan(plan, scope="admin-ui-evidence"):
         if not action_set <= MUTATING_ALLOWED or len(actions) != 1:
             raise ValueError(f"{address}: unsupported action sequence ({','.join(actions)})")
         checked.append((address, "+".join(actions)))
+    if scope == "mobsf-ecr-create":
+        # -target also plans dependencies. Reject any other mutation, including
+        # updates to an already provisioned repository or a partial bootstrap.
+        mutations = sorted((addr, action) for addr, action in checked if action not in NON_MUTATING)
+        if mutations != sorted((addr, "create") for addr in MOBSF_ECR):
+            raise ValueError("expected only the two MobSF ECR creates")
     return checked
 
 
