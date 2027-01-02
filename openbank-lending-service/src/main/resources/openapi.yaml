@@ -65,7 +65,8 @@ info:
   #        the customer still owes. Null when lending cannot state it; never zero in its place.
   # 1.54.0 -> 1.55.0: additive — GET /api/v1/lending/reporting/allowance-movements, the recorded movements
   #        of the loss allowance by stage for FINREP F 12.01/F 12.02 (#9889).
-  version: 1.55.0
+  # 1.55.0 -> 1.55.1: description only — withdrawal collects the disbursed cash before it unwinds the loan.
+  version: 1.55.1
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -983,8 +984,10 @@ paths:
       summary: Statutory withdrawal inside the pack's cooling-off window (ADR-0215 D4)
       description: >-
         The day interest and the cooling-off window are decided once and committed before anything is
-        posted. After a 503, repeat the request: it books the committed amounts and finishes, even after
-        the window has closed. Until then the loan refuses repayments and every other change.
+        posted. The outstanding principal and the day interest are then debited from the borrower's current
+        account, and the loan is unwound only after that debit is confirmed. After a 503, repeat the request:
+        it books the committed amounts and finishes, even after the window has closed. Until then the loan
+        refuses repayments and every other change.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:

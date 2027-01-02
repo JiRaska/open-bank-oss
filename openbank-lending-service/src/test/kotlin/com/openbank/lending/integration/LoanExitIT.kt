@@ -472,6 +472,7 @@ class LoanExitIT {
             firstDue,
             OffsetDateTime.now().minusDays(5),
         )
+        sql("INSERT INTO loan_disbursement_receipt(loan_id, confirmed_at) VALUES (?, now())", f.loan)
         f.rows.forEachIndexed { i, id ->
             sql(
                 "INSERT INTO installment(id, loan_id, number, due_date, currency, opening_balance, principal, " +

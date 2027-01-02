@@ -89,6 +89,9 @@ class TerminationService(
     lateinit var accruals: AccrualProgressPort
 
     @Inject
+    lateinit var cash: WithdrawalCashCollector
+
+    @Inject
     lateinit var meters: MeterRegistry
 
     private val log = Logger.getLogger(TerminationService::class.java)
@@ -188,7 +191,7 @@ class TerminationService(
         withTaint(exit.synthetic) {
             loans.findById(exit.loanId)
                 .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
-                .flatMap { loan -> postExit(loan, exit, decidedNow) }
+                .flatMap { loan -> collectCash(loan, exit).flatMap { postExit(loan, exit, decidedNow) } }
                 .flatMap { completeExit(exit) }
         }
     }.onFailure().transform { failure ->
@@ -215,6 +218,13 @@ class TerminationService(
         CoroutineScope(Dispatchers.Unconfined).async {
             SyntheticTaintKafkaRail.withTaint(synthetic) { work().awaitSuspending() }
         }.asUni()
+    }
+
+    /** Before any posting: a withdrawal that has not got the money back leaves the books as they were. */
+    private fun collectCash(loan: Loan, exit: LoanExit): Uni<Unit> = if (exit.kind == LoanExitKind.WITHDRAWAL) {
+        cash.collect(loan, exit)
+    } else {
+        Uni.createFrom().item(Unit)
     }
 
     private fun exit(loanId: LoanId, kind: LoanExitKind, decide: (Loan) -> Uni<LoanExit>): Uni<Loan> =
@@ -347,7 +357,11 @@ class TerminationService(
         }
         fun post(part: LoanExitPart, kind: PostingKind): Uni<Unit> =
             postPart(loan, exit, part, kind) { reportEarlierJournal(exit, part, it, decidedNow) }
-        return post(exit.principal, principalKind).flatMap { post(exit.charge, chargeKind) }
+        val posted = post(exit.principal, principalKind).flatMap { post(exit.charge, chargeKind) }
+        if (exit.kind != LoanExitKind.WITHDRAWAL) return posted
+        // The day interest was collected with the principal, so its receivable is settled at once.
+        val collected = exit.charge.copy(postingReference = "withdraw-interest-cash-${loan.id.value}")
+        return posted.flatMap { post(collected, PostingKind.INTEREST_SETTLEMENT) }
     }
 
     private fun postPart(

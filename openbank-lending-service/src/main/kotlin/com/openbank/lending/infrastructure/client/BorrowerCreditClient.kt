@@ -103,18 +103,6 @@ class BorrowerCreditClient(
             check(acknowledgement.status == COMPLETED_TRANSACTION_STATUS) { "Borrower credit is not confirmed" }
         }
 
-    @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
-    @Timeout(CALL_TIMEOUT_MS)
-    override fun debit(reference: String, borrowerAccountId: UUID, amount: Money, description: String): Uni<Unit> =
-        post(
-            reference,
-            type = "DEBIT",
-            targetAccountId = null,
-            sourceAccountId = borrowerAccountId,
-            amount = amount,
-            description = description,
-        ).map { }
-
     // transaction-service answers a known key with the transaction it stored, whatever its status and
     // with 201: a debit that failed for lack of funds is told from a booked one only by that status.
     //

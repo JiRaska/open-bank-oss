@@ -145,7 +145,7 @@ class BorrowerCreditPactConsumerTest {
     }
 
     /**
-     * Exactly what [com.openbank.lending.infrastructure.client.BorrowerCreditClient.debit] builds for a
+     * Exactly what [com.openbank.lending.infrastructure.client.BorrowerCreditClient.debitOn] builds for a
      * repayment (#11487): `type = "DEBIT"`, the borrower as `sourceAccountId`, no target, no rail — the
      * same in-bank shape the other one-off debits pin, with the repayment description.
      */

@@ -267,12 +267,6 @@
 - **Haircut calibration is a placeholder, not a risk model.** Per-`CollateralType` haircuts are supplied
   by the caller at registration time (`CollateralRequest.haircut`) with no platform-enforced or
   actuarially-derived table — see the ADR-0028 delivery note's explicit non-calibration caveat.
-- **Cooling-off unwind has no customer-debit leg (#3931 follow-up).** Fixing the GL account-pair
-  bug in `WITHDRAWAL_UNWIND` (see change log) corrected the loan book's own double-count, but a
-  statutory withdrawal still does not collect the disbursed cash back from the customer's
-  account — the same missing-integration shape disbursement's credit had, on the reverse leg. Not
-  yet triggered in production (0 WITHDRAWN/UNWOUND loans); tracked as a follow-up rather than
-  bundled into this PR.
 - **Reschedule/restructuring has no maker-checker control (issue #667/#668).** Unlike origination
   (proposer≠decider) and collateral (registrant≠decider), `RescheduleLoanUseCase.reschedule` is a
   single-actor action — the same shape as `WriteOffLoanUseCase.writeOff`, which has the same gap.
@@ -1438,3 +1432,25 @@ needs a credit role, and the rows' amounts expire. A shadow that is switched off
 `ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
 reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
 the previous version, which ignores V44.
+
+## 2026-12-31 — Cooling-off withdrawal collects the disbursed cash (ADR-0215 D4)
+
+A withdrawal now debits the borrower's current account for the outstanding principal and the day interest
+(`BorrowerCreditPort.debitOn`, the caller identity and transaction-service grant that repayments already use)
+before it posts or closes anything. No new caller, credential or outbound service.
+
+- **Replay.** The debit reference carries a random part bound on the exit for each attempt, so only this
+  debit can confirm it.
+- **Tampering.** The loan is unwound only after a confirmed debit. An unanswered or rejected debit is retried
+  under the same reference; a refused one is spent and the next attempt takes a new one.
+- **Wrong debit.** A loan row can exist although the disbursement credit failed. V47 records a receipt from
+  the `loan.disbursed` event, which is written only after the credit is confirmed; without it nothing is debited.
+- **Denial of service.** A borrower without cover, a loan without a receipt or a party without a current
+  account leaves the exit open: the request answers 503, the loan stays frozen and `LendingExitOpenTooLong`
+  reports it. After a refused debit the recovery waits a day. There is no manual override.
+
+Residual: the debit is immediate; the service does not model a repayment period after the withdrawal notice,
+and charges no interest after the request. Interest already accrued on an installment before the request is
+not part of the debit and stays in Interest Receivable. Early settlement still assumes the money was received
+outside this service. While pods of the previous version run they unwind without a debit, so do not withdraw
+until the rollout is fully promoted.

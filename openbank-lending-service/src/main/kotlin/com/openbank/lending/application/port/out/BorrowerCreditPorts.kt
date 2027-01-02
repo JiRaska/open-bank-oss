@@ -35,18 +35,8 @@ interface BorrowerCreditPort {
         Uni.createFrom().failure(UnsupportedOperationException("Borrower credit backend cannot confirm dated credits"))
 
     /**
-     * Idempotent per [reference]. [description] is what the borrower sees on the booked transaction:
-     * a disbursement unwind and a scheduled repayment are both debits, but not the same event.
-     */
-    fun debit(
-        reference: String,
-        borrowerAccountId: UUID,
-        amount: Money,
-        description: String = DISBURSEMENT_UNWIND,
-    ): Uni<Unit>
-
-    /**
-     * As [debit], but it answers what happened to the money, on a caller-fixed date. Anything that is
+     * Debits the borrower and answers what happened to the money, on a caller-fixed date. Idempotent per
+     * [reference]. [description] is what the borrower sees on the booked transaction. Anything that is
      * none of them (a timeout, a lost connection, a server error) is a failure of the [Uni]: the account
      * may or may not be debited, so retry the same [reference]. One call sends one request.
      */

@@ -30,6 +30,8 @@ import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
 import com.openbank.lending.infrastructure.rest.terminationRefusal
+import com.openbank.lending.it.TestBorrowerAccountLookupPort
+import com.openbank.lending.it.TestBorrowerCreditPort
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
@@ -115,10 +117,13 @@ class LoanExitTest {
     private val accruals = InMemoryAccrualProgress { id ->
         rows = rows.map { if (it.id == id) it.copy(interestAccrued = true) else it }
     }
+    private val borrowerAccounts = TestBorrowerAccountLookupPort()
+    private val borrowerCredit = TestBorrowerCreditPort()
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock, provisioning,
     ).also {
         it.repayments = receipts
+        it.cash = WithdrawalCashCollector(receipts, borrowerAccounts, borrowerCredit, clock)
         it.accruals = accruals
         it.meters = meters
     }
@@ -215,6 +220,7 @@ class LoanExitTest {
             mapOf(
                 "withdraw-${loan.id.value}" to eur("12000.00"),
                 "withdraw-interest-${loan.id.value}" to committed.charge.amount,
+                "withdraw-interest-cash-${loan.id.value}" to committed.charge.amount,
             ),
         )
     }

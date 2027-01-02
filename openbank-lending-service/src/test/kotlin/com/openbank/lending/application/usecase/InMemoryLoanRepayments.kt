@@ -4,6 +4,7 @@
 
 package com.openbank.lending.application.usecase
 
+import com.openbank.lending.application.port.out.CashDebit
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.LoanExit
@@ -96,6 +97,26 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
     override fun completeExit(loanId: LoanId, at: OffsetDateTime): Uni<Int> {
         val open = exits[loanId]?.takeIf { it.completedAt == null } ?: return item(0)
         exits[loanId] = open.copy(completedAt = at)
+        return item(1)
+    }
+
+    /** Loans whose disbursement credit never got through. */
+    val unpaid = mutableSetOf<LoanId>()
+    private val cashDebits = mutableMapOf<LoanId, CashDebit>()
+
+    override fun isDisbursementConfirmed(loanId: LoanId): Uni<Boolean> = item(loanId !in unpaid)
+
+    override fun findCashDebit(loanId: LoanId): Uni<CashDebit?> =
+        item(cashDebits[loanId]?.takeIf { exits[loanId]?.completedAt == null })
+
+    override fun startCashDebit(loanId: LoanId, accountId: UUID): Uni<CashDebit?> {
+        if (exits[loanId]?.completedAt != null) return item(null)
+        return item(cashDebits.getOrPut(loanId) { CashDebit(accountId, UUID.randomUUID()) })
+    }
+
+    override fun refuseCashDebit(loanId: LoanId, nonce: UUID, nextRecoveryAt: OffsetDateTime): Uni<Int> {
+        if (cashDebits[loanId]?.nonce != nonce) return item(0)
+        cashDebits.remove(loanId)
         return item(1)
     }
 

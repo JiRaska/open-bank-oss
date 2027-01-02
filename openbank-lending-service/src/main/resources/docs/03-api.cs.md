@@ -155,6 +155,9 @@ do hlavní knihy. Stav 503 znamená, že jsou uložené a možná zčásti zaú�
 nebo ho ponechte úloze obnovy: zaúčtuje přesně uložené částky, i když mezitím vypršelo vyčíslení nebo lhůta
 pro odstoupení.
 
+Odstoupení navíc před prvním zápisem strhne jistinu a denní úrok z běžného účtu dlužníka. Dokud na účtu
+není krytí, požadavek vrací 503; obnova to zkusí znovu za den, opakovaný požadavek hned.
+
 | Stav | `error` | Význam |
 |---|---|---|
 | 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Uloženo, ale nedokončeno; požadavek zopakujte |
