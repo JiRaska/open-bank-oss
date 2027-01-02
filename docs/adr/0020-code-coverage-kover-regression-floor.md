@@ -7,10 +7,19 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [testing, ci, governance]
-summary: "Code coverage uses Kover rather than JaCoCo because the codebase is Kotlin-first, gated by a per-module regression floor that ratchets up but never lets coverage silently rot down."
+summary: "Kover enforces a per-module line-coverage floor through koverVerify in check. After the library split, each source-bearing module sets its own floor. The original 39% was the starting point for the unsplit library."
 ---
 
 # 20. Code coverage: Kover with a per-module regression floor
+
+**Current implementation.** The service convention [wires `koverVerify` into `check`](../../build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts).
+The original 39% floor applied before the library split. For a current threshold, read the
+module's own Kover rule. The domain library sets [87%](../../openbank-libs-domain/build.gradle.kts)
+for the module and the runtime library sets [73%](../../openbank-libs-runtime/build.gradle.kts).
+The [umbrella project](../../openbank-libs/build.gradle.kts) contains no source and sets zero.
+The rollout plan and measurements below describe the initial decision.
+<!-- summary-requires: per-module -->
+<!-- summary-requires: koverVerify -->
 
 **Delivery note (updated 2026-07-17):** both phases delivered; the 2026-06-30 "per-service rollout pending" note was stale.
 - **Coverage gate (libs)** — ✅ Shipped: Kover wired into `check`. Since the ADR-0122 libs split the floors live per sub-module — `openbank-libs-domain` (30) and `openbank-libs-runtime` (50); the umbrella `openbank-libs` is `minValue = 0` (no source). `SecurityContextExtensions(.kt/Test.kt)` now sits in `openbank-libs-runtime`. (The old "39% on `openbank-libs` / libs-security 50→59%" wording predates that split.)

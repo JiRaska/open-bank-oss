@@ -2,16 +2,26 @@
 date: 2026-08-04
 decision-status: proposed
 delivery-status: partial
-followup: "#5673 — the drill machinery exists but cannot run: no deploy-pool runner, and the one drill attestation is unevidenced"
+followup: "#5673 — verify full recovery and publish measured RTO/RPO and chaos exercise evidence"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [resilience, governance, ci]
-summary: "Move from 'runbooks exist' to 'recovery is measured' by holding a quarterly DR drill and a monthly chaos drill, each producing a published RTO/RPO or SLO-impact report in the ICT register."
+summary: "The proposal calls for quarterly recovery and monthly chaos drills. The automated ledger restore runs on the 14th of January, April, July and October at 03:23 UTC. The schedule alone does not demonstrate measured RPO."
 ---
 
 # ADR-0242 — Quarterly DR and chaos drill with measured RTO/RPO
+
+**Current implementation.** The [automated ledger restore](../../.github/workflows/dr-restore-verify.yml)
+runs on the 14th of January, April, July and October at 03:23 UTC
+(`23 3 14 1,4,7,10 *`). Manual dispatch remains available. The first Tuesday at 06:00 UTC
+in D1 is the proposed exercise window. The [restore procedure](../bcp/automated-dr-restore.md)
+checks a recovered ledger. A scheduled trigger does not establish measured RPO or
+cross-service recovery. The [drill log](../bcp/dr-test-log.md) includes a live point-in-time
+restore on 2026-07-26 with RPO unmeasured.
+<!-- summary-requires: 03:23 UTC -->
+<!-- summary-requires: 14th -->
 
 **Delivery note (2026-08-19).** Partly built, and the parts disagree about what is true.
 `dr-restore-verify.yml` exists (dispatch-only, `docs/bcp/automated-dr-restore.md`) and correctly

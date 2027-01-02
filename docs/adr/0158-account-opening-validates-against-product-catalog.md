@@ -7,10 +7,19 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [accounts, product-catalog]
-summary: "Account opening validates productId against product-catalog through a new ProductCatalogPort, rejecting unknown or non-ACTIVE products but failing open when the catalog is unreachable, since it is reference data not money path."
+summary: "Account opening originally failed open on a catalog outage. ADR-0341 D1 now requires a published revision. An unreachable catalog blocks opening with HTTP 503 PRODUCT_CATALOG_UNAVAILABLE and nothing is persisted."
 ---
 
 # ADR-0158 — Account opening validates against product-catalog
+
+**Current implementation (ADR-0341 D1).** Opening an account requires a published revision.
+If the catalog is unavailable, the service returns HTTP 503 `PRODUCT_CATALOG_UNAVAILABLE`.
+Nothing is persisted. Retry after `Retry-After`. The outage rule in the original decision
+below applied before revision pinning. See [ADR-0341 D1](0341-pinned-product-revision-is-the-single-source-of-price-accounting-class-and-regulatory-class.md),
+[the opening policy](../../openbank-account-service/src/main/kotlin/com/openbank/account/application/usecase/ProductRevisionPinning.kt)
+and [the account API response table](../../openbank-account-service/src/main/resources/docs/03-api.en.md).
+<!-- summary-requires: ADR-0341 -->
+<!-- summary-requires: PRODUCT_CATALOG_UNAVAILABLE -->
 
 **Delivery note (2026-07-09):**
 - ✅ Shipped: `AccountService.openAccount` now consults product-catalog via a new

@@ -7,16 +7,25 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [kyc, accounts, ledger]
-summary: "Party-service gains a first-class merge operation (status MERGED plus merged_into, four-eyes gated, emitting PARTY_MERGED) distinct from GDPR erasure, because retiring a duplicate via erasure is a false compliance statement."
-followup: "#1783 — the party.merge four-eyes gate is wired but AUTHZ_ENFORCE=false (advisory) fleet-wide on party-service, pending the two unrelated M2M allow-rules' 'would DENY' population being confirmed empty"
+summary: "Party-service retires a duplicate with PartyStatus.MERGED, merged_into and PARTY_MERGED, preserving the link to the survivor separately from GDPR erasure. Four-eyes approval is advisory by default."
+followup: "#1783 — enable four-eyes enforcement for party.merge once a second operator and the approval retry flow are ready"
 ---
 
 # ADR-0179 — Duplicate party identity merge
 
+**Current implementation.** The retired party retains the survivor's ID in `merged_into`.
+The [party configuration](../../openbank-party-service/src/main/resources/application.yaml)
+defaults `AUTHZ_FOUR_EYES_ENFORCE` to false. The
+[deployment manifest](../../openbank-infra/gitops/components/party/party-service.yaml)
+enables base authorisation with `AUTHZ_ENFORCE=true` and leaves the separate four-eyes
+switch at its default. The [merge contract](../../openbank-party-service/src/main/resources/openapi.yaml)
+describes the pending-approval response when the switch is enabled.
+<!-- summary-requires: advisory by default -->
+
 **Delivery note (2026-08-18).** The merge mechanism is shipped and has processed a live merge:
 `PartyStatus.MERGED` + `merged_into` (V15), `POST /api/v1/parties/{id}/merge`, `PARTY_MERGED`
-event and the fail-closed account guard (PR #1783, deployed via #1793). The four-eyes gate on
-`party.merge` is wired but currently advisory — `AUTHZ_ENFORCE=false` on party-service, service-wide
+event and the fail-closed account guard (PR #1783, deployed via #1793). At that point the four-eyes
+gate on `party.merge` was wired but advisory — `AUTHZ_ENFORCE=false` on party-service, service-wide
 — pending confirmation that the *other* two M2M allow-rules on this service
 (`party.consent.update`, `party:resolve`) produce no "would DENY" surprises; `party.merge` itself
 has no M2M caller today (`rules.yaml` confirms it). `transaction-service`'s companion

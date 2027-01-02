@@ -7,10 +7,17 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [tax, interest, compliance]
-summary: "Withholding tax on credit interest is computed at capitalization, not accrual, by a pure policy returning WITHHELD, NOT_WITHHELD or EXEMPT rounded down to whole CZK; an unresolved taxpayer profile fails safe to withholding."
+summary: "Credit interest is taxed at capitalization, not accrual. Round the CZK tax base and tax amount down to whole CZK. For foreign-currency interest, record DEFERRED_FX and credit the gross amount pending conversion."
 ---
 
 # 33. Withholding tax on credit interest at capitalization
+
+**Currency scope (§E).** The [policy](../../openbank-interest-service/src/main/kotlin/com/openbank/interest/domain/tax/WithholdingTaxPolicy.kt)
+checks the currency before the beneficiary profile. A non-CZK credit passes through gross with
+`DEFERRED_FX`. For CZK interest the treatment is `WITHHELD`, `NOT_WITHHELD` or `EXEMPT`.
+The tax base and tax amount are rounded down to whole CZK at capitalization.
+<!-- summary-requires: DEFERRED_FX -->
+<!-- summary-requires: whole CZK -->
 
 ## Context
 

@@ -122,6 +122,20 @@ That is worth writing properly:
 - Hard cap 240 characters, enforced. It is one line of YAML — no block scalars, no
   newlines, so the parser stays a `key: value` reader.
 
+### Keeping a qualification in the published summary
+
+When a short answer could mislead someone, check it against the decision, any later
+amendment and the code or workflow that implements it. Record the original scope and
+the current exception together. Cite the source of the change in the body.
+
+For a detail that must survive future edits, put a standalone
+`<!-- summary-requires: TERM -->` line in the body beside the supporting passage.
+Replace `TERM` with a literal phrase copied from the summary, for example an exception
+code. Use one line per phrase. The registry checks case-sensitive inclusion of every
+marked phrase. A reviewer still needs to verify the meaning, especially negations,
+dates and conditions. When the rule changes, review the evidence and its marker
+together, then regenerate the indexes.
+
 ## Syntax restrictions
 
 The parser is intentionally a strict, flat, line-oriented reader — not a YAML engine —

@@ -7,10 +7,18 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ci, testing]
-summary: "CI warm-reuses the persistent runner: the Gradle daemon and compose test stack stay up across jobs and one build cache is shared pool-wide, with isolation from per-job database recreation and Valkey flush instead of teardown."
+summary: "Persistent runners reuse the Gradle daemon and Compose stack and reset job state to avoid cold starts. ADR-0053 makes warm reuse optional. ADR-0250 moves service builds to hosted runners by default."
 ---
 
 # CI performance model — warm-reuse the persistent runner
+
+**Current applicability.** The warm stack below assumes a persistent runner.
+[ADR-0053](0053-ephemeral-scale-to-zero-arc-runners.md) makes warm reuse optional
+for the default path. Under [ADR-0250](0250-decouple-the-main-push-service-build-from-the-pact-broker-runner-pool.md),
+service builds default to hosted runners. A shared cache can survive a runner change
+even when the daemon and containers do not. [ADR-0363](0363-remote-gradle-build-cache-for-hosted-ci-written-only-from-main.md)
+describes the proposed hosted cache and its write policy.
+<!-- summary-requires: warm reuse optional -->
 
 > **Amendment 2026-06-19 — implemented in `.github/workflows/_service-ci.yml` + gitops.**
 >
