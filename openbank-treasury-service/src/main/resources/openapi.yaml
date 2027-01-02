@@ -72,7 +72,9 @@ info:
   #         POST /nostro/{account}/breaks/{breakId}/resolution (propose), .../resolution/approve and
   #         .../resolution/reject; NostroBreak gains resolutionKind, resolutionReason, resolvedBy,
   #         proposedBy and proposedAt.
-  version: 1.28.0
+  # 1.29.0: additive — bind approval and rejection to a reviewed deal row. Both require
+  #         an independent checker, including for a rejection back to draft.
+  version: 1.29.0
   description: |
     The bank's own money-market deals (ADR-0315). A deal moves
     `DRAFT → PENDING_APPROVAL → BOOKED → CONFIRMED → SETTLED → MATURED`, or to `CANCELLED` (before
@@ -282,8 +284,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/DealId'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ReviewRevision'
       responses:
         '200': { $ref: '#/components/responses/DealOk' }
+        '400': { description: Invalid review revision }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: No such deal }
         '409': { $ref: '#/components/responses/InvalidState' }
@@ -308,10 +312,11 @@ paths:
     post:
       tags: [Treasury]
       operationId: rejectDeal
-      summary: Reject a PENDING_APPROVAL deal back to DRAFT (ROLE_TREASURY_APPROVER)
+      summary: Independently reject a PENDING_APPROVAL deal back to DRAFT (ROLE_TREASURY_APPROVER)
       parameters:
         - $ref: '#/components/parameters/DealId'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ReviewRevision'
       requestBody:
         required: true
         content:
@@ -320,9 +325,10 @@ paths:
               $ref: '#/components/schemas/ReasonRequest'
       responses:
         '200': { $ref: '#/components/responses/DealOk' }
-        '400': { description: Missing reason }
+        '400': { description: Missing reason or invalid review revision }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/InvalidState' }
+        '422': { description: Creator, submitter or term editor cannot reject this deal }
 
   /api/v1/treasury/deals/{id}/override-limit:
     post:
@@ -1957,6 +1963,16 @@ components:
       schema:
         type: string
         format: date
+    ReviewRevision:
+      name: reviewRevision
+      in: query
+      required: false
+      description: |
+        Pass the exact reviewRevision seen on GET of this deal. A different persisted revision
+        refuses the decision with 409 DEAL_CHANGED, even after resubmission without a terms edit.
+        Omit only for older clients without a review snapshot. A repeated idempotency key
+        retains its existing replay semantics.
+      schema: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$', maxLength: 19 }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -2402,6 +2418,10 @@ components:
           items: { $ref: '#/components/schemas/LegSpec' }
         scheduleVersion: { type: integer, description: 0 until the first schedule is generated at submission }
         scheduleHash: { type: [string, 'null'] }
+        reviewRevision:
+          type: [string, 'null']
+          description: Stored revision covering both terms and lifecycle changes. Preserve as a decimal string.
+          pattern: '^(0|[1-9][0-9]{0,18})$'
         version: { type: integer }
         securityIsin: { type: [string, 'null'] }
         regulatory:

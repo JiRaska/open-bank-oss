@@ -266,3 +266,7 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## MCP staff decision (#20857)
+
+Use the native treasury approver grant and the pending deal ID. Review the current deal revision, the maker and submitter and any override before deciding. Approval can immediately book the deal. Rejection returns the deal to draft. A changed revision requires a fresh inspection. Reconcile a timeout against the trade history and journals before retry.

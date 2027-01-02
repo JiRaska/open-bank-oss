@@ -479,3 +479,17 @@ X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**
 authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
 by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
 restart the OpenBao pod.
+
+### Independent review of a paused request (#20857)
+
+The service admits ‘billing.post’, ‘billing.reverse’ on
+`/api/v1/fees/approvals/{id}/review`. A stale page, a different domain,
+a duplicate vote or a second staff login for the maker must not authorize a retry.
+GET and PATCH use the existing checker role and domain authorization. The
+review handler requires a human maker, verified person separation and a
+strongly authenticated human checker. Compare the immutable action, creation
+time and request fingerprint with the pending row before the atomic vote.
+A vote cannot invoke the original handler. The maker must resubmit the exact
+command under native policy. See the shared ReviewedApprovalsTest and the
+Admin UI disposition tests. Audit references only, keeping evidence and staff
+identifiers out of client logs. Rollout depends on the domain gate in #15748.

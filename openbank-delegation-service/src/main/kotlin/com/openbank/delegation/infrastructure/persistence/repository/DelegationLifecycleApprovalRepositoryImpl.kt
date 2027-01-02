@@ -49,6 +49,7 @@ class DelegationLifecycleApprovalRepositoryImpl(
                     .setParameter("requestedReason", candidate.action.reason)
                     .setParameter("requestKey", candidate.requestKey)
                     .setParameter("proposedBy", candidate.proposedBy)
+                    .setParameter("makerPerson", candidate.makerPerson)
                     .setParameter("proposedAt", candidate.proposedAt)
                     .setParameter("state", candidate.state.name)
                     .setParameter("expectedLifecycleRevision", candidate.expectedLifecycleRevision)
@@ -182,9 +183,9 @@ class DelegationLifecycleApprovalRepositoryImpl(
         const val INSERT_SQL = """
             INSERT INTO delegation_lifecycle_approvals
                 (id, delegation_id, operation, requested_reason, request_key,
-                 proposed_by, proposed_at, state, expected_lifecycle_revision)
+                 proposed_by, maker_person, proposed_at, state, expected_lifecycle_revision)
             VALUES (:id, :delegationId, :operation, :requestedReason, :requestKey,
-                    :proposedBy, :proposedAt, :state, :expectedLifecycleRevision)
+                    :proposedBy, :makerPerson, :proposedAt, :state, :expectedLifecycleRevision)
             ON CONFLICT (request_key) DO NOTHING
         """
 

@@ -3,10 +3,11 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 'use client'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ShieldAlert, Search, Clock, RefreshCw, AlertTriangle, UserRoundSearch, AlertOctagon } from 'lucide-react'
+import { clearQueueView, useQueueView } from '@/lib/agent/useQueueView'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { ServiceStatusBadge } from '@/components/feedback/ServiceStatusBadge'
@@ -20,8 +21,13 @@ import { usePartySummaries } from '@/lib/aml/usePartyNames'
 import { AmlCaseInvestigation } from '@/components/context/AmlCaseInvestigation'
 
 export default function AmlPage() {
+  return <Suspense fallback={<div role="status" aria-busy="true" />}><AmlRegister /></Suspense>
+}
+
+function AmlRegister() {
   const { t, language } = useLanguage()
   const numberLocale = language === 'cs' ? 'cs-CZ' : 'en-GB'
+  const view = useQueueView('aml')
   const [search, setSearch] = useState('')
   const [investigationCaseId, setInvestigationCaseId] = useState('')
   const [lastSuccessfulAt, setLastSuccessfulAt] = useState<Date | null>(null)
@@ -42,7 +48,12 @@ export default function AmlPage() {
   const nameOf = (c: AmlCase) => parties[c.partyId]?.name ?? null
   const hasSnapshot = data !== null
   const showingRetainedSnapshot = unavailable !== null && hasSnapshot
-  const filtered = cases.filter(c =>
+  const scoped = cases.filter(c =>
+    (!view.status || c.status === view.status) &&
+    (!view.riskLevel || c.riskLevel === view.riskLevel) &&
+    (!view.unassigned || !c.assignedAnalyst)
+  )
+  const filtered = scoped.filter(c =>
     (nameOf(c) ?? '').toLowerCase().includes(search.toLowerCase()) ||
     c.customerReference.toLowerCase().includes(search.toLowerCase()) ||
     c.partyId.toLowerCase().includes(search.toLowerCase()) ||
@@ -52,7 +63,7 @@ export default function AmlPage() {
     c.status.toLowerCase().includes(search.toLowerCase())
   )
 
-  const ordered = [...filtered].sort(compareWorkQueue)
+  const ordered = [...filtered].sort(view.oldestFirst ? (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) : compareWorkQueue)
 
   const highRisk = cases.filter(c => c.riskLevel === 'HIGH' || c.riskLevel === 'CRITICAL')
   const pending = cases.filter(c => c.status === 'OPEN' || c.status === 'UNDER_REVIEW')
@@ -84,6 +95,11 @@ export default function AmlPage() {
             </button>
           </div>}
         />
+
+        {view.active && <div role="status">
+          {t('Filtr tabulky', 'Table filter')} {view.status} {view.riskLevel} {view.unassigned && t('Bez řešitele', 'Unassigned')} {view.oldestFirst && t('Od nejstaršího', 'Oldest first')}
+          {' '}<Link href="/aml" prefetch={false} onNavigate={clearQueueView}>{t('Zrušit filtr', 'Clear filter')}</Link>
+        </div>}
 
         {showingRetainedSnapshot && <div role="status" aria-live="polite" style={{ marginBottom: 20 }}>
           <DataUnavailable kind={unavailable.kind} service={t('AML-service', 'AML-service')} feature={t('Aktualizace AML případů', 'AML case refresh')} lang={language} dense />
@@ -152,7 +168,7 @@ export default function AmlPage() {
               kind="no_data"
               feature={t('AML případy', 'AML cases')}
               lang={language}
-              detail={search
+              detail={search || view.active
                 ? t('Žádný případ neodpovídá zadanému filtru. Zkuste upravit hledaný výraz.', 'No case matches the filter. Try adjusting the search term.')
                 : t('Služba běží, ale zadaný výběr zatím neobsahuje žádné AML případy.', 'The service is running, but the current result set contains no AML cases.')}
             />

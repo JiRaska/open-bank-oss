@@ -24,6 +24,7 @@ export async function forwardOperatorApproval(
   domain: OperatorApprovalDomain,
   id: string,
   decision?: boolean,
+  requestId?: string,
 ): Promise<NextResponse> {
   const session = await auth()
   if (!session?.user?.accessToken) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
@@ -35,7 +36,10 @@ export async function forwardOperatorApproval(
   try {
     const response = await fetch(serverSvcUrl(upstream.service, upstream.namespace, upstream.port, `${upstream.path}/${id}`), {
       method: decision === undefined ? 'GET' : 'PATCH',
-      headers: { Authorization: `Bearer ${session.user.accessToken}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${session.user.accessToken}`, 'Content-Type': 'application/json',
+        ...(decision !== undefined && requestId && isApprovalId(requestId) ? { 'Idempotency-Key': requestId } : {}),
+      },
       body: decision === undefined ? undefined : JSON.stringify({ approve: decision }),
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),

@@ -2,10 +2,12 @@
 package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.`in`.CloseAccountCommand
+import com.openbank.account.application.port.`in`.FreezeAccountCommand
 import com.openbank.account.application.port.`in`.ListAccountsQuery
 import com.openbank.account.application.port.`in`.ListActiveAccountsQuery
 import com.openbank.account.application.port.`in`.OpenAccountCommand
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
+import com.openbank.account.application.port.`in`.UnfreezeAccountCommand
 import com.openbank.account.application.port.out.AccountEventPublisher
 import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.AccountSanctionsScreeningPort
@@ -655,6 +657,27 @@ class AccountServiceTest {
         service.openAccount(command)
 
         verify(exactly = 1) { metrics.accountCreated("CURRENT", "CZK") }
+    }
+
+    @Test
+    fun `checker refuses a concurrent account update before writes and notifications`(): Unit = runBlocking {
+        val current = account(UUID.randomUUID(), UUID.randomUUID()).copy(version = 3L)
+        val actor = UUID.randomUUID()
+        coEvery { accountRepository.findById(current.id) } returns current
+
+        assertThatThrownBy {
+            runBlocking { service.closeAccount(CloseAccountCommand(current.id, "case", actor, 2L)) }
+        }.isInstanceOf(AccountUpdateConflictException::class.java)
+        assertThatThrownBy {
+            runBlocking { service.freezeAccount(FreezeAccountCommand(current.id, "case", actor, 2L)) }
+        }.isInstanceOf(AccountUpdateConflictException::class.java)
+        coEvery { accountRepository.findById(current.id) } returns current.freeze()
+        assertThatThrownBy {
+            runBlocking { service.unfreezeAccount(UnfreezeAccountCommand(current.id, "case", actor, 2L)) }
+        }.isInstanceOf(AccountUpdateConflictException::class.java)
+
+        coVerify(exactly = 0) { accountRepository.update(any()) }
+        coVerify(exactly = 0) { eventPublisher.publish(any(), any(), any()) }
     }
 
     @Test

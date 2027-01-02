@@ -1,0 +1,89 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Operátorské MCP v Admin UI / Staff workflows
+
+## Česky
+
+V **Systém → Agent → Operace pod mou identitou** načtěte operace dostupné pro
+aktuální relaci. Při zápisu zkontrolujte cíl, důkazy a dopad, zadejte požadovanou
+hodnotu a potvrďte. Chat může připravit návrh. Potvrzení probíhá osobně v Admin UI.
+Schvalovatel pracuje ve své vlastní relaci. Další účet téhož člověka nestačí.
+
+1. Pro blokaci nebo zrušení karty a zmrazení, uvolnění nebo uzavření účtu vyberte
+   konkrétní formulář, ověřte stav a zadejte důvod. Výsledkem je ID návrhu.
+   Druhá osoba použije `admin.form.card.pending` nebo zdroj account ve schvalovací
+   frontě. Zkontroluje důvod i stav a potvrdí vlastní volbu. Změna verze vyžaduje
+   nový návrh. Po nejasném výsledku ověřte stav u služby před opakováním.
+2. Pro platbu ověřte částku a zvolte tuzemský nebo SEPA příkaz. SEPA vyžaduje
+   shodu příjemce. Druhá osoba zadá celý příkaz z nezávislého podkladu.
+   Služba porovná obsah s uloženým otiskem. I po schválení příkaz čeká na
+   podpis transakce. Převod peněz tímto krokem neproběhne.
+3. Otevřete **Schvalování**. U čekající položky zvolte **Ověřit možnost
+   nezávislé kontroly**. Panel načte aktuální oprávnění a znovu dohledá návrh
+   pomocí `admin.approvals.nativeReview`. ID zůstává uzamčené. Rozhodnutí vyberte
+   sami. Pokud kontrola není dostupná, ověřte stav ve zdrojové službě.
+   Nedostupný zdroj není prázdná fronta.
+   - Treasury může schválením ihned zaúčtovat obchod.
+   - U delegací (`admin.approvals.delegationDecision`) zkontrolujte delegaci,
+     revizi, operaci a důvod. Doplňte vlastní zdůvodnění a přepište ID návrhu.
+     Schválení přímo pozastaví, obnoví nebo odvolá delegaci. Zamítnutí ji ponechá
+     beze změny. Návrhy bez ověřeného zadavatele nebo revize lze pouze číst.
+     Rozhodnutí vyžaduje jinou osobu a živé potvrzení služby pro nezávislé
+     schvalování (`mutationsEnabled` i `reviewedDecision`).
+4. U níže uvedených 13 zdrojů kontrolor hlasuje pouze o konkrétním pozastaveném
+   příkazu. Po schválení jej znovu předkládá původní zadavatel se stejnými
+   parametry a odkazem na schválení ve zdrojové službě. Nadále platí její
+   oprávnění, limity, podpisy a kontrola aktuálního stavu. Zkrácené nebo
+   skryté podklady se tímto postupem schválit nedají.
+
+## English
+
+Open **System → Agent → Operations under my identity** and refresh the available
+tools. Inspect the target, service evidence and impact, retype the requested
+value and confirm in your own console. A chat may prepare a ticket. The console
+holds the human review and the owning service authorizes the operation.
+A separate account for the same person cannot provide independent review.
+
+- Use the block/cancel card or freeze/unfreeze/close account form to propose
+  one change with a reason. Give the proposal reference to an independent
+  checker via the protected inbox. Open the card pending list or the account
+  queue. Inspect the current revision, then choose a disposition. A stale
+  target needs a new review. Reconcile an unknown outcome before retrying.
+- After checking the amount, open the matching domestic or SEPA order. SEPA
+  requires payee verification. The checker independently enters the exact
+  original order and the approval ID. A matching positive vote still requires
+  a separate transaction signature. The proposal and vote transfer no funds.
+- Open **Approvals** and select **Check eligibility for independent review**
+  on a pending item. The panel loads current permissions and checks the proposal
+  again with `admin.approvals.nativeReview`. The ID is locked. Choose the vote
+  yourself. If review is unavailable, check the owning service. A missing
+  source has unknown queue depth.
+  - Treasury approval may immediately book a deal.
+  - For delegations (`admin.approvals.delegationDecision`), verify the grant,
+    revision, operation and proposal reason. Add your rationale and retype the
+    approval ID. Approval immediately suspends, reinstates or revokes the grant.
+    Rejection leaves it unchanged. Cases lacking a verified maker or revision
+    stay read-only. The checker must be a different person. The service must
+    report both `mutationsEnabled` and `reviewedDecision` at review and commit.
+- For the following 13 sources a positive vote permits the maker to retry
+  under native policy. The maker supplies the same request and approval ID.
+  A checker can also reject. Incomplete or ambiguous evidence stops review.
+  The source service enforces four eyes and binds a pending request to its
+  maker and exact command. An MCP request cannot toggle enforcement. Review
+  the full evidence and keep the original reference for reconciliation.
+  ADR-0224 D7 describes channel restrictions.
+
+| Zdroj / Source | Akce / Action | Nástroj / Tool |
+|---|---|---|
+| lending | `lending.disburse`, `lending.collateralRegister` | `admin.approvals.lendingDisposition` |
+| transaction | `transaction.reverse` | `admin.approvals.transactionDisposition` |
+| domestic-payment | `domestic-payment.transitionStatus` | `admin.approvals.domesticPaymentDisposition` |
+| clearing | `clearingBatch.settle` | `admin.approvals.clearingDisposition` |
+| fx | `fx.convert` | `admin.approvals.fxDisposition` |
+| ledger | `ledger.reverse` | `admin.approvals.ledgerDisposition` |
+| swift | `swift.send` | `admin.approvals.swiftDisposition` |
+| sepa-payment | `sepaPayment.transitionStatus` | `admin.approvals.sepaPaymentDisposition` |
+| sepa-instant | `sctInstPayment.recall` | `admin.approvals.sepaInstantDisposition` |
+| account | `account.freeze` | `admin.approvals.accountDisposition` |
+| consent | `consent.grant`, `consent.revoke` | `admin.approvals.consentDisposition` |
+| balance | `balance.credit`, `balance.debit` | `admin.approvals.balanceDisposition` |
+| billing | `billing.post`, `billing.reverse` | `admin.approvals.billingDisposition` |

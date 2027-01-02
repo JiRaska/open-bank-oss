@@ -786,6 +786,41 @@ listener, so this hop is in-cluster plaintext HTTP, the same shape as the existi
 `.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
 moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.
 
+## 2026-12-30 — Independent review of staff instructions and pending status changes (#20857, ADR-0224)
+
+**Trust boundary.** A staff operator or an MCP client may prepare a draft. The console sends the staff token
+to the service. Each route retains its native role gate and authorization action. The service owns the maker,
+the immutable instruction binding, and the final checker comparison. The operator session authority can
+narrow access. The service does not trust an actor, role, signer or caller-supplied exemption.
+
+- **Spoofing and elevation.** `POST /api/v1/sepa-payments/operator-proposals` creates a short-lived approval under
+  `operator.sepaPayment.create`. Both the maker and checker must present a verified human staff token,
+  a second factor and one verified person claim. The checker reads the reference at `GET /api/v1/sepa-payments/operator-proposals/{id}`.
+  A second account for the same person cannot inspect or decide. Confirming a maker draft does not count
+  as a second person's vote.
+- **Tampering and replay.** For `POST /api/v1/sepa-payments/operator-proposals/{id}/decision` the checker independently
+  supplies the full instruction from an original business record. A service-computed canonical fingerprint
+  binds the rail and every typed field. Only a matching live proposal permits an atomic pending-to-terminal
+  decision. The generic approval handler rejects the isolated operator action. Neither this proposal nor
+  its approval ID authorizes the ordinary create API.
+- **Payment release.** A positive disposition waits for a separate, single-use transaction signature.
+  This surface has no route to sign, debit, book, dispatch or retry execution. A generic step-up or payee
+  verification cannot authorize a transfer. Every disposition returns `released=false`.
+- **Ordinary status changes.** `GET` and `PATCH` under `/approvals/{id}/review` cover
+  `sepaPayment.transitionStatus` alone. A human independent of the maker rechecks the exact stored
+  action, creation time, request fingerprint and complete evidence. Missing, stale, redacted, wrong-rail
+  or already decided records are refused. Recording a vote leaves the original transition with the maker.
+- **Disclosure and denial of service.** Account and beneficiary fields stay out of the approval summary.
+  Treat the order digest and staff identifiers as sensitive. The checker must review the original instruction
+  on a trusted channel. The store caps pending work per maker and action and applies a 15-minute expiry.
+  A timed-out request may still have parked a proposal. Reconcile against the service before another attempt.
+
+- Redis records the verified maker person with the pending order. Expiry is service-owned. A missing
+  binding or an unavailable store stops the decision. Deploy the proposal-specific decision guard on every
+  replica before exposing the routes. Drain active orders before rolling back the guard.
+
+Evidence is in `OperatorPaymentSupportTest` and this service's `OperatorPaymentResourceTest`.
+
 ## 2026-12-31 — A payment stores its creator (#15724, ADR-0374)
 
 - **Spoofing:** the payment stores the login account that created it and the person behind it. Both come from the

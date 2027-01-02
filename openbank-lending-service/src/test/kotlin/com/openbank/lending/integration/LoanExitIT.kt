@@ -20,6 +20,7 @@ import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.Response
@@ -48,8 +49,13 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import javax.sql.DataSource
 
-/** Settlement and withdrawal with failures between their steps (#20399), over real HTTP and Postgres. */
+/**
+ * Settlement and withdrawal with failures between their steps (#20399), over real HTTP and Postgres.
+ * The fixture has an overdue installment. A background accrual between the eligibility check and the
+ * withdrawal would book its interest first, skipping the interest posting that must fail on this attempt.
+ */
 @QuarkusTest
+@TestProfile(LedgerBackfillIT.NoServicingSchedulersProfile::class)
 @TestSecurity(user = "exit-it", roles = ["ROLE_CREDIT_RISK"])
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,

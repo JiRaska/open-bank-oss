@@ -224,3 +224,15 @@ Kontrola oprávnění při vytvoření (ADR-0375 D1) odpoví `409 DELEGATION_AUT
 byla delegace odvolána nebo už účet nepokrývá. Odmítá jen NOVOU platbu: opakování s klíčem platby,
 která je k rezervaci už navázaná, vrátí tuto platbu, protože peníze odešly ještě za platné delegace.
 Nový klíč proti navázané rezervaci se dál odmítne.
+
+## Pokyny připravené pracovníkem
+
+Pracovník vloží jeden návrh přes `POST /api/v1/domestic-payments/operator-proposals`. Služba vrátí číslo návrhu a otisk pokynu.
+Další pracovník s odlišnou ověřenou identitou načte kontrolní údaje přes `GET /api/v1/domestic-payments/operator-proposals/{id}`.
+Při rozhodnutí přes `POST /api/v1/domestic-payments/operator-proposals/{id}/decision` zadá stejné údaje ze zdrojového dokladu.
+Oba lidé potřebují ověřený identifikátor osoby a vícefaktorové přihlášení. Schválený pokyn čeká na samostatný podpis
+konkrétní transakce. Služba na těchto cestách peníze neodešle. Při ztrátě odpovědi nejprve ověřte stav ve frontě.
+
+Přes `/approvals/{id}/review` kontrolor načte pozastavenou změnu stavu a potvrdí její otisk, akci a čas vzniku.
+Schválení změny stavu původního příkazu a rozhodnutí o nepodepsaném návrhu používají samostatné postupy.
+Pokud se odpověď ztratí, porovnejte stav ve službě a v záznamu schválení. Neposílejte pokyn znovu naslepo.
